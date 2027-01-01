@@ -111,10 +111,9 @@ def test_success_status_is_required_per_visible_operation():
 async def users() -> list[UserResponse]:
     return []
 """)
-    diagnostics = _check(source)
-    assert len(diagnostics) == 1
-    assert "[metadata]" in diagnostics[0].message
-    assert "status_code" in diagnostics[0].message
+    [diagnostic] = _check(source)
+    assert "[metadata]" in diagnostic.message
+    assert "status_code" in diagnostic.message
 
 
 def test_descriptive_handler_name_does_not_require_redundant_prose():
@@ -1348,10 +1347,9 @@ def visible_factory() -> APIRouter:
         return PublicResponse()
     return router
 """
-    diagnostics = _check(source)
-    assert len(diagnostics) == 1
-    assert diagnostics[0].line == 15
-    assert "[metadata]" in diagnostics[0].message
+    [diagnostic] = _check(source)
+    assert diagnostic.line == 15
+    assert "[metadata]" in diagnostic.message
 
 
 def test_path_marker_alias_matches_the_route_contract_name():
@@ -1389,10 +1387,9 @@ class Client:
         async def remote():
             return {}
 """
-    diagnostics = _check(source)
-    assert len(diagnostics) == 1
-    assert diagnostics[0].line == 8
-    assert "[metadata]" in diagnostics[0].message
+    [diagnostic] = _check(source)
+    assert diagnostic.line == 8
+    assert "[metadata]" in diagnostic.message
 
 
 def test_typed_legacy_parameter_marker_requires_annotated():
@@ -1439,10 +1436,9 @@ def test_no_content_return_contract_problems_are_aggregated_per_handler():
 async def stream() -> StreamingResponse:
     return StreamingResponse(iter(()))
 """)
-    diagnostics = [diagnostic for diagnostic in _check(source) if "[return]" in diagnostic.message]
-    assert len(diagnostics) == 1
-    assert "response_class" not in diagnostics[0].message
-    assert "must not declare a response model" in diagnostics[0].message
+    [missing_return] = [diagnostic for diagnostic in _check(source) if "[return]" in diagnostic.message]
+    assert "response_class" not in missing_return.message
+    assert "must not declare a response model" in missing_return.message
 
 
 def test_unrelated_framework_shaped_symbols_are_ignored():
@@ -1615,10 +1611,9 @@ async def hidden(name): ...
 async def me() -> UserResponse: ...
 """
     )
-    diagnostics = _check(source)
-    assert len(diagnostics) == 1
-    assert "[routing]" in diagnostics[0].message
-    assert "shadowed" in diagnostics[0].message
+    [diagnostic] = _check(source)
+    assert "[routing]" in diagnostic.message
+    assert "shadowed" in diagnostic.message
 
 
 def test_direct_response_class_must_match_concrete_return_type():

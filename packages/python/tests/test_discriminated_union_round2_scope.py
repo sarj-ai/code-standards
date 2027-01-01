@@ -45,10 +45,9 @@ _CASES = (
 
 @pytest.mark.parametrize("case", _CASES, ids=tuple(case.case_id for case in _CASES))
 def test_local_attribute_writes_follow_binding_identity(case: EvaluationCase) -> None:
-    findings = PreferDiscriminatedModelUnion().check(Path(case.path), case.source)
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ510"
-    assert findings[0].severity is Severity.ERROR
+    [finding] = PreferDiscriminatedModelUnion().check(Path(case.path), case.source)
+    assert finding.code == "SARJ510"
+    assert finding.severity is Severity.ERROR
 
 
 @pytest.mark.parametrize(

@@ -35,11 +35,10 @@ from typing import Annotated, Optional
 class Snapshot:
     items: {field_annotation}
 """
-    findings = _check(source)
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ728"
-    assert findings[0].severity is Severity.ERROR
-    assert expected_snippet in findings[0].message
+    [finding] = _check(source)
+    assert finding.code == "SARJ728"
+    assert finding.severity is Severity.ERROR
+    assert expected_snippet in finding.message
 
 
 def test_flags_dict_default_factories_on_mapping_fields_of_frozen_dataclasses() -> None:
@@ -688,10 +687,9 @@ class ConfigWrapper:
     ],
 )
 def test_flags_module_level_frozen_config_constants(source: str) -> None:
-    findings = _check(source)
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ728"
-    assert "items" in findings[0].message
+    [finding] = _check(source)
+    assert finding.code == "SARJ728"
+    assert "items" in finding.message
 
 
 @pytest.mark.parametrize(
@@ -787,10 +785,9 @@ class ItemBatch(RootModel[list[str]]):
     model_config = ConfigDict(frozen=True)
     root: list[str]
 """
-    findings = _check(source)
-    assert len(findings) == 1
-    assert findings[0].line == 6
-    assert "`root`" in findings[0].message
+    [finding] = _check(source)
+    assert finding.line == 6
+    assert "`root`" in finding.message
 
 
 def test_generic_pep695_type_aliases_and_cycle_guard() -> None:
@@ -806,11 +803,10 @@ class ApiPayload(BaseModel):
     labels: Localized[str]
     cycle: Loop[int]
 """
-    findings = _check(source)
-    assert len(findings) == 1
-    assert findings[0].line == 9
-    assert "`labels`" in findings[0].message
-    assert "Mapping[K, V]" in findings[0].message
+    [finding] = _check(source)
+    assert finding.line == 9
+    assert "`labels`" in finding.message
+    assert "Mapping[K, V]" in finding.message
 
 
 def test_dataclass_private_init_and_stringified_non_field_precision() -> None:
@@ -1338,10 +1334,9 @@ class SelectionRequest(BaseModel):
     model_config = ConfigDict(frozen=True, strict=True)
     words: list[str]
 """
-    findings = _check(source)
-    assert len(findings) == 1
-    assert "use `Sequence[T]`" in findings[0].message
-    assert "strict mode rejects a list for `tuple[T, ...]`" in findings[0].message
+    [finding] = _check(source)
+    assert "use `Sequence[T]`" in finding.message
+    assert "strict mode rejects a list for `tuple[T, ...]`" in finding.message
 
 
 @pytest.mark.parametrize(

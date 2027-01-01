@@ -41,11 +41,10 @@ def _pair(base_doc: str, override_doc: str, *, base: str = "Store", child: str =
 
 
 def test_flags_a_verbatim_copy():
-    diags = _check(_pair("Get a value by key.", "Get a value by key."))
-    assert len(diags) == 1
-    assert diags[0].code == "SARJ084"
-    assert (diags[0].line, diags[0].col) == (8, 9)
-    assert "Store.get" in diags[0].message
+    [diag] = _check(_pair("Get a value by key.", "Get a value by key."))
+    assert diag.code == "SARJ084"
+    assert (diag.line, diag.col) == (8, 9)
+    assert "Store.get" in diag.message
 
 
 _ABSTRACT_PAIR = (

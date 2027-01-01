@@ -73,11 +73,10 @@ _OWN = "Receipt(loan.id, loan.due_on, self.branch, self.clock.now())"
     ],
 )
 def test_the_second_function_to_make_the_call_is_reported(tmp_path: Path, source: str) -> None:
-    found = _findings(tmp_path, source)
+    [finding] = _findings(tmp_path, source)
 
-    assert len(found) == 1
-    assert "`close` repeats the whole `Receipt(...)` call that `renew` makes" in found[0].message
-    assert "the same 4 values" in found[0].message
+    assert "`close` repeats the whole `Receipt(...)` call that `renew` makes" in finding.message
+    assert "the same 4 values" in finding.message
 
 
 _LONG = (
@@ -89,11 +88,10 @@ _AT_THE_LIMIT = "Notice(loan.id, reader.email, str(loan.desk.name) if reader els
 
 @pytest.mark.parametrize("call", [pytest.param(_LONG, id="long"), pytest.param(_AT_THE_LIMIT, id="at-the-limit")])
 def test_three_long_values_are_enough(tmp_path: Path, call: str) -> None:
-    found = _findings(tmp_path, _functions(call, call))
+    [finding] = _findings(tmp_path, _functions(call, call))
 
-    assert len(found) == 1
-    assert "`close` repeats the whole `Notice(...)` call that `renew` makes" in found[0].message
-    assert "the same 3 values" in found[0].message
+    assert "`close` repeats the whole `Notice(...)` call that `renew` makes" in finding.message
+    assert "the same 3 values" in finding.message
 
 
 def test_an_outer_call_is_reported_without_the_calls_inside_it(tmp_path: Path) -> None:

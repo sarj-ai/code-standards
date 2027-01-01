@@ -28,11 +28,10 @@ _PATH = Path("supabase/migrations/001_job.sql")
     ],
 )
 def test_flags_defaulted_status_text_without_check(ddl: str, expected_col: str) -> None:
-    findings = RequireCheckOnDefaultedStatusText().check(_PATH, ddl)
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ144"
-    assert findings[0].severity is DefaultLevel.ERROR
-    assert f"`{expected_col}`" in findings[0].message
+    [finding] = RequireCheckOnDefaultedStatusText().check(_PATH, ddl)
+    assert finding.code == "SARJ144"
+    assert finding.severity is DefaultLevel.ERROR
+    assert f"`{expected_col}`" in finding.message
 
 
 def test_accepts_checked_or_non_status_columns(subtests: pytest.Subtests) -> None:

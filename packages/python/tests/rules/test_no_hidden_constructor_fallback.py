@@ -529,12 +529,11 @@ def test_one_warning_lists_every_hidden_parameter(tmp_path: Path) -> None:
             signature="*, project: str | None = None, model: str | None = None",
         ),
     )
-    findings = _check(service.read_text(), service)
-    assert len(findings) == 1
-    assert "`project`, `model`" in findings[0].message
-    assert findings[0].severity is Severity.ERROR
-    assert "call site or composition root" in findings[0].message
-    assert "falsey" in findings[0].message
+    [finding] = _check(service.read_text(), service)
+    assert "`project`, `model`" in finding.message
+    assert finding.severity is Severity.ERROR
+    assert "call site or composition root" in finding.message
+    assert "falsey" in finding.message
 
 
 @pytest.mark.parametrize(

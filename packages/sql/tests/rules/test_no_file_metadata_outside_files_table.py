@@ -27,77 +27,59 @@ def test_documented_examples() -> None:
     verify_native_rule(NoFileMetadataOutsideFilesTable, analyze)
 
 
-@pytest.mark.parametrize(
-    "body",
-    [
-        pytest.param(
-            "ALTER TABLE invoice ADD COLUMN storage_key TEXT, ADD COLUMN mime_type TEXT;", id="alter-two-adds"
-        ),
-        pytest.param("ALTER TABLE invoice ADD storage_key TEXT, ADD size BIGINT;", id="add-without-column-keyword"),
-        pytest.param(
+def test_flags_file_metadata_on_other_table(subtests: pytest.Subtests) -> None:
+    for case, body in [
+        ("alter-two-adds", "ALTER TABLE invoice ADD COLUMN storage_key TEXT, ADD COLUMN mime_type TEXT;"),
+        ("add-without-column-keyword", "ALTER TABLE invoice ADD storage_key TEXT, ADD size BIGINT;"),
+        (
+            "qualified-if-not-exists",
             "ALTER TABLE IF EXISTS ONLY public.invoice ADD COLUMN IF NOT EXISTS file_name TEXT, ADD COLUMN path TEXT;",
-            id="qualified-if-not-exists",
         ),
-        pytest.param(
-            "CREATE TABLE upload (id BIGINT PRIMARY KEY, file_name TEXT NOT NULL, size BIGINT NOT NULL);",
-            id="create-table",
+        ("create-table", "CREATE TABLE upload (id BIGINT PRIMARY KEY, file_name TEXT NOT NULL, size BIGINT NOT NULL);"),
+        (
+            "quoted-column",
+            (
+                'CREATE TABLE IF NOT EXISTS upload (\n  id BIGINT,\n  "path" TEXT,\n  mime_type TEXT,\n'
+                "  CONSTRAINT attachment_pk PRIMARY KEY (id)\n);"
+            ),
         ),
-        pytest.param(
-            'CREATE TABLE IF NOT EXISTS upload (\n  id BIGINT,\n  "path" TEXT,\n  mime_type TEXT,\n'
-            "  CONSTRAINT attachment_pk PRIMARY KEY (id)\n);",
-            id="quoted-column",
-        ),
-        pytest.param(
-            "CREATE TABLE upload (file_name TEXT, size INT, mime_type TEXT, path TEXT, storage_key TEXT);",
-            id="all-five",
-        ),
-    ],
-)
-def test_flags_file_metadata_on_other_table(body: str) -> None:
-    findings = _check(body)
+        ("all-five", "CREATE TABLE upload (file_name TEXT, size INT, mime_type TEXT, path TEXT, storage_key TEXT);"),
+    ]:
+        with subtests.test(case):
+            [finding] = _check(body)
 
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ141"
-    assert findings[0].severity is DefaultLevel.WARNING
+            assert finding.code == "SARJ141"
+            assert finding.severity is DefaultLevel.WARNING
 
 
-@pytest.mark.parametrize(
-    "body",
-    [
-        pytest.param("ALTER TABLE invoice ADD COLUMN storage_key TEXT;", id="single-column"),
-        pytest.param(
-            "ALTER TABLE invoice ADD COLUMN size BIGINT;\nALTER TABLE invoice ADD COLUMN path TEXT;",
-            id="split-statements",
-        ),
-        pytest.param("CREATE TABLE files (id BIGINT, file_name TEXT, size BIGINT, mime_type TEXT);", id="files-table"),
-        pytest.param("CREATE TABLE public.file (id BIGINT, path TEXT, storage_key TEXT);", id="file-table-qualified"),
-        pytest.param("ALTER TABLE files ADD COLUMN path TEXT, ADD COLUMN storage_key TEXT;", id="alter-files-table"),
-        pytest.param("ALTER TABLE invoice ADD COLUMN file_id BIGINT REFERENCES files (id);", id="reference-to-files"),
-        pytest.param(
+def test_accepts_safe_forms(subtests: pytest.Subtests) -> None:
+    for case, body in [
+        ("single-column", "ALTER TABLE invoice ADD COLUMN storage_key TEXT;"),
+        ("split-statements", "ALTER TABLE invoice ADD COLUMN size BIGINT;\nALTER TABLE invoice ADD COLUMN path TEXT;"),
+        ("files-table", "CREATE TABLE files (id BIGINT, file_name TEXT, size BIGINT, mime_type TEXT);"),
+        ("file-table-qualified", "CREATE TABLE public.file (id BIGINT, path TEXT, storage_key TEXT);"),
+        ("alter-files-table", "ALTER TABLE files ADD COLUMN path TEXT, ADD COLUMN storage_key TEXT;"),
+        ("reference-to-files", "ALTER TABLE invoice ADD COLUMN file_id BIGINT REFERENCES files (id);"),
+        (
+            "names-only-in-constraints",
             "CREATE TABLE invoice (id BIGINT, CONSTRAINT size_ok CHECK (size > 0), UNIQUE (path, file_name));",
-            id="names-only-in-constraints",
         ),
-        pytest.param("CREATE TEMP TABLE staging (path TEXT, size INT, mime_type TEXT);", id="temp-table"),
-        pytest.param("CREATE TABLE attachments (file_name TEXT, mime_type TEXT, size INT);", id="attachments-table"),
-        pytest.param("CREATE TABLE uploaded_files (file_name TEXT, mime_type TEXT, size INT);", id="suffix-files"),
-        pytest.param("CREATE TABLE app.files (file_name TEXT, mime_type TEXT, size INT);", id="schema-files"),
-        pytest.param("CREATE TABLE http_request_log (path TEXT, size INTEGER);", id="generic-columns-only"),
-        pytest.param("CREATE TABLE public.files (path TEXT, size INT);", id="public-files"),
-        pytest.param(
-            "-- ADD COLUMN path TEXT, ADD COLUMN size INT\nCREATE TABLE tile (id INT);", id="keywords-in-comment"
-        ),
-        pytest.param("CREATE TABLE tile (id BIGINT, size INT, label TEXT);", id="one-generic-column"),
-        pytest.param(
-            "ALTER TABLE invoice ADD CONSTRAINT size_path CHECK (size > 0 AND path <> '');", id="constraint-only"
-        ),
-        pytest.param(
+        ("temp-table", "CREATE TEMP TABLE staging (path TEXT, size INT, mime_type TEXT);"),
+        ("attachments-table", "CREATE TABLE attachments (file_name TEXT, mime_type TEXT, size INT);"),
+        ("suffix-files", "CREATE TABLE uploaded_files (file_name TEXT, mime_type TEXT, size INT);"),
+        ("schema-files", "CREATE TABLE app.files (file_name TEXT, mime_type TEXT, size INT);"),
+        ("generic-columns-only", "CREATE TABLE http_request_log (path TEXT, size INTEGER);"),
+        ("public-files", "CREATE TABLE public.files (path TEXT, size INT);"),
+        ("keywords-in-comment", "-- ADD COLUMN path TEXT, ADD COLUMN size INT\nCREATE TABLE tile (id INT);"),
+        ("one-generic-column", "CREATE TABLE tile (id BIGINT, size INT, label TEXT);"),
+        ("constraint-only", "ALTER TABLE invoice ADD CONSTRAINT size_path CHECK (size > 0 AND path <> '');"),
+        (
+            "down-section",
             "CREATE TABLE invoice (id BIGINT);\n-- migrate:down\nCREATE TABLE upload (file_name TEXT, size INT);",
-            id="down-section",
         ),
-    ],
-)
-def test_accepts_safe_forms(body: str) -> None:
-    assert _check(body) == []
+    ]:
+        with subtests.test(case):
+            assert _check(body) == []
 
 
 def test_non_migration_sql_is_ignored() -> None:

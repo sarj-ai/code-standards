@@ -32,10 +32,9 @@ def test_flags_repeated_function_call_in_comprehension() -> None:
     def collect():
         return [compute(x) for x in range(10) if compute(x)]
     """
-    diags = _check(source)
-    assert len(diags) == 1
-    assert diags[0].code == "SARJ076"
-    assert "same call runs in this comprehension filter" in diags[0].message
+    [diag] = _check(source)
+    assert diag.code == "SARJ076"
+    assert "same call runs in this comprehension filter" in diag.message
 
 
 def test_leaves_repeated_attribute_lookup_alone() -> None:

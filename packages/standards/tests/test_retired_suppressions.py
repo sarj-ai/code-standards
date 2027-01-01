@@ -454,12 +454,11 @@ def test_migrates_bom_crlf_eslint_bulk_suppressions_without_normalizing_file_sty
         newline="",
     )
 
-    rewrites = retired_suppressions.plan((target,))
+    [rewrite] = retired_suppressions.plan((target,))
 
-    assert len(rewrites) == 1
-    assert rewrites[0].contents.startswith("\ufeff{\r\n")
-    assert rewrites[0].contents.endswith("\r\n")
-    assert "@sarj/no-restated-jsdoc" in rewrites[0].contents
+    assert rewrite.contents.startswith("\ufeff{\r\n")
+    assert rewrite.contents.endswith("\r\n")
+    assert "@sarj/no-restated-jsdoc" in rewrite.contents
 
 
 def test_duplicate_bulk_suppression_keys_are_not_lossily_migrated(tmp_path: Path) -> None:

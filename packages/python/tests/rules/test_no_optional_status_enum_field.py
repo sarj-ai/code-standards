@@ -50,10 +50,9 @@ def _lines(source: str, path: Path = _PATH) -> list[int]:
     ],
 )
 def test_reports(body: str) -> None:
-    found = NoOptionalStatusEnumField().check(_PATH, _HEAD + body)
-    assert len(found) == 1
-    assert found[0].severity is Severity.ERROR
-    assert not found[0].fixes
+    [finding] = NoOptionalStatusEnumField().check(_PATH, _HEAD + body)
+    assert finding.severity is Severity.ERROR
+    assert not finding.fixes
 
 
 def test_near_misses(subtests: pytest.Subtests) -> None:

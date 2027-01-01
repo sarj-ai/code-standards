@@ -516,10 +516,9 @@ def test_excluded_source(path: str) -> None:
 
 def test_exact_suppression() -> None:
     source = "import importlib\ndef run(loader=importlib.import_module):  # sarj-noqa: SARJ471 -- this public importer intentionally exposes import machinery.\n    return loader('plugin')\n"
-    findings = _check(source)
-    assert len(findings) == 1
-    assert is_suppressed(source.splitlines(), findings[0].line, findings[0].code)
-    assert not is_suppressed(source.replace("SARJ471", "SARJ469").splitlines(), findings[0].line, findings[0].code)
+    [finding] = _check(source)
+    assert is_suppressed(source.splitlines(), finding.line, finding.code)
+    assert not is_suppressed(source.replace("SARJ471", "SARJ469").splitlines(), finding.line, finding.code)
 
 
 def test_combined_runner_error_is_stable(tmp_path: Path) -> None:

@@ -56,11 +56,10 @@ def test_cast_ban_cannot_be_waived_by_source_comments(tmp_path: Path, source: st
 
     assert len(reports) == 1
     assert reports[0].completion is Completion.COMPLETE
-    findings = tuple(item for item in reports[0].diagnostics if "cast` is banned" in item.message)
-    assert len(findings) == 1
-    assert "cast` is banned" in findings[0].message
-    assert findings[0].source == "ruff"
-    assert not baseline.is_baselineable(findings[0])
+    [finding] = tuple(item for item in reports[0].diagnostics if "cast` is banned" in item.message)
+    assert "cast` is banned" in finding.message
+    assert finding.source == "ruff"
+    assert not baseline.is_baselineable(finding)
 
 
 @pytest.mark.parametrize(
@@ -231,12 +230,11 @@ def test_indirect_static_cast_access_cannot_bypass_native_policy(tmp_path: Path,
     reports = analyze_external([str(path)], root=tmp_path, trust=TrustMode.TRUSTED, capabilities=frozenset({"ruff"}))
 
     assert reports[0].completion is Completion.COMPLETE
-    findings = reports[0].diagnostics
-    assert len(findings) == 1
-    assert findings[0].rule_id == "banned-api"
-    assert "cast`" in findings[0].message
-    assert "required-cast-policy" in findings[0].tags
-    assert not baseline.is_baselineable(findings[0])
+    [finding] = reports[0].diagnostics
+    assert finding.rule_id == "banned-api"
+    assert "cast`" in finding.message
+    assert "required-cast-policy" in finding.tags
+    assert not baseline.is_baselineable(finding)
 
 
 @pytest.mark.parametrize("scoped", [False, True], ids=["global", "per-path"])

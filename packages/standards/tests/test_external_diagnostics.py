@@ -666,12 +666,11 @@ def test_detekt_fails_closed_when_the_sarif_report_exceeds_the_output_limit(
         _write_detekt_report(argv, '{"runs":[]}')
         return ProcessOutput(0, "", "")
 
-    reports = _analyze([kotlin], tmp_path, runner, "detekt")
+    [report] = _analyze([kotlin], tmp_path, runner, "detekt")
 
-    assert len(reports) == 1
-    assert reports[0].completion is Completion.FAILED
-    assert reports[0].issues[0].kind == "tool-failure"
-    assert "exceeded 8 bytes" in reports[0].issues[0].message
+    assert report.completion is Completion.FAILED
+    assert report.issues[0].kind == "tool-failure"
+    assert "exceeded 8 bytes" in report.issues[0].message
 
 
 def test_managed_mobsf_config_translates_strict_filters_and_exclusions(tmp_path: Path) -> None:
@@ -1113,11 +1112,10 @@ def test_basedpyright_native_notice_does_not_override_failure_status(
         assert cwd == tmp_path
         return ProcessOutput(returncode, payload, "")
 
-    reports = _analyze([source], tmp_path, runner, "pyright")
+    [report] = _analyze([source], tmp_path, runner, "pyright")
 
-    assert len(reports) == 1
-    assert reports[0].completion is Completion.FAILED
-    assert reports[0].issues[0].kind == ("protocol-mismatch" if returncode == 1 else "tool-failure")
+    assert report.completion is Completion.FAILED
+    assert report.issues[0].kind == ("protocol-mismatch" if returncode == 1 else "tool-failure")
 
 
 def test_native_basedpyright_shrink_and_new_diagnostic_contract(tmp_path: Path) -> None:
@@ -1141,10 +1139,9 @@ def test_native_basedpyright_shrink_and_new_diagnostic_contract(tmp_path: Path) 
     _write(source, 'first: int = 1\nsecond: int = 2\nthird: int = "new"\n')
     failed = _basedpyright(tmp_path, "--baselinemode=auto")
     assert failed.returncode == 1, failed.stderr
-    findings = parse_basedpyright(failed.stdout, root=tmp_path)
-    assert len(findings) == 1
-    assert findings[0].rule_id == "reportAssignmentType"
-    assert findings[0].severity is Severity.ERROR
+    [finding] = parse_basedpyright(failed.stdout, root=tmp_path)
+    assert finding.rule_id == "reportAssignmentType"
+    assert finding.severity is Severity.ERROR
     assert baseline.read_bytes() == shrunk
 
 
@@ -1216,8 +1213,7 @@ def retained_information(value: ProducerContext) -> int:
         capabilities=frozenset({"pyright"}),
     )
 
-    assert len(reports) == 1
-    report = reports[0]
+    [report] = reports
     assert report.completion is Completion.COMPLETE
     assert report.file_count == 2
     assert not report.issues
@@ -1503,8 +1499,7 @@ def test_local_project_analyzer_requires_explicit_trust(tmp_path: Path, tool: st
         typescript=False,
     )
 
-    assert len(reports) == 1
-    report = reports[0]
+    [report] = reports
     assert report.name == report.analyzer_id == tool
     assert report.invocation_id == f"{tool}:."
     assert report.file_count == 1
@@ -1908,10 +1903,9 @@ def test_deptry_declared_sources_overlap_without_duplicate_missing_dependency_fi
     source = _write(tmp_path / "src/application/__init__.py", "import deptry_missing_fixture\n")
     run = _RealTools()
 
-    reports = _analyze([source], tmp_path, run, "deptry")
-    assert len(reports) == 1
-    assert reports[0].completion is Completion.COMPLETE
-    assert [(item.code, item.location.path) for item in reports[0].diagnostics] == [
+    [report] = _analyze([source], tmp_path, run, "deptry")
+    assert report.completion is Completion.COMPLETE
+    assert [(item.code, item.location.path) for item in report.diagnostics] == [
         ("DEP001", "src/application/__init__.py")
     ]
     assert run.calls[0][1] == "src/application"
@@ -2062,11 +2056,12 @@ def test_deptry_ignores_uv_ownership_settings_for_other_backends(tmp_path: Path)
         '\n[tool.uv.build-backend]\nmodule-name = "unrelated"\nmodule-root = "../outside"\n',
     )
     selected = _write(tmp_path / "tools/verify.py", "import packaging\n")
-    reports = analyze_external([str(selected)], root=tmp_path, trust=TrustMode.SAFE, capabilities=frozenset({"deptry"}))
-    assert len(reports) == 1
-    assert reports[0].completion is Completion.COMPLETE
-    assert [(item.code, item.location.path) for item in reports[0].diagnostics] == [("DEP002", "pyproject.toml")]
-    assert "typer" in reports[0].diagnostics[0].message
+    [report] = analyze_external(
+        [str(selected)], root=tmp_path, trust=TrustMode.SAFE, capabilities=frozenset({"deptry"})
+    )
+    assert report.completion is Completion.COMPLETE
+    assert [(item.code, item.location.path) for item in report.diagnostics] == [("DEP002", "pyproject.toml")]
+    assert "typer" in report.diagnostics[0].message
 
 
 @pytest.mark.parametrize("directory", [".", "tools/scripts"], ids=("root-maintenance", "nested-maintenance"))
@@ -2083,11 +2078,12 @@ def test_deptry_keeps_unchanged_same_project_maintenance_imports(tmp_path: Path,
     selected = _write(maintenance / "verify.py", "from pathlib import Path\nprint(Path.cwd())\n")
     _write(maintenance.joinpath("maintenance_helper.py"), "import typer\n")
 
-    reports = analyze_external([str(selected)], root=tmp_path, trust=TrustMode.SAFE, capabilities=frozenset({"deptry"}))
+    [report] = analyze_external(
+        [str(selected)], root=tmp_path, trust=TrustMode.SAFE, capabilities=frozenset({"deptry"})
+    )
 
-    assert len(reports) == 1
-    assert reports[0].completion is Completion.COMPLETE
-    assert reports[0].diagnostics == ()
+    assert report.completion is Completion.COMPLETE
+    assert report.diagnostics == ()
 
 
 @pytest.mark.parametrize(

@@ -48,11 +48,10 @@ _HOOK = "    def __post_init__(self) -> None:\n        pass\n"
 )
 @pytest.mark.parametrize("hook", ["__post_init__", "model_post_init", "__post_init_post_parse__"])
 def test_warns_on_named_value_initialization_hooks(declaration: str, hook: str) -> None:
-    findings = PreferExplicitValueModelConstruction().check(_PATH, declaration + _HOOK.replace("__post_init__", hook))
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ572"
-    assert findings[0].severity is Severity.ERROR
-    assert hook in findings[0].message
+    [finding] = PreferExplicitValueModelConstruction().check(_PATH, declaration + _HOOK.replace("__post_init__", hook))
+    assert finding.code == "SARJ572"
+    assert finding.severity is Severity.ERROR
+    assert hook in finding.message
 
 
 def test_preserves_unproven_models_and_explicit_boundaries(subtests: pytest.Subtests) -> None:

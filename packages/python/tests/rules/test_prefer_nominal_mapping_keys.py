@@ -29,11 +29,10 @@ from sarj_python_lint.rules.prefer_nominal_mapping_keys import PreferNominalMapp
     ],
 )
 def test_mapping_boundary_requires_a_domain(declaration: str) -> None:
-    findings = PreferNominalMappingKeys().check(Path("app/report.py"), declaration + "\n")
-    assert len(findings) == 1
-    assert findings[0].severity is Severity.ERROR
-    assert "TypedDict" in findings[0].message
-    assert "nominal" in findings[0].message
+    [finding] = PreferNominalMappingKeys().check(Path("app/report.py"), declaration + "\n")
+    assert finding.severity is Severity.ERROR
+    assert "TypedDict" in finding.message
+    assert "nominal" in finding.message
 
 
 @pytest.mark.parametrize(
