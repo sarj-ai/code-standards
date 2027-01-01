@@ -208,11 +208,14 @@ def test_attribute_values_may_enter_f_strings() -> None:
 
 def test_fixes_single_reads_and_converges() -> None:
     path = Path("service.py")
-    source = "def send(publish, load):\n    data = load()\n    items = (data, 'right')\n    publish(items)\n"
+    source = (
+        "import json\n\ndef send(publish, text):\n    data = json.loads(text)\n"
+        "    items = (data, 'right')\n    publish(items)\n"
+    )
 
     fixed = fix_source(path, source, rule_ids=["inline-single-use-local"])
 
-    assert fixed == "def send(publish, load):\n    publish((load(), 'right'))\n"
+    assert fixed == "import json\n\ndef send(publish, text):\n    publish((json.loads(text), 'right'))\n"
     assert fix_source(path, fixed, rule_ids=["inline-single-use-local"]) == fixed
 
 
@@ -281,7 +284,7 @@ def test_shadowed_numeric_conversion_keeps_diagnostic() -> None:
     )
 
     assert len(diagnostics) == 1
-    assert diagnostics[0].fixes[0].safety is AutofixPolicy.SAFE
+    assert diagnostics[0].fixes[0].safety is AutofixPolicy.SUGGESTION
 
 
 def test_inline_preserves_tuple_argument() -> None:
@@ -434,3 +437,45 @@ def test_keeps_blocks_ruff_would_fold(block: str) -> None:
     source = f"def publish(value):\n    pass\n\ndef run(source):\n{block}"
 
     assert fix_source(Path("service.py"), source, rule_ids=["inline-single-use-local"]) == source
+
+
+@pytest.mark.parametrize(
+    ("value", "consumer"),
+    [
+        ("create_server(address)", "port: int = value.getsockname()[1]"),
+        ("make_scratch()", "path = value.name"),
+        ("make_scratch()", "return publish(value.name)"),
+        ("socketpair()[0]", "fd = value.fileno()"),
+        ("session()", "for item in value.items():\n        publish(item)"),
+    ],
+)
+def test_keeps_an_object_that_would_be_freed_before_its_last_use(value: str, consumer: str) -> None:
+    source = f"def run(publish, address):\n    value = {value}\n    {consumer}\n"
+
+    assert _check(source)[0].fixes[0].safety is AutofixPolicy.SUGGESTION
+    assert fix_source(Path("service.py"), source, rule_ids=["inline-single-use-local"]) == source
+
+
+@pytest.mark.parametrize(("minimum", "fixed"), [("3.11", False), ("3.12", True)])
+def test_moves_quotes_into_an_f_string_only_where_python_reads_them(
+    tmp_path: Path, minimum: str, *, fixed: bool
+) -> None:
+    (tmp_path / "pyproject.toml").write_text(
+        f'[project]\nname = "app"\nversion = "1"\nrequires-python = ">={minimum}"\n'
+    )
+    source = 'def greet(row):\n    name = row["name"]\n    return f"hello {name}"\n'
+    expected = 'def greet(row):\n    return f"hello {row["name"]}"\n' if fixed else source
+
+    assert fix_source(tmp_path / "service.py", source, rule_ids=["inline-single-use-local"]) == expected
+
+
+@pytest.mark.parametrize(
+    ("returns", "fixed"), [(" -> File", False), (" -> 'File'", False), ("", False), (" -> dict[str, str]", True)]
+)
+def test_keeps_a_property_result_that_may_be_freed_early(returns: str, *, fixed: bool) -> None:
+    source = (
+        f"class Box:\n    @property\n    def scratch(self){returns}:\n        return make()\n\n"
+        "def run(publish, box: Box):\n    value = box.scratch\n    return publish(value)\n"
+    )
+
+    assert (fix_source(Path("service.py"), source, rule_ids=["inline-single-use-local"]) != source) is fixed

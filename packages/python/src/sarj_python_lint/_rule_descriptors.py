@@ -6,6 +6,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-ungrouped-currency"),
+        module="sarj_python_lint.rules.no_ungrouped_currency",
+        class_name="NoUngroupedCurrency",
+        code="SARJ867",
+        description="Show money with thousands separators, not as a raw float or a bare `:.2f`.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-non-finite-json-log-line"),
         module="sarj_python_lint.rules.no_non_finite_json_log_line",
         class_name="NoNonFiniteJsonLogLine",
@@ -83,6 +92,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         class_name="SipCreateSentOnce",
         code="SARJ855",
         description="Create LiveKit SIP calls, trunks and dispatch rules through a client that sends each request once.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
+        rule_id=RuleId("require-explicit-session-recording"),
+        module="sarj_python_lint.rules.require_explicit_session_recording",
+        class_name="RequireExplicitSessionRecording",
+        code="SARJ870",
+        description="Say in AgentSession.start(record=...) what LiveKit may upload from a call.",
         aliases=(),
         enabled_by_default=True,
     ),
@@ -947,6 +965,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         class_name="RequireBoundedWhileLoop",
         code="SARJ716",
         description="Bound production while loops that perform I/O with an explicit termination limit, deadline, or stop signal.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
+        rule_id=RuleId("no-module-reexport"),
+        module="sarj_python_lint.rules.no_module_reexport",
+        class_name="NoModuleReexport",
+        code="SARJ866",
+        description="Import a name from the module that defines it, not through another module that re-exports it.",
         aliases=(),
         enabled_by_default=True,
     ),

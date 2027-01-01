@@ -13,6 +13,7 @@ from sarj_standards.libs.linting.text_rules.curl_without_fail import CurlWithout
 from sarj_standards.libs.linting.text_rules.docker_uv_sync_cache import DockerUvSyncCache
 from sarj_standards.libs.linting.text_rules.gcloud_secret_out_file import GcloudSecretOutFile
 from sarj_standards.libs.linting.text_rules.gh_list_filter_without_limit import GhListFilterWithoutLimit
+from sarj_standards.libs.linting.text_rules.install_signature_check_disabled import InstallSignatureCheckDisabled
 from sarj_standards.libs.linting.text_rules.no_bare_python_script_launch import NoBarePythonScriptLaunch
 from sarj_standards.libs.linting.text_rules.no_collapsed_secrets_baseline import NoCollapsedSecretsBaseline
 from sarj_standards.libs.linting.text_rules.no_pull_request_voice_in_docs import NoPullRequestVoiceInDocs
@@ -67,6 +68,7 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         WorkflowToolVersionMatchesMise.id: WorkflowToolVersionMatchesMise,
         CurlWithoutFail.id: CurlWithoutFail,
         GhListFilterWithoutLimit.id: GhListFilterWithoutLimit,
+        InstallSignatureCheckDisabled.id: InstallSignatureCheckDisabled,
         RequireDownloadChecksum.id: RequireDownloadChecksum,
         RequireDownloadRetry.id: RequireDownloadRetry,
         WorkflowJobTimeout.id: WorkflowJobTimeout,

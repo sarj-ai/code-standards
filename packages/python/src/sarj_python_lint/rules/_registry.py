@@ -253,6 +253,7 @@ from sarj_python_lint.rules.require_constrained_api_integer import RequireConstr
 from sarj_python_lint.rules.require_explicit_contract_implementation import RequireExplicitContractImplementation
 from sarj_python_lint.rules.require_explicit_psycopg_transaction import RequireExplicitPsycopgTransaction
 from sarj_python_lint.rules.require_explicit_service_contract import RequireExplicitServiceContract
+from sarj_python_lint.rules.require_explicit_session_recording import RequireExplicitSessionRecording
 from sarj_python_lint.rules.require_injectable_retry_sleep import RequireInjectableRetrySleep
 from sarj_python_lint.rules.require_keyword_only_swap_prone_params import (
     RequireKeywordOnlySwapProneParams,
@@ -383,6 +384,7 @@ from sarj_python_lint.rules.no_magic_arithmetic import NoMagicArithmetic
 from sarj_python_lint.rules.no_model_dump_json_default import NoModelDumpJsonDefault
 from sarj_python_lint.rules.no_model_dump_revalidate import NoModelDumpRevalidate
 from sarj_python_lint.rules.no_model_fields_set_merge import NoModelFieldsSetMerge
+from sarj_python_lint.rules.no_module_reexport import NoModuleReexport
 from sarj_python_lint.rules.no_mutable_field_on_frozen_model import NoMutableFieldOnFrozenModel
 from sarj_python_lint.rules.no_mutable_module_state import NoMutableModuleState
 from sarj_python_lint.rules.no_nested_pool_acquisition import NoNestedPoolAcquisition
@@ -427,6 +429,7 @@ from sarj_python_lint.rules.no_state_dependent_nullable import NoStateDependentN
 from sarj_python_lint.rules.no_swallowed_exception import NoSwallowedException
 from sarj_python_lint.rules.no_sys_path_mutation import NoSysPathMutation
 from sarj_python_lint.rules.no_type_checking_only_model_annotation import NoTypeCheckingOnlyModelAnnotation
+from sarj_python_lint.rules.no_ungrouped_currency import NoUngroupedCurrency
 from sarj_python_lint.rules.no_unguarded_min_max import NoUnguardedMinMax
 from sarj_python_lint.rules.no_unguarded_next import NoUnguardedNext
 from sarj_python_lint.rules.no_unguarded_split_index import NoUnguardedSplitIndex
@@ -537,6 +540,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoUngroupedCurrency.id: NoUngroupedCurrency,
         NoNonFiniteJsonLogLine.id: NoNonFiniteJsonLogLine,
         AsyncUndoSkipsCancellation.id: AsyncUndoSkipsCancellation,
         NoPydanticPopulateByName.id: NoPydanticPopulateByName,
@@ -546,6 +550,7 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         PreferHashlibFileDigest.id: PreferHashlibFileDigest,
         NoDefaultServerPollInTest.id: NoDefaultServerPollInTest,
         SipCreateSentOnce.id: SipCreateSentOnce,
+        RequireExplicitSessionRecording.id: RequireExplicitSessionRecording,
         NoUnknownErrorTextInLog.id: NoUnknownErrorTextInLog,
         NoUtcDateAsToday.id: NoUtcDateAsToday,
         NoGuessedEventLoopTurns.id: NoGuessedEventLoopTurns,
@@ -642,6 +647,7 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoUnguardedSplitIndex.id: NoUnguardedSplitIndex,
         NoUnguardedNext.id: NoUnguardedNext,
         RequireBoundedWhileLoop.id: RequireBoundedWhileLoop,
+        NoModuleReexport.id: NoModuleReexport,
         NoMutableModuleState.id: NoMutableModuleState,
         NoImpureValueModelOrProperty.id: NoImpureValueModelOrProperty,
         NoLogicalOrFallback.id: NoLogicalOrFallback,
