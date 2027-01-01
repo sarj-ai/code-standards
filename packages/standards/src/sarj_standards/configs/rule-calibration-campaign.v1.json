@@ -2296,6 +2296,14 @@
       "outcome": "Promoted to ERROR after calibrated corpus audit (11/11 TP across platform and banking, 0 FP)."
     },
     {
+      "task": "rule-audit/python/no-partial-json-guard",
+      "family": "python",
+      "ruleId": "no-partial-json-guard",
+      "state": "complete",
+      "evidence": "2027-01-01 scan of the 7,319 Python files of three internal consumer repositories at their development heads: 13 findings, all read, no false positive. 4 read an httpx response, 5 read a file into json.loads and 4 pass decoded file text to Pydantic. Two more repositories (166 files) gave none. Python 3.15, httpx 0.29 and Starlette raise UnicodeDecodeError for a windows-1256 error page; requests raises its own JSONDecodeError and Pydantic reports a ValidationError for bytes.",
+      "outcome": "Ship SARJ882 at WARNING without autofix. Promote after the consumers have no finding left and a warning release shows no false positive."
+    },
+    {
       "task": "rule-audit/python/no-partial-type-is",
       "family": "python",
       "ruleId": "no-partial-type-is",

@@ -219,6 +219,7 @@
       "no-offset-pagination",
       "no-optional-nominal-rewrap",
       "no-optional-status-enum-field",
+      "no-partial-json-guard",
       "no-partial-type-is",
       "no-partial-zoneinfo-guard",
       "no-per-call-client",
@@ -1528,7 +1529,8 @@
       "SARJ872",
       "SARJ873",
       "SARJ875",
-      "SARJ879"
+      "SARJ879",
+      "SARJ882"
     ],
     "sql": [
       "SARJ101",

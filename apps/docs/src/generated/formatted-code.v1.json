@@ -35726,6 +35726,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-partial-json-guard": {
+      "sourceSha256": "f488fea0e517812a670524c74c988db83a9f55a2b6dab1f258cd9aa92d8f7922",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/client.py",
+              "source": "from json import JSONDecodeError\n\nimport httpx\n\n\ndef error_code(response: httpx.Response) -> str | None:\n    try:\n        body = response.json()\n    except JSONDecodeError:\n        return None\n    return body.get(\"code\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/client.py",
+          "id": "error-page-escapes",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "An error page that is not UTF-8 escapes"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/client.py",
+              "source": "from json import JSONDecodeError\n\nimport httpx\n\n\ndef error_code(response: httpx.Response) -> str | None:\n    try:\n        body = response.json()\n    except (JSONDecodeError, UnicodeDecodeError):\n        return None\n    return body.get(\"code\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/client.py",
+          "id": "error-page-is-handled",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Both failures give the same answer"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-partial-type-is": {
       "sourceSha256": "b86e9ea1552c085c96b07a49724f1de0dccbcb1ae4786bcf9e95cedf064be929",
       "examples": [
