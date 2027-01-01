@@ -552,6 +552,16 @@
         "severity": "error"
       }
     ],
+    "value-keyword-layout-mappings": [
+      "flow-relative",
+      {
+        "ignoreProperties": [
+          "offset-anchor",
+          "offset-position"
+        ],
+        "severity": "warning"
+      }
+    ],
     "value-no-invalid": [
       true,
       {
