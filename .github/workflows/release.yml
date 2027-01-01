@@ -53,7 +53,7 @@ jobs:
       needs.detect.outputs.iac == 'true' ||
       needs.detect.outputs.standards == 'true' ||
       needs.detect.outputs.tsconfig == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 50
     permissions:
       actions: read
@@ -80,7 +80,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     outputs:
       typescript: ${{ steps.c.outputs.typescript }}
@@ -140,7 +140,7 @@ jobs:
   build-typescript:
     needs: detect
     if: needs.detect.outputs.typescript == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
       contents: read
@@ -203,7 +203,7 @@ jobs:
   publish-typescript:
     needs: [build-typescript, release-safety]
     if: always() && needs.build-typescript.result == 'success' && needs.release-safety.result == 'success'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 45
     environment: npm-typescript-release
     permissions:
@@ -248,7 +248,7 @@ jobs:
   build-bootstrap:
     needs: detect
     if: needs.detect.outputs.bootstrap == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     permissions:
       contents: read
@@ -301,7 +301,7 @@ jobs:
   publish-bootstrap:
     needs: [build-bootstrap, release-safety]
     if: always() && needs.build-bootstrap.result == 'success' && needs.release-safety.result == 'success'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     environment: pypi-bootstrap-release
     permissions:
@@ -345,7 +345,7 @@ jobs:
   build-contracts:
     needs: detect
     if: needs.detect.outputs.contracts == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
       contents: read
@@ -400,7 +400,7 @@ jobs:
   publish-contracts:
     needs: [build-contracts, release-safety]
     if: always() && needs.build-contracts.result == 'success' && needs.release-safety.result == 'success'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     environment: pypi-contracts-release
     permissions:
@@ -448,7 +448,7 @@ jobs:
       (needs.publish-contracts.result == 'success' || needs.publish-contracts.result == 'skipped') &&
       (needs.publish-sql.result == 'success' || needs.publish-sql.result == 'skipped') &&
       needs.detect.outputs.python == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
       contents: read
@@ -504,7 +504,7 @@ jobs:
   publish-python:
     needs: [build-python, release-safety]
     if: always() && needs.build-python.result == 'success' && needs.release-safety.result == 'success'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     environment: pypi-python-release
     permissions:
@@ -551,7 +551,7 @@ jobs:
       always() &&
       (needs.publish-contracts.result == 'success' || needs.publish-contracts.result == 'skipped') &&
       needs.detect.outputs.sql == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
       contents: read
@@ -606,7 +606,7 @@ jobs:
   publish-sql:
     needs: [build-sql, release-safety]
     if: always() && needs.build-sql.result == 'success' && needs.release-safety.result == 'success'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     environment: pypi-sql-release
     permissions:
@@ -653,7 +653,7 @@ jobs:
       always() &&
       (needs.publish-contracts.result == 'success' || needs.publish-contracts.result == 'skipped') &&
       needs.detect.outputs.iac == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
       contents: read
@@ -713,7 +713,7 @@ jobs:
   publish-iac:
     needs: [build-iac, release-safety]
     if: always() && needs.build-iac.result == 'success' && needs.release-safety.result == 'success'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     environment: pypi-iac-release
     permissions:
@@ -760,7 +760,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os: [macos-26, windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     permissions:
@@ -927,7 +927,7 @@ jobs:
       (needs.publish-sql.result == 'success' || needs.publish-sql.result == 'skipped') &&
       (needs.publish-iac.result == 'success' || needs.publish-iac.result == 'skipped') &&
       needs.detect.outputs.standards == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     permissions:
       contents: read
@@ -988,7 +988,7 @@ jobs:
       (needs.portability-standards.result == 'success' ||
         (needs.portability-standards.result == 'skipped' && needs.detect.outputs.portability == 'false')) &&
       needs.detect.outputs.standards == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     environment: pypi-standards-release
     permissions:
@@ -1034,7 +1034,7 @@ jobs:
   build-tsconfig:
     needs: detect
     if: needs.detect.outputs.tsconfig == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -1083,7 +1083,7 @@ jobs:
   publish-tsconfig:
     needs: [build-tsconfig, release-safety]
     if: always() && needs.build-tsconfig.result == 'success' && needs.release-safety.result == 'success'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 45
     environment: npm-tsconfig-release
     permissions:

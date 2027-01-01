@@ -85,7 +85,7 @@ def test_reports_a_name_that_the_module_declares(subtests: pytest.Subtests) -> N
             "kubernetes_service_account_v1.runner.metadata[0].name",
         ),
         (
-            _typed("kubernetes_persistent_volume_claim_v1", "disk"),
+            _typed("kubernetes_persistent_volume_claim_v1", "disk", extra="  wait_until_bound = false\n"),
             _manifest(
                 "StatefulSet",
                 "db",
@@ -391,6 +391,30 @@ def test_leaves_other_names_alone(subtests: pytest.Subtests) -> None:
     ]:
         with subtests.test(case):
             assert _messages(source) == []
+
+
+_CLAIM = 'volume {\n persistent_volume_claim {\n claim_name = "disk"\n }\n }\n'
+
+
+def test_leaves_a_claim_that_waits_for_its_pod_alone(subtests: pytest.Subtests) -> None:
+    for kind in ("kubernetes_persistent_volume_claim", "kubernetes_persistent_volume_claim_v1"):
+        for wait in ("", "  wait_until_bound = true\n", "  wait_until_bound = var.wait\n"):
+            with subtests.test(kind=kind, wait=wait):
+                assert _messages(_typed(kind, "disk", extra=wait) + _deployment(_CLAIM)) == []
+
+
+def test_reports_a_claim_that_does_not_wait(subtests: pytest.Subtests) -> None:
+    for owner in (
+        _typed("kubernetes_persistent_volume_claim", "disk", extra="  wait_until_bound = false\n"),
+        _manifest("PersistentVolumeClaim", "disk"),
+    ):
+        with subtests.test(owner=owner):
+            assert len(_messages(owner + _deployment(_CLAIM))) == 1
+
+
+def test_skips_a_claim_name_that_a_waiting_claim_also_declares() -> None:
+    waiting = _typed("kubernetes_persistent_volume_claim_v1", "disk")
+    assert _messages(waiting + _manifest("PersistentVolumeClaim", "disk") + _deployment(_CLAIM)) == []
 
 
 def test_finds_an_owner_in_another_file_and_skips_overrides() -> None:

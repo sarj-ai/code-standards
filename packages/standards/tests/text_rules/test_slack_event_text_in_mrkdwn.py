@@ -219,6 +219,15 @@ def test_absent_or_unsupported_pr_provenance_abstains(tmp_path: Path, selector: 
     assert _analyze(tmp_path, workflow=_WORKFLOW.replace("on: pull_request\n", selector)) == 0
 
 
+@pytest.mark.parametrize(("runner", "expected"), [("ubuntu-24.04", 1), ("ubuntu-26.04", 1), ("windows-2025", 0)])
+def test_inline_program_needs_a_runner_whose_default_shell_is_bash(tmp_path: Path, runner: str, expected: int) -> None:
+    program = "".join(f"          {line}\n" for line in _SCRIPT.splitlines()[1:])
+    workflow = _WORKFLOW.replace("ubuntu-latest", runner).replace(
+        "run: bash scripts/payload.sh\n", "run: |\n" + program
+    )
+    assert _analyze(tmp_path, workflow=workflow) == expected
+
+
 @pytest.mark.parametrize("trigger", ["push", "workflow_dispatch", "pull_request_review"])
 def test_head_ref_is_not_tainted_for_other_events(tmp_path: Path, trigger: str) -> None:
     workflow = _WORKFLOW.replace("on: pull_request", f"on: {trigger}").replace(
