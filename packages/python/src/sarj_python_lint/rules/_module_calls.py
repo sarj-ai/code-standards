@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Final, final
 from sarj_python_lint.rules._ast_index import nodes, share_module
 from sarj_python_lint.rules._ast_names import unqualified_name
 from sarj_python_lint.rules._binding_inventory import binding_names
-from sarj_python_lint.rules._closed_helpers import call_matches, plain_call
+from sarj_python_lint.rules._closed_helpers import call_matches, drops_result, plain_call
 from sarj_python_lint.rules._imports import ImportIndex
 from sarj_python_lint.rules._namespace_access import dynamic_namespace_access
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
@@ -95,12 +95,16 @@ class CallerModule:
     def _imports_by_name(self) -> bool:
         return any(name in self.names or name in self.attributes for name in _IMPORTERS)
 
-    def exposes(self, module: _Module, root: Path) -> bool:
+    def exposes(self, module: _Module, root: Path, *, members_are_visible: bool) -> bool:
+        members_are_visible |= is_test_module(self.path)
         imports = {local: next(iter(found)) for local, found in self.targets.items() if len(found) == 1}
-        if _exposed_by_import(module, self.path, self.index, root) and not self._only_reads_members(module, imports):
+        if _exposed_by_import(module, self.path, self.index, root) and not (
+            members_are_visible and self._only_reads_members(module, imports)
+        ):
             return True
         return any(
-            _is_same(_dotted(attribute, imports) or (), module) and not self._reads_a_named_member(attribute)
+            _is_same(_dotted(attribute, imports) or (), module)
+            and not (members_are_visible and self._reads_a_named_member(attribute))
             for attribute in self.attributes.get(module[-1], ())
         ) or any(
             isinstance(constant.value, str)
@@ -114,19 +118,19 @@ class CallerModule:
         )
 
     def _only_reads_members(self, module: _Module, imports: Mapping[str, _Module]) -> bool:
-        if not is_test_module(self.path) or self.is_dynamic:
+        if self.is_dynamic or (self.path.name == "__init__.py" and not is_test_module(self.path)):
             return False
         bound = [local for local, found in self.targets.items() if any(_is_same(target, module) for target in found)]
+        if not is_test_module(self.path) and not (bound and all(local in self.names for local in bound)):
+            return False
         return all(
             local in imports and all(map(self._reads_a_named_member, self.names.get(local, ()))) for local in bound
         )
 
     def _reads_a_named_member(self, reference: ast.expr) -> bool:
-        if not is_test_module(self.path):
-            return False
         match self.index.parents.get(reference):
-            case ast.Attribute():
-                return True
+            case ast.Attribute(attr=name):
+                return is_test_module(self.path) or not name.startswith("__")
             case ast.Call(func=function, args=[first, ast.Constant(value=str()), *_]):
                 return first is reference and unqualified_name(function) in _MEMBER_BY_NAME
             case _:
@@ -159,11 +163,13 @@ class ModuleCalls:
         absolute_name: str,
         module_owners: Mapping[_Module, int],
         module_parts: frozenset[str],
+        only_dropped: Mapping[str, Function],
     ) -> None:
         self.unknown: set[str] = set()
         self._root = root
         self._module_parts = module_parts
         self._module_owners = module_owners
+        self._folder = path.parent
         self._file_module = module_of(path, root)
         self._absolute_module = tuple(absolute_name.split("."))
         self._modules: defaultdict[str, set[_Module]] = defaultdict(set)
@@ -174,7 +180,8 @@ class ModuleCalls:
         self._owned: defaultdict[str, dict[_Module, bool]] = defaultdict(dict)
         self._importers: defaultdict[str, set[Path]] = defaultdict(set)
         self._calls: Mapping[str, list[ast.Call]] = {name: list(own) for name, own in calls.items()}
-        self._external_production_calls: set[str] = set()
+        self._only_dropped = only_dropped
+        self._production_calls = {name for name in only_dropped if calls[name]}
 
     def read(self, caller: CallerModule, names: frozenset[str]) -> None:
         if caller.is_dynamic:
@@ -183,21 +190,22 @@ class ModuleCalls:
         self.unknown |= names & caller.words_in_text
         imports = self._imports(caller, names)
         for local, target in imports.items():
-            if target[-1] in names and self._owns(target[-1], target[:-1]):
+            if target[-1] in names and self._owns(target[-1], target[:-1], caller):
                 for node in caller.names.get(local, ()):
                     self._record_call(target[-1], node, caller.index, production=not caller.is_test)
         for name in names:
             for node in caller.attributes.get(name, ()):
-                if self._owns(name, _dotted(node.value, imports)):
+                if self._owns(name, _dotted(node.value, imports), caller):
                     self._record_call(name, node, caller.index, production=not caller.is_test)
 
     def _record_call(self, name: str, node: ast.Name | ast.Attribute, index: NodeIndex, *, production: bool) -> None:
-        if (call := plain_call(node, index.parents)) is None:
+        call, function = plain_call(node, index.parents), self._only_dropped.get(name)
+        if call is None or (function is not None and not drops_result(function, call, index.parents)):
             self.unknown.add(name)
             return
         self._calls[name].append(call)
         if production:
-            self._external_production_calls.add(name)
+            self._production_calls.add(name)
 
     def settled(self, functions: Sequence[Function]) -> Mapping[str, Sequence[ast.Call]]:
         reexported = {
@@ -209,7 +217,7 @@ class ModuleCalls:
                 for importer in importers
             )
         }
-        known = self._external_production_calls - self.unknown - reexported
+        known = self._production_calls - self.unknown - reexported
         return {
             function.name: self._calls[function.name]
             for function in functions
@@ -221,23 +229,25 @@ class ModuleCalls:
 
     def _imports(self, caller: CallerModule, names: frozenset[str]) -> Mapping[str, _Module]:
         for local, found in caller.targets.items():
-            for name in self._functions_among(found, names):
+            for name in self._functions_among(found, names, caller):
                 self._importers[name].add(caller.path)
                 if caller.path.name == "__init__.py" or local != name or local not in caller.imports:
                     self.unknown.add(name)
         return caller.imports
 
-    def _functions_among(self, targets: Collection[_Module], names: frozenset[str]) -> list[str]:
-        return [target[-1] for target in targets if target[-1] in names and self._owns(target[-1], target[:-1])]
+    def _functions_among(self, targets: Collection[_Module], names: frozenset[str], caller: CallerModule) -> list[str]:
+        return [target[-1] for target in targets if target[-1] in names and self._owns(target[-1], target[:-1], caller)]
 
-    def _owns(self, name: str, module: _Module | None) -> bool:
+    def _owns(self, name: str, module: _Module | None, caller: CallerModule) -> bool:
         if module is None:
             self.unknown.add(name)
             return False
+        if name in self._only_dropped and self._is_beside(module, caller):
+            module = (_FROM_ROOT, *self._file_module)
         owned = self._owned[name]
         if module not in owned:
-            relative = module[:1] == (_FROM_ROOT,)
-            is_own = _is_same(module, self._file_module) if relative else module == self._absolute_module
+            by_ending = module[:1] == (_FROM_ROOT,) or (name in self._only_dropped and module[1:] != ())
+            is_own = _is_same(module, self._file_module) if by_ending else module == self._absolute_module
             if is_own:
                 if self._module_owners.get(module, 0) != 1 or module[0] in stdlib_module_names:
                     self.unknown.add(name)
@@ -247,6 +257,13 @@ class ModuleCalls:
                 self.unknown.add(name)
             owned[module] = is_own
         return owned[module]
+
+    def _is_beside(self, module: _Module, caller: CallerModule) -> bool:
+        return (
+            caller.path.parent == self._folder
+            and module == self._file_module[-1:]
+            and stdlib_module_names.isdisjoint(module)
+        )
 
     def _unshadowed_stdlib(self, module: _Module) -> bool:
         return bool(module) and module[0] in stdlib_module_names and module[0] not in self._module_parts
