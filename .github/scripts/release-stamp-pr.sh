@@ -12,6 +12,7 @@ title="[NO-TICKET] chore(release): stamp ${targets:-versions}"
 git -c user.name='sarj-standards-release[bot]' -c user.email='release-stamp@users.noreply.github.com' \
   commit --quiet --all --message "${title#\[NO-TICKET\] }"
 head=$(git rev-parse HEAD)
+author=$(git log -1 --format='%an <%ae>')
 remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
 git push --force --quiet "$remote" "HEAD:refs/heads/${branch}"
 body="Assigns release versions to changes merged since each target's last tag.
@@ -66,4 +67,7 @@ if [[ $'\n'"$released"$'\n' == *$'\n'packages/standards/pyproject.toml$'\n'* ]];
     exit 1
   fi
 fi
-gh pr merge "$number" --repo "$GITHUB_REPOSITORY" --squash --match-head-commit "$head"
+message_without_app_footer="$body
+
+Co-authored-by: $author"
+gh pr merge "$number" --repo "$GITHUB_REPOSITORY" --squash --match-head-commit "$head" --body "$message_without_app_footer"
