@@ -390,6 +390,26 @@ def test_docker_bracket_command_that_is_not_json_is_shell_form(instruction: str,
     assert block_embeds_program(block, parse_shell=parse_shell) is expected
 
 
+def test_docker_heredoc_before_its_command_is_that_commands_input(subtests: pytest.Subtests) -> None:
+    for command, body, expected in [
+        ("<<'EOF' python3 -I -", "import json\nprint(json.dumps({'a': (1)}))", True),
+        ('<<"EOF" bash -exu', "make build", True),
+        ("<<EOF cat > /etc/motd", "Tools (internal use only)", False),
+        ("<<'EOF' python3 scripts/render.py", "Tools (internal use only)", False),
+    ]:
+        with subtests.test(command=command):
+            [block] = execution_blocks("Dockerfile", f"FROM scratch\nRUN {command}\n{body}\nEOF\n")
+            assert (block.source, block.line, block.source_line) == (f"{command}\n{body}\nEOF", 2, 2)
+            assert block_embeds_program(block, parse_shell=parse_shell) is expected
+
+
+@pytest.mark.parametrize("marker", ["<<EOF", "<<-'EOF' ", '<<"EOF"'])
+def test_docker_heredoc_without_a_command_is_the_script(marker: str) -> None:
+    [block] = execution_blocks("Dockerfile", f"FROM scratch\nRUN {marker}\nmake deps\nmake build\nEOF\n")
+    assert (block.source, block.line, block.source_line) == ("make deps\nmake build", 2, 3)
+    assert not block_embeds_program(block, parse_shell=parse_shell)
+
+
 def test_multiple_docker_heredocs_are_unproven_instead_of_truncated() -> None:
     with pytest.raises(ProgramProjectionError, match="multiple Docker heredoc"):
         execution_blocks("Dockerfile", "FROM test\nRUN cat <<FIRST <<SECOND\nfirst\nFIRST\nsecond\nSECOND\n")
