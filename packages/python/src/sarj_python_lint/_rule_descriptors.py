@@ -33,6 +33,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("no-gathered-cancellation-as-success"),
+        module="sarj_python_lint.rules.no_gathered_cancellation_as_success",
+        class_name="NoGatheredCancellationAsSuccess",
+        code="SARJ861",
+        description="Check gathered results for cancellation as well as for ordinary failures.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-repeated-route-dependency-annotation"),
         module="sarj_python_lint.rules.no_repeated_route_dependency_annotation",
         class_name="NoRepeatedRouteDependencyAnnotation",

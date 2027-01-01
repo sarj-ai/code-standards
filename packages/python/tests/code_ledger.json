@@ -610,6 +610,7 @@
   "SARJ858": "no-loguru-rendered-template",
   "SARJ859": "no-repeated-route-dependency-annotation",
   "SARJ860": "async-undo-skips-cancellation",
+  "SARJ861": "no-gathered-cancellation-as-success",
   "SARJ862": "no-utc-date-as-today",
   "SARJ863": "no-pydantic-populate-by-name"
 }

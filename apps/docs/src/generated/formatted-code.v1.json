@@ -31467,14 +31467,14 @@
       "optionsSchemaSource": null
     },
     "python:no-gather-first-exception-reraise": {
-      "sourceSha256": "2172e872ed735f5c01800ffc32b20e4df49a16295161e917e6dbbeb452147eee",
+      "sourceSha256": "d4cd882d6719bb1f76ca5c06220b88bf5a06825aa49a7e47d37af4d1aa91133f",
       "examples": [
         {
           "expectedCount": 0,
           "files": [
             {
               "path": "storage/cleanup.py",
-              "source": "import asyncio\n\n\nasync def delete_all(paths: list[str]) -> None:\n    results = await asyncio.gather(\n        *(delete(path) for path in paths), return_exceptions=True\n    )\n    failures = [result for result in results if isinstance(result, Exception)]\n    if failures:\n        raise ExceptionGroup(\"cleanup failed\", failures)\n"
+              "source": "import asyncio\n\n\nasync def delete_all(paths: list[str]) -> None:\n    results = await asyncio.gather(\n        *(delete(path) for path in paths), return_exceptions=True\n    )\n    failures = [result for result in results if isinstance(result, BaseException)]\n    if failures:\n        raise BaseExceptionGroup(\"cleanup failed\", failures)\n"
             }
           ],
           "fixedFiles": [],
@@ -31498,6 +31498,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Only the first cleanup failure is raised"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-gathered-cancellation-as-success": {
+      "sourceSha256": "2bf36bb34d05655abf7924c934270e1d0411b530fae9ed799af8a1be9567d3bb",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/sweep.py",
+              "source": "import asyncio\n\n\nasync def sweep(accounts: list[str]) -> None:\n    results = await asyncio.gather(\n        *(refresh(account) for account in accounts), return_exceptions=True\n    )\n    for account, result in zip(accounts, results, strict=True):\n        if isinstance(result, Exception):\n            logger.warning(\n                \"refresh failed\", account=account, error_type=type(result).__name__\n            )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/sweep.py",
+          "id": "cancelled-refresh-is-not-reported",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A cancelled refresh is counted as done"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/sweep.py",
+              "source": "import asyncio\n\n\nasync def sweep(accounts: list[str]) -> None:\n    results = await asyncio.gather(\n        *(refresh(account) for account in accounts), return_exceptions=True\n    )\n    for account, result in zip(accounts, results, strict=True):\n        if isinstance(result, BaseException):\n            logger.warning(\n                \"refresh failed\", account=account, error_type=type(result).__name__\n            )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/sweep.py",
+          "id": "every-failure-is-reported",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A cancelled refresh is reported like any other failure"
         }
       ],
       "optionsSchemaSource": null
