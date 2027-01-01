@@ -245,6 +245,26 @@ ruleTester().run(
             "export const StandaloneCatchSchema = z.object({ tier: z.enum(['free', 'pro']), tag: z.catch(z.literal('a'), '' as unknown as 'a').optional() }).refine((v) => v.tier !== 'free' || !v.tag);\n",
         },
         {
+          name: "required mask clears optionality on non-nullable field",
+          code:
+            "import { z } from 'zod';\n" +
+            "export const ReqSchema = z.object({ mode: z.enum(['a', 'b']), code: z.string().optional() }).required({ code: true }).refine((v) => v.mode === 'a' ? v.code !== undefined : v.code === undefined);\n",
+        },
+        {
+          name: "conditional RHS with dynamic helper branch stays silent",
+          code:
+            "import { z } from 'zod';\n" +
+            "declare function fallbackBasis(): string;\n" +
+            "export const DynamicCondSchema = z.strictObject({ source: z.enum(['live', 'batch']), startMs: z.number().nullable(), basis: z.enum(['unanchored', 'live_est', 'batch_rel']) }).refine((c) => c.startMs === null ? c.basis === 'unanchored' : c.basis === (c.source === 'live' ? 'live_est' : fallbackBasis()));\n",
+        },
+        {
+          name: "opaque partial mask stays silent",
+          code:
+            "import { z } from 'zod';\n" +
+            "declare const mask: { code: true };\n" +
+            "export const OpaquePartialSchema = z.object({ mode: z.enum(['a', 'b']), code: z.string() }).partial(mask).refine((v) => v.mode === 'a' ? v.code !== undefined : v.code === undefined);\n",
+        },
+        {
           name: "test files are excluded",
           filename: "src/contracts.test.ts",
           code:
@@ -354,6 +374,41 @@ ruleTester().run(
             "  return v.status === 'active' ? xs.some((x) => x != null) : xs.every((x) => x == null);\n" +
             "});\n",
           errors: [err("`status`", "`a`, `b`")],
+        },
+        {
+          name: "conditional RHS on tag equality couples timing basis and source to nullable start offset",
+          code:
+            "import { z } from 'zod';\n" +
+            "export const TimingCandidateSchema = z.strictObject({ source: z.enum(['live', 'batch']), startMs: z.number().nullable(), basis: z.enum(['unanchored', 'live_est', 'batch_rel']) }).refine((c) => c.startMs === null ? c.basis === 'unanchored' : c.basis === (c.source === 'live' ? 'live_est' : 'batch_rel'));\n",
+          errors: [err("`basis`, `source`", "`startMs`")],
+        },
+        {
+          name: "symmetric conditional LHS on tag equality is reported",
+          code:
+            "import { z } from 'zod';\n" +
+            "export const SymmetricCondSchema = z.strictObject({ source: z.enum(['live', 'batch']), startMs: z.number().nullable(), basis: z.enum(['unanchored', 'live_est', 'batch_rel']) }).refine((c) => c.startMs === null ? c.basis === 'unanchored' : (c.source === 'live' ? 'live_est' : 'batch_rel') === c.basis);\n",
+          errors: [err("`basis`, `source`", "`startMs`")],
+        },
+        {
+          name: "nullable field with default(null) remains nullable after parsing",
+          code:
+            "import { z } from 'zod';\n" +
+            "export const DefaultNullSchema = z.object({ enabled: z.boolean().default(true), fallback: z.string().nullable().default(null) }).refine((v) => v.enabled || v.fallback !== null);\n",
+          errors: [err("`enabled`", "`fallback`")],
+        },
+        {
+          name: "nullable field with non-null default still allows null input",
+          code:
+            "import { z } from 'zod';\n" +
+            "export const NullableDefaultValSchema = z.object({ mode: z.enum(['auto', 'manual']), target: z.string().nullable().default('primary') }).refine((v) => v.mode === 'auto' ? v.target === null : v.target !== null);\n",
+          errors: [err("`mode`", "`target`")],
+        },
+        {
+          name: "partial mask makes targeted field optional while tag stays required",
+          code:
+            "import { z } from 'zod';\n" +
+            "export const PartialMaskSchema = z.object({ mode: z.enum(['a', 'b']), detail: z.string() }).partial({ detail: true }).refine((v) => v.mode === 'a' ? v.detail !== undefined : v.detail === undefined);\n",
+          errors: [err("`mode`", "`detail`")],
         },
       ],
     },
