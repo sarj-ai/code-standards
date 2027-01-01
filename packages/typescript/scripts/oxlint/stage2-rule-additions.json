@@ -1183,6 +1183,9 @@
     "@sarj/prefer-form-submit": {
       "level": "warn"
     },
+    "@sarj/prefer-some-or-find-over-filter": {
+      "level": "warn"
+    },
     "@sarj/prefer-safe-parse-data": {
       "level": "warn"
     },

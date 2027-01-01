@@ -22742,6 +22742,72 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:prefer-some-or-find-over-filter": {
+      "sourceSha256": "1e783f22250397137ac914c65362c0fbd685904a15f2ecc59ff2c9491c3ac455",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/orders.ts",
+              "source": "interface Order {\n  readonly id: string;\n  readonly late: boolean;\n}\n\nexport function firstLate(orders: readonly Order[]): string {\n  const first = orders.find((order) => order.late);\n  return first === undefined ? \"none\" : first.id;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/orders.ts",
+          "id": "find-returns-first-match",
+          "outcome": "accept",
+          "scenarioId": "first",
+          "title": "Take the first match"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/orders.ts",
+              "source": "interface Order {\n  readonly id: string;\n  readonly late: boolean;\n}\n\nexport function firstLate(orders: readonly Order[]): string {\n  const late = orders.filter((order) => order.late);\n  const first = late[0];\n  return first === undefined ? \"none\" : first.id;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/orders.ts",
+          "id": "list-read-at-first-place",
+          "outcome": "reject",
+          "scenarioId": "first",
+          "title": "Take the first match"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/orders.ts",
+              "source": "interface Order {\n  readonly late: boolean;\n}\n\nexport function status(orders: readonly Order[]): string {\n  const late = orders.filter((order) => order.late);\n  return late.length > 0 ? \"Some orders are late\" : \"On time\";\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/orders.ts",
+          "id": "list-tested-for-emptiness",
+          "outcome": "reject",
+          "scenarioId": "emptiness",
+          "title": "Ask whether one matches"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/orders.ts",
+              "source": "interface Order {\n  readonly late: boolean;\n}\n\nexport function status(orders: readonly Order[]): string {\n  const hasLate = orders.some((order) => order.late);\n  return hasLate ? \"Some orders are late\" : \"On time\";\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/orders.ts",
+          "id": "some-answers-emptiness",
+          "outcome": "accept",
+          "scenarioId": "emptiness",
+          "title": "Ask whether one matches"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:prefer-strict-request-schema": {
       "sourceSha256": "835233ec9d495a9ded9a8148b0f928ef36c9e7199fab52a4e67f8900cc1e6a0d",
       "examples": [

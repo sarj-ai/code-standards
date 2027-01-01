@@ -954,6 +954,7 @@
       "prefer-shadcn-surfaces",
       "prefer-shared-nonempty-string-schema",
       "prefer-shared-zod-enum",
+      "prefer-some-or-find-over-filter",
       "prefer-strict-request-schema",
       "prefer-stub-env-in-tests",
       "prefer-switch-for-repeated-equality",
