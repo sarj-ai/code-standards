@@ -11,7 +11,9 @@ from sarj_iac_lint._hcl import (
     group_at,
     literal_string,
     object_members,
+    strip_outer_parentheses,
     tokens,
+    top_level_ternary,
 )
 from sarj_iac_lint.rule_base import (
     AutofixPolicy,
@@ -23,13 +25,7 @@ from sarj_iac_lint.rule_base import (
     RuleDocumentation,
     RuleExample,
 )
-from sarj_iac_lint.rules._literal_policy import (
-    NUMERIC_INDEX,
-    group_body,
-    local_collections,
-    resolve_local_tokens,
-    static_string,
-)
+from sarj_iac_lint.rules._literal_policy import NUMERIC_INDEX, group_body, local_collections
 from sarj_iac_lint.terraform import TerraformSession
 
 
@@ -61,11 +57,13 @@ _OWNED_NAMESPACE = re.compile(
 )
 _INTERPOLATION = re.compile(r"(?<!\$)\$\{\s*([\w.\[\]-]+)\s*\}")
 _NAMESPACE_FRAGMENT = re.compile(r"[a-z0-9-]{1,63}")
-_PER_INSTANCE = re.compile(r"(?<![\w.-])(?:count|each)\.")
+_LOCAL_PATH = re.compile(r"local\.([A-Za-z_][\w-]*(?:\.[A-Za-z_][\w-]*)*)")
+_PER_INSTANCE = re.compile(r"(?<![\w.-])(?:count|each)\s*[.\[]")
 _ITERATED = re.compile(r"[A-Za-z_][\w-]*\.value")
 _ANYWHERE = "any address"
 _DNS_PORTS = frozenset({"53", "dns", "dns-tcp"})
 _LIST_FUNCTIONS = frozenset({"concat", "distinct", "flatten", "tolist"})
+_COLLECTION_CASTS = frozenset({"tolist", "tomap", "toset"})
 _MAX_DEPTH = 16
 _SHOWN = 3
 
@@ -78,8 +76,14 @@ class _Rule:
 
 
 @dataclass(frozen=True, slots=True)
+class _Namespace:
+    name: str
+    literal: bool = False
+
+
+@dataclass(frozen=True, slots=True)
 class _Scope:
-    namespace: str
+    namespace: _Namespace
     cluster: str
 
 
@@ -93,10 +97,34 @@ class _Workload:
 class _Module:
     resources: Mapping[str, Block]
     local_values: Mapping[str, str]
-    namespace_cache: dict[int, dict[_Parts, str | None]] = field(default_factory=dict, init=False)
+    namespace_cache: dict[int, dict[_Parts, _Namespace | None]] = field(default_factory=dict, init=False)
 
     def resolve(self, value: _Parts) -> _Parts:
-        return resolve_local_tokens(value, self.local_values) or ()
+        members: list[str] = []
+        for _ in range(_MAX_DEPTH):
+            value = strip_outer_parentheses(value)
+            if (branch := _literal_ternary_branch(value)) is not None:
+                value = branch
+            elif local := _LOCAL_PATH.fullmatch("".join(value)):
+                name, *path = local[1].split(".")
+                members.extend(reversed(path))
+                value = tokens(self.local_values.get(name, ""))
+            elif members:
+                value = (object_members(value) or {}).get(members.pop(), ())
+            else:
+                return value
+        return ()
+
+    def collection(self, value: _Parts) -> _Parts:
+        for _ in range(_MAX_DEPTH):
+            resolved = self.resolve(value)
+            if not resolved or resolved[0] not in _COLLECTION_CASTS:
+                return resolved
+            arguments = call_arguments(resolved)
+            if arguments is None or len(arguments) != 1:
+                return ()
+            value = arguments[0]
+        return ()
 
     def members(self, value: _Parts) -> dict[str, _Parts] | None:
         return object_members(self.resolve(value))
@@ -106,7 +134,11 @@ class _Module:
         return {} if value is None else self.members(tokens(value.value)) or {}
 
     def kind(self, block: Block) -> str | None:
-        return static_string(self.manifest(block).get("kind", ()), self.local_values)
+        return self.string(self.manifest(block).get("kind", ()))
+
+    def string(self, value: _Parts) -> str | None:
+        parts = self.resolve(value)
+        return literal_string(parts[0]) if len(parts) == 1 else None
 
     def scope(self, block: Block) -> _Scope | None:
         if (namespace := self._declared(block)) is None:
@@ -114,7 +146,7 @@ class _Module:
         provider = "".join(_tokens_of(block, "provider"))
         return _Scope(namespace, "" if provider == "kubernetes" else provider)
 
-    def _declared(self, block: Block, depth: int = 0) -> str | None:
+    def _declared(self, block: Block, depth: int = 0) -> _Namespace | None:
         if block.labels[0] == _MANIFEST:
             metadata = self.members(self.manifest(block).get("metadata", ()))
             value = None if metadata is None else metadata.get("namespace", _DEFAULT_NAMESPACE)
@@ -125,7 +157,7 @@ class _Module:
             value = None if metadata_block is None else _tokens_of(metadata_block, "namespace") or _DEFAULT_NAMESPACE
         return None if value is None else self._namespace(value, depth)
 
-    def _namespace(self, value: _Parts, depth: int) -> str | None:
+    def _namespace(self, value: _Parts, depth: int) -> _Namespace | None:
         if depth > _MAX_DEPTH:
             return None
         cache = self.namespace_cache.setdefault(depth, {})
@@ -133,34 +165,41 @@ class _Module:
             cache[value] = self._resolve_namespace(value, depth)
         return cache[value]
 
-    def _resolve_namespace(self, value: _Parts, depth: int) -> str | None:
+    def _resolve_namespace(self, value: _Parts, depth: int) -> _Namespace | None:
         parts = self.resolve(value)
         if not parts:
             return None
         if parts == ("null",):
-            return "default"
-        if (literal := static_string(parts, self.local_values)) is not None:
-            return literal
+            return _Namespace("default", literal=True)
+        if len(parts) == 1 and (literal := literal_string(parts[0])) is not None:
+            return _Namespace(literal, literal=True)
         text = NUMERIC_INDEX.sub(r"[\1]", "".join(parts))
-        if len(parts) == 1 and text.startswith('"'):
-            text = _INTERPOLATION.sub(lambda match: self._literal_namespace_fragment(match, depth), text)
-            return None if _PER_INSTANCE.search(text) else literal_string(text) or text
         if _PER_INSTANCE.search(text):
             return None
+        if len(parts) == 1 and text.startswith('"'):
+            text = _INTERPOLATION.sub(lambda match: self._literal_namespace_fragment(match, depth), text)
+            literal = literal_string(text)
+            return _Namespace(text) if literal is None else _Namespace(literal, literal=True)
         owned = _OWNED_NAMESPACE.fullmatch(text)
         owner = None if owned is None else self.resources.get(owned["address"])
         if owned is None or owner is None or owner.attribute("for_each") is not None:
-            return text
+            return _Namespace(text)
         if owned["type"] == _RELEASE and owned["field"] == "namespace":
-            return self._declared(owner, depth + 1) or text
+            return self._declared(owner, depth + 1) or _Namespace(text)
         metadata = owner.child("metadata")
         if owned["type"] not in _NAMESPACES or owned["field"] == "namespace" or metadata is None:
-            return text
-        return self._namespace(_tokens_of(metadata, "name"), depth + 1) or f"{owned['address']}{owned['index'] or ''}"
+            return _Namespace(text)
+        return self._namespace(_tokens_of(metadata, "name"), depth + 1) or _Namespace(
+            f"{owned['address']}{owned['index'] or ''}"
+        )
 
     def _literal_namespace_fragment(self, match: re.Match[str], depth: int) -> str:
         value = self._namespace(tokens(match[1]), depth + 1)
-        return value if value is not None and _NAMESPACE_FRAGMENT.fullmatch(value) else match[0]
+        return (
+            value.name
+            if value is not None and value.literal and _NAMESPACE_FRAGMENT.fullmatch(value.name)
+            else match[0]
+        )
 
     def workloads(self) -> dict[_Scope, list[_Workload]]:
         found: dict[_Scope, list[_Workload]] = {}
@@ -177,7 +216,7 @@ class _Module:
     def instances(self, block: Block) -> int:
         if self.resolve(_tokens_of(block, "count")) == ("0",):
             return 0
-        each = _collection(self.resolve(_tokens_of(block, "for_each")))
+        each = self.collection(_tokens_of(block, "for_each"))
         entries = object_members(each)
         if entries is not None or each in _EMPTY:
             return len(entries or ())
@@ -226,10 +265,10 @@ class _Module:
                 yield content
 
     def is_empty(self, value: _Parts) -> bool:
-        return _collection(self.resolve(value)) in _EMPTY
+        return self.collection(value) in _EMPTY
 
     def covers_egress(self, value: _Parts) -> bool:
-        return ('"Egress"',) in _elements(self.resolve(value))
+        return ('"Egress"',) in _elements(self.collection(value))
 
     def is_dns(self, port: Mapping[str, _Parts]) -> bool:
         first = self._port(port.get("port", ()))
@@ -409,7 +448,7 @@ def _namespace_wide_rules(block: Block, module: _Module) -> Iterator[_Rule]:
         yield from _typed_rules(block, module)
     elif module.kind(block) == "NetworkPolicy":
         version = module.manifest(block).get("apiVersion")
-        if version is None or static_string(version, module.local_values) in {
+        if version is None or module.string(version) in {
             "networking.k8s.io/v1",
             "extensions/v1beta1",
         }:
@@ -476,14 +515,14 @@ def _typed_ports(rule: Block, module: _Module) -> Iterator[dict[str, _Parts] | N
 
 def _dynamic_ports(block: Block, content: Block, module: _Module) -> Iterator[dict[str, _Parts] | None]:
     value = _tokens_of(block, "for_each")
-    if module.is_empty(value):
+    collection = module.collection(value)
+    if collection in _EMPTY:
         return
-    resolved = module.resolve(value)
-    collection = _collection(resolved)
     if (members := object_members(collection)) is not None:
         entries = [((json.dumps(key),), item) for key, item in members.items()]
     elif items := _elements(collection):
-        entries = [(item if collection != resolved else (str(index),), item) for index, item in enumerate(items)]
+        is_set = module.resolve(value)[:1] == ("toset",)
+        entries = [(item if is_set else (str(index),), item) for index, item in enumerate(items)]
     else:
         yield None
         return
@@ -508,8 +547,7 @@ def _iteration_value(value: _Parts, iterator: str, key: _Parts, item: _Parts, mo
 
 
 def _manifest_addresses(rule: Mapping[str, _Parts], module: _Module) -> tuple[str, ...]:
-    ports = [module.members(port) or {} for port in module.items(rule.get("ports", ()))]
-    if ports and all(map(module.is_dns, ports)):
+    if (ports := rule.get("ports")) is not None and not module.is_empty(ports) and not _has_non_dns_port(ports, module):
         return ()
     if "to" not in rule or module.is_empty(rule["to"]):
         return (_ANYWHERE,)
@@ -518,6 +556,12 @@ def _manifest_addresses(rule: Mapping[str, _Parts], module: _Module) -> tuple[st
         _address((module.members(ip_block) or {}).get("cidr", ()))
         for ip_block in blocks_of_peers
         if ip_block is not None
+    )
+
+
+def _has_non_dns_port(ports: _Parts, module: _Module) -> bool:
+    return any(
+        (members := module.members(port)) is not None and not module.is_dns(members) for port in module.items(ports)
     )
 
 
@@ -531,18 +575,21 @@ def _elements(parts: _Parts) -> tuple[_Parts, ...]:
     return () if body[:1] == ("for",) else comma_parts(body)
 
 
-def _collection(parts: _Parts) -> _Parts:
-    if parts[:2] == ("toset", "(") and (arguments := call_arguments(parts)) and len(arguments) == 1:
-        return arguments[0]
-    return parts
+def _literal_ternary_branch(parts: _Parts) -> _Parts | None:
+    ternary = top_level_ternary(parts) if "?" in parts else None
+    if ternary is None:
+        return None
+    match strip_outer_parentheses(ternary.condition):
+        case ("true",):
+            return ternary.then_branch
+        case ("false",):
+            return ternary.else_branch
+        case _:
+            return None
 
 
 def _members(parts: _Parts) -> tuple[_Parts, ...]:
     if branches := conditional_branches(parts):
-        if parts[:2] == ("true", "?"):
-            return branches[:1]
-        if parts[:2] == ("false", "?"):
-            return branches[1:]
         return branches
     if parts[0] in _LIST_FUNCTIONS:
         return call_arguments(parts) or ()

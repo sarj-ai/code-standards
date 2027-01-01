@@ -110,6 +110,20 @@ def test_namespace_templates_with_repeated_references_stay_bounded() -> None:
     assert _messages(_policy(namespace="local.loop") + source) == []
 
 
+def test_treats_namespace_join_as_an_opaque_expression() -> None:
+    aliases = ['n0 = ""']
+    for index in range(1, 10):
+        reference = f"local.n{index - 1}"
+        aliases.append(f'n{index} = join("", [{", ".join([reference] * 4)}])')
+    aliases.append('namespace = join("", ["shop", local.n9])')
+    assert _messages(_policy(namespace="local.namespace") + _locals("\n ".join(aliases)) + _TWO) == []
+
+
+def test_does_not_substitute_a_numeric_expression_as_a_namespace_fragment() -> None:
+    same_text = _workload("api", namespace='"space-1e2"') + _workload("backup", namespace='"space-1e2"')
+    assert _messages(_policy(namespace='"space-${1e2}"') + same_text) == []
+
+
 def test_lists_three_workloads_at_most() -> None:
     [message] = _messages(_policy() + "".join(_workload(name) for name in "abcde"))
     assert "kubernetes_deployment_v1.c and 2 more;" in message
@@ -133,13 +147,17 @@ def test_reports_a_rule_that_every_pod_gets(subtests: pytest.Subtests) -> None:
             'egress {\n dynamic "to" {\n for_each = var.ranges\n content {\n ip_block {\n cidr = to.value\n }\n }\n }\n }\n'
         ),
         _policy(types="local.types") + _locals('types = ["Egress"]'),
+        _policy(types='toset(["Egress"])'),
+        _policy(types='(true) ? ["Egress"] : ["Ingress"]'),
         _policy().replace("kubernetes_network_policy_v1", "kubernetes_network_policy"),
         _manifest(),
         _manifest(types=""),
+        _manifest(types='policyTypes = tolist(["Egress"])'),
         _manifest(selector="podSelector = { matchLabels = {} }"),
         _manifest("[{ ports = [{ port = 443 }] }]"),
         _manifest("[{}]"),
         _manifest("[{ to = [], ports = [{ port = 443 }] }]"),
+        _manifest("[{ to = false ? [{ podSelector = {} }] : [] }]"),
         _manifest("local.rules") + _locals(f"rules = [{_RULE_HTTPS}]"),
         _manifest("concat(local.rules, [local.internet])")
         + _locals(f"rules = [{_RULE_DNS}]\n internet = {_RULE_HTTPS}"),
@@ -148,6 +166,13 @@ def test_reports_a_rule_that_every_pod_gets(subtests: pytest.Subtests) -> None:
         _manifest("[{ to = [for range in var.ranges : { ipBlock = { cidr = range } }] }]"),
         _policy(
             f'egress {{\n {_IP} {_DNS} dynamic "ports" {{\n for_each = ["53", "443"]\n content {{\n port = ports.value\n }}\n }}\n }}\n'
+        ),
+        _policy(
+            f'egress {{\n {_IP} dynamic "ports" {{\n for_each = toset(local.outbound)\n content {{\n port = ports.value\n }}\n }}\n }}\n'
+        )
+        + _locals('outbound = ["443"]'),
+        _policy(
+            f'egress {{\n {_IP} dynamic "ports" {{\n for_each = false ? ["53"] : []\n content {{\n port = ports.value\n }}\n }}\n }}\n'
         ),
         _policy(_EGRESS.replace('"443"', "var.port")),
         _policy(selector="pod_selector {\n match_labels = null\n }"),
@@ -174,7 +199,9 @@ def test_accepts_narrow_or_unknown_rules(subtests: pytest.Subtests) -> None:
         _policy(types='["Ingress"]'),
         _policy(types='false ? ["Egress"] : ["Ingress"]'),
         _policy(extra="count = local.zero") + _locals("zero = 0"),
+        _policy(extra="count = false ? 1 : 0"),
         _policy(extra="for_each = toset([])"),
+        _policy(extra='for_each = toset(false ? ["external"] : [])'),
         _policy(selector='pod_selector {\n match_labels = { app = "api" }\n }'),
         _policy(selector="pod_selector {\n match_labels = local.labels\n }"),
         _policy(selector='pod_selector {\n match_expressions {\n key = "app"\n operator = "Exists"\n }\n }'),
@@ -201,9 +228,13 @@ def test_accepts_narrow_or_unknown_rules(subtests: pytest.Subtests) -> None:
             f'egress {{\n {_IP} dynamic "ports" {{\n for_each = toset(["53"])\n content {{\n port = ports.key\n }}\n }}\n }}\n'
         ),
         _policy(f'dynamic "egress" {{\n for_each = []\n content {{\n {_IP} }}\n }}\n'),
+        _policy(f'dynamic "egress" {{\n for_each = false ? [1] : []\n content {{\n {_IP} }}\n }}\n'),
         _policy(namespace="each.key"),
         _policy(namespace="var.names[count.index]"),
         _manifest(f"[{_RULE_HTTPS.replace('443', '53')}]"),
+        _manifest(f"[{_RULE_HTTPS.replace('[{ port = 443 }]', 'local.network.dns')}]")
+        + _locals("network = { dns = [{ port = 53 }] }"),
+        _manifest(f"[{_RULE_HTTPS.replace('[{ port = 443 }]', 'var.ports')}]"),
         _manifest(namespace='"billing"'),
         _manifest("[]"),
         _manifest(f"false ? [{_RULE_HTTPS}] : []"),
@@ -241,6 +272,7 @@ def test_needs_two_workloads_in_the_namespace(subtests: pytest.Subtests) -> None
             + _locals("host = true"),
         ),
         ("count-zero", _workload("api") + _workload("cleanup", extra="count = 0")),
+        ("conditional-count-zero", _workload("api") + _workload("cleanup", extra="count = false ? 1 : 0")),
         ("no-instances", _workload("api") + _workload("cleanup", extra="for_each = {}")),
         ("replicas", _workload("api", extra="count = 3")),
         ("unknown-instances", _workload("api", extra="for_each = var.names")),
@@ -357,10 +389,11 @@ def test_does_not_treat_a_template_label_as_host_network() -> None:
     assert len(_messages(_policy() + _workload("api") + workload)) == 1
 
 
-@pytest.mark.parametrize("namespace", ["each.value", '"${each.key}-shop"', "var.names[count.index]"])
-def test_skips_a_namespace_that_differs_per_instance(namespace: str) -> None:
-    workloads = _workload("api", namespace=namespace) + _workload("cleanup", namespace=namespace)
-    assert _messages(_policy(namespace=namespace) + workloads) == []
+def test_skips_a_namespace_that_differs_per_instance(subtests: pytest.Subtests) -> None:
+    for namespace in ["each.value", '"${each.key}-shop"', '"${each . key}-shop"', "var.names[count.index]"]:
+        with subtests.test(namespace=namespace):
+            workloads = _workload("api", namespace=namespace) + _workload("cleanup", namespace=namespace)
+            assert _messages(_policy(namespace=namespace) + workloads) == []
 
 
 @pytest.mark.parametrize("function", ["concat", "distinct", "tolist"])
