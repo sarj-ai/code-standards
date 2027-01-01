@@ -375,6 +375,9 @@ def test_reports_special_word_without_the_open_value(tmp_path: Path, subtests: p
         'var.release == "a" ? {} : { mode = var.release, size = 1 }',
         'var.release == "a" ? [] : [for zone in var.zones : var.release]',
         'var.release == "a" ? 1 : var.other',
+        'contains(["a"], var.release) ? 1 : var.release',
+        'coalesce(var.release == "a" ? null : var.release, "b")',
+        '[for zone in var.zones : var.release == "a" ? 1 : var.release]',
         'var.release == "a" ? 1 : (var.other == "b" ? 3 : var.release)',
         'var.pinned ? (var.release == "a" ? 1 : 2) : 3',
         '[var.release == "a" ? "b" : var.release, 1] == ["b", 1]',
@@ -419,6 +422,15 @@ def test_open_value_behind_a_compared_local_is_still_reported(tmp_path: Path, su
                 f'resource "example_cluster" "main" {{\n  {reader}\n}}\n'
             )
             assert len(analyze([RequireClosedStringEnumValidation.id], [tmp_path / "variables.tf"])) == expected
+
+
+def test_reports_a_deeply_nested_condition(tmp_path: Path) -> None:
+    condition = "(" * 1_500 + 'var.release != "a"' + " && var.pinned)" * 1_500
+    (tmp_path / "main.tf").write_text(
+        'variable "release" {\n  type = string\n}\n' + _expression(f"{condition} ? var.release : 1")
+    )
+
+    assert len(analyze([RequireClosedStringEnumValidation.id], [tmp_path / "main.tf"])) == 1
 
 
 def test_reports_a_long_chain_of_words(tmp_path: Path) -> None:

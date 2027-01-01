@@ -117,9 +117,13 @@ class RequireClosedStringEnumValidation(Rule):
                 "null guards), toset/tolist wrappers, and normalized subject comparisons."
             ),
             (
-                'A literal is not counted where every other value of the variable is used as it is, as in var.x != "latest" '
-                "? var.x : ..., also parsed by split(), tonumber(), replace() or a trim function, or as the last arguments "
-                "of try() or lookup(). Text built around the value and a local that is itself compared are still reported."
+                "A literal compared by == or != in a conditional, or a key in try() or lookup(), is not counted when the "
+                "remaining branch, or every later argument, is the variable itself, also through lower(), upper(), "
+                "trimspace(), trimprefix(), trimsuffix(), replace(), split() or tonumber(), or as the only item of a list "
+                "or object. Still reported: a conditional inside another function call, a string template or a for "
+                "expression, a contains() test, text built around the value, and a result stored in a local that is "
+                'compared (local.x == "...") or looked up. A comparison of that local through an index, a loop or another '
+                "function is not followed."
             ),
         ),
         examples={
@@ -503,11 +507,13 @@ def _value_source(parts: tuple[str, ...]) -> tuple[str, ...] | None:
     return None
 
 
-def _unlisted_outcome(condition: tuple[str, ...], name: str) -> bool | None:
+def _unlisted_outcome(condition: tuple[str, ...], name: str, depth: int = 0) -> bool | None:
+    if depth == _MAX_NESTED_VALUES:
+        return None
     condition = strip_outer_parentheses(condition)
     for operator, decisive in (("||", True), ("&&", False)):
         if len(terms := split_top_level(condition, operator)) > 1:
-            outcomes = [_unlisted_outcome(term, name) for term in terms]
+            outcomes = [_unlisted_outcome(term, name, depth + 1) for term in terms]
             if decisive in outcomes:
                 return decisive
             return None if None in outcomes else not decisive
