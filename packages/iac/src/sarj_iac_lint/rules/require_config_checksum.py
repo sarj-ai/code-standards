@@ -25,7 +25,7 @@ from sarj_iac_lint.rule_base import (
     RuleDocumentation,
     RuleExample,
 )
-from sarj_iac_lint.rules._literal_policy import group_body, local_collections
+from sarj_iac_lint.rules._literal_policy import NUMERIC_INDEX, group_body, local_collections
 from sarj_iac_lint.terraform import TerraformSession
 
 
@@ -108,7 +108,6 @@ _ANNOTATIONS_FIELD = "spec.template.metadata.annotations"
 _MAX_KEY = 63
 _KEY_DIGEST = 8
 _KEPT_KEY = _MAX_KEY - _KEY_DIGEST - 1
-_OLD_INDEX = re.compile(r"(?<=[\w\]-])\.(\d+)\b")
 
 
 @dataclass(frozen=True, slots=True)
@@ -749,7 +748,7 @@ def _code_tokens(expression: str) -> str:
 
 
 def _compact(parts: Sequence[str]) -> str:
-    return _OLD_INDEX.sub(r"[\1]", re.sub(r"(?:(?<!\s)\s+)?([.\[\](])\s*", r"\1", " ".join(parts)))
+    return NUMERIC_INDEX.sub(r"[\1]", re.sub(r"(?:(?<!\s)\s+)?([.\[\](])\s*", r"\1", " ".join(parts)))
 
 
 def _is_resource(block: Block) -> bool:

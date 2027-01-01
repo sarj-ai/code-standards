@@ -550,6 +550,7 @@
       "no-managed-service-account-key",
       "no-missing-data-without-duration",
       "no-mocked-terraform-test-oracle",
+      "no-namespace-wide-external-egress",
       "no-nested-conditional",
       "no-nullable-boolean-variable",
       "no-plaintext-secret-env",
@@ -1582,7 +1583,8 @@
       "SARJ290",
       "SARJ291",
       "SARJ292",
-      "SARJ293"
+      "SARJ293",
+      "SARJ294"
     ],
     "text": [
       "SARJ300",
