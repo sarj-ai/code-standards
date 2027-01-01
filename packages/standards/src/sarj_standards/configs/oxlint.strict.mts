@@ -1223,6 +1223,7 @@ const RULES = {
   "@sarj/no-independent-await-in-loop": "warn",
   "@sarj/no-async-reduce": "warn",
   "@sarj/no-async-tail-recursion": "warn",
+  "@sarj/no-forced-scroll-to-end": "warn",
   "@sarj/prefer-await-using": "error",
   "@sarj/no-server-data-in-effect": "warn",
   "@sarj/no-stale-effect-answer": "warn",

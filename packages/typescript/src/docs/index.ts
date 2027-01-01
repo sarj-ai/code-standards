@@ -74,6 +74,7 @@ import { NO_FAT_TRY_BLOCKS_DOCUMENTATION } from "./no-fat-try-blocks.js";
 import { NO_FILLER_TOAST_DOCUMENTATION } from "./no-filler-toast.js";
 import { NO_FIRST_PARTY_MODULE_MOCK_DOCUMENTATION } from "./no-first-party-module-mock.js";
 import { NO_FLAKE_MASKING_DOCUMENTATION } from "./no-flake-masking.js";
+import { NO_FORCED_SCROLL_TO_END_DOCUMENTATION } from "./no-forced-scroll-to-end.js";
 import { NO_FORM_GET_VALUES_IN_RENDER_DOCUMENTATION } from "./no-form-get-values-in-render.js";
 import { NO_FRONTEND_COMMENTS_DOCUMENTATION } from "./no-frontend-comments.js";
 import { NO_GENERIC_JSON_PARSER_DOCUMENTATION } from "./no-generic-json-parser.js";
@@ -416,6 +417,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-filler-toast": NO_FILLER_TOAST_DOCUMENTATION,
   "no-first-party-module-mock": NO_FIRST_PARTY_MODULE_MOCK_DOCUMENTATION,
   "no-flake-masking": NO_FLAKE_MASKING_DOCUMENTATION,
+  "no-forced-scroll-to-end": NO_FORCED_SCROLL_TO_END_DOCUMENTATION,
   "no-form-get-values-in-render": NO_FORM_GET_VALUES_IN_RENDER_DOCUMENTATION,
   "no-frontend-comments": NO_FRONTEND_COMMENTS_DOCUMENTATION,
   "no-generic-json-parser": NO_GENERIC_JSON_PARSER_DOCUMENTATION,

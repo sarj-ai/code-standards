@@ -5449,6 +5449,14 @@
       "state": "pending"
     },
     {
+      "task": "rule-audit/typescript/no-forced-scroll-to-end",
+      "family": "typescript",
+      "ruleId": "no-forced-scroll-to-end",
+      "state": "pending",
+      "evidence": "110 findings in 66 demo applications and three in one product repository. Of 30 randomly sampled findings, 29 pull the reader down in a scrollable view and one component is unused. The scan preserves both pin-reset variants that rearm on a new row. It leaves a read-only single-tail length alone while retaining a warning for a dependency on streaming row text.",
+      "outcome": "Introduce at WARNING. The repair follows the end only while the reader is near it and can rearm the pin on send. Loaded-once logs, user-added form rows and non-scrollable tickers remain documented boundaries."
+    },
+    {
       "task": "rule-audit/typescript/no-form-get-values-in-render",
       "family": "typescript",
       "ruleId": "no-form-get-values-in-render",
