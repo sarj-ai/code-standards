@@ -906,6 +906,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("no-escaped-json-for-model"),
+        module="sarj_python_lint.rules.no_escaped_json_for_model",
+        class_name="NoEscapedJsonForModel",
+        code="SARJ872",
+        description="Do not give a language model JSON with escaped Arabic.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-placeholder-field-default"),
         module="sarj_python_lint.rules.no_placeholder_field_default",
         class_name="NoPlaceholderFieldDefault",

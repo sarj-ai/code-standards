@@ -1640,6 +1640,14 @@
       "result": "Promoted SARJ604 (no-erased-numeric-bound) to ERROR after corpus calibration (27/27 true positives, 0 false positives across internal Python codebases)."
     },
     {
+      "task": "rule-audit/python/no-escaped-json-for-model",
+      "family": "python",
+      "ruleId": "no-escaped-json-for-model",
+      "state": "pending",
+      "evidence": "Run on the 7,302 Python files of three consumer repositories: 3 findings in two of them, all read, all tool results that a language model reads, two in the same conversation and one from the saved history. On one revision from before a hand-made fix it finds all 8 places that fix changed. 2,245 files of other private repositories and 3,660 files of published model and voice libraries: 0 findings.",
+      "outcome": "Introduce at WARNING without autofix, because unescaped text can hold half of a split character that UTF-8 cannot encode. Text that passes through a parameter or an attribute remains open."
+    },
+    {
       "task": "rule-audit/python/no-exception-text-in-500-detail",
       "family": "python",
       "ruleId": "no-exception-text-in-500-detail",
