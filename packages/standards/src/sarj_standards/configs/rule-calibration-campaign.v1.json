@@ -3404,6 +3404,14 @@
       "outcome": "Introduce SARJ564 at WARNING without autofix. Recommend composition-boundary injection for source-proven behavioral collaborators built from retained dependencies; reviewers choose an appropriate lifetime. Values, factories, lifecycle owners, ambiguous identities, inheritance and state abstain. Reexports and later local-variable use remain coverage gaps. Broader field calibration remains pending; do not promote severity as part of this addition."
     },
     {
+      "task": "rule-audit/python/prefer-isdecimal-before-int",
+      "family": "python",
+      "ruleId": "prefer-isdecimal-before-int",
+      "state": "pending",
+      "evidence": "Thirty-three findings in four first-party repositories were all read and are correct. In 17 open source applications 270 checks are reported; 22 random ones were read and are correct. Checks that also require isascii, conversions whose error is caught and values shown to be bytes stay accepted. Checks made for each character with all or join, and checks on a changed copy, are not reported.",
+      "outcome": "Introduce at WARNING without autofix. A review showed that replacing the check can change which earlier error is raised, and that a value may be of a type without isdecimal, so the author makes the change."
+    },
+    {
       "task": "rule-audit/python/prefer-itertools-batched",
       "family": "python",
       "ruleId": "prefer-itertools-batched",

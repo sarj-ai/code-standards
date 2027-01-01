@@ -44066,6 +44066,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:prefer-isdecimal-before-int": {
+      "sourceSha256": "9acf29377882c2693e4e939ab700f44609437cc272572b2f250f54580b8a156c",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "slots.py",
+              "source": "def slot_index(name: str) -> int | None:\n    return int(name) if name.isascii() and name.isdigit() else None\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "slots.py",
+          "id": "ascii-digits",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "isascii leaves only the digits 0 to 9"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "slots.py",
+              "source": "def slot_index(name: str) -> int | None:\n    return int(name) if name.isdigit() else None\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "slots.py",
+          "id": "digit-check",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The check accepts text that int rejects"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:prefer-itertools-batched": {
       "sourceSha256": "d8eebb4e6965751921182df62e365d2d617ceea968889fe24deebdece7629cf5",
       "examples": [

@@ -359,6 +359,7 @@
       "prefer-immutable-module-constant",
       "prefer-injected-dependency-over-monkeypatch",
       "prefer-injected-service",
+      "prefer-isdecimal-before-int",
       "prefer-itertools-batched",
       "prefer-library-fake",
       "prefer-literal-argument-domain",
@@ -1533,6 +1534,7 @@
       "SARJ870",
       "SARJ872",
       "SARJ873",
+      "SARJ874",
       "SARJ875",
       "SARJ879"
     ],
