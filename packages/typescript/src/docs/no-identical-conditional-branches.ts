@@ -12,10 +12,10 @@ export const NO_IDENTICAL_CONDITIONAL_BRANCHES_DOCUMENTATION = {
   requiresTypeInformation: false,
   limitations: [
     "Branches are compared token by token, so spacing between tokens does not matter, while different quotes, comments or parentheses inside a branch make them differ.",
-    "Equal results that use a tested value, or one declared together with it or from it, in a call are accepted, as in `isText(value) ? show(value) : show(value)`. TypeScript can need them to choose an overload.",
+    "Equal results that use a tested value, or one declared together with it or from it, as an argument of a call or as the object of its method are accepted, as in `isText(value) ? show(value) : show(value)`. TypeScript can need them to choose an overload.",
     "TypeScript can also need equal results that calculate with a narrowed value or build an object, array or element from it, as in `typeof value === \"string\" ? [value] : [value]` or the same two returns after a guard. Those are reported; keep them with a disable comment that says so.",
     "In `x === \"a\" ? \"a\" : x` only a variable or property is read as `x`, and only a literal or `undefined` as `\"a\"`. `x === 0 ? 0 : x` is accepted, because it turns `-0` into `0`. A property is taken to give the same value twice. The conditional can have the wider type `string`; annotate the variable if later code needs that.",
-    "A guard is compared only with the `return` right after it, not with an `else` or a `throw`. A guard kept to name a known case is reported too; keep it with a disable comment that says so.",
+    "A guard is compared only with the `return` right after it, not with an `else` or a `throw`. A guard kept to name a known case, also one with a comment, is reported too; keep it with a disable comment that says so.",
     "There is no fix: only the author knows whether a branch is wrong or the condition is not needed.",
   ],
   examples: [
