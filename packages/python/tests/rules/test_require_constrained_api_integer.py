@@ -41,11 +41,11 @@ def test_unbounded_integer_request_parameter(rule: Rule, parameter: str) -> None
 @pytest.mark.parametrize(
     "parameter",
     [
-        "limit: PositiveInt = 25",
-        "limit: int = Query(25, gt=0)",
+        "count: PositiveInt = 25",
+        "count: int = Query(25, gt=0)",
         "version: Annotated[int, Path(ge=1)]",
         "limit: Annotated[int, Field(le=100)] = 25",
-        "limit: Annotated[int, Gt(0)] = 25",
+        "count: Annotated[int, Gt(0)] = 25",
         "limit: Annotated[int, Interval(ge=1, le=100)] = 25",
         "limit: int = Depends(get_limit)",
         "limit: Annotated[int, Body()]",
@@ -86,10 +86,10 @@ def test_nonroute_test_generated_and_suppression(rule: Rule) -> None:
         ("from typing import TypeAlias\nPageSize: TypeAlias = int\n", "limit: PageSize = 25", True),
         ("import builtins\n", "limit: builtins.int = 25", True),
         ("from pydantic import StrictInt\n", "limit: StrictInt = 25", True),
-        ("from pydantic import StrictInt\n", "limit: Annotated[StrictInt, Query(ge=1)] = 25", False),
+        ("from pydantic import StrictInt\n", "limit: Annotated[StrictInt, Query(ge=1, le=100)] = 25", False),
         ("UnboundedLimit = Annotated[int, Query(description='rows')]\n", "limit: UnboundedLimit = 25", True),
         ("BoundedLimit = Annotated[int, Query(ge=1, le=100)]\n", "limit: BoundedLimit = 25", False),
-        ("type BoundedAlias = Annotated[int, Gt(0)]\n", "limit: BoundedAlias = 25", False),
+        ("type BoundedAlias = Annotated[int, Gt(0)]\n", "count: BoundedAlias = 25", False),
         (
             "from pydantic import AfterValidator\n",
             "limit: Annotated[int, AfterValidator(lambda v: v)] = 25",
@@ -110,3 +110,54 @@ def test_aliases_union_forward_annotations_and_validators(
         f"def items({parameter}):\n    return 1\n"
     )
     assert len(rule.check(Path("api.py"), source)) == int(matches)
+
+
+_ROUTE = "from fastapi import APIRouter, Query\nfrom typing import Annotated\nimport pydantic\nfrom pydantic import AfterValidator, NonNegativeInt, PositiveInt, StrictInt\nfrom annotated_types import Ge, Le\nrouter = APIRouter()\nPageSize = Annotated[int, Query(ge=1)]\nLOCAL_CAP = Query(le=100)\n"
+
+
+@pytest.mark.parametrize(
+    "parameter",
+    [
+        "limit: PositiveInt = 25",
+        "limit: pydantic.NonNegativeInt = 25",
+        "limit: PositiveInt | None = None",
+        "limit: int = Query(25, gt=0)",
+        "per_page: Annotated[int, Ge(1)] = 25",
+        "page_limit: PageSize = 25",
+        "*, page_size: Annotated[StrictInt, Query(ge=1, le=None, description='Items per page')] = 25",
+    ],
+)
+def test_page_size_with_only_a_minimum(rule: Rule, parameter: str) -> None:
+    source = (
+        _ROUTE
+        + f"@router.get('/items')\ndef items({parameter}):\n    return store.page({parameter.split(':', maxsplit=1)[0].strip('*, ')})\n"
+    )
+    (found,) = rule.check(Path("api.py"), source)
+    assert found.severity is Severity.WARNING
+    assert "no maximum" in found.message
+
+
+@pytest.mark.parametrize(
+    ("method", "parameter", "body"),
+    [
+        ("get", "limit: Annotated[PositiveInt, Query(le=100)] = 25", "store.page(limit)"),
+        ("get", "limit: Annotated[PositiveInt, Le(100)] = 25", "store.page(limit)"),
+        ("get", "limit: PositiveInt = Query(25, lt=101)", "store.page(limit)"),
+        ("get", "limit: Annotated[int, Query(**BOUNDS)] = 25", "store.page(limit)"),
+        ("get", "limit: Annotated[PositiveInt, AfterValidator(cap)] = 25", "store.page(limit)"),
+        ("get", "limit: SharedPageSize = 25", "store.page(limit)"),
+        ("get", "limit: Annotated[PositiveInt, SHARED_CAP] = 25", "store.page(limit)"),
+        ("get", "limit: Annotated[PositiveInt, LOCAL_CAP] = 25", "store.page(limit)"),
+        ("get", "page: PositiveInt = 1", "store.page(page)"),
+        ("put", "limit: PositiveInt", "store.save_quota(limit)"),
+        ("get", "limit: PositiveInt = 25", "store.page(min(limit, 100))"),
+        ("get", "limit: PositiveInt = 25", "store.page(limit if limit <= 100 else 100)"),
+        ("get", "limit: PositiveInt = 25", "store.page(capped(limit))"),
+        ("get", "limit: PositiveInt | None = None", "store.page(min(limit or 25, 100))"),
+        ("get", "limit: PositiveInt | None = None", "store.page(100 if (limit or 25) > 100 else limit)"),
+    ],
+)
+def test_capped_page_sizes_and_other_integers(rule: Rule, method: str, parameter: str, body: str) -> None:
+    helper = "def capped(value):\n    return min(value, 100)\n"
+    source = _ROUTE + helper + f"@router.{method}('/items')\ndef items({parameter}):\n    return {body}\n"
+    assert not [found for found in rule.check(Path("api.py"), source) if found.severity is Severity.WARNING]

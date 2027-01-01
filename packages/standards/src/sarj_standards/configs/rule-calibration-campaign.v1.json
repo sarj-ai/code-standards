@@ -1913,6 +1913,14 @@
       "outcome": "Promote to ERROR without autofix after warning-first publication and source-owned contract/mutation/escape exclusions. External signatures, ambiguous provenance and valid cleanup ownership remain preserved; exact explained suppressions remain available. Six-rule semantic approval, full verification and the warning plateau are complete. Exact-head green CI is required before admin merge."
     },
     {
+      "task": "rule-audit/python/no-impossible-retry-end",
+      "family": "python",
+      "ruleId": "no-impossible-retry-end",
+      "state": "pending",
+      "evidence": "Run on the 7,312 Python files of three consumer repositories: 11 findings in ten files, all read, all retry loops that always return or raise in their last attempt (3 over Tenacity, 8 counted by hand). A separate AST search for loops followed by an assertion found the same hand-counted loops and one that the rule rightly leaves out: a stream that can end early. 203 Python files of three other private repositories: 0 findings.",
+      "outcome": "Introduce at WARNING without autofix, because moving the last attempt behind the loop duplicates the call and is a choice for the author. Retryers held in a variable and `while` loops remain open."
+    },
+    {
       "task": "rule-audit/python/no-impure-value-model-or-property",
       "family": "python",
       "ruleId": "no-impure-value-model-or-property",
@@ -5440,6 +5448,14 @@
       "outcome": "Complete scoped calibration; retain the existing explicitly requested error policy without autofix. Simplification is a manual readability choice, not proof of a runtime defect. Preserve omitted keys, short-circuit evaluation, order and side effects; use an exact exception for deliberate boundaries."
     },
     {
+      "task": "rule-audit/typescript/no-content-length-only-body-limit",
+      "family": "typescript",
+      "ruleId": "no-content-length-only-body-limit",
+      "state": "pending",
+      "evidence": "Read the 19 request size limits that compare Content-Length in eight consumer repositories (126 files that name the header). Six compare only the header and then load the whole body: two Hono handlers and four Fetch handlers. The rule reported these six and none of the 13 that also count the stream or refuse a missing length. With Hono 4.8.5 and 5.0.1 on Node, a chunked request five times over the limit got status 200 from such a handler and 413 from bodyLimit.",
+      "outcome": "Publish as a warning without autofix, because the replacement depends on the framework. Skip code that may refuse a missing length or count the bytes elsewhere in the function, and files that mention Transfer-Encoding or import hono/body-limit. A body read by a helper function is not seen. On 4,184 web source files two runs took 16.1 and 13.0 seconds, against 14.8 and 13.7 for a similar rule."
+    },
+    {
       "task": "rule-audit/typescript/no-contradictory-overload-return",
       "family": "typescript",
       "ruleId": "no-contradictory-overload-return",
@@ -5627,6 +5643,14 @@
       "state": "complete",
       "evidence": "Campaign lane labels on internal consumer repositories: 55/55 true (hand-written Zod number fields dropping the int or bound that the generated schema for the same object declares); 24 fixed in consumer code, the rest baselined true positives; the other consumers have no generated Zod modules (0). code-standards dogfood re-run 2026-12-14 on main over 1112 TypeScript files: 0 findings.",
       "outcome": "Promoted no-erased-zod-number-domain from warning to error."
+    },
+    {
+      "task": "rule-audit/typescript/no-error-boundary-reset",
+      "family": "typescript",
+      "ruleId": "no-error-boundary-reset",
+      "state": "pending",
+      "evidence": "4 findings in the 4 error pages of a repository of demo applications, none in the 67 error pages of a product application, and 2 in that application before it fixed the same fault by hand. All 6 were inspected, and the count matches an independent text search.",
+      "outcome": "Introduce at WARNING without an autofix, because the replacement depends on the Next.js version."
     },
     {
       "task": "rule-audit/typescript/no-error-message-dispatch",
@@ -5843,6 +5867,14 @@
       "outcome": "Keep as a warning without a fixer until 30 fresh findings outside tests hold at most one wrong one. Consumers delete the old disable comments, or rename them where a loop is still reported. Clients hidden behind a method or a store remain known false positives, and aliases of an object that keeps state are not followed."
     },
     {
+      "task": "rule-audit/typescript/no-inherited-table-handler",
+      "family": "typescript",
+      "ruleId": "no-inherited-table-handler",
+      "state": "pending",
+      "evidence": "24 findings in 20 of our apps and none in three other codebases. The author and a second reviewer read all: 20 right, 4 harmless, because only known names reach the read, 0 wrong. Dispatchers with an own-key check or a second lookup that rejects the key stay silent.",
+      "outcome": "Introduce at WARNING without autofix, because a Map changes other reads of the table and an own-key check changes the answer for an unknown key."
+    },
+    {
       "task": "rule-audit/typescript/no-inline-zod-refinement",
       "family": "typescript",
       "ruleId": "no-inline-zod-refinement",
@@ -6030,6 +6062,14 @@
       "state": "complete",
       "evidence": "Consumer snapshot calibration (0 findings, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
       "outcome": "Promoted no-missing-money-as-zero from warning to error."
+    },
+    {
+      "task": "rule-audit/typescript/no-month-shift-overflow",
+      "family": "typescript",
+      "ruleId": "no-month-shift-overflow",
+      "state": "pending",
+      "evidence": "A scan of four consumer repositories covered every TypeScript file, without tests. Eight places outside a fixed day count a month from getMonth() and keep the day. The rule reported seven, all read: the start of an account statement, a case history or a price chart is set some months before today or before the last entry, and falls on the wrong day at the end of a long month. Six can go wrong today. The seventh is a shared function whose only caller outside tests asks for whole years. The eighth starts from text that ends in the first of the month and is rightly not reported. Calendar views that pass day 1 or day 0 are not reported either.",
+      "outcome": "Publish as a warning without autofix, because only the author knows whether the day or only the month matters. Trust a date whose day is chosen with a setter in time, that visibly starts on a day every month has, or that is named after a month. Whole years stay outside the matcher."
     },
     {
       "task": "rule-audit/typescript/no-mutating-container-transform",

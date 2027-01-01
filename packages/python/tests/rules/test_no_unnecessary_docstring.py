@@ -1,3 +1,4 @@
+import ast
 from pathlib import Path
 import textwrap
 from typing import TYPE_CHECKING
@@ -7,6 +8,7 @@ import pytest
 from sarj_python_lint.__main__ import deduplicate_diagnostics
 from sarj_python_lint.autofix import fix_source
 from sarj_python_lint.rule_base import Rule, Severity
+from sarj_python_lint.rules._fastapi import FastapiIndex
 from sarj_python_lint.rules._project_index import ProjectIndexSet
 from sarj_python_lint.rules.no_unnecessary_docstring import NoUnnecessaryDocstring
 from sarj_python_lint.rules.redundant_class_docstring import RedundantClassDocstring
@@ -1997,3 +1999,215 @@ def test_short_help_and_machine_consumed_prompts_are_preserved() -> None:
 def test_doctest_marker_does_not_hide_long_framework_help() -> None:
     source = 'import typer\napp = typer.Typer()\n@app.command()\ndef command() -> None:\n    """First instruction.\n    Second instruction.\n    Third instruction.\n    >>> pass\n    """\n    pass\n'
     assert len(_check(source)) == 1
+
+
+_ROW = 'class Row(TypedDict):\n    """Amounts are in cents."""\n    amount: int\n'
+_SCHEMA_IMPORTS = (
+    "import dataclasses\nimport typing as t\nfrom typing import Annotated, ClassVar, Literal, TypedDict\n"
+    "import typing_extensions as te\nimport pydantic\nfrom pydantic import BaseModel, RootModel, TypeAdapter as Adapter\n"
+    "from pydantic.dataclasses import dataclass as validated\nfrom fastapi import APIRouter, Body, Depends as Needs, Security\n"
+    "router = APIRouter()\n"
+)
+
+
+@pytest.mark.parametrize(
+    "reader",
+    [
+        pytest.param('@router.post("/")\nasync def save(body: Row): ...\n', id="route-parameter"),
+        pytest.param('@router.post("/")\ndef save(first: int, body: Row | None = None): ...\n', id="default"),
+        pytest.param('@router.post("/")\ndef save(*, a: int = 1, body: list[Row]): ...\n', id="keyword-only-list"),
+        pytest.param('@router.post("/")\ndef save(body: "dict[str, Row]"): ...\n', id="quoted"),
+        pytest.param('@router.post("/")\ndef save(body: Annotated[Row, Body()]): ...\n', id="annotated"),
+        pytest.param('@router.post("/")\ndef save(body: t.Annotated[Row, Body()]): ...\n', id="annotated-module"),
+        pytest.param('@router.get("/")\ndef read() -> tuple[int, Row]: ...\n', id="return"),
+        pytest.param('@router.get("/", response_model=Row | None)\ndef read(): ...\n', id="response-model"),
+        pytest.param('@router.get("/", responses={409: {"model": Row}})\ndef read(): ...\n', id="responses"),
+        pytest.param('other = APIRouter(responses={409: {"model": Row}})\n', id="router-responses"),
+        pytest.param(
+            '@router.get("/old", include_in_schema=False)\n@router.get("/")\ndef read() -> Row: ...\n',
+            id="one-visible-route",
+        ),
+        pytest.param('@router.get("/", include_in_schema=True)\ndef read() -> Row: ...\n', id="explicitly-visible"),
+        pytest.param('@router.post("/")\ndef save(body: Row, /): ...\n', id="positional-only"),
+        pytest.param(
+            '@router.get("/count", response_model=int)\n@router.get("/")\ndef read() -> Row: ...\n',
+            id="return-of-one-route",
+        ),
+        pytest.param(
+            "class Box[T](TypedDict):\n    item: T\nclass Page(BaseModel):\n    box: Box[Row]\n", id="generic-argument"
+        ),
+        pytest.param('def build(api: APIRouter):\n    @api.get("/")\n    def read() -> Row: ...\n', id="nested-route"),
+        pytest.param("class Rows(RootModel[list[Row]]):\n    pass\n", id="root-model"),
+        pytest.param("class Page(BaseModel):\n    rows: list[Row]\n", id="model-field"),
+        pytest.param("class Page(pydantic.BaseModel):\n    rows: list[Row]\n", id="model-field-module"),
+        pytest.param("schema = Adapter(list[Row]).json_schema()\n", id="type-adapter"),
+        pytest.param(
+            "rows = pydantic.TypeAdapter[Row](type=Row)\nschema = rows.json_schema()\n", id="generic-type-adapter"
+        ),
+        pytest.param(
+            'class Cart(TypedDict):\n    rows: list[Row]\n@router.get("/")\ndef read() -> Cart: ...\n', id="nested-dict"
+        ),
+        pytest.param(
+            'type First = Row | None\nSecond: t.TypeAlias = First\nThird = Annotated[Second, "checked"]\n'
+            "rows = Adapter(Third).json_schema()\n",
+            id="alias-chain",
+        ),
+        pytest.param(
+            "class Loop(TypedDict):\n    row: Row\n    loop: 'Loop'\nAdapter(Loop).json_schema()\n", id="recursive-type"
+        ),
+    ],
+)
+@pytest.mark.parametrize(
+    "declaration",
+    [
+        pytest.param(_ROW, id="typed-dict"),
+        pytest.param(_ROW.replace("TypedDict", "te.TypedDict"), id="typing-extensions"),
+        pytest.param("@dataclasses.dataclass(frozen=True)\n" + _ROW.replace("(TypedDict)", ""), id="dataclass"),
+        pytest.param("@validated\n" + _ROW.replace("(TypedDict)", ""), id="pydantic-dataclass"),
+    ],
+)
+def test_docstring_repeated_in_a_json_schema_is_kept(declaration: str, reader: str) -> None:
+    assert _check(_SCHEMA_IMPORTS + declaration + reader) == []
+
+
+@pytest.mark.parametrize(
+    "reader",
+    [
+        pytest.param("cache: dict[str, Row] = {}\ndef load(row: Row) -> Row: ...\n", id="internal"),
+        pytest.param('@router.get("/", include_in_schema=False)\ndef read(body: Row) -> Row: ...\n', id="hidden-route"),
+        pytest.param(
+            '@router.get("/", include_in_schema=False, response_model=Row)\ndef read(): ...\n',
+            id="hidden-response-model",
+        ),
+        pytest.param('@router.get("/")\ndef read(row: Row = Security(load)): ...\n', id="security-dependency"),
+        pytest.param('@router.get("/", response_model=int)\ndef read() -> Row: ...\n', id="replaced-return"),
+        pytest.param('@router.get("/")\ndef read(row: Annotated[Row, Needs(load)]): ...\n', id="dependency"),
+        pytest.param('@router.get("/")\ndef read(row: Row = Needs(load)): ...\n', id="dependency-default"),
+        pytest.param('@router.get("/")\ndef read(*, row: Row = Needs(load)): ...\n', id="keyword-only-dependency"),
+        pytest.param(
+            'Loaded = Annotated[Row, Needs(load)]\n@router.get("/")\ndef read(row: Loaded): ...\n',
+            id="dependency-alias",
+        ),
+        pytest.param("@router.exception_handler(1)\ndef read(row: Row) -> Row: ...\n", id="other-decorator"),
+        pytest.param('@router.get("/")\ndef read() -> int:\n    row: Row = load()\n', id="local-variable"),
+        pytest.param('@router.get("/", responses={409: {"description": "Row"}})\ndef read(): ...\n', id="description"),
+        pytest.param('class Page(BaseModel):\n    kind: Literal["Row"]\n', id="literal"),
+        pytest.param("class Page(BaseModel):\n    empty: ClassVar[Row]\n", id="class-variable"),
+        pytest.param("class Page(BaseModel):\n    _row: Row\n", id="private-field"),
+        pytest.param("class Page(BaseModel):\n    def row(self) -> Row: ...\n", id="model-method"),
+        pytest.param("class Cart(TypedDict):\n    rows: list[Row]\n", id="unread-container"),
+        pytest.param("class Loop(TypedDict):\n    row: Row\n    loop: 'Loop'\n", id="unread-recursive-type"),
+        pytest.param("rows = load(list[Row]).json_schema()\n", id="other-call"),
+        pytest.param("rows = Adapter(list[Row]).validate_python([])\n", id="validating-adapter"),
+        pytest.param(
+            'def build():\n    class Row(BaseModel):\n        id: int\n    @router.get("/")\n    def read() -> Row: ...\n',
+            id="shadowed-name",
+        ),
+    ],
+)
+def test_docstring_outside_every_json_schema_is_reported(reader: str) -> None:
+    assert _codes(_SCHEMA_IMPORTS + _ROW + reader) == ["SARJ420"]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(
+            'def build():\n    class Row(TypedDict):\n        """Cents."""\n        a: int\nclass Row(TypedDict):\n    a: int\n'
+            "Adapter(Row).json_schema()\n",
+            id="nested-namesake",
+        ),
+        pytest.param(
+            'class Row(t.NamedTuple):\n    """Cents."""\n    amount: int\nAdapter(Row).json_schema()\n',
+            id="named-tuple",
+        ),
+    ],
+)
+def test_docstring_pydantic_does_not_read_is_reported(source: str) -> None:
+    assert _codes(_SCHEMA_IMPORTS + source) == ["SARJ420"]
+
+
+def test_docstring_of_a_generic_type_is_kept_when_a_model_fills_it() -> None:
+    declaration = _ROW.replace("class Row(", "class Row[T](")
+    assert _check(f"{_SCHEMA_IMPORTS}{declaration}class Page(BaseModel):\n    row: Row[int]\n") == []
+
+
+def test_response_model_of_another_library_does_not_publish_the_type() -> None:
+    source = f"from typing import TypedDict\nfrom llm import ask\n{_ROW}answer = ask(response_model=Row)\n"
+    assert _codes(source) == ["SARJ420"]
+
+
+def test_route_decorator_of_another_framework_does_not_publish_the_type() -> None:
+    source = f'from typing import TypedDict\nfrom flask import app\n{_ROW}@app.get("/")\ndef read() -> Row: ...\n'
+    assert _codes(source) == ["SARJ420"]
+
+
+def _route_module(imports: str, annotation: str) -> str:
+    return (
+        f"{imports}\nfrom fastapi import APIRouter\nrouter = APIRouter()\n"
+        f'@router.post("/")\ndef save(body: {annotation}) -> None: ...\n'
+    )
+
+
+@pytest.mark.parametrize(
+    ("files", "count"),
+    [
+        pytest.param({"api.py": _route_module("from app.rows import Row", "Row")}, 0, id="absolute"),
+        pytest.param({"api.py": _route_module("from .rows import Row as Body", "Body")}, 0, id="relative-alias"),
+        pytest.param({"api.py": _route_module("from app import rows", "rows.Row")}, 0, id="module"),
+        pytest.param({"api.py": _route_module("import app.rows", "app.rows.Row")}, 0, id="dotted-module"),
+        pytest.param(
+            {"api.py": _route_module("from app.rows import Checked", "Checked")}, 0, id="alias-beside-the-type"
+        ),
+        pytest.param({"api.py": _route_module("from app.rows import Row", "int")}, 1, id="imported-only"),
+        pytest.param({"api.py": _route_module("from app.other import Row", "Row")}, 1, id="namesake"),
+        pytest.param({"test_api.py": _route_module("from app.rows import Row", "Row")}, 1, id="test-only"),
+        pytest.param({"fakes.py": _route_module("from app.rows import Row", "Row")}, 1, id="test-support-only"),
+    ],
+)
+def test_route_in_another_file_publishes_the_type(tmp_path: Path, files: dict[str, str], count: int) -> None:
+    rows = f'from typing import Annotated, TypedDict\n{_ROW}Checked = Annotated[Row, "checked"]\n'
+    assert len(_check_project(tmp_path, {"rows.py": rows, **files}, "rows.py")) == count
+
+
+def test_route_on_a_router_from_another_module_publishes_the_type(tmp_path: Path) -> None:
+    files = {
+        "deps.py": "from fastapi import APIRouter\nrouter = APIRouter()\n",
+        "api.py": f'from typing import TypedDict\nfrom .deps import router\n{_ROW}@router.post("/")\ndef save(body: Row): ...\n',
+    }
+    assert _check_project(tmp_path, files, "api.py") == []
+
+
+def test_each_file_is_read_once_for_a_repeated_class_name(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    read: list[ast.Module] = []
+
+    def index(tree: ast.Module) -> FastapiIndex:
+        read.append(tree)
+        return FastapiIndex(tree)
+
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- Counting how often a file is read needs interception.
+        "sarj_python_lint.rules._published_types.FastapiIndex", index
+    )
+    source = f"from typing import TypedDict\n{_ROW}"
+    sources = {tmp_path / f"rows{number}.py": source for number in range(4)}
+    for path in sources:
+        path.write_text(source, encoding="utf-8")
+    rule = NoUnnecessaryDocstring()
+    rule.prepare(ProjectIndexSet.build(list(sources), sources))
+    assert [len(rule.check(path, source)) for path in sources] == [1, 1, 1, 1]
+    assert len(read) == len(sources)
+
+
+def test_type_re_exported_by_another_module_is_followed(tmp_path: Path) -> None:
+    files = {
+        "rows.py": f"from typing import TypedDict\n{_ROW}",
+        "models.py": "from app.rows import Row as Line\n",
+        "api.py": _route_module("from app.models import Line", "Line"),
+    }
+    assert _check_project(tmp_path, files, "rows.py") == []
+
+
+def test_unindexed_edit_uses_the_current_source(tmp_path: Path) -> None:
+    indexed = f"from typing import TypedDict\nfrom pydantic import TypeAdapter\n{_ROW}"
+    current = f"{indexed}TypeAdapter(Row).json_schema()\n"
+    assert _check_project(tmp_path, {"rows.py": indexed}, "rows.py", current_source=current) == []

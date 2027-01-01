@@ -10,7 +10,7 @@ import { outerExpression, parentOf, unwrapChain, unwrapExpression } from "../uti
 import { docsUrl } from "../utils/docs-url.js";
 import { isGlobalName, isIntl, neverFormats } from "../utils/intl.js";
 import { isGeneratedFile, isScriptFile, isStoryFile, isTestFile, scopedFilename } from "../utils/paths.js";
-import { stableConstInitializer, stableValueBinding } from "../utils/stable-value-binding.js";
+import { behindConstants, stableValueBinding } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
 
 const NAME = "no-server-local-time";
@@ -46,30 +46,19 @@ function importsOnlyTypes({ importKind, specifiers }: ESTree.ImportDeclaration):
     specifiers.every((specifier) => specifier.type === "ImportSpecifier" && specifier.importKind === "type"));
 }
 
-/** The value behind constants. */
-function resolve(node: Node, source: SourceCode): Node {
-  let value = unwrapChain(node);
-  for (let depth = 0; value.type === "Identifier" && depth < MAX_DEPTH; depth++) {
-    const initial = stableConstInitializer(source, value);
-    if (initial === null) return value;
-    value = unwrapChain(initial.value);
-  }
-  return value;
-}
-
 /** Whether options are known to name no time zone. Options from elsewhere are trusted. */
 function namesNoZone(source: SourceCode, options: Node | undefined): boolean {
   if (options === undefined) return true;
   // `options.timeZone = zone` can follow the object.
   const variable = options.type === "Identifier" ? findVariable(source.getScope(options), options.name) : null;
   if (variable?.references.some(({ identifier }) => parentOf(identifier)?.type === "MemberExpression") === true) return false;
-  const value = resolve(options, source);
+  const value = behindConstants(options, source);
   if (value.type !== "ObjectExpression") return isGlobalName(source, value, UNDEFINED);
   return value.properties.every((property) => property.type === "Property" && !property.computed && getPropertyName(property) !== "timeZone");
 }
 
 function newDate(source: SourceCode, node: Node): ESTree.NewExpression | null {
-  const value = resolve(node, source);
+  const value = behindConstants(node, source);
   return value.type === "NewExpression" && isGlobalName(source, value.callee, DATE) ? value : null;
 }
 
@@ -89,7 +78,7 @@ function holdsLocalTime(node: Node, source: SourceCode, depth = 0): boolean {
 
 /** The first value of a name, also of a `let`. */
 function initialValue(node: Node, source: SourceCode): Node {
-  const value = resolve(node, source);
+  const value = behindConstants(node, source);
   const declaration = value.type === "Identifier" ? findVariable(source.getScope(value), value.name)?.defs[0]?.node : undefined;
   return declaration?.type === "VariableDeclarator" && declaration.init !== null ? unwrapChain(declaration.init) : value;
 }
@@ -112,7 +101,7 @@ function formatsDate(source: SourceCode, name: string, receiver: Node, options: 
   if (holdsLocalTime(receiver, source)) return false;
   if (DATE_FORMAT_METHOD.test(name)) return true;
   if (name !== "toLocaleString") return false;
-  const value = options === undefined ? null : resolve(options, source);
+  const value = options === undefined ? null : behindConstants(options, source);
   return newDate(source, receiver) !== null || (value?.type === "ObjectExpression" &&
     value.properties.some((property) => DATE_OPTION.test(getPropertyName(property) ?? "")));
 }
@@ -120,7 +109,7 @@ function formatsDate(source: SourceCode, name: string, receiver: Node, options: 
 /** Whether a date or timestamp is counted from the current moment, without a time zone added by hand. */
 function isFromNow(node: Node, source: SourceCode, depth = 0): boolean {
   if (depth > MAX_DEPTH) return false;
-  const value = resolve(node, source);
+  const value = behindConstants(node, source);
   const follow = (next: Node): boolean => isFromNow(next, source, depth + 1);
   switch (value.type) {
     case "Identifier": {
@@ -197,7 +186,7 @@ export default defineRule({
     }
 
     function checkClock(node: ESTree.CallExpression, receiver: Node, name: string): void {
-      const value = resolve(receiver, source);
+      const value = behindConstants(receiver, source);
       const date = (value.type === "Identifier" ? findVariable(source.getScope(value), value.name)?.defs[0]?.name : null) ?? value;
       // `date.setHours(date.getHours() + 1)` only moves the date too.
       const isMove = movesDate(node, name.replace(/^get/u, "set"), source) || node.arguments.some((argument) => /\.getHours\(/u.test(source.getText(argument)));
