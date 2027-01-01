@@ -61,6 +61,7 @@ import { NO_DEFAULT_RETRY_ON_POST_CLIENT_DOCUMENTATION } from "./no-default-retr
 import { NO_DELETE_FROM_OBJECT_COPY_DOCUMENTATION } from "./no-delete-from-object-copy.js";
 import { NO_DEPRECATED_ZOD_V3_API_DOCUMENTATION } from "./no-deprecated-zod-v3-api.js";
 import { NO_DETACHED_GLOBAL_FETCH_DOCUMENTATION } from "./no-detached-global-fetch.js";
+import { NO_DIALOG_CLOSE_WHILE_SAVING_DOCUMENTATION } from "./no-dialog-close-while-saving.js";
 import { NO_DISCARDED_TAGGED_OUTCOME_DOCUMENTATION } from "./no-discarded-tagged-outcome.js";
 import { NO_DISCARDED_VALIDATION_RESULT_DOCUMENTATION } from "./no-discarded-validation-result.js";
 import { NO_DROPPED_LOAD_FAILURE_DOCUMENTATION } from "./no-dropped-load-failure.js";
@@ -110,6 +111,8 @@ import { NO_INVALID_ZOD_CUSTOM_PARSE_DOCUMENTATION } from "./no-invalid-zod-cust
 import { NO_INVERTED_TYPE_PREDICATE_DOCUMENTATION } from "./no-inverted-type-predicate.js";
 import { NO_JSON_STRINGIFY_ERROR_DOCUMENTATION } from "./no-json-stringify-error.js";
 import { NO_JSON_STRINGIFY_OBJECT_EQUALITY_DOCUMENTATION } from "./no-json-stringify-object-equality.js";
+import { NO_JSON_THROW_BEFORE_SAFE_PARSE_DOCUMENTATION } from "./no-json-throw-before-safe-parse.js";
+import { NO_KEYLESS_COMPOSITE_ROLE_DOCUMENTATION } from "./no-keyless-composite-role.js";
 import { NO_KNOWN_VALUE_WIDENING_DOCUMENTATION } from "./no-known-value-widening.js";
 import { NO_LAYOUT_COPY_IN_LOADING_DOCUMENTATION } from "./no-layout-copy-in-loading.js";
 import { NO_LEGACY_VIEWPORT_HEIGHT_CLASS_DOCUMENTATION } from "./no-legacy-viewport-height-class.js";
@@ -181,6 +184,7 @@ import { NO_RESTATED_EXTENDED_SCHEMA_TYPE_DOCUMENTATION } from "./no-restated-ex
 import { NO_RESTATED_JSDOC_DOCUMENTATION } from "./no-restated-jsdoc.js";
 import { NO_RESTRICTED_LIBRARY_LOAD_DOCUMENTATION } from "./no-restricted-library-load.js";
 import { NO_RETURN_DISPOSED_RESOURCE_DOCUMENTATION } from "./no-return-disposed-resource.js";
+import { NO_ROUNDING_AFTER_UNIT_CHOICE_DOCUMENTATION } from "./no-rounding-after-unit-choice.js";
 import { NO_ROUTER_REFRESH_AFTER_REVALIDATING_ACTION_DOCUMENTATION } from "./no-router-refresh-after-revalidating-action.js";
 import { NO_ROUTER_REFRESH_POLLING_DOCUMENTATION } from "./no-router-refresh-polling.js";
 import { NO_RSC_SEQUENTIAL_DATA_WATERFALLS_DOCUMENTATION } from "./no-rsc-sequential-data-waterfalls.js";
@@ -198,6 +202,7 @@ import { NO_SERVER_ONLY_MOCK_DOCUMENTATION } from "./no-server-only-mock.js";
 import { NO_SHARED_MUTABLE_ZOD_DEFAULT_DOCUMENTATION } from "./no-shared-mutable-zod-default.js";
 import { NO_SILENT_PROMISE_CATCH_DOCUMENTATION } from "./no-silent-promise-catch.js";
 import { NO_SILENT_ZOD_RECOVERY_DOCUMENTATION } from "./no-silent-zod-recovery.js";
+import { NO_SINGLE_VALUE_SEARCH_PARAMS_DOCUMENTATION } from "./no-single-value-search-params.js";
 import { NO_SLEEP_IN_TEST_BODY_DOCUMENTATION } from "./no-sleep-in-test-body.js";
 import { NO_SPACE_BETWEEN_UTILITIES_DOCUMENTATION } from "./no-space-between-utilities.js";
 import { NO_SPLIT_SQL_WRITES_DOCUMENTATION } from "./no-split-sql-writes.js";
@@ -436,6 +441,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-delete-from-object-copy": NO_DELETE_FROM_OBJECT_COPY_DOCUMENTATION,
   "no-deprecated-zod-v3-api": NO_DEPRECATED_ZOD_V3_API_DOCUMENTATION,
   "no-detached-global-fetch": NO_DETACHED_GLOBAL_FETCH_DOCUMENTATION,
+  "no-dialog-close-while-saving": NO_DIALOG_CLOSE_WHILE_SAVING_DOCUMENTATION,
   "no-discarded-tagged-outcome": NO_DISCARDED_TAGGED_OUTCOME_DOCUMENTATION,
   "no-discarded-validation-result": NO_DISCARDED_VALIDATION_RESULT_DOCUMENTATION,
   "no-dropped-load-failure": NO_DROPPED_LOAD_FAILURE_DOCUMENTATION,
@@ -485,6 +491,8 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-inverted-type-predicate": NO_INVERTED_TYPE_PREDICATE_DOCUMENTATION,
   "no-json-stringify-error": NO_JSON_STRINGIFY_ERROR_DOCUMENTATION,
   "no-json-stringify-object-equality": NO_JSON_STRINGIFY_OBJECT_EQUALITY_DOCUMENTATION,
+  "no-json-throw-before-safe-parse": NO_JSON_THROW_BEFORE_SAFE_PARSE_DOCUMENTATION,
+  "no-keyless-composite-role": NO_KEYLESS_COMPOSITE_ROLE_DOCUMENTATION,
   "no-known-value-widening": NO_KNOWN_VALUE_WIDENING_DOCUMENTATION,
   "no-layout-copy-in-loading": NO_LAYOUT_COPY_IN_LOADING_DOCUMENTATION,
   "no-legacy-viewport-height-class": NO_LEGACY_VIEWPORT_HEIGHT_CLASS_DOCUMENTATION,
@@ -556,6 +564,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-restated-jsdoc": NO_RESTATED_JSDOC_DOCUMENTATION,
   "no-restricted-library-load": NO_RESTRICTED_LIBRARY_LOAD_DOCUMENTATION,
   "no-return-disposed-resource": NO_RETURN_DISPOSED_RESOURCE_DOCUMENTATION,
+  "no-rounding-after-unit-choice": NO_ROUNDING_AFTER_UNIT_CHOICE_DOCUMENTATION,
   "no-router-refresh-after-revalidating-action": NO_ROUTER_REFRESH_AFTER_REVALIDATING_ACTION_DOCUMENTATION,
   "no-router-refresh-polling": NO_ROUTER_REFRESH_POLLING_DOCUMENTATION,
   "no-rsc-sequential-data-waterfalls": NO_RSC_SEQUENTIAL_DATA_WATERFALLS_DOCUMENTATION,
@@ -573,6 +582,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-shared-mutable-zod-default": NO_SHARED_MUTABLE_ZOD_DEFAULT_DOCUMENTATION,
   "no-silent-promise-catch": NO_SILENT_PROMISE_CATCH_DOCUMENTATION,
   "no-silent-zod-recovery": NO_SILENT_ZOD_RECOVERY_DOCUMENTATION,
+  "no-single-value-search-params": NO_SINGLE_VALUE_SEARCH_PARAMS_DOCUMENTATION,
   "no-sleep-in-test-body": NO_SLEEP_IN_TEST_BODY_DOCUMENTATION,
   "no-space-between-utilities": NO_SPACE_BETWEEN_UTILITIES_DOCUMENTATION,
   "no-split-sql-writes": NO_SPLIT_SQL_WRITES_DOCUMENTATION,

@@ -426,7 +426,7 @@
   },
   "src/rules/no-dropped-load-failure.ts": {
     "@sarj/no-frontend-comments": {
-      "count": 8
+      "count": 7
     }
   },
   "src/rules/no-duplicate-lifecycle-refresh-listeners.ts": {
@@ -827,11 +827,6 @@
   "src/rules/no-silent-zod-recovery.ts": {
     "@sarj/no-frontend-comments": {
       "count": 7
-    }
-  },
-  "src/rules/no-split-sql-writes.ts": {
-    "@sarj/no-frontend-comments": {
-      "count": 12
     }
   },
   "src/rules/no-spy-outliving-test.ts": {
@@ -1306,7 +1301,7 @@
   },
   "src/rules/require-dialog-role.ts": {
     "@sarj/no-frontend-comments": {
-      "count": 7
+      "count": 6
     }
   },
   "src/rules/require-disclosure-state.ts": {

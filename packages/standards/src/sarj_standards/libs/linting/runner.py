@@ -142,7 +142,7 @@ _IGNORED_DIRS = frozenset(
     }
 )
 _MAX_SOURCE_FILE_BYTES = 2 * 1024 * 1024
-_MAX_MARKDOWN_FILE_BYTES = 16 * 1024 * 1024
+_MAX_DOCUMENT_FILE_BYTES = 16 * 1024 * 1024
 _IGNORED_DISCOVERED_FILES = frozenset({".env", ".env.mcp"})
 _SKILL_ARTIFACT_ROOTS = frozenset({".agents", ".claude"})
 _VENDORED_SKILL_MARKERS = ("LICENSE", "source.json")
@@ -510,7 +510,8 @@ def _validate_source_file(path: Path, display: str) -> None:
 
 
 def _validate_source_size(path: Path, size: int) -> None:
-    limit = _MAX_MARKDOWN_FILE_BYTES if path.suffix.lower() in {".md", ".mdx"} else _MAX_SOURCE_FILE_BYTES
+    is_document = path.suffix.lower() in {".md", ".mdx"} or text_paths.is_openapi_json_name(path.name)
+    limit = _MAX_DOCUMENT_FILE_BYTES if is_document else _MAX_SOURCE_FILE_BYTES
     if size > limit:
         msg = f"source input exceeds the {limit // (_KIB_FACTOR * _KIB_FACTOR)} MiB analysis limit: {path}"
         raise ValueError(msg)
