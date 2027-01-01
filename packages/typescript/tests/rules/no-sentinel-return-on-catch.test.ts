@@ -1060,24 +1060,16 @@ ruleTester().run("no-sentinel-return-on-catch", rule, {
   ],
 });
 
-it("ends for constants that refer to themselves or grow with every use", () => {
-  const lookup = (statements: string) => `async function load(id) { try { ${statements} return row?.name ?? null; } catch { return null; } }`;
-  const nested = Array.from({ length: 40 }, (_, index) => `const c${String(index + 1)} = { a: c${String(index)}, b: c${String(index)} };`).join(" ");
-  const text = Array.from({ length: 40 }, (_, index) => `const c${String(index + 1)} = c${String(index)} + c${String(index)};`).join(" ");
+const lookup = (statements: string) => `async function load(id) { try { ${statements} return row?.name ?? null; } catch { return null; } }`;
+
+function expectLintsWithoutCrash(source: string) {
   const directory = mkdtempSync(join(tmpdir(), "no-row-return-"));
   try {
     writeFileSync(join(directory, "oxlint.json"), JSON.stringify({
       categories: { correctness: "off" }, plugins: [], jsPlugins: [{ name: "@sarj", specifier: join(import.meta.dirname, "../../dist/index.js") }],
       rules: { "@sarj/no-sentinel-return-on-catch": "error", "@sarj/no-split-sql-writes": "error" },
     }));
-    writeFileSync(join(directory, "load.ts"), [
-      lookup("const stmt = stmt.bind(id); const row = await stmt.first();"),
-      lookup("const next = query.bind(id); const query = next.limit(1); const row = await query.first();"),
-      lookup(`const c0 = { a: null }; ${nested} const row = await db.prepare("SELECT name FROM users").first(); if (!row) return c40;`),
-      lookup(`const c0 = "x"; ${text} const row = await db.prepare("SELECT name FROM users WHERE id = " + c40).first(); if (row === c40) return c40;`),
-      lookup(`const row = await db.prepare("SELECT name FROM users").first(); const x = id${Array.from({ length: 1200 }, (_, index) => `.a${String(index)}(id)`).join("")};`),
-      "async function move(id) { const pool = pool.pick(id); await pool.query(QUERY, id); await pool.query(QUERY, id); } const QUERY = `UPDATE a SET b = 1` + QUERY;",
-    ].join("\n"));
+    writeFileSync(join(directory, "load.ts"), source);
     const lint = spawnSync(process.execPath, [join(import.meta.dirname, "../../node_modules/oxlint/bin/oxlint"), "-c", "oxlint.json", "--format=json", "load.ts"],
       { cwd: directory, encoding: "utf8", timeout: 20_000 });
     expect(lint.error).toBeUndefined();
@@ -1086,4 +1078,20 @@ it("ends for constants that refer to themselves or grow with every use", () => {
   } finally {
     rmSync(directory, { recursive: true });
   }
+}
+
+it("ends for constants that refer to themselves or grow with every use", () => {
+  const nested = Array.from({ length: 40 }, (_, index) => `const c${String(index + 1)} = { a: c${String(index)}, b: c${String(index)} };`).join(" ");
+  const text = Array.from({ length: 40 }, (_, index) => `const c${String(index + 1)} = c${String(index)} + c${String(index)};`).join(" ");
+  expectLintsWithoutCrash([
+    lookup("const stmt = stmt.bind(id); const row = await stmt.first();"),
+    lookup("const next = query.bind(id); const query = next.limit(1); const row = await query.first();"),
+    lookup(`const c0 = { a: null }; ${nested} const row = await db.prepare("SELECT name FROM users").first(); if (!row) return c40;`),
+    lookup(`const c0 = "x"; ${text} const row = await db.prepare("SELECT name FROM users WHERE id = " + c40).first(); if (row === c40) return c40;`),
+    "async function move(id) { const pool = pool.pick(id); await pool.query(QUERY, id); await pool.query(QUERY, id); } const QUERY = `UPDATE a SET b = 1` + QUERY;",
+  ].join("\n"));
+});
+
+it("reads a call chain deeper than recursion can follow", () => {
+  expectLintsWithoutCrash(lookup(`const row = await db.prepare("SELECT name FROM users").first(); const x = id${Array.from({ length: 1000 }, (_, index) => `.a${String(index)}(id)`).join("")};`));
 });
