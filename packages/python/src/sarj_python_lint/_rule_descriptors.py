@@ -3192,6 +3192,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("no-response-middleware-after-cors"),
+        module="sarj_python_lint.rules.no_response_middleware_after_cors",
+        class_name="NoResponseMiddlewareAfterCors",
+        code="SARJ888",
+        description="Register response-returning middleware before CORSMiddleware so rejected cross-origin requests keep CORS headers.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("named-record-at-boundaries"),
         module="sarj_python_lint.rules.named_record_at_boundaries",
         class_name="NamedRecordAtBoundaries",

@@ -2632,6 +2632,14 @@
       "outcome": "Renamed SARJ410 to no-repeated-unseeded-stdlib-random-in-test and retained uncontrolled-randomness-in-test as a migration alias. The no-autofix rule is now warning-only. It checks default-collected pytest-style test functions and methods for standard-library random draws that execute in genuinely repeatable loop or comprehension regions, recognizes module and local aliases plus unseeded local Random instances, accepts only an earlier unconditional constant seed as suppression, and emits at most one diagnostic per test. One-time iterable evaluation, range calls with at most one iteration, loop else blocks, nested scopes, fixtures, __test__-disabled objects, generated files, support modules, injected RNGs, and property-framework tests are excluded. The UI now recommends isolated seeded generators and accurately describes reproducibility rather than guaranteed flaky outcomes."
     },
     {
+      "task": "rule-audit/python/no-response-middleware-after-cors",
+      "family": "python",
+      "ruleId": "no-response-middleware-after-cors",
+      "state": "pending",
+      "evidence": "Reproduced on a FastAPI app with an API-key gate added after CORSMiddleware: rejected cross-origin requests returned 403 without Access-Control-Allow-Origin, while moving the gate before CORSMiddleware restored CORS headers on 403 and preserved preflight responses. Scanned five repositories with the lazy project index: 3 findings in 2 services, all verified true positives, and 0 findings on pass-through logging, audit, header, and compression middlewares.",
+      "outcome": "Introduce SARJ888 at WARNING without autofix because reordering middleware can interact with request-state dependencies between layers. Promote after consumer cleanups land."
+    },
+    {
       "task": "rule-audit/python/no-restated-closed-domain-description",
       "family": "python",
       "ruleId": "no-restated-closed-domain-description",
