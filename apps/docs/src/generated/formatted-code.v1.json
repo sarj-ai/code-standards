@@ -9451,7 +9451,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-frontend-comments": {
-      "sourceSha256": "b2272b652e514070e6691aaaa3f1211faaa84e5548572fb83a5947348a00b184",
+      "sourceSha256": "540e51d5b7927626e4013e67f08db02c5c843bb80315d4f2296831f217f59ce4",
       "examples": [
         {
           "expectedCount": 0,
@@ -9555,9 +9555,49 @@
           "outcome": "accept",
           "scenarioId": "package",
           "title": "The helper expresses its behavior in code"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/worker.ts",
+              "source": "/** Turn the count into a label. */\nfunction countLabel(count: number) {\n  return `${count} jobs`;\n}\nexport const label = countLabel(2);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/worker.ts",
+          "id": "private-jsdoc",
+          "outcome": "reject",
+          "ruleOptions": [
+            {
+              "privateJsDoc": true
+            }
+          ],
+          "scenarioId": "private-jsdoc",
+          "title": "A private helper documents no public contract"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/worker.ts",
+              "source": "function countLabel(count: number) {\n  return `${count} jobs`;\n}\nexport const label = countLabel(2);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/worker.ts",
+          "id": "private-jsdoc-removed",
+          "outcome": "accept",
+          "ruleOptions": [
+            {
+              "privateJsDoc": true
+            }
+          ],
+          "scenarioId": "private-jsdoc",
+          "title": "The helper's name says what it returns"
         }
       ],
-      "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"allFiles\": {\n      \"description\": \"Check comments without requiring frontend framework ownership.\",\n      \"type\": \"boolean\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
+      "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"allFiles\": {\n      \"description\": \"Check comments without requiring frontend framework ownership.\",\n      \"type\": \"boolean\"\n    },\n    \"privateJsDoc\": {\n      \"description\": \"Check JSDoc on functions the file does not export, without requiring frontend framework ownership.\",\n      \"type\": \"boolean\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:no-generic-json-parser": {
       "sourceSha256": "836a20dfef28a4ff59b9955c0facc2d6131722652ff72d0abe269e5bd40f308f",
