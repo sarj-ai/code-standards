@@ -25044,6 +25044,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:require-motion-button-type": {
+      "sourceSha256": "bae68fa47989926a3c0d22324bbb67f4dce70e9528a89a526ebc91c6522c308b",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/action-bar.tsx",
+              "source": "import { motion } from \"framer-motion\";\n\nexport function ActionBar({ onDismiss }: { readonly onDismiss: () => void }) {\n  return (\n    <motion.button onClick={onDismiss} type=\"button\" whileTap={{ scale: 0.96 }}>\n      Dismiss\n    </motion.button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/action-bar.tsx",
+          "id": "explicit-motion-button-type",
+          "outcome": "accept",
+          "scenarioId": "motion-button-type",
+          "title": "Declare an explicit type on motion.button"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/action-bar.tsx",
+              "source": "import { motion } from \"framer-motion\";\n\nexport function ActionBar({ onDismiss }: { readonly onDismiss: () => void }) {\n  return (\n    <motion.button onClick={onDismiss} whileTap={{ scale: 0.96 }}>\n      Dismiss\n    </motion.button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/action-bar.tsx",
+          "id": "missing-motion-button-type",
+          "outcome": "reject",
+          "scenarioId": "motion-button-type",
+          "title": "Report motion.button without an explicit type"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:require-openapi-body-required": {
       "sourceSha256": "9111332a83f885ecbaf3a386a33572bde6ca8b3a02af3d5217646c3472a6a4c5",
       "examples": [

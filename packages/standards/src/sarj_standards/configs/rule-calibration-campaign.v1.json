@@ -8042,6 +8042,14 @@
       "outcome": "Publish as a warning without autofix, because the shown digits change and currencies with three decimals need all of them. Keep the matcher to static minimums below the default maximum of three."
     },
     {
+      "task": "rule-audit/typescript/require-motion-button-type",
+      "family": "typescript",
+      "ruleId": "require-motion-button-type",
+      "state": "pending",
+      "evidence": "Run across all 8,994 TSX files of three consumer repositories in 11.8s: 320 findings in 25 demo applications and 0 in two product repositories, with 0 execution errors. Every inspected finding is a Framer Motion `<motion.button>` imported from `framer-motion` omitting `type`, which renders a native HTML `<button>` defaulting to `type=\"submit\"` in forms while bypassing upstream `react/button-has-type`. Non-motion imports, local bindings, spread props, and valid static or dynamic types are accepted.",
+      "outcome": "Introduce at WARNING without an autofix, because a button inside a form may intend `type=\"submit\"` rather than `type=\"button\"`."
+    },
+    {
       "task": "rule-audit/typescript/require-openapi-body-required",
       "family": "typescript",
       "ruleId": "require-openapi-body-required",
