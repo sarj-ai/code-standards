@@ -5957,7 +5957,7 @@
       "family": "typescript",
       "ruleId": "no-leaked-livekit-room",
       "state": "pending",
-      "evidence": "9 findings in a repository of demo applications with about 70 files that make a room, none in three product repositories and none in eight public LiveKit repositories. All 9 were inspected and are real. With livekit-client 2.26.2 and a refused microphone, setMicrophoneEnabled rejects and never calls disconnect.",
+      "evidence": "9 findings in a repository of demo applications with 88 files that make a room, none in three product repositories and none in eight public LiveKit repositories. All 9 were inspected and are real. With livekit-client 2.26.2 and a refused microphone, setMicrophoneEnabled rejects and never calls disconnect.",
       "outcome": "Introduce at WARNING without an autofix, because the right place for the disconnect depends on who owns the call."
     },
     {

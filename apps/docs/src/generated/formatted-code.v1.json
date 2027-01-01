@@ -11064,7 +11064,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"minimumClasses\": {\n      \"description\": \"Number of unique static classes needed in a matching element.\",\n      \"minimum\": 1,\n      \"type\": \"integer\"\n    },\n    \"minimumCopies\": {\n      \"description\": \"Number of matching loading elements before reporting.\",\n      \"minimum\": 1,\n      \"type\": \"integer\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:no-leaked-livekit-room": {
-      "sourceSha256": "4e99899e1429e36e63d3ab593225715f906f25f887a6047676c73d5596ad68e4",
+      "sourceSha256": "985121cbb1acbb91e79ebed4f4bf0ce1e5fe1cd5ba8f55845d801ec3a17dfcdc",
       "examples": [
         {
           "expectedCount": 0,
