@@ -2816,6 +2816,14 @@
       "outcome": "Promoted SARJ680 to error without autofix after zero-FP calibration across third-party, consumer, and dogfood repositories."
     },
     {
+      "task": "rule-audit/python/no-ungrouped-currency",
+      "family": "python",
+      "ruleId": "no-ungrouped-currency",
+      "state": "pending",
+      "evidence": "Scanned the 7,458 Python files of four consumer repositories. The rule reports 28 amounts in two of them, and all 28 were read: 10 print a float without a format, 18 use a fixed-point format without separators. All are money shown to a person: on-screen confirmations, a text message, a cost dashboard and failure texts of a test suite.",
+      "outcome": "Introduce at WARNING without autofix, because a program may read the text back."
+    },
+    {
       "task": "rule-audit/python/no-unguarded-min-max",
       "family": "python",
       "ruleId": "no-unguarded-min-max",

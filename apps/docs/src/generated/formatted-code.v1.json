@@ -38118,6 +38118,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-ungrouped-currency": {
+      "sourceSha256": "e404156ae130508356cb60281a9e6289423be0dd8276a776b7e1f13813cafa85",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/receipts.py",
+              "source": "def receipt(amount: float) -> str:\n    return f\"Paid SAR {amount:,.2f}\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/receipts.py",
+          "id": "grouped",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The format sets the decimals and the separators"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/receipts.py",
+              "source": "def receipt(amount: float) -> str:\n    return f\"Paid SAR {amount}\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/receipts.py",
+          "id": "raw-float",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A receipt for fifty riyals says SAR 50.0"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-unguarded-min-max": {
       "sourceSha256": "1aa9753f4914f11ed57fad63e1a7ac772fd5d8c2cce4fd05ccab8f44aa3c28c5",
       "examples": [
