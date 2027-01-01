@@ -322,6 +322,22 @@ def test_factory_arguments_are_part_of_the_contract(tmp_path: Path, different: s
     assert _findings(tmp_path, {"app/local.py": source}) == []
 
 
+def test_factory_keyword_is_part_of_the_contract(tmp_path: Path) -> None:
+    same = "Annotated[ItemKey, Depends(key_for(access=Access.READ, strict=True))]"
+    other = "Annotated[ItemKey, Depends(key_for(access=Access.READ, other=True))]"
+    assert _findings(tmp_path, {"app/local.py": _handlers(_LOCAL_PROVIDERS, same, same, other)}) == []
+
+
+def test_factory_argument_read_from_a_module_is_left_alone(tmp_path: Path) -> None:
+    annotation = "Annotated[ItemKey, Depends(key_for(config.ACCESS))]"
+    header = f"import app.config as config\n{_LOCAL_PROVIDERS}"
+    files = {
+        "app/config.py": "import os\n\nACCESS = os.environ.get('ACCESS')\n",
+        "app/local.py": _handlers(header, annotation, annotation, annotation),
+    }
+    assert _findings(tmp_path, files) == []
+
+
 @pytest.mark.parametrize(
     "call",
     [

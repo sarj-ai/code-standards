@@ -127,7 +127,7 @@ class NoRepeatedRouteDependencyAnnotation(ProjectRule):
             "Compares three or more distinct handlers within a Python distribution. Recognizes FastAPI decorators on directly constructed routers and direct add_api_route registrations of methods on the same instance.",
             "Requires static paths and router constructor prefixes with every placeholder declared as a direct handler parameter. Moving an annotation that supplies a path parameter itself can hide the parameter from source-based checks.",
             "Compares a called provider factory only when it is undecorated and its body only defines and returns one function without nonlocal variables or calls in its defaults, and with only FastAPI markers called in its annotations. Routes that share another factory result could start to share its state.",
-            "Only compares inline annotations with one Depends call whose sole positional argument is a module-level function defined in the source tree, or a call to one whose arguments are constants, module-level names, or attributes of a class or module, such as an enum member. The annotated type must also be defined in the source tree. Named aliases, parameter defaults, other metadata and dependency options are left alone.",
+            "Only compares inline annotations with one Depends call whose sole positional argument is a module-level function defined in the source tree, or a call to one whose arguments are constants, module-level names, or attributes of a class defined in the source tree, such as an enum member. The annotated type must also be defined in the source tree. Named aliases, parameter defaults, other metadata and dependency options are left alone.",
         ),
         examples={
             "repeated-annotation": RuleExample(
@@ -225,16 +225,14 @@ def _provider_is_shareable(project: ProjectIndexSet, provider: _Provider) -> boo
         or (
             _only_returns_a_function(function)
             and all(
-                argument.attribute_owner is None or _is_module_or_class(project, argument.attribute_owner)
+                argument.attribute_owner is None or _is_class(project, argument.attribute_owner)
                 for argument in provider.factory_arguments
             )
         )
     )
 
 
-def _is_module_or_class(project: ProjectIndexSet, qualified: str) -> bool:
-    if project.source_unit(qualified) is not None:
-        return True
+def _is_class(project: ProjectIndexSet, qualified: str) -> bool:
     definition = _definition_module(project, qualified)
     return definition is not None and any(
         isinstance(item, ast.ClassDef) and item.name == definition.name for item in definition.tree.body
