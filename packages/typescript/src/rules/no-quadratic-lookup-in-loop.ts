@@ -36,6 +36,9 @@ const NON_EXPANDING_ARRAY_METHODS: ReadonlySet<string> = new Set([
   "filter", "map", "slice", "toSorted", "toReversed", "sort", "reverse", "with",
 ]);
 const OBJECT_COLLECTION_METHODS: ReadonlySet<string> = new Set(["keys", "values", "entries"]);
+const MUTATING_ARRAY_METHODS: ReadonlySet<string> = new Set([
+  "copyWithin", "fill", "pop", "push", "reverse", "shift", "sort", "splice", "unshift",
+]);
 const STATIC_ITERATION_CALLBACKS: ReadonlyMap<string, string> = new Map([
   ["Array", "from"],
   ["Map", "groupBy"],
@@ -61,7 +64,8 @@ type MessageId =
   | "quadraticSome"
   | "quadraticFilter"
   | "quadraticInvariantLookup"
-  | "quadraticCompositeLookup";
+  | "quadraticCompositeLookup"
+  | "quadraticCompositeIndex";
 
 interface IterationContext {
   readonly node: Node;
@@ -552,7 +556,9 @@ function comparedKeys(argument: Node, sourceCode: Readonly<SourceCode>): readonl
   if (body === null) return null;
   const conditions = conjuncts(body);
   const keys = conditions.flatMap((condition) => comparedKey(condition, paramNames, sourceCode) ?? []);
-  return keys.length === conditions.length ? keys : null;
+  if (keys.length !== conditions.length) return null;
+  // A literal beside another key usually selects one member of a union, and a group would lose that narrowing.
+  return keys.length > 1 && keys.some((key) => unwrapChain(key).type === "Literal") ? null : keys;
 }
 
 function conjuncts(expr: Node): readonly Node[] {
@@ -684,6 +690,18 @@ function hasWrittenReferenceIn(variable: TsVariable, container: Node): boolean {
     const outer = outerExpression(reference.identifier);
     const parent = parentOf(outer);
     return parent?.type === "MemberExpression" && parent.object === outer && writtenMember(parent);
+  });
+}
+
+function mutatesArrayIn(container: Node, receiver: Node, sourceCode: Readonly<SourceCode>): boolean {
+  const name = sourceCode.getText(receiver);
+  const isReceiver = (node: Node): boolean => sourceCode.getText(unwrapChain(node)) === name;
+  return forEachAstChild(container, sourceCode.visitorKeys, (child) => {
+    if (child.type === "MemberExpression" && isReceiver(child.object)) {
+      const method = getPropertyName(child);
+      if (writtenMember(child) || (method !== null && MUTATING_ARRAY_METHODS.has(method))) return true;
+    }
+    return mutatesArrayIn(child, receiver, sourceCode);
   });
 }
 
@@ -849,7 +867,11 @@ function collectConstituents(
 
 function messageFor(candidate: LookupCandidate): MessageId {
   if (candidate.invariantKey) return "quadraticInvariantLookup";
-  if (candidate.compositeKey) return "quadraticCompositeLookup";
+  if (candidate.compositeKey) {
+    return candidate.method === "findIndex" || candidate.method === "findLastIndex"
+      ? "quadraticCompositeIndex"
+      : "quadraticCompositeLookup";
+  }
   switch (candidate.method) {
     case "includes":
       return "quadraticIncludes";
@@ -892,6 +914,8 @@ export default defineRule({
         "Loop-invariant `.{{method}}()` lookup on array `{{name}}` repeats an O(m) scan on every iteration. Hoist the lookup result before the loop.",
       quadraticCompositeLookup:
         "Linear `.{{method}}()` lookup on array `{{name}}` inside an iteration is O(n*m). Group `{{name}}` by a key that changes with the loop, using `Map.groupBy()` before it, then check the other keys within that group.",
+      quadraticCompositeIndex:
+        "Linear `.{{method}}()` lookup on array `{{name}}` inside an iteration is O(n*m). Before the loop, group `{{name}}.entries()` by a key that changes with it, using `Map.groupBy()`, then check the other keys within that group and read the stored index.",
     },
   },
   createOnce(context) {
@@ -920,6 +944,9 @@ export default defineRule({
       const invariantKey = (lookup.predicateKeys ?? node.arguments).every(
         (key) => key.type !== "SpreadElement" && isPureLoopInvariant(key, iteration.node, sourceCode),
       );
+      const compositeKey = (lookup.predicateKeys?.length ?? 0) > 1;
+      // An index built before the loop would be stale, and a lookup that never varies may search for changed elements.
+      if (compositeKey && (invariantKey || mutatesArrayIn(iteration.node, lookup.receiver, sourceCode))) return;
 
       candidates.push({
         call: node,
@@ -927,7 +954,7 @@ export default defineRule({
         iterable: outerIterable,
         method: lookup.method,
         invariantKey,
-        compositeKey: (lookup.predicateKeys?.length ?? 0) > 1,
+        compositeKey,
         hoist: iteration.isLoopStatement || invariantKey ? null : quadraticIncludesFix(sourceCode, node, iteration.node),
       });
     }
