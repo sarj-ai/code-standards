@@ -20987,6 +20987,72 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:prefer-intl-list-format": {
+      "sourceSha256": "9407f9df6c2a0adb9dd532d6fe276d33c8b360ce65544dee2aa3a8d0277cc35e",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/format.ts",
+              "source": "export function joinNames(names: readonly string[]): string {\n  if (names.length <= 1) return names[0] ?? \"\";\n  return `${names.slice(0, -1).join(\", \")} and ${names.at(-1) ?? \"\"}`;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/format.ts",
+          "id": "hand-joined-conjunction",
+          "outcome": "reject",
+          "scenarioId": "conjunction",
+          "title": "Format an English conjunction list"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/choices.ts",
+              "source": "export function describeChoices(options: readonly string[]): string {\n  const head = options.slice(0, -1).join(\", \");\n  const last = options.at(-1) ?? \"\";\n  return `${head}, or ${last}`;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/choices.ts",
+          "id": "hand-joined-oxford-disjunction",
+          "outcome": "reject",
+          "scenarioId": "disjunction",
+          "title": "Format an Oxford disjunction list"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/format.ts",
+              "source": "const LIST_EN = new Intl.ListFormat(\"en-GB\", { style: \"long\", type: \"conjunction\" });\n\nexport function joinNames(names: readonly string[]): string {\n  return LIST_EN.format(names);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/format.ts",
+          "id": "intl-list-format-conjunction",
+          "outcome": "accept",
+          "scenarioId": "conjunction",
+          "title": "Format an English conjunction list"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/choices.ts",
+              "source": "const CHOICES_EN = new Intl.ListFormat(\"en-US\", { style: \"long\", type: \"disjunction\" });\n\nexport function describeChoices(options: readonly string[]): string {\n  return CHOICES_EN.format(options);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/choices.ts",
+          "id": "intl-list-format-oxford-disjunction",
+          "outcome": "accept",
+          "scenarioId": "disjunction",
+          "title": "Format an Oxford disjunction list"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:prefer-link-for-navigation": {
       "sourceSha256": "282d261fe69dace6da5f36abc38e488077b594b473bedc03fde7425d9779e82a",
       "examples": [

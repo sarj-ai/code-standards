@@ -7466,6 +7466,14 @@
       "outcome": "Require actual imported Input/Search bindings and abstain when branches or interaction make grouping inappropriate."
     },
     {
+      "task": "rule-audit/typescript/prefer-intl-list-format",
+      "family": "typescript",
+      "ruleId": "prefer-intl-list-format",
+      "state": "pending",
+      "evidence": "32 findings across 27,100 source files: 31 in a repository of demo applications (19 TypeScript, 9 JavaScript, and 3 calls to file-local 3-parameter join helpers) and 1 in one product repository, none in two others. All 32 were read with their surroundings and none was wrong. Silent on Arabic and localized separators, transformed tails, mutations or aliases between head and tail, shadowed Intl, getters, and non-list joins.",
+      "outcome": "Introduce at WARNING without an autofix, because Intl.ListFormat.prototype.format rejects non-string or nullable elements at runtime and surrounding length guards may also change singular/plural copy. Untyped custom non-iterable classes and inherited class getters remain documented limitations."
+    },
+    {
       "task": "rule-audit/typescript/prefer-link-for-navigation",
       "family": "typescript",
       "ruleId": "prefer-link-for-navigation",

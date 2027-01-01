@@ -925,6 +925,7 @@
       "prefer-immutable-module-constant",
       "prefer-injected-collaborator",
       "prefer-input-group-search",
+      "prefer-intl-list-format",
       "prefer-link-for-navigation",
       "prefer-logical-tailwind-utilities",
       "prefer-millisecond-control-duration-schema",
