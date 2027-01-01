@@ -835,6 +835,66 @@ def test_common_requirement_does_not_hide_an_independent_variant_dependency() ->
     assert finding.line == 13
 
 
+_ENUM_TAGGED = """\
+from enum import StrEnum
+from typing import Self
+from pydantic import BaseModel, model_validator
+class _Open(StrEnum):
+    @classmethod
+    def _missing_(cls, value: object) -> Self:
+        return cls('unknown')
+class Status(_Open):
+    DONE = 'done'
+    WAITING = 'waiting'
+    UNKNOWN = 'unknown'
+class Application(BaseModel):
+    reference: str
+class Call(BaseModel):
+    status: Status
+    application: Application | None = None
+    @model_validator(mode='after')
+    def check(self) -> Self:
+        if self.status == Status.DONE and self.application is None:
+            raise ValueError('A finished call has an application')
+        return self
+"""
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "matches"),
+    [
+        ("", "", True),
+        ("self.status == Status.DONE", "self.status is Status.DONE", True),
+        ("self.status == Status.DONE", "self.status in {Status.DONE, Status.UNKNOWN}", True),
+        ("self.status == Status.DONE", "self.status is not Status.WAITING", True),
+        ("application: Application | None", "application: str | None", True),
+        ("self.status == Status.DONE", "self.status == 'done'", False),
+        ("self.status == Status.DONE", "self.status == Status.mro", False),
+        ("self.status == Status.DONE", "self.status in {Status.DONE, Status.WAITING, Status.UNKNOWN}", False),
+        ("    WAITING = 'waiting'\n", "    WAITING = 'done'\n", False),
+        ("class Status(_Open):", "class Status:", False),
+        ("application: Application | None", "application: Missing | None", False),
+    ],
+)
+def test_enum_tag_requires_a_payload_in_some_states(old: str, new: str, *, matches: bool) -> None:
+    source = _ENUM_TAGGED.replace(old, new) if old else _ENUM_TAGGED
+    assert old in _ENUM_TAGGED
+    assert bool(_check(source)) is matches
+
+
+def test_enum_tag_and_model_payload_resolve_across_modules(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text("[project]\nname = 'app'\nversion = '0.0.0'\n")
+    declarations, call = _ENUM_TAGGED.split("class Call(", 1)
+    (tmp_path / "status.py").write_text(declarations)
+    model = tmp_path / "models.py"
+    model.write_text(
+        "from typing import Self\nfrom pydantic import BaseModel, model_validator\nfrom status import Application, Status\n"
+        f"class Call({call}"
+    )
+    [finding] = analyze([PreferDiscriminatedModelUnion.id], [model], root=tmp_path)
+    assert "`Call` requires nullable `application` when `status` is 'DONE'" in finding.message
+
+
 @pytest.mark.parametrize(
     ("payload", "matches"),
     [
