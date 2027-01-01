@@ -1,3 +1,7 @@
+// vitest: shared-module-graph
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { expect, it } from "vitest";
 
 import { RULES } from "../../src/catalog.js";
@@ -30,6 +34,7 @@ const shown = (view: string): string => load(`${ASK} ${GOOD}`, { view });
 
 const report = (state: string, shown: string, better: string) => [{ messageId: "droppedFailure", data: { state, shown, better } }];
 const loading = (better = "`setOrderFailed(!r.ok)`") => report("order", "keeps its loading view", better);
+const LOOKS = "looks as if there were no data";
 const empty = (better = "`setRowsFailed(!r.ok)`") => report("rows", "looks as if there were no data", better);
 const file = (name: string, code: string) => ({ name, code, filename: "card.tsx" });
 const loads = (name: string, code: string, better?: string) => ({ ...file(name, code), errors: loading(better) });
@@ -293,6 +298,191 @@ ruleTester({ lang: "tsx" }).run("no-dropped-load-failure", rule, {
     looksEmpty("a promise that the try awaits", list("try { await api.rows(id).then(setRows); } catch {}"), REJECTED),
     looksEmpty("a quiet catch inside a loader whose caller would tell", component(`const load = ${QUIET}; useEffect(() => { load().catch(() => setFailed(true)); }, []);`, { states: TWO_STATES, view: LIST }), REJECTED),
     looksEmpty("a quiet refresh after a quiet load", list("try { setRows(await api.rows(id)); } catch {}", { before: `const refresh = ${QUIET}; const timer = setInterval(refresh, 5000);` }), REJECTED),
+  ],
+});
+
+const root = mkdtempSync(join(tmpdir(), "no-dropped-load-failure-"));
+mkdirSync(join(root, "lib"));
+const project = {
+  "package.json": "{}",
+  "tsconfig.json": `{ "compilerOptions": { "paths": { "@/*": ["./*"] } } }`,
+  "lib/http.ts": `
+    import { z } from "zod";
+    export async function request({ url }: Options): Promise<Result> {
+      let response: Response;
+      try { response = await fetch(url); } catch (error) { return { error: String(error), ok: false }; }
+      if (!response.ok) return { error: "http", ok: false };
+      return { data: await response.json(), ok: true };
+    }
+    export async function requestWith404(url: string) {
+      try {
+        const res = await fetch(url);
+        if (!res.ok) return { error: res.status === 404 ? "not_found" : "server", ok: false } as const;
+        return { data: await res.json(), ok: true } as const;
+      } catch {
+        return { error: "offline", ok: false } as const;
+      }
+    }
+    export async function requestFieldAsConst(url: string) {
+      try {
+        const res = await fetch(url);
+        if (!res.ok) return { error: "http", ok: false as const };
+        return { data: await res.json(), ok: true as const };
+      } catch {
+        return { error: "net", ok: false as const };
+      }
+    }
+    export async function bodyOf(response: Response): Promise<unknown> {
+      try { return await response.json(); } catch (error) { console.warn(error); return {}; }
+    }
+    export async function countedBody(response: Response) { try { return await response.json(); } catch (error) { report(error); return {}; } }
+    export async function getJson(url: string) { try { const r = await fetch(url); return r.ok ? await r.json() : null; } catch { return null; } }
+    export async function getKnown(url: string) { const r = await fetch(url); if (r.status === 404) return null; return r.ok ? r.json() : null; }
+  `,
+  "lib/client.ts": `
+    import { toast } from "sonner";
+    import { bodyOf, countedBody, getJson, getKnown, request, requestFieldAsConst, requestWith404 } from "./http";
+    const Rows = z.object({ rows: z.array(Row) });
+    const notifier = { fail: (msg: string) => { toast.error(msg); return {}; } };
+    const reporter = { get: (status: number) => { toast.error(String(status)); return {}; } };
+    const reportToast = async (r: Response) => { toast.error(String(r.status)); };
+    async function parsedBody(response: Response) { try { return Rows.parse(await response.json()); } catch (error) { console.warn(error); return {}; } }
+    async function notifyingBody(response: Response) { if (!response.ok) return notifier.fail(await response.text()); return await response.json(); }
+    async function reporterGetBody(response: Response) { if (!response.ok) return reporter.get(response.status); return await response.json(); }
+    async function callbackBody(response: Response, onFail: (r: Response) => Promise<void>) { if (!response.ok) { const _ = await onFail(response); return {}; } return await response.json(); }
+    async function syncCallbackBody(response: Response, onFail: (r: Response) => unknown) { if (!response.ok) return onFail(response); return await response.json(); }
+    async function asyncNoticeBody(response: Response, notice: { show: (msg: string) => Promise<void> }) { if (!response.ok) { const _ = await notice.show("failed"); return {}; } return await response.json(); }
+    async function hooksBody(response: Response, hooks: { onError: (r: Response) => unknown }) { if (!response.ok) return hooks.onError(response); return await response.json(); }
+    export async function rows(id: string) { const r = await request({ url: id }); return r.ok ? r.data.rows : []; }
+    export async function rowsFrom404(id: string) { const r = await requestWith404(id); return r.ok ? r.data.rows : []; }
+    export async function rowsWith404Comment(id: string) { /* not 404 */ const r = await request({ url: id }); return r.ok ? r.data.rows : []; }
+    export async function rowsFieldAsConst(id: string) { const r = await requestFieldAsConst(id); return r.ok ? r.data.rows : []; }
+    export async function rowsCast(id: string) { const body = await getJson(id); return body?.rows ?? ([] as Row[]); }
+    export async function pageCast(id: string) { const body = await getJson(id); return body?.page ?? ({ rows: [], total: 0 } as Page); }
+    export async function nullCast(id: string) { const body = await getJson(id); return body?.rows ?? (null as Row[] | null); }
+    export async function deepEmpty(id: string) { const r = await request({ url: id }); return r.ok ? r.data : ${"{ a: ".repeat(25)}[]${" }".repeat(25)}; }
+    export async function parsedRows(id: string) { const r = await fetch(id); const body = await parsedBody(r); return r.ok ? body.rows : []; }
+    export async function rowsOrNull(id: string) { const r = await request({ url: id }); return r.ok ? r.data.rows : null; }
+    export async function page(id: string) { const r = await request({ url: id }); return r.ok ? r.data : { marked: new Set(), next: null, rows: [], total: 0 }; }
+    export async function record(id: string) { const r = await request({ url: id }); return r.ok ? r.data : {}; }
+    export async function caught(id: string) { try { const r = await fetch(id); return Rows.parse(await r.json()).rows; } catch (error) { console.error(error); return []; } }
+    export async function checked(id: string) { let r: Response; try { r = await fetch(id); } catch { return []; } const body = Rows.safeParse(await bodyOf(r)); return body.success ? body.data.rows : []; }
+    export async function folded(id: string) { const body = await getJson(id); return body?.rows ?? []; }
+    export const api = Object.freeze({ rows: async (id: string) => rows(id) });
+
+    export async function throwing(id: string) { const r = await request({ url: id }); if (!r.ok) throw new Error(r.error); return r.data.rows.length > 0 ? r.data.rows : []; }
+    export async function told(id: string) { const r = await request({ url: id }); if (!r.ok) { toast.error("failed"); return []; } return r.data.rows; }
+    export async function toldByBody(id: string) { const r = await fetch(id); const body = await countedBody(r); return r.ok ? body.rows : []; }
+    export async function toldByNotifier(id: string) { const r = await fetch(id); const body = await notifyingBody(r); return r.ok ? body.rows : []; }
+    export async function toldByReporterGet(id: string) { const r = await fetch(id); const body = await reporterGetBody(r); return r.ok ? body.rows : []; }
+    export async function toldByCb(id: string) { const r = await fetch(id); const body = await callbackBody(r, reportToast); return r.ok ? body.rows : []; }
+    export async function toldBySyncCb(id: string) { const r = await fetch(id); const body = await syncCallbackBody(r, reportToast); return r.ok ? body.rows : []; }
+    export async function toldByAsyncNotice(id: string, notice: { show: (msg: string) => Promise<void> }) { const r = await fetch(id); const body = await asyncNoticeBody(r, notice); return r.ok ? body.rows : []; }
+    export async function toldByHooks(id: string, hooks: { onError: (r: Response) => unknown }) { const r = await fetch(id); const body = await hooksBody(r, hooks); return r.ok ? body.rows : []; }
+    export async function logicalAnd(id: string) { const body = await getJson(id); return body && []; }
+    export async function withStatus(id: string) { const r = await request({ url: id }); return r.ok ? { rows: r.data.rows, status: 200 } : { rows: [], status: 0 }; }
+    export async function withStatusCode(id: string) { const r = await request({ url: id }); return r.ok ? { rows: r.data.rows, statusCode: 200 } : { rows: [], statusCode: 0 }; }
+    export async function withHttpCode(id: string) { const r = await request({ url: id }); return r.ok ? { httpCode: 200, rows: r.data.rows } : { httpCode: 0, rows: [] }; }
+    export async function withError(id: string) { const r = await request({ url: id }); return r.ok ? { detail: null, rows: r.data.rows } : { detail: new Error(), rows: [] }; }
+    export async function tagged(id: string) { const r = await request({ url: id }); return r.ok ? r.data : { failed: true, rows: [] }; }
+    export async function off(id: string) { if (!id) return []; const r = await request({ url: id }); if (!r.ok) throw new Error(r.error); return r.data.rows; }
+    export async function missing(id: string) { const r = await fetch(id); if (!r.ok) return r.status === 404 ? [] : null; return r.json(); }
+    export async function missingText(id: string) { const r = await requestWith404(id); return r.ok ? r.data.rows : r.error === "not_found" ? [] : null; }
+    export async function missingName(id: string) { const r = await fetch(id); if (!r.ok) return r.status === NOT_FOUND ? [] : null; return r.json(); }
+    export async function missingInside(id: string) { const body = await getKnown(id); return body ? body.rows : []; }
+    export async function part(id: string) { const body = await getJson(id); if (!body) throw new Error("failed"); return body.rows ?? []; }
+    export async function partOrNull(id: string) { const body = await getJson(id); if (body) return body.rows ?? []; return null; }
+    export async function zero(id: string) { const r = await request({ url: id }); return r.ok ? r.data : { next: null, total: 0 }; }
+    export async function notOk(id: string) { const r = await request({ url: id }); return r.ok ? r.data : { ok: false }; }
+    export async function stored(id: string) { try { return JSON.parse(localStorage.getItem(id) ?? "[]"); } catch { return []; } }
+  `,
+};
+for (const [path, text] of Object.entries(project)) writeFileSync(join(root, path), text);
+
+const HELPERS = `import { api as client, caught, checked, deepEmpty, folded, logicalAnd, missing, missingInside, missingName, missingText, notOk, nullCast, off, page, pageCast, parsedRows, part, partOrNull, record, rows as getRows, rowsCast, rowsFieldAsConst, rowsFrom404, rowsOrNull, rowsWith404Comment, stored, tagged, throwing, told, toldByAsyncNotice, toldByBody, toldByCb, toldByHooks, toldByNotifier, toldByReporterGet, toldBySyncCb, withError, withHttpCode, withStatus, withStatusCode, zero } from "./client";`;
+const KEPT = { start: "null" };
+const screen = (name: string, code: string) => ({ name, code: `${HELPERS} ${code}`, filename: join(root, "lib", "card.tsx") });
+const keep = (stored: string, parts: Parameters<typeof list>[1] = {}) => list(`${stored} setLoading(false);`, parts);
+const hides = (name: string, code: string, helper: string, { answer = "`[]`", read = "r", state = "rows", shown = LOOKS }: { answer?: string; read?: string; state?: string; shown?: string } = {}) => ({
+  ...screen(name, code),
+  errors: [{
+    messageId: "hiddenFailure",
+    data: {
+      answer, helper, shown, state,
+      better: `\`set${state === "rows" ? "Rows" : "Order"}Failed(${read} === null)\``,
+      repair: answer === "`null`" ? "Store" : `Return \`null\` or a tagged result for a failure in \`${helper}\`, and store`,
+    },
+  }],
+});
+
+ruleTester({ lang: "tsx" }).run("no-dropped-load-failure: a failure hidden by a request helper", rule, {
+  valid: [
+    ...["throwing", "told", "toldByBody", "toldByNotifier", "toldByReporterGet", "toldByCb", "toldBySyncCb", "toldByAsyncNotice", "toldByHooks", "logicalAnd", "off", "missing", "missingText", "missingName", "missingInside", "notOk", "part", "partOrNull", "stored", "zero", "unknown"].map((helper) => screen(`the helper ${helper}`, keep(`const r = await ${helper}(id); setRows(r);`))),
+    screen("a helper whose answer includes a status field", keep("const r = await withStatus(id); setRows(r.rows); setStatus(r.status);", { flag: "loading, setLoading] = useState(true); const [status, setStatus] = useState(200)" })),
+    screen("a helper whose answer includes a statusCode field", keep("const r = await withStatusCode(id); setRows(r.rows); setStatusCode(r.statusCode);", { flag: "loading, setLoading] = useState(true); const [statusCode, setStatusCode] = useState(200)" })),
+    screen("a helper whose answer includes an httpCode field", keep("const r = await withHttpCode(id); setRows(r.rows); setHttpCode(r.httpCode);", { flag: "loading, setLoading] = useState(true); const [httpCode, setHttpCode] = useState(200)" })),
+    screen("rows concatenated with fallback defaults", keep("const r = await getRows(id); setRows(r.concat(SAVED));")),
+    screen("a helper whose answer includes a new Error", keep("const r = await withError(id); setRows(r.rows); setDetail(r.detail);", { flag: "loading, setLoading] = useState(true); const [detail, setDetail] = useState(null)" })),
+    screen("a rest element from Promise.all", keep("const [, ...rest] = await Promise.all([api.rows(id), getRows(id)]); setRows(rest);")),
+    screen("a spread element in Promise.all", keep("const others = [api.rows(id), api.rows(id)]; const [, r] = await Promise.all([...others, getRows(id)]); setRows(r);")),
+    screen("null compared beside an unrelated binary condition", keep("const r = await rowsOrNull(id); setRows(r);", { ...KEPT, view: 'if (loading) return <p>…</p>; if (rows === null || id === "broken") return <p>Failed</p>; return rows.length === 0 ? <p>No orders</p> : <List rows={rows} />;' })),
+    screen("null compared beside an error field on the same state", keep("const r = await rowsOrNull(id); setRows(r);", { ...KEPT, view: "if (loading) return <p>…</p>; if (rows === null || rows.error !== null) return <p>Failed</p>; return rows.items.length === 0 ? <p>No orders</p> : <List rows={rows.items} />;" })),
+    screen("null guarded with && before checking empty length", keep("const r = await rowsOrNull(id); setRows(r);", { ...KEPT, view: "if (loading) return <p>…</p>; return rows !== null && rows.length === 0 ? <p>No orders</p> : rows !== null && rows.length > 0 ? <List rows={rows} /> : <p>Failed</p>;" })),
+    screen("a helper whose answer says that it failed", keep("const r = await tagged(id); setRows(r.rows);")),
+    screen("an answer that is tested", keep("const r = await getRows(id); setFailed(r.length === 0); setRows(r);")),
+    screen("null that is tested", keep("const r = await rowsOrNull(id); setFailed(r === null); if (r !== null) setRows(r);")),
+    screen("an answer that is given to a callback", keep("const r = await getRows(id); if (r.length === 0) onFail(); setRows(r);")),
+    screen("a request that is given a setter", keep("const r = await getRows(id, setFailed); setRows(r);")),
+    screen("a request in place that is given a setter", keep("setRows(await getRows(id, setFailed));")),
+    screen("a part of null", keep("const r = await rowsOrNull(id); setRows(r.items);", { ...KEPT, view: "return !rows || rows.length === 0 ? <p>No orders</p> : <p>{rows.map(String)}</p>;" })),
+    screen("rows that a function stores beside others", keep("show([...SAVED, ...await getRows(id)]);", { before: "const show = useCallback((r) => { setRows(r); }, []);" })),
+    screen("a name that is made from itself", keep("var r = r.concat(await getRows(id)); setRows(r);")),
+    screen("a list without a view for no data", keep("setRows(await getRows(id));", { view: "return <List rows={rows} />;" })),
+    screen("rows that are added to others", keep("const r = [...SAVED, ...await getRows(id)]; setRows(r);")),
+    screen("rows that another function makes", keep("const r = await getRows(id); setRows(merge(r));")),
+    screen("a handler instead of an effect", component("const load = async () => { setRows(await getRows(id)); };", { states: TWO_STATES, view: LIST })),
+    screen("another answer of the same array", keep("const [, r] = await Promise.all([getRows(id), api.rows(id)]); setRows(r);")),
+    screen("the first answer of a race", keep("const [r] = await Promise.race([getRows(id)]); setRows(r);")),
+    screen("null for a state that starts undefined", load("const r = await rowsOrNull(id); setOrder(r);", { start: "undefined", view: "if (order === undefined) return <p>Loading…</p>; return order === null ? <p>It didn't load</p> : <p>{order.title}</p>;" })),
+    screen("null that has a view of its own", load("setOrder(await rowsOrNull(id));", { view: "if (order === null) return <p>It didn't load</p>; return <p>{order.title}</p>;" })),
+    screen("null that only hides options", keep("setRows(await rowsOrNull(id));", { ...KEPT, view: "return <p>{(rows?.items ?? []).map(String)}</p>;" })),
+    screen("null while an interval asks again", load("setOrder(await rowsOrNull(id));", {}, "const timer = setInterval(() => void load(), 5000);")),
+    screen("a helper of the file that stores the failure", component("const ask = async () => { try { const r = await fetch(id); return await r.json(); } catch { setFailed(true); return []; } }; useEffect(() => { void ask().then(setRows); }, [id]);", { states: TWO_STATES, view: LIST })),
+    { ...screen("a helper in a module that isn't there", keep("setRows(await getRows(id));")), filename: "card.tsx" },
+  ],
+  invalid: [
+    hides("an imported helper", keep("const r = await getRows(id); if (!live) return; setRows(r);"), "getRows"),
+    hides("an answer that is awaited in place", keep("setRows(await getRows(id));"), "getRows", { read: "answer" }),
+    hides("a helper in an object", keep("const r = await client.rows(id); setRows(r);"), "client.rows"),
+    hides("a promise that fills the state", component("useEffect(() => { void getRows(id).then(setRows); }, [id]);", { states: TWO_STATES, view: LIST }), "getRows", { read: "answer" }),
+    hides("a then handler", component("useEffect(() => { void getRows(id).then((r) => { setRows(r); setLoading(false); }); }, [id]);", { states: TWO_STATES, view: LIST }), "getRows"),
+    hides("the second of two requests", keep("const [saved, r] = await Promise.all([api.rows(id), getRows(id)]); setMore(saved); setRows(r);", { flag: "loading, setLoading] = useState(true); const [more, setMore] = useState([])" }), "getRows"),
+    hides("a stored Promise.all destructured on the next line", keep("const all = await Promise.all([getRows(id), api.rows(id)]); const [r] = all; setRows(r);"), "getRows"),
+    hides("two requests in a then handler", component("useEffect(() => { void Promise.all([api.rows(id), getRows(id)]).then(([, r]) => { setRows(r); }); }, [id]);", { states: TWO_STATES, view: LIST }), "getRows"),
+    hides("rows that are sorted first", keep("const r = await getRows(id); setRows(r.filter(Boolean).toSorted());"), "getRows"),
+    hides("rows that are sorted into a name", keep("const all = await getRows(id); const r = all.toSorted(); setRows(r);"), "getRows", { read: "all" }),
+    hides("rows that are sorted directly on await", keep("const r = (await getRows(id)).toSorted(); setRows(r);"), "getRows", { read: "answer" }),
+    hides("an object without data whose parts fill two states", keep("const r = await page(id); setRows(r.rows); setTotal(r.total);", { flag: "loading, setLoading] = useState(true); const [total, setTotal] = useState(0)" }), "page", { answer: "an object without data" }),
+    hides("a part that is taken from an object without data", keep("const { rows: r } = await page(id); setRows(r);"), "page", { answer: "an object without data", read: "answer" }),
+    hides("a part destructured inside Promise.all", keep("const [{ rows: r }] = await Promise.all([page(id)]); setRows(r);"), "page", { answer: "an object without data", read: "answer" }),
+    hides("a hiding helper inside a try with an empty catch", keep("try { setRows(await getRows(id)); } catch {}"), "getRows", { read: "answer" }),
+    hides("a helper whose inner request labels 404 in an error tag", keep("const r = await rowsFrom404(id); setRows(r);"), "rowsFrom404"),
+    hides("a helper with 404 in a comment", keep("const r = await rowsWith404Comment(id); setRows(r);"), "rowsWith404Comment"),
+    hides("a helper whose inner request uses ok: false as const", keep("const r = await rowsFieldAsConst(id); setRows(r);"), "rowsFieldAsConst"),
+    hides("a helper casting an empty array fallback", keep("const r = await rowsCast(id); setRows(r);"), "rowsCast"),
+    hides("a helper casting an empty page fallback", keep("const r = await pageCast(id); setRows(r.rows);"), "pageCast", { answer: "an object without data" }),
+    hides("a helper casting a null fallback", load("const r = await nullCast(id); setOrder(r);"), "nullCast", { answer: "`null`", shown: "keeps its loading view", state: "order" }),
+    hides("a deeply nested empty object fallback", keep("const r = await deepEmpty(id); setRows(r);"), "deepEmpty", { answer: "an object without data" }),
+    hides("a helper that parses its body via a module schema in a reader", keep("const r = await parsedRows(id); setRows(r);"), "parsedRows"),
+    hides("an empty record", keep("const r = await record(id); setRows(r);"), "record", { answer: "`{}`" }),
+    hides("a helper that catches everything", keep("const r = await caught(id); setRows(r);"), "caught"),
+    hides("a helper that tests the body", keep("const r = await checked(id); setRows(r);"), "checked"),
+    hides("a helper that replaces null by an empty list", keep("const r = await folded(id); setRows(r);"), "folded"),
+    hides("a rejection that is told beside it", keep("try { const r = await getRows(id); setRows(r); } catch { setFailed(true); }"), "getRows"),
+    hides("a quiet poll", keep("const r = await getRows(id); setRows(r);", { before: "const timer = setInterval(() => void load(), 5000);" }), "getRows"),
+    hides("null that keeps the loading view", load("const r = await rowsOrNull(id); if (live) setOrder(r);"), "rowsOrNull", { answer: "`null`", shown: "keeps its loading view", state: "order" }),
+    hides("null and an empty list drawn alike", keep("const r = await rowsOrNull(id); setRows(r);", { ...KEPT, view: "return loading ? <p>…</p> : !rows || rows.length === 0 ? <p>No orders</p> : <p>{rows.map(String)}</p>;" }), "rowsOrNull", { answer: "`null`" }),
+    hides("a helper of the same file", `${component("useEffect(() => { void ask(id).then(setRows); }, [id]);", { states: TWO_STATES, view: LIST })} async function ask(id) { const r = await fetch(id); return r.ok ? r.json() : []; }`, "ask", { read: "answer" }),
   ],
 });
 
