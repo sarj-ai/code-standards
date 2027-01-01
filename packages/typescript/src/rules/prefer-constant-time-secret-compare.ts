@@ -9,7 +9,7 @@ import { defineRule, type ESTree, type Node, type SourceCode, type TsDefinition 
 import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isTestFile } from "../utils/paths.js";
-import { isAuthSecretName, SECRET_WORDS, tokenize } from "../utils/secret-names.js";
+import { FLAG_PREFIXES, isAuthSecretName, leadingWord, SECRET_WORDS, tokenize } from "../utils/secret-names.js";
 import { findVariable, getPropertyName, staticString } from "../utils/static-string.js";
 
 const NAME = "prefer-constant-time-secret-compare";
@@ -26,6 +26,8 @@ const SENTINEL_WORDS = /(^|_)(SENTINEL|EMPTY|NONE|NULL|UNSET|MISSING|PLACEHOLDER
 const SENTINEL_PREFIX_RE =
   /^(skip|sentinel|empty|none|missing|unset|placeholder|dummy|fake|example|noop)[A-Z]/;
 const AST_NODE_TYPE_RE = /^(?:TS|JSX)?[A-Z][A-Za-z]*(?:Signature|Keyword|Expression|Declaration|Element|Literal|Identifier)$/;
+/** A server-side variable that holds a credential itself, not its header, issuer or length. Bundlers publish `PUBLIC_` and `VITE_` names. */
+const SECRET_ENV_KEY_RE = /^(?!VITE_|(?:[A-Z0-9]+_)*PUBLIC_)(?:[A-Z0-9]+_)*(?:TOKEN|SECRET|PASSWORD|API_?KEY)$/;
 const PASCAL_CASE_RE = /^[A-Z].*[a-z]/;
 
 /**
@@ -156,18 +158,40 @@ export default defineRule({
         const init = constInitializer(soleDefinition(node));
         return init !== null && credentialSource(init, seen);
       }
-      return isCredentialHeaderRead(node);
+      return isCredentialHeaderRead(node) || isSecretEnvRead(node);
     }
 
-    /** `request.headers.get("authorization")` on a native or Next.js request. */
+    /** What a const holds, or the node itself. */
+    const valueOf = (node: Node): Node => (node.type === "Identifier" ? constInitializer(soleDefinition(node)) : null) ?? node;
+
+    /** `getEnvVar("OPERATOR_TOKEN")`: every token that a server keeps in its environment is a credential. `hasEnv(…)` tells only that it is set. */
+    function isSecretEnvRead(node: Node): boolean {
+      if (node.type !== "CallExpression" || node.optional || node.arguments.length !== 1) return false;
+      const reader = operandName(node.callee);
+      const key = staticString(node.arguments[0]);
+      return reader !== null && key !== null && tokenize(reader).includes("env") && !FLAG_PREFIXES.has(leadingWord(reader) ?? "") &&
+        SECRET_ENV_KEY_RE.test(key) && !SENTINEL_WORDS.test(key);
+    }
+
+    /** `get("authorization")` on a native `Headers` value, or on the headers of a native or Next.js request. */
     function isCredentialHeaderRead(node: Node): boolean {
       if (node.type !== "CallExpression" || node.optional || node.arguments.length !== 1 ||
         node.callee.type !== "MemberExpression" || node.callee.optional ||
         getPropertyName(node.callee) !== "get") return false;
       const receiver = node.callee.object;
       const key = staticString(node.arguments[0]);
-      return receiver.type === "MemberExpression" && !receiver.optional && getPropertyName(receiver) === "headers" &&
-        key !== null && isCredentialName(key) && isNativeRequest(receiver.object);
+      if (key === null || !isCredentialName(key)) return false;
+      if (receiver.type === "Identifier") return isNativeHeaders(receiver);
+      return receiver.type === "MemberExpression" && !receiver.optional && getPropertyName(receiver) === "headers" && isNativeRequest(receiver.object);
+    }
+
+    /** `headers: Headers`, the global type, or a const that holds the headers of a native request. */
+    function isNativeHeaders(node: Identifier): boolean {
+      const definition = soleDefinition(node);
+      const type = annotatedName(definition);
+      if (type !== null) return type.name === "Headers" && isGlobal(type);
+      const init = constInitializer(definition);
+      return init?.type === "MemberExpression" && !init.optional && getPropertyName(init) === "headers" && isNativeRequest(init.object);
     }
 
     function isNativeRequest(node: Node, seen = new Set<Node>()): boolean {
@@ -184,9 +208,8 @@ export default defineRule({
 
     /** `request: Request` (the global) or `request: NextRequest` imported from `next/server`. */
     function isRequestAnnotated(definition: TsDefinition): boolean {
-      const annotation = definition.name.type === "Identifier" ? definition.name.typeAnnotation?.typeAnnotation : undefined;
-      if (annotation?.type !== "TSTypeReference" || annotation.typeName.type !== "Identifier") return false;
-      const name = annotation.typeName;
+      const name = annotatedName(definition);
+      if (name === null) return false;
       if (name.name === "Request" && isGlobal(name)) return true;
       return isNextRequestImport(variableOf(name)?.defs[0]);
     }
@@ -203,6 +226,7 @@ export default defineRule({
           return;
         }
         const { left, right } = node;
+        if (isSecretEnvRead(valueOf(left)) && isSecretEnvRead(valueOf(right))) return;
         const derivedLeft = credentialSource(left);
         const derivedRight = credentialSource(right);
         if ((isPublicOperand(left) && !derivedLeft) || (isPublicOperand(right) && !derivedRight)) return;
@@ -225,6 +249,12 @@ export default defineRule({
 function isNextRequestImport(imported: TsDefinition | undefined): boolean {
   return imported?.type === "ImportBinding" && imported.parent?.type === "ImportDeclaration" && imported.parent.source.value === "next/server" &&
     imported.node.type === "ImportSpecifier" && imported.node.imported.type === "Identifier" && imported.node.imported.name === "NextRequest";
+}
+
+/** The plain type name that annotates a binding, as in `headers: Headers`. */
+function annotatedName(definition: TsDefinition | null): Identifier | null {
+  const annotation = definition?.name.type === "Identifier" ? definition.name.typeAnnotation?.typeAnnotation : undefined;
+  return annotation?.type === "TSTypeReference" && annotation.typeName.type === "Identifier" ? annotation.typeName : null;
 }
 
 /** The initializer of a `const` variable definition, or null when it is not one. */

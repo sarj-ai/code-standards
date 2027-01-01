@@ -34,6 +34,8 @@ if TYPE_CHECKING:
 
     from sqlglot import exp
 
+    from sarj_sql_lint.rule_base import SourceLocation
+
 
 _DEFAULT = re.compile(r"\bDEFAULT\b", re.IGNORECASE)
 _STATUS_COLUMN_NAME = re.compile(r"^(?:status|state|phase|outcome|.+_(?:status|state))$", re.IGNORECASE)
@@ -52,9 +54,11 @@ class RequireCheckOnDefaultedStatusText(Rule):
             "CHECK constraint, typos and retired states can be written unchecked by any writer or ad-hoc SQL."
         ),
         remediation=(
-            "Add an inline or table-level CHECK constraint enumerating the valid values, such as "
-            "CHECK (status IN ('pending', 'active', 'completed')). When the migration has already run, leave it unchanged "
-            "and add the constraint with ALTER TABLE ... ADD CONSTRAINT ... NOT VALID in a new migration."
+            "In CREATE TABLE, add an inline or table-level CHECK constraint enumerating the valid values, such as "
+            "CHECK (status IN ('pending', 'active', 'completed')). For a column added to an existing table, use "
+            "ALTER TABLE ... ADD CONSTRAINT ... CHECK (...) NOT VALID and run VALIDATE CONSTRAINT in a later migration, "
+            "because an inline CHECK scans every row under an exclusive lock. When the migration has already run, leave "
+            "it unchanged and add the constraint with NOT VALID in a new migration."
         ),
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
@@ -118,7 +122,8 @@ class RequireCheckOnDefaultedStatusText(Rule):
                 ):
                     continue
                 location = source_location(source, column_source_offset(table.offset, column))
-                findings.append(self._diagnostic(path, location.line, location.column, col_name, default_val))
+                advice = f"Add CHECK ({col_name} IN (...)) to constrain the closed domain."
+                findings.append(self._diagnostic(path, location, col_name, default_val, advice))
         for added in schema.added_columns:
             col_name = clean_column_key(added.column)
             default_val = _defaulted_status_literal(added.column, col_name)
@@ -129,18 +134,24 @@ class RequireCheckOnDefaultedStatusText(Rule):
             ):
                 continue
             location = source_location(source, column_source_offset(added.offset, added.column))
-            findings.append(self._diagnostic(path, location.line, location.column, col_name, default_val))
+            advice = (
+                f"Add the constraint with ALTER TABLE ... ADD CONSTRAINT ... CHECK ({col_name} IN (...)) NOT VALID, "
+                "then run VALIDATE CONSTRAINT in a later migration."
+            )
+            findings.append(self._diagnostic(path, location, col_name, default_val.replace("'", "''"), advice))
         return findings
 
-    def _diagnostic(self, path: Path, line: int, col: int, column_name: str, default_val: str) -> Diagnostic:
+    def _diagnostic(
+        self, path: Path, location: SourceLocation, column_name: str, default_val: str, advice: str
+    ) -> Diagnostic:
         return Diagnostic(
             path=path,
-            line=line,
-            col=col,
+            line=location.line,
+            col=location.column,
             code=self.code,
             message=(
                 f"Status column `{column_name}` declares literal DEFAULT '{default_val}' without a CHECK constraint. "
-                f"Add CHECK ({column_name} IN (...)) to constrain the closed domain."
+                f"{advice}"
             ),
             severity=DefaultLevel.ERROR,
         )

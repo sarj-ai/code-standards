@@ -73,7 +73,9 @@ class CatalogFinding:
 
 
 class _CatalogModel(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", strict=True, frozen=True, populate_by_name=True)
+    model_config: ClassVar[ConfigDict] = ConfigDict(
+        extra="forbid", strict=True, frozen=True, validate_by_name=True, validate_by_alias=True
+    )
 
 
 class _Named(_CatalogModel):

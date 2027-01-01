@@ -81,8 +81,8 @@ function collectExportedNames(program: ESTree.Program, exportedNames: Set<string
   }
 }
 
-function isModuleLevelConst(declaration: Node | null): boolean {
-  if (declaration?.type !== "VariableDeclaration" || declaration.kind !== "const") return false;
+function isModuleLevelConst(declaration: Node): boolean {
+  if (declaration.type !== "VariableDeclaration" || declaration.kind !== "const") return false;
   const owner = parentOf(declaration);
   return owner?.type === "Program" ||
     (owner?.type === "ExportNamedDeclaration" && parentOf(owner)?.type === "Program");

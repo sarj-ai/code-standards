@@ -65,6 +65,7 @@ from sarj_python_lint.rules.no_duplicate_test_record_factory import NoDuplicateT
 from sarj_python_lint.rules.no_erased_enum_argument import NoErasedEnumArgument
 from sarj_python_lint.rules.no_erased_nominal_argument import NoErasedNominalArgument
 from sarj_python_lint.rules.no_erased_numeric_bound import NoErasedNumericBound
+from sarj_python_lint.rules.no_escaped_json_for_model import NoEscapedJsonForModel
 from sarj_python_lint.rules.no_excessive_cognitive_complexity import NoExcessiveCognitiveComplexity
 from sarj_python_lint.rules.no_fail_open_settings import NoFailOpenSettings
 from sarj_python_lint.rules.no_fastapi_on_event import NoFastapiOnEvent
@@ -159,6 +160,7 @@ from sarj_python_lint.rules.no_unused_suppression import NoUnusedSuppression
 from sarj_python_lint.rules.no_unused_underscored_keyword_parameter import NoUnusedUnderscoredKeywordParameter
 from sarj_python_lint.rules.no_unused_value_marker import NoUnusedValueMarker
 from sarj_python_lint.rules.no_upsert_conflict_key_assignment import NoUpsertConflictKeyAssignment
+from sarj_python_lint.rules.no_utc_date_as_today import NoUtcDateAsToday
 from sarj_python_lint.rules.no_vague_suppression_description import (
     NoVagueSuppressionDescription,
 )
@@ -252,6 +254,7 @@ from sarj_python_lint.rules.require_constrained_api_integer import RequireConstr
 from sarj_python_lint.rules.require_explicit_contract_implementation import RequireExplicitContractImplementation
 from sarj_python_lint.rules.require_explicit_psycopg_transaction import RequireExplicitPsycopgTransaction
 from sarj_python_lint.rules.require_explicit_service_contract import RequireExplicitServiceContract
+from sarj_python_lint.rules.require_explicit_session_recording import RequireExplicitSessionRecording
 from sarj_python_lint.rules.require_injectable_retry_sleep import RequireInjectableRetrySleep
 from sarj_python_lint.rules.require_keyword_only_swap_prone_params import (
     RequireKeywordOnlySwapProneParams,
@@ -293,6 +296,7 @@ if TYPE_CHECKING:
 from sarj_python_lint.rules.acquire_before_try import AcquireBeforeTry
 from sarj_python_lint.rules.async_executor_shutdown import AsyncExecutorShutdown
 from sarj_python_lint.rules.async_subprocess_cancellation_cleanup import AsyncSubprocessCancellationCleanup
+from sarj_python_lint.rules.async_undo_skips_cancellation import AsyncUndoSkipsCancellation
 from sarj_python_lint.rules.cancel_owned_task_without_join import CancelOwnedTaskWithoutJoin
 from sarj_python_lint.rules.delete_route_returns_no_content import DeleteRouteReturnsNoContent
 from sarj_python_lint.rules.duplicate_adjacent_exception_handler import DuplicateAdjacentExceptionHandler
@@ -360,6 +364,7 @@ from sarj_python_lint.rules.no_formatted_error_return import NoFormattedErrorRet
 from sarj_python_lint.rules.no_forwarding_service import NoForwardingService
 from sarj_python_lint.rules.no_future_annotations_py314 import NoFutureAnnotationsPy314
 from sarj_python_lint.rules.no_gather_first_exception_reraise import NoGatherFirstExceptionReraise
+from sarj_python_lint.rules.no_gathered_cancellation_as_success import NoGatheredCancellationAsSuccess
 from sarj_python_lint.rules.no_guessed_event_loop_turns import NoGuessedEventLoopTurns
 from sarj_python_lint.rules.no_http_exception_in_services import NoHttpExceptionInServices
 from sarj_python_lint.rules.no_imperative_enum_subset_rejection import NoImperativeEnumSubsetRejection
@@ -380,10 +385,12 @@ from sarj_python_lint.rules.no_magic_arithmetic import NoMagicArithmetic
 from sarj_python_lint.rules.no_model_dump_json_default import NoModelDumpJsonDefault
 from sarj_python_lint.rules.no_model_dump_revalidate import NoModelDumpRevalidate
 from sarj_python_lint.rules.no_model_fields_set_merge import NoModelFieldsSetMerge
+from sarj_python_lint.rules.no_module_reexport import NoModuleReexport
 from sarj_python_lint.rules.no_mutable_field_on_frozen_model import NoMutableFieldOnFrozenModel
 from sarj_python_lint.rules.no_mutable_module_state import NoMutableModuleState
 from sarj_python_lint.rules.no_nested_pool_acquisition import NoNestedPoolAcquisition
 from sarj_python_lint.rules.no_nominal_rebrand import NoNominalRebrand
+from sarj_python_lint.rules.no_non_finite_json_log_line import NoNonFiniteJsonLogLine
 from sarj_python_lint.rules.no_none_passthrough_parameter import NoNonePassthroughParameter
 from sarj_python_lint.rules.no_nonempty_only_assertion import NoNonemptyOnlyAssertion
 from sarj_python_lint.rules.no_nonlocal_statement import NoNonlocalStatement
@@ -398,6 +405,7 @@ from sarj_python_lint.rules.no_per_call_http_client import NoPerCallHttpClient
 from sarj_python_lint.rules.no_per_call_type_adapter import NoPerCallTypeAdapter
 from sarj_python_lint.rules.no_placeholder_field_default import NoPlaceholderFieldDefault
 from sarj_python_lint.rules.no_psycopg_execution_in_loop import NoPsycopgExecutionInLoop
+from sarj_python_lint.rules.no_pydantic_populate_by_name import NoPydanticPopulateByName
 from sarj_python_lint.rules.no_pydantic_validation_opt_out import NoPydanticValidationOptOut
 from sarj_python_lint.rules.no_pydantic_validator_decorator import NoPydanticValidatorDecorator
 from sarj_python_lint.rules.no_raising_protocol_method import NoRaisingProtocolMethod
@@ -422,6 +430,7 @@ from sarj_python_lint.rules.no_state_dependent_nullable import NoStateDependentN
 from sarj_python_lint.rules.no_swallowed_exception import NoSwallowedException
 from sarj_python_lint.rules.no_sys_path_mutation import NoSysPathMutation
 from sarj_python_lint.rules.no_type_checking_only_model_annotation import NoTypeCheckingOnlyModelAnnotation
+from sarj_python_lint.rules.no_ungrouped_currency import NoUngroupedCurrency
 from sarj_python_lint.rules.no_unguarded_min_max import NoUnguardedMinMax
 from sarj_python_lint.rules.no_unguarded_next import NoUnguardedNext
 from sarj_python_lint.rules.no_unguarded_split_index import NoUnguardedSplitIndex
@@ -514,6 +523,7 @@ from sarj_python_lint.rules.require_hidden_settings_input import RequireHiddenSe
 from sarj_python_lint.rules.require_none_default_in_override_settings import RequireNoneDefaultInOverrideSettings
 from sarj_python_lint.rules.require_oauth_callback_error_params import RequireOauthCallbackErrorParams
 from sarj_python_lint.rules.require_request_model_length_bounds import RequireRequestModelLengthBounds
+from sarj_python_lint.rules.require_server_shutdown_timeout import RequireServerShutdownTimeout
 from sarj_python_lint.rules.require_total_enum_mapping import RequireTotalEnumMapping
 from sarj_python_lint.rules.server_proxied_file_upload import ServerProxiedFileUpload
 from sarj_python_lint.rules.service_singleton_delegates_to_bulk import ServiceSingletonDelegatesToBulk
@@ -531,12 +541,19 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoUngroupedCurrency.id: NoUngroupedCurrency,
+        NoNonFiniteJsonLogLine.id: NoNonFiniteJsonLogLine,
+        AsyncUndoSkipsCancellation.id: AsyncUndoSkipsCancellation,
+        NoPydanticPopulateByName.id: NoPydanticPopulateByName,
         NoLoguruRenderedTemplate.id: NoLoguruRenderedTemplate,
+        NoGatheredCancellationAsSuccess.id: NoGatheredCancellationAsSuccess,
         NoRepeatedRouteDependencyAnnotation.id: NoRepeatedRouteDependencyAnnotation,
         PreferHashlibFileDigest.id: PreferHashlibFileDigest,
         NoDefaultServerPollInTest.id: NoDefaultServerPollInTest,
         SipCreateSentOnce.id: SipCreateSentOnce,
+        RequireExplicitSessionRecording.id: RequireExplicitSessionRecording,
         NoUnknownErrorTextInLog.id: NoUnknownErrorTextInLog,
+        NoUtcDateAsToday.id: NoUtcDateAsToday,
         NoGuessedEventLoopTurns.id: NoGuessedEventLoopTurns,
         PreferLiteralRecordField.id: PreferLiteralRecordField,
         NoUnreadFailureReason.id: NoUnreadFailureReason,
@@ -624,6 +641,7 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         PreferOptionalSlotComposite.id: PreferOptionalSlotComposite,
         NoMirrorModel.id: NoMirrorModel,
         NoErasedNumericBound.id: NoErasedNumericBound,
+        NoEscapedJsonForModel.id: NoEscapedJsonForModel,
         NoPlaceholderFieldDefault.id: NoPlaceholderFieldDefault,
         PreferNominalIndexKey.id: PreferNominalIndexKey,
         PreferLiteralOverChoicePattern.id: PreferLiteralOverChoicePattern,
@@ -631,6 +649,7 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoUnguardedSplitIndex.id: NoUnguardedSplitIndex,
         NoUnguardedNext.id: NoUnguardedNext,
         RequireBoundedWhileLoop.id: RequireBoundedWhileLoop,
+        NoModuleReexport.id: NoModuleReexport,
         NoMutableModuleState.id: NoMutableModuleState,
         NoImpureValueModelOrProperty.id: NoImpureValueModelOrProperty,
         NoLogicalOrFallback.id: NoLogicalOrFallback,
@@ -688,6 +707,7 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoCredentialDeleteOnAnyErrorStatus.id: NoCredentialDeleteOnAnyErrorStatus,
         NoChainedLoggerBind.id: NoChainedLoggerBind,
         RequireRequestModelLengthBounds.id: RequireRequestModelLengthBounds,
+        RequireServerShutdownTimeout.id: RequireServerShutdownTimeout,
         NoRawRedirectTargetCheck.id: NoRawRedirectTargetCheck,
         RequireOauthCallbackErrorParams.id: RequireOauthCallbackErrorParams,
         NoValidationErrorTextInLog.id: NoValidationErrorTextInLog,

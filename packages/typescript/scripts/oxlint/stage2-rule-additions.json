@@ -139,6 +139,9 @@
     "@sarj/require-browser-navigation-base-path": {
       "level": "warn"
     },
+    "@sarj/next-component-names-its-role": {
+      "level": "warn"
+    },
     "@sarj/no-server-local-time": {
       "level": "warn"
     },
@@ -580,6 +583,9 @@
     "@sarj/no-time-derived-list-key": {
       "level": "error"
     },
+    "@sarj/require-disclosure-state": {
+      "level": "warn"
+    },
     "@sarj/require-draggable-keyboard-alternative": {
       "level": "error"
     },
@@ -967,6 +973,9 @@
     "@sarj/no-duplicate-type-declaration": {
       "level": "error"
     },
+    "@sarj/no-every-assertion-on-possibly-empty": {
+      "level": "warn"
+    },
     "@sarj/no-erased-zod-number-domain": {
       "level": "error"
     },
@@ -1056,6 +1065,12 @@
     "@sarj/no-spy-outliving-test": {
       "level": "warn"
     },
+    "@sarj/no-server-only-mock": {
+      "level": "warn"
+    },
+    "@sarj/no-redundant-stub-env": {
+      "level": "warn"
+    },
     "@sarj/no-form-get-values-in-render": {
       "level": "error"
     },
@@ -1096,10 +1111,19 @@
     "@sarj/no-unchecked-error-status-in-response": {
       "level": "warn"
     },
+    "@sarj/no-throwing-parse-in-hono-handler": {
+      "level": "warn"
+    },
+    "@sarj/require-openapi-body-required": {
+      "level": "warn"
+    },
     "@sarj/require-fastify-body-limit-unit": {
       "level": "warn"
     },
     "@sarj/fastify-error-handler-keeps-status": {
+      "level": "warn"
+    },
+    "@sarj/require-dialog-role": {
       "level": "warn"
     },
     "@sarj/require-time-unit-in-name": {
@@ -1108,10 +1132,22 @@
     "@sarj/no-check-then-update": {
       "level": "warn"
     },
+    "@sarj/no-dropped-load-failure": {
+      "level": "warn"
+    },
     "@sarj/no-unproven-zod-custom": {
       "level": "warn"
     },
+    "@sarj/no-type-stated-twice": {
+      "level": "warn"
+    },
     "@sarj/no-identical-conditional-branches": {
+      "level": "warn"
+    },
+    "@sarj/no-repeated-search": {
+      "level": "warn"
+    },
+    "@sarj/prefer-form-submit": {
       "level": "warn"
     },
     "@sarj/prefer-safe-parse-data": {
@@ -1120,7 +1156,22 @@
     "@sarj/no-utc-date-as-today": {
       "level": "warn"
     },
+    "@sarj/no-redundant-route-runtime": {
+      "level": "warn"
+    },
+    "@sarj/no-ignored-max-duration": {
+      "level": "warn"
+    },
+    "@sarj/require-pg-client-error-listener": {
+      "level": "warn"
+    },
     "@sarj/prefer-buffer-encoding": {
+      "level": "warn"
+    },
+    "@sarj/prefer-abort-signal-any": {
+      "level": "warn"
+    },
+    "@sarj/prefer-union-from-list": {
       "level": "warn"
     },
     "@sarj/prefer-link-for-navigation": {

@@ -27,7 +27,7 @@ RULE_TESTER.run("no-conditional-empty-object-spread", rule, {
     },
     {
       code: "function read({ open = false }: { open?: boolean }) { const value = { ...(open ? { a: 1 } : {}) }; return value; }",
-      output: "function read({ open = false }: { open?: boolean }) { const value = { ...(!!(open) && ({ a: 1 })) }; return value; }",
+      output: "function read({ open = false }: { open?: boolean }) { const value = { ...(!!open && { a: 1 }) }; return value; }",
       errors: [{ messageId: "avoid" }],
     },
     {
@@ -72,12 +72,12 @@ RULE_TESTER.run("no-conditional-empty-object-spread", rule, {
     },
     {
       code: "function read({ open }: { open: boolean }) { const value = { ...(open ? { a: 1 } : {}) }; return value; }",
-      output: "function read({ open }: { open: boolean }) { const value = { ...(!!(open) && ({ a: 1 })) }; return value; }",
+      output: "function read({ open }: { open: boolean }) { const value = { ...(!!open && { a: 1 }) }; return value; }",
       errors: [{ messageId: "avoid" }],
     },
     {
       code: "const wide = width > 10; const value = { ...(wide && ready ? { a: 1 } : {}) };",
-      output: "const wide = width > 10; const value = { ...(!!(wide && ready) && ({ a: 1 })) };",
+      output: "const wide = width > 10; const value = { ...(!!(wide && ready) && { a: 1 }) };",
       errors: [{ messageId: "avoid" }],
     },
     {
@@ -97,7 +97,7 @@ RULE_TESTER.run("no-conditional-empty-object-spread", rule, {
     },
     {
       code: "const options = read(); const value = { ...(options?.beta ? { a: 1 } : {}) };",
-      output: "const options = read(); const value = { ...(!!(options?.beta) && ({ a: 1 })) };",
+      output: "const options = read(); const value = { ...(!!options?.beta && { a: 1 }) };",
       errors: [{ messageId: "avoid" }],
     },
     {
@@ -117,7 +117,7 @@ RULE_TESTER.run("no-conditional-empty-object-spread", rule, {
     },
     {
       code: "const value = { ...((o.on ?? false) ? { a: 1 } : {}) };",
-      output: "const value = { ...(!!(o.on ?? false) && ({ a: 1 })) };",
+      output: "const value = { ...(!!(o.on ?? false) && { a: 1 }) };",
       errors: [{ messageId: "avoid" }],
     },
     {
@@ -131,7 +131,7 @@ RULE_TESTER.run("no-conditional-empty-object-spread", rule, {
       errors: [{ messageId: "avoid" }],
     },
     {
-      code: "const value = { ...(enabled ? { a: 1 } : {}) };", output: "const value = { ...(!!(enabled) && ({ a: 1 })) };",
+      code: "const value = { ...(enabled ? { a: 1 } : {}) };", output: "const value = { ...(!!enabled && { a: 1 }) };",
       errors: [
         {
           messageId: "avoid",
@@ -139,7 +139,7 @@ RULE_TESTER.run("no-conditional-empty-object-spread", rule, {
       ],
     },
     {
-      code: "const value = { ...(enabled ? {} : { a: 1 }) };", output: "const value = { ...(!(enabled) && ({ a: 1 })) };",
+      code: "const value = { ...(enabled ? {} : { a: 1 }) };", output: "const value = { ...(!enabled && { a: 1 }) };",
       errors: [
         {
           messageId: "avoid",
@@ -147,13 +147,36 @@ RULE_TESTER.run("no-conditional-empty-object-spread", rule, {
       ],
     },
     {
-      code: "const value = { ...((enabled ? { a: 1 } : {})) };", output: "const value = { ...((!!(enabled) && ({ a: 1 }))) };",
+      code: "const value = { ...((enabled ? { a: 1 } : {})) };", output: "const value = { ...((!!enabled && { a: 1 })) };",
       errors: [
         {
           messageId: "avoid",
         },
       ],
     },
+    ...[
+      ["hi !== undefined ? { hi } : {}", "hi !== undefined && { hi }"],
+      ["hi === undefined ? {} : { hi }", "hi !== undefined && { hi }"],
+      ["(hi) != (null) ? {} : { hi }", "(hi) == (null) && { hi }"],
+      ["(a === b) === c ? {} : { hi }", "(a === b) !== c && { hi }"],
+      ["count > 0 ? { hi } : {}", "count > 0 && { hi }"],
+      ["count > 0 ? {} : { hi }", "!(count > 0) && { hi }"],
+      ["count + 1 ? { hi } : {}", "!!(count + 1) && { hi }"],
+      ["!off ? { hi } : {}", "!off && { hi }"],
+      ["!off ? {} : { hi }", "!!off && { hi }"],
+      ["!!on ? {} : { hi }", "!on && { hi }"],
+      ["!(hi === null) ? { hi } : {}", "hi !== null && { hi }"],
+      ["(hi as Hi | undefined) ? {} : { hi }", "!(hi as Hi | undefined) && { hi }"],
+      ["a === 1 && !off ? { hi } : {}", "a === 1 && !off && { hi }"],
+      ["a === 1 || !off ? { hi } : {}", "(a === 1 || !off) && { hi }"],
+      ["a === 1 && !off ? {} : { hi }", "!(a === 1 && !off) && { hi }"],
+      ["a === 1 && name ? { hi } : {}", "!!(a === 1 && name) && { hi }"],
+      ["has(key) ? { hi } : {}", "!!has(key) && { hi }"],
+    ].map(([before, after]) => ({
+      code: `const value = { ...(${before}) };`,
+      output: `const value = { ...(${after}) };`,
+      errors: [{ messageId: "avoid" as const }],
+    })),
     {
       code: "const value = { child: { ...(enabled ? input : {}) } };",
       errors: [

@@ -504,7 +504,7 @@ export default defineRule({
     },
   },
   createOnce(context) {
-    let foregroundRoles: ReadonlySet<string> = new Set<string>();
+    let foregroundRoles: ReadonlySet<string> = new Set();
     let checkOpaqueForegroundPairs = false;
     let importsExternalRenderer = false;
     const pendingReports = new Map<string, {

@@ -407,6 +407,23 @@ def test_imported_security_alias_is_resolved_from_source(tmp_path: Path) -> None
     assert _check(source, str(package / "routes.py")) == []
 
 
+@pytest.mark.parametrize(("marker", "expected"), [("Security", 0), ("Depends", 1)])
+def test_alias_read_through_its_module_is_resolved(tmp_path: Path, marker: str, expected: int) -> None:
+    package = _package(
+        tmp_path,
+        f"from typing import Annotated\nfrom fastapi import {marker}\n"
+        f"type CurrentScope = Annotated[Scope, {marker}(require_user)]\n",
+    )
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "access-fixture"\nversion = "0.0.0"\n')
+    (package / "routes.py").write_text(
+        _ROUTER + "from app import dependencies\n"
+        "@router.post('/items')\ndef items(scope: dependencies.CurrentScope): ...\n"
+        "from fastapi import FastAPI\napp = FastAPI()\napp.include_router(router)\n"
+    )
+
+    assert len(analyze([FastapiRouteDeclaresSecurity.id], [tmp_path])) == expected
+
+
 def test_imported_depends_alias_is_not_security(tmp_path: Path) -> None:
     package = _package(
         tmp_path,
@@ -814,3 +831,111 @@ def test_deferred_lookup_retains_imported_source_context(tmp_path: Path) -> None
     assert session.fastapi_access.for_context(focus) is graph
     assert graph.contexts[helper.path] is imported_context
     assert graph.mutations(imported_context) is mutation_facts
+
+
+_REGISTERED = (
+    "from fastapi import APIRouter, Depends, FastAPI, HTTPException, Security\n"
+    "class Items:\n"
+    "    def __init__(self) -> None:\n"
+    "        self.router = APIRouter({router})\n"
+    "        self.router.add_api_route({call})\n"
+    "    def create(self) -> None: {create}\n"
+    "    def _admit(self) -> None: raise HTTPException(status_code=401)\n"
+)
+
+
+def test_add_api_route_registrations(subtests: pytest.Subtests) -> None:
+    for call, router, create, expected in (
+        ("'/items', self.create, methods=['POST']", "", "...", 1),
+        ("path='/items', endpoint=self.create, methods=('GET', 'DELETE')", "", "...", 1),
+        ("'/items', self.create, methods=['POST'], dependencies=[Depends(require_user)]", "", "...", 1),
+        ("'/items', self.create, methods=['POST'], dependencies=[Security(require_user)]", "", "...", 0),
+        ("'/items', self.create, methods=['POST'], dependencies=[Depends(self._admit)]", "", "...", 0),
+        ("'/items', self.create, methods=['POST']", "dependencies=[Security(require_user)]", "...", 0),
+        ("'/items', self.create, methods=['POST']", "**options", "...", 0),
+        ("'/items', self.create, methods=['POST'], **options", "", "...", 0),
+        ("'/items', self.create, methods=['POST']", "", "raise HTTPException(status_code=403)", 0),
+        ("'/items', self.create, methods=['POST']", "", "self._admit()", 0),
+        ("'/items', self.create", "", "...", 0),
+        ("'/items', self.create, methods=['GET']", "", "...", 0),
+        ("'/items', self.create, methods=verbs", "", "...", 0),
+        ("'/items', self.inherited, methods=['POST']", "", "...", 0),
+        ("'/items', handlers['create'], methods=['POST']", "", "...", 0),
+    ):
+        with subtests.test(call=call, router=router, create=create):
+            findings = _check(_REGISTERED.format(call=call, router=router, create=create))
+
+            assert [finding.line for finding in findings] == [5] * expected
+
+
+@pytest.mark.parametrize(
+    ("parameter", "expected"), [("", 1), ("user=Security(require_user)", 0)], ids=["open", "guarded"]
+)
+def test_add_api_route_registers_a_function(parameter: str, expected: int) -> None:
+    source = (
+        "from fastapi import FastAPI, Security\napp = FastAPI()\n"
+        f"def create({parameter}): ...\n"
+        "app.add_api_route('/items', create, methods=['POST'])\n"
+    )
+
+    assert len(_check(source)) == expected
+
+
+def test_add_api_route_on_another_object_is_not_a_route() -> None:
+    source = (
+        _ROUTER + "def create(): ...\ndef install(server): server.add_api_route('/items', create, methods=['POST'])\n"
+    )
+
+    assert _check(source) == []
+
+
+@pytest.mark.parametrize("guard", ["", "user=Security(require_user)"], ids=["open", "guarded"])
+def test_add_api_route_follows_an_imported_endpoint(tmp_path: Path, guard: str) -> None:
+    package = _package(tmp_path, "")
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "fixture"\nversion = "0"\nrequires-python = ">=3.14"\n', encoding="utf-8"
+    )
+    (package / "handlers.py").write_text(f"from fastapi import Security\ndef create({guard}): ...\n", encoding="utf-8")
+    main = package / "main.py"
+    main.write_text(
+        "from fastapi import FastAPI\nfrom .handlers import create\napp = FastAPI()\n"
+        "app.add_api_route('/items', create, methods=['POST'])\n",
+        encoding="utf-8",
+    )
+
+    findings = analyze([FastapiRouteDeclaresSecurity.id], [main], jobs=1)
+
+    assert len(findings) == int(not guard)
+
+
+@pytest.mark.parametrize(("host", "expected"), [("127.0.0.1", 0), ("10.0.0.5", 1)])
+def test_loopback_server_imports_the_factory_inside_main(tmp_path: Path, host: str, expected: int) -> None:
+    package = _package(tmp_path, "")
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "fixture"\nversion = "0"\nrequires-python = ">=3.14"\n', encoding="utf-8"
+    )
+    factory = package / "factory.py"
+    factory.write_text(
+        "from fastapi import APIRouter, FastAPI\n"
+        "class Items:\n"
+        "    def build(self) -> APIRouter:\n"
+        "        router = APIRouter()\n"
+        "        router.add_api_route('/items', self.create, methods=['POST'])\n"
+        "        return router\n"
+        "    def create(self): ...\n"
+        "def create_app() -> FastAPI:\n"
+        "    app = FastAPI()\n"
+        "    app.include_router(Items().build())\n"
+        "    return app\n",
+        encoding="utf-8",
+    )
+    server = package / "server.py"
+    server.write_text(
+        "def main():\n"
+        "    import uvicorn\n"
+        f"    from {package.name}.factory import create_app\n"
+        f"    uvicorn.run(create_app(), host='{host}')\n",
+        encoding="utf-8",
+    )
+
+    assert len(analyze([FastapiRouteDeclaresSecurity.id], [factory, server], jobs=1)) == expected

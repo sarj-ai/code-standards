@@ -143,7 +143,8 @@ class _FrozenModel(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(
         extra="forbid",
         frozen=True,
-        populate_by_name=True,
+        validate_by_name=True,
+        validate_by_alias=True,
         strict=True,
     )
 
@@ -730,7 +731,13 @@ def _stylesheet_projection(root: Path) -> _ToolProjection:
             family="correctness",
             autofix=(
                 "available"
-                if rule in {"function-calc-no-unspaced-operator", "media-feature-range-notation"}
+                if rule
+                in {
+                    "@sarj/no-dead-vendor-property",
+                    "function-calc-no-unspaced-operator",
+                    "media-feature-range-notation",
+                    "property-no-vendor-prefix",
+                }
                 else "none"
             ),
             has_suggestions=False,

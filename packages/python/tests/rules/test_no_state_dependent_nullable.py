@@ -398,6 +398,45 @@ def test_reports_a_presence_guard_repeated_in_another_module(tmp_path: Path, bod
     assert _repeated_lines(tmp_path, body) == [line]
 
 
+_CUSTOMER = (
+    "    @property\n    def customer_id(self) -> str:\n        if self.user_id is None:\n"
+    "            raise ValueError('sign in')\n        return self.user_id\n"
+)
+
+
+@pytest.mark.parametrize(
+    "accessor",
+    [
+        _CUSTOMER,
+        _CUSTOMER.replace("    @property\n", ""),
+        "    def customer_id(self) -> str:\n        'Doc.'\n        assert self.user_id is not None\n        return self.user_id\n",
+    ],
+    ids=["property", "method", "assert"],
+)
+def test_reports_one_guard_that_repeats_the_records_own_accessor(tmp_path: Path, accessor: str) -> None:
+    body = "def f(ctx: ChatContext):\n    if ctx.user_id is None:\n        raise ValueError\n"
+    assert _repeated_lines(tmp_path, body, other="", context=_CONTEXT + accessor) == [3]
+
+
+@pytest.mark.parametrize(
+    "accessor",
+    [
+        _CUSTOMER.replace("user_id", "agent"),
+        _CUSTOMER.replace("return self.user_id", "return self.session_id"),
+        _CUSTOMER.replace("raise ValueError('sign in')", "return ''"),
+        _CUSTOMER.replace("(self)", "(self, purpose: str)"),
+        _CUSTOMER.replace("        return", "        self.touch()\n        return"),
+        _CUSTOMER.replace("    @property\n    def", "    async def"),
+        _CUSTOMER.replace("is None:", "is None or self.agent is None:"),
+        _CUSTOMER.replace("@property", "@staticmethod"),
+    ],
+    ids=["another-field", "another-value", "default", "argument", "side-effect", "awaited", "stricter", "static"],
+)
+def test_keeps_one_guard_when_no_member_can_replace_it(tmp_path: Path, accessor: str) -> None:
+    body = "def f(ctx: ChatContext):\n    if ctx.user_id is None:\n        raise ValueError\n"
+    assert _repeated_lines(tmp_path, body, other="", context=_CONTEXT + accessor) == []
+
+
 def test_follows_a_record_reexported_by_a_package(tmp_path: Path) -> None:
     (tmp_path / "facade").mkdir()
     (tmp_path / "facade/__init__.py").write_text(

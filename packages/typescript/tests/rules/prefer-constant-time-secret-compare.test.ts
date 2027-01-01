@@ -6,6 +6,19 @@ const RULE_TESTER = ruleTester();
 
 RULE_TESTER.run("prefer-constant-time-secret-compare", rule, {
   valid: [
+    "if (getEnvVar('NODE_ENV') === mode) { run(); }",
+    "const token = getEnvVar('OPERATOR_TOKEN'); if (token === undefined) { fail(); }",
+    "if (getEnvVar('VITE_GOOGLE_MAPS_API_KEY') === shown) { hide(); }",
+    "if (getEnvVar('TOKEN_TYPE') === kind) { run(); }",
+    "if (payload.iss !== getEnvVar('JWT_ISSUER')) { deny(); }",
+    "if (header === getEnvVar('API_KEY_HEADER')) { run(); }",
+    "if (getEnvVar('NEXT_PUBLIC_GOOGLE_MAPS_API_KEY') === shown) { hide(); }",
+    "if (getEnvVar('EXAMPLE_TOKEN') === given) { warn(); }",
+    "if (hasEnv('BASIC_AUTH_TOKEN') !== hasEnv('BASIC_AUTH_PASSWORD')) { fail(); }",
+    "if (getEnvVar('READ_TOKEN') === getEnvVar('WRITE_TOKEN')) { warn(); }",
+    "const reading = getEnvVar('READ_TOKEN'); const writing = getEnvVar('WRITE_TOKEN'); if (reading === writing) { warn(); }",
+    "if (getEnvVar(name) === provided) { run(); }",
+    "if (translate('OPERATOR_TOKEN') === label) { run(); }",
     { name: "dynamic credential-header names remain opaque", code: "function check(req: Request, expected: string, key: string) { const given = req.headers.get(key); return given === expected; }" },
     { name: "transformed credential is not inferred sensitive", code: "function check(req: Request, expected: string) { const given = isAllowed(req.headers.get('authorization')); return given === expected; }" },
     { name: "request reassignment invalidates header provenance", code: "function check(req: Request, expected: string) { req = model; const given = req.headers.get('authorization'); return given === expected; }" },
@@ -16,6 +29,16 @@ RULE_TESTER.run("prefer-constant-time-secret-compare", rule, {
     { name: "credential alias presence checks remain valid", code: "function check(req: Request) { const given = req.headers.get('authorization'); return given !== null; }" },
     { name: "credential metadata header remains valid", code: "function check(req: Request, expected: string) { const given = req.headers.get('x-token-type'); return given === expected; }" },
     { name: "locally shadowed Request annotation remains opaque", code: "type Request = {headers: {get(key: string): string}}; function check(req: Request, expected: string) { const given = req.headers.get('authorization'); return given === expected; }" },
+
+    ...[
+      "type Headers = Map<string, string>; function check(headers: Headers, expected: string) { return headers.get('authorization') === expected; }",
+      "function check(headers: Map<string, string>, expected: string) { return headers.get('authorization') === expected; }",
+      "function check(headers: Headers, expected: string) { return headers.get('accept') === expected; }",
+      "function check(headers: Headers) { return headers.get('authorization') === null; }",
+      "function check(headers: Headers, expected: string) { headers = model; return headers.get('authorization') === expected; }",
+      "function check(req, expected: string) { const headers = req.headers; return headers.get('authorization') === expected; }",
+      "const isSelected = (label: string, title: string) => label === `Bearer ${title}`;",
+    ].map((code) => ({ code })),
 
     { name: "ordinary template header names remain public", code: 'function check(req: Request, expected: string) { return req.headers.get(`accept`) === expected; }' },
     { name: "interpolated credential header names remain opaque", code: 'function check(req: Request, expected: string, suffix: string) { return req.headers.get(`x-webhook-${suffix}`) === expected; }' },
@@ -95,6 +118,11 @@ RULE_TESTER.run("prefer-constant-time-secret-compare", rule, {
   ],
   invalid: [
     { name: "imported NextRequest alias proves credential provenance", code: "import {NextRequest as Incoming} from 'next/server'; function check(req: Incoming, expected: string) { const given = req.headers.get('authorization'); return given === expected; }", errors: [{messageId: "preferConstantTimeSecretCompare"}] },
+    ...[
+      "function check(headers: Headers, devToken: string) { return headers.get('authorization') === `Bearer ${devToken}`; }",
+      "function check(headers: Headers, expected: string) { const given = headers.get('x-api-key'); return given !== expected; }",
+      "function check(req: Request, expected: string) { const headers = req.headers; return headers.get('authorization') === expected; }",
+    ].map((code) => ({ code, errors: [{ messageId: "preferConstantTimeSecretCompare" }] })),
     { name: "constructed native Request proves credential provenance", code: "const req = new Request('/items'); const given = req.headers.get('authorization'); given === expected;", errors: [{messageId: "preferConstantTimeSecretCompare"}] },
     { name: "uppercase generic alias retains credential provenance", code: "function check(req: Request, expected: string) { const RECEIVED = req.headers.get('authorization'); return RECEIVED === expected; }", errors: [{messageId: "preferConstantTimeSecretCompare"}] },
     { name: "configuration secret survives a generic stable alias", code: "const expected = process.env.INTERNAL_AUTH_TOKEN; supplied === expected;", errors: [{messageId: "preferConstantTimeSecretCompare"}] },
@@ -195,6 +223,17 @@ RULE_TESTER.run("prefer-constant-time-secret-compare", rule, {
 
     {
       code: "if (tokenHash === storedTokenHash) { allow(); }",
+      errors: [{ messageId: "preferConstantTimeSecretCompare" }],
+    },
+
+    {
+      name: "a token read from the environment through a const",
+      code: "const configured = getEnvVar('OPERATOR_TOKEN'); if (configured !== undefined) { allow(provided === configured); }",
+      errors: [{ messageId: "preferConstantTimeSecretCompare", data: { operator: "===", name: "configured" } }],
+    },
+    {
+      name: "an environment reader on an object",
+      code: "if (provided !== config.readEnv('WEBHOOK_TOKEN')) { deny(); }",
       errors: [{ messageId: "preferConstantTimeSecretCompare" }],
     },
   ],

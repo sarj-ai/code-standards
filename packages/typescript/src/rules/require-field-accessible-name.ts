@@ -46,8 +46,8 @@ interface Place {
 }
 
 /** `div` for `<div>` and `<motion.div>`, `FormItem` for `<FormItem>` and `<Form.Item>`. */
-function tagName(node: Node | undefined): string {
-  if (node?.type !== "JSXElement") return "";
+function tagName(node: Node): string {
+  if (node.type !== "JSXElement") return "";
   const { name } = node.openingElement;
   switch (name.type) {
     case "JSXIdentifier":

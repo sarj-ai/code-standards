@@ -1,6 +1,7 @@
 import ast
 import builtins
 from dataclasses import dataclass
+import types
 from typing import TYPE_CHECKING, ClassVar, Final, final, override
 
 from sarj_python_lint._fixes import python_source_hash
@@ -16,7 +17,9 @@ from sarj_python_lint.rule_base import (
     Severity,
     TextEdit,
 )
+from sarj_python_lint.rules._annotation_semantics import bit_or_members
 from sarj_python_lint.rules._ast_index import walk as walk_ast
+from sarj_python_lint.rules._ast_names import expression_root
 from sarj_python_lint.rules._comments import comment_line_numbers
 from sarj_python_lint.rules._docstrings import without_docstring
 from sarj_python_lint.rules._paths import is_test_path
@@ -40,6 +43,9 @@ _MAX_STATEMENTS = 3
 _PYTEST_WITH_SUBTESTS = (9, 1)
 _BUILTINS = frozenset(dir(builtins))
 _PARAMETRIZE = "pytest.mark.parametrize"
+_TEXT_METHODS = frozenset(
+    {"capitalize", "format", "join", "lower", "lstrip", "replace", "rstrip", "strip", "title", "upper", "zfill"}
+)
 _PER_CASE_HOOKS = frozenset({"setup_function", "teardown_function", "setup_method", "teardown_method"})
 _CONFTEST_HOOKS = ("pytest_fixture_setup", "pytest_pyfunc_call", "pytest_runtest_")
 _INFERRED_TYPES = frozenset({"bool", "bytes", "float", "int", "object", "str", "tuple"})
@@ -150,8 +156,8 @@ class PytestLargeTableAsCases(Rule):
             "Tables built at runtime and rows carrying marks are not reported.",
             "The fix keeps distinct literal row ids as subtest names. It is withheld for other ids, aliases of pytest.param, tests that use self or inspect local variables, and visible overrides of the subtests fixture.",
             "The fix also skips comments it would move, names the table and the test share, a name assigned inside a with statement that later statements could read, assignment expressions, multi-line strings in the body, and column annotations that hold the only use of a name in the module, such as an import.",
-            "After the fix the table is evaluated when the test runs, not at import. The fix is withheld when the module binds or deletes a name used in the table again below the test; changes made to such an object elsewhere are not detected.",
-            "The fix drops the column annotations, so it is also withheld when a type checker would infer another type from the rows: list, dict and set displays or constructor calls, and plain values for an alias or a named type.",
+            "After the fix the table is evaluated when the test runs, not at import. The fix is withheld when the module binds or deletes a name used in the table again below the test, or when a row uses a name that a function of the file declares `global`, stores an item or attribute of, or calls a method of as a statement, such as `CASES.append(1)`; changes made to such an object in other ways or files are not detected.",
+            "The fix drops the column annotations, so it is also withheld when a type checker would infer another type from the rows: list, dict and set displays or constructor calls, plain values for an alias or a named type, lambdas with parameters, any other value that is not text, a constant of the file, a member or instance of the annotated class itself, or the result of a function of the file declared to return the annotated type, and rows written as lists when the table has several columns.",
         ),
         examples={
             "one-case-per-row": RuleExample(
@@ -556,11 +562,17 @@ def _keeps_layout(table: _Table, context: PythonFileContext) -> bool:
         and source[table.decorator.lineno - 1].encode()[: table.decorator.col_offset].strip() == b"@"
         and source[table.decorator.lineno - 1].encode()[table.decorator.col_offset - 1 :].startswith(b"@")
         and ";" not in source[(test.end_lineno or test.lineno) - 1]
+        and not _has_trailing_body_comment(test, source)
         and not any(
             isinstance(node, (ast.Constant, ast.JoinedStr, ast.TemplateStr)) and node.end_lineno != node.lineno
             for node in _nodes(body)
         )
     )
+
+
+def _has_trailing_body_comment(test: ast.FunctionDef, lines: Sequence[str]) -> bool:
+    following = next((line for line in lines[test.end_lineno or test.lineno :] if line.strip()), "")
+    return following.lstrip().startswith("#") and len(following) - len(following.lstrip()) > test.col_offset
 
 
 def _keeps_names(table: _Table, context: PythonFileContext) -> bool:
@@ -577,6 +589,8 @@ def _keeps_names(table: _Table, context: PythonFileContext) -> bool:
         and "pytest" not in stored
         and not any(isinstance(node, ast.NamedExpr) for node in walk_ast(table.values))
         and loaded.isdisjoint(_names_bound_below(table.test, context))
+        and loaded.isdisjoint(name for node in context.nodes(ast.Global) for name in node.names)
+        and loaded.isdisjoint(_names_changed_in_place(context))
         and not _may_keep_an_earlier_value(without_docstring(table.test.body))
     )
 
@@ -591,6 +605,16 @@ def _names_bound_below(test: ast.FunctionDef, context: PythonFileContext) -> fro
         for node in _nodes([statement for statement in tree.body if statement.lineno > end])
         if (name := _bound_name(node)) is not None and _in_module_scope(node, context)
     )
+
+
+def _names_changed_in_place(context: PythonFileContext) -> frozenset[str]:
+    stored = (node for node in context.nodes(ast.Attribute, ast.Subscript) if isinstance(node.ctx, ast.Store | ast.Del))
+    called = (
+        node.value.func
+        for node in context.nodes(ast.Expr)
+        if isinstance(node.value, ast.Call) and isinstance(node.value.func, ast.Attribute)
+    )
+    return frozenset(name for node in (*stored, *called) if (name := expression_root(node)) is not None)
 
 
 def _in_module_scope(node: ast.AST, context: PythonFileContext) -> bool:
@@ -730,32 +754,131 @@ def _annotations(table: _Table) -> Sequence[ast.expr | None]:
 def _infers_columns(table: _Table, context: PythonFileContext) -> bool:
     annotations = _annotations(table)
     for row in table.rows:
-        if (columns := _columns(row, table, context)) is None:
+        if (columns := _columns(row, table, context)) is None or (
+            isinstance(row, ast.List) and len(columns) > 1 and any(annotations)
+        ):
             return False
         for annotation, value in zip(annotations, columns, strict=False):
-            if annotation is not None and not _infers_annotation(value, annotation):
+            if annotation is not None and not _infers_annotation(value, annotation, context):
                 return False
     return True
 
 
-def _infers_annotation(value: ast.expr, annotation: ast.expr) -> bool:
+def _infers_annotation(value: ast.expr, annotation: ast.expr, context: PythonFileContext) -> bool:
     if any(isinstance(node, ast.Constant) and isinstance(node.value, str) for node in walk_ast(annotation)):
         return False
     match value:
         case ast.BinOp(left=left, right=right):
-            return _infers_annotation(left, annotation) and _infers_annotation(right, annotation)
+            return _is_text(value, annotation, context) or (
+                _infers_annotation(left, annotation, context) and _infers_annotation(right, annotation, context)
+            )
         case ast.Constant() | ast.JoinedStr() | ast.UnaryOp(operand=ast.Constant()):
             return all(
                 node.id in _INFERRED_TYPES for node in walk_ast(annotation) if isinstance(node, ast.Name)
             ) and not any(isinstance(node, ast.Attribute) for node in walk_ast(annotation))
         case ast.Tuple(elts=elements):
-            return all(_infers_annotation(element, annotation) for element in elements)
+            return all(_infers_annotation(element, _item_annotation(annotation), context) for element in elements)
         case ast.List() | ast.Dict() | ast.Set() | ast.ListComp() | ast.DictComp() | ast.SetComp():
             return False
         case ast.Call(func=ast.Name(id=name)) if name in _INVARIANT_BUILDERS:
             return False
         case _:
+            return _is_text(value, annotation, context) or _has_annotated_type(value, annotation, context)
+
+
+def _has_annotated_type(value: ast.expr, annotation: ast.expr, context: PythonFileContext) -> bool:
+    match annotation, value:
+        case ast.BinOp(left=left, op=ast.BitOr(), right=right), _:
+            return _has_annotated_type(value, left, context) or _has_annotated_type(value, right, context)
+        case (
+            [ast.Name(id="object"), _]
+            | [ast.Name(id="type") | ast.Subscript(value=ast.Name(id="type")), ast.Name() | ast.Attribute()]
+            | [ast.Subscript(value=ast.Name(id="Callable") | ast.Attribute(attr="Callable")), ast.Name()]
+        ):
             return True
+        case ((ast.Name() | ast.Attribute() | ast.Subscript()), (ast.Call(func=owner) | ast.Attribute(value=owner))):
+            return ast.unparse(owner) == ast.unparse(annotation) or (
+                isinstance(value, ast.Call) and _returns_annotation(owner, annotation, context)
+            )
+        case _, ast.Call(func=ast.Name() as owner):
+            return _returns_annotation(owner, annotation, context)
+        case _, ast.Name():
+            return _is_declared_constant(value, annotation, context)
+        case _:
+            return False
+
+
+def _returns_annotation(function: ast.expr, annotation: ast.expr, context: PythonFileContext) -> bool:
+    if not isinstance(function, ast.Name) or context.tree is None:
+        return False
+    found = [node for node in context.tree.body if isinstance(node, ast.FunctionDef) and node.name == function.id]
+    return any(
+        node.returns is not None and ast.unparse(node.returns) == ast.unparse(annotation) and not node.decorator_list
+        for node in found
+    )
+
+
+def _is_declared_constant(name: ast.Name, annotation: ast.expr, context: PythonFileContext) -> bool:
+    match _module_constant(name, context):
+        case (
+            ast.AnnAssign(annotation=ast.Subscript(value=ast.Name(id="Final"), slice=declared))
+            | ast.AnnAssign(annotation=declared)
+        ) if ast.unparse(declared) != "Final":
+            return ast.unparse(declared) == ast.unparse(annotation)
+        case ast.Assign(value=value) | ast.AnnAssign(value=ast.expr() as value):
+            return _infers_annotation(value, annotation, context)
+        case _:
+            return False
+
+
+def _module_constant(name: ast.Name, context: PythonFileContext) -> ast.Assign | ast.AnnAssign | None:
+    match context.binding_inventory.bindings.get(context.tree, {}).get(name.id, ()):
+        case (ast.Name() as target,):
+            pass
+        case _:
+            return None
+    match context.parents.get(target):
+        case ast.Assign(targets=[_]) | ast.AnnAssign() as statement if (
+            statement.end_lineno or statement.lineno
+        ) < name.lineno:
+            return statement
+        case _:
+            return None
+
+
+def _is_text(value: ast.expr, annotation: ast.expr, context: PythonFileContext) -> bool:
+    return any(isinstance(member, ast.Name) and member.id == "str" for member in bit_or_members(annotation)) and (
+        _builds_text(value, context)
+    )
+
+
+def _builds_text(value: ast.expr, context: PythonFileContext) -> bool:
+    match value:
+        case ast.Constant(value=str()) | ast.JoinedStr():
+            return True
+        case ast.BinOp(left=left, op=ast.Add() | ast.Mult(), right=right):
+            return _builds_text(left, context) or _builds_text(right, context)
+        case ast.Call(func=ast.Attribute(value=text, attr=method)) if method in _TEXT_METHODS:
+            return _builds_text(text, context)
+        case ast.Call(func=ast.Attribute() as function):
+            return context.imports.resolved_qualified_name(function) == "json.dumps"
+        case ast.Call(func=ast.Name(id="str")):
+            return context.imports.builtin_is_unshadowed("str")
+        case ast.Name():
+            constant = _module_constant(value, context)
+            return constant is not None and constant.value is not None and _builds_text(constant.value, context)
+        case _:
+            return False
+
+
+def _item_annotation(annotation: ast.expr) -> ast.expr:
+    match annotation:
+        case ast.Subscript(
+            value=ast.Name(id="tuple"), slice=ast.Tuple(elts=[item, ast.Constant(value=types.EllipsisType())])
+        ):
+            return item
+        case _:
+            return annotation
 
 
 def _class_names(test: ast.FunctionDef, context: PythonFileContext) -> frozenset[str]:
@@ -773,6 +896,10 @@ def _bound_name(node: ast.AST) -> str | None:
             return name
         case ast.alias(name=name, asname=asname):
             return (asname or name).partition(".")[0]
+        case ast.ExceptHandler(name=name) | ast.MatchAs(name=name) | ast.MatchStar(name=name):
+            return name
+        case ast.MatchMapping(rest=name):
+            return name
         case _:
             return None
 

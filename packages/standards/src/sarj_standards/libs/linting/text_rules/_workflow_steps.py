@@ -1,4 +1,5 @@
 from enum import StrEnum
+import re
 from typing import TYPE_CHECKING
 
 import yaml
@@ -10,6 +11,9 @@ from sarj_standards.libs.yaml_boundary import compose_yaml, mapping_items, scala
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
+
+
+PIPEFAIL_SHELL = re.compile(r"(?:(?:/usr)?/bin/)?bash(?:\s(?:.*\s)?-[a-zA-Z]*o\s+pipefail\b.*)?")
 
 
 class WorkflowTargetKind(StrEnum):
@@ -47,17 +51,17 @@ def _step_nodes(root: MappingNode, kind: WorkflowTargetKind) -> Iterator[Mapping
     if kind is WorkflowTargetKind.ACTION:
         runs = mapping_value(root, "runs")
         steps = mapping_value(runs, "steps") if isinstance(runs, MappingNode) else None
-        yield from _mapping_sequence(steps)
+        yield from mapping_sequence(steps)
         return
     jobs = mapping_value(root, "jobs")
     if not isinstance(jobs, MappingNode):
         return
     for _, job in mapping_items(jobs):
         if isinstance(job, MappingNode):
-            yield from _mapping_sequence(mapping_value(job, "steps"))
+            yield from mapping_sequence(mapping_value(job, "steps"))
 
 
-def _mapping_sequence(node: Node | None) -> Iterator[MappingNode]:
+def mapping_sequence(node: Node | None) -> Iterator[MappingNode]:
     if not isinstance(node, SequenceNode):
         return
     for item in sequence_items(node):

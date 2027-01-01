@@ -16,13 +16,13 @@ const ROUTE_OR_VIEW_PATH_RE =
   /(?:^|\/)(?:app|routes|pages)\/|(?:^|\/)[^/]*(?:page|view|table|tabs|list|dashboard|client|wrapper|filters)\.[cm]?[jt]sx?$/iu;
 const UI_LIBRARY_RE = /(?:^|\/)components\/(?:ui|design-system)\//u;
 const TAB_STATE_NAMES: ReadonlySet<string> = new Set(["activeTab", "currentTab", "selectedTab", "tab"]);
+const PAGE_STATE_NAMES: ReadonlySet<string> = new Set(["page", "currentPage"]);
 const SHAREABLE_VIEW_STATE_NAMES: ReadonlySet<string> = new Set([
   ...TAB_STATE_NAMES,
+  ...PAGE_STATE_NAMES,
   "sortBy",
   "sortOrder",
   "sortDirection",
-  "page",
-  "currentPage",
   "pageIndex",
   "pageSize",
   "statusFilter",
@@ -35,6 +35,14 @@ function isStaticOrEmptyInitializer(call: ESTree.CallExpression): boolean {
   if (firstArg === undefined) return true;
   if (firstArg.type === "SpreadElement") return false;
   return isStaticExpression(firstArg) || isStaticLazyInitializer(firstArg);
+}
+
+/** A page number starts at a number; a page that starts empty holds loaded data, which a URL cannot carry. */
+function startsEmpty(call: ESTree.CallExpression): boolean {
+  const [argument] = call.arguments;
+  if (argument === undefined) return true;
+  const value = unwrapExpression(argument);
+  return (value.type === "Literal" && value.raw === "null") || (value.type === "Identifier" && value.name === "undefined");
 }
 
 function isStaticLazyInitializer(input: Node): boolean {
@@ -168,7 +176,7 @@ export default defineRule({
         const stateId = node.id.elements[0];
         if (stateId?.type !== "Identifier" || !SHAREABLE_VIEW_STATE_NAMES.has(stateId.name)) return;
         const init = unwrapExpression(node.init);
-        if (init.type !== "CallExpression" || !isUseStateCall(init) || !isStaticOrEmptyInitializer(init)) return;
+        if (init.type !== "CallExpression" || !isUseStateCall(init) || !isStaticOrEmptyInitializer(init) || (PAGE_STATE_NAMES.has(stateId.name) && startsEmpty(init))) return;
         candidates.push(stateId);
       },
       "Program:exit"() {

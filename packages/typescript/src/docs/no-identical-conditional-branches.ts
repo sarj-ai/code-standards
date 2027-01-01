@@ -6,16 +6,16 @@ export const NO_IDENTICAL_CONDITIONAL_BRANCHES_DOCUMENTATION = {
   defaultLevel: "warning",
   summary: "Do not write a condition that has the same result either way.",
   rationale:
-    "`isUrgent ? \"red\" : \"red\"` gives one value whatever the condition is. So does `state === \"open\" ? \"open\" : state`, which is `state`, and `if (isUrgent) return \"red\";` right before `return \"red\";`. Either a value is wrong, often after a copy, or the condition is left over and misleads the reader.",
+    "`isUrgent ? \"red\" : \"red\"` gives one value whatever the condition is. So does `state === \"open\" ? \"open\" : state`, which is `state`. Either a value is wrong, often after a copy, or the condition is left over and misleads the reader.",
   remediation: "Correct the value that should differ, or keep the value and remove the condition.",
   category: "correctness",
   requiresTypeInformation: false,
   limitations: [
     "Branches are compared token by token, so spacing between tokens does not matter, while different quotes, comments or parentheses inside a branch make them differ.",
     "Equal results that use a tested value, or one declared together with it or from it, as an argument of a call or as the object of its method are accepted, as in `isText(value) ? show(value) : show(value)`. TypeScript can need them to choose an overload.",
-    "TypeScript can also need equal results that calculate with a narrowed value or build an object, array or element from it, as in `typeof value === \"string\" ? [value] : [value]` or the same two returns after a guard. Those are reported; keep them with a disable comment that says so.",
+    "TypeScript can also need equal results that calculate with a narrowed value or build an object, array or element from it, as in `typeof value === \"string\" ? [value] : [value]`. Those are reported; keep them with a disable comment that says so.",
     "In `x === \"a\" ? \"a\" : x` only a variable or property is read as `x`, and only a literal or `undefined` as `\"a\"`. `x === 0 ? 0 : x` is accepted, because it turns `-0` into `0`. A property is taken to give the same value twice. The conditional can have the wider type `string`; annotate the variable if later code needs that.",
-    "A guard is compared only with the `return` right after it, not with an `else` or a `throw`. A guard kept to name a known case, also one with a comment, is reported too; keep it with a disable comment that says so.",
+    "Returns are not compared. `if (claim === \"water\") return photos; return photos;` mostly names the last case before a default on purpose, so a wrong value copied there is not found.",
     "There is no fix: only the author knows whether a branch is wrong or the condition is not needed.",
   ],
   examples: [
@@ -48,16 +48,6 @@ export const NO_IDENTICAL_CONDITIONAL_BRANCHES_DOCUMENTATION = {
       scenarioId: "tested-value",
     },
     {
-      id: "guard-with-the-same-return",
-      title: "Do not guard a return with the same return",
-      outcome: "match",
-      files: [{ path: "src/documents.ts", source: 'export function missingDocuments(claim: string) {\n  if (claim === "theft") return ["police_report"];\n  if (claim === "water") return ["photos"];\n  return ["photos"];\n}\n' }],
-      focusPath: "src/documents.ts",
-      expectedCount: 1,
-      public: true,
-      scenarioId: "same-return",
-    },
-    {
       id: "value-alone",
       title: "Use the value alone",
       outcome: "no-match",
@@ -66,16 +56,6 @@ export const NO_IDENTICAL_CONDITIONAL_BRANCHES_DOCUMENTATION = {
       expectedCount: 0,
       public: true,
       scenarioId: "tested-value",
-    },
-    {
-      id: "one-return",
-      title: "Return the common value once",
-      outcome: "no-match",
-      files: [{ path: "src/documents.ts", source: 'export function missingDocuments(claim: string) {\n  if (claim === "theft") return ["police_report"];\n  return ["photos"];\n}\n' }],
-      focusPath: "src/documents.ts",
-      expectedCount: 0,
-      public: true,
-      scenarioId: "same-return",
     },
   ],
 } as const satisfies RuleDocumentation;
