@@ -22685,7 +22685,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"signedDurationFields\": {\n      \"description\": \"Exact duration field names whose wire contracts allow signed integers.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:require-dialog-role": {
-      "sourceSha256": "39f2bcdce97a14e673e3e4203b86b5a83228870d88c91ad40bd452239913edbc",
+      "sourceSha256": "e88604637eebfc286b2c7c6f4a7e7a2c34f52bcd8d594634f39cc236c18a1aaa",
       "examples": [
         {
           "expectedCount": 0,
