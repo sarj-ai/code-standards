@@ -277,10 +277,12 @@ _SAFE_ENVIRONMENT_KEYS = frozenset(
 )
 
 
-class _ReactDoctorProtocolModel(BaseModel):
-    """Strictly type every React Doctor field consumed by the adapter."""
-
+class _ToolOutput(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", strict=True)
+
+
+class _ReactDoctorProtocolModel(_ToolOutput):
+    """Strictly type every React Doctor field consumed by the adapter."""
 
 
 class _ReactDoctorSourcePosition(_ReactDoctorProtocolModel):
@@ -303,23 +305,17 @@ class _ReactDoctorDiagnostic(_ReactDoctorProtocolModel):
     url: str | None = None
 
 
-class _BasedPyrightPosition(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", strict=True)
-
+class _BasedPyrightPosition(_ToolOutput):
     line: int = Field(ge=0)
     character: int = Field(ge=0)
 
 
-class _BasedPyrightRange(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", strict=True)
-
+class _BasedPyrightRange(_ToolOutput):
     start: _BasedPyrightPosition
     end: _BasedPyrightPosition
 
 
-class _BasedPyrightDiagnostic(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", strict=True)
-
+class _BasedPyrightDiagnostic(_ToolOutput):
     file: str = Field(min_length=1)
     severity: str = Field(min_length=1)
     message: str = Field(min_length=1)
@@ -327,9 +323,7 @@ class _BasedPyrightDiagnostic(BaseModel):
     range: _BasedPyrightRange | None = None
 
 
-class _BasedPyrightReport(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", strict=True)
-
+class _BasedPyrightReport(_ToolOutput):
     general_diagnostics: tuple[_BasedPyrightDiagnostic, ...] = Field(alias="generalDiagnostics")
 
 
@@ -440,9 +434,7 @@ class _ShellCheckLevel(StrEnum):
     STYLE = "style"
 
 
-class _ShellCheckDiagnostic(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", strict=True)
-
+class _ShellCheckDiagnostic(_ToolOutput):
     file: str = Field(min_length=1)
     line: int = Field(ge=1)
     end_line: int = Field(alias="endLine", ge=1)
@@ -453,9 +445,7 @@ class _ShellCheckDiagnostic(BaseModel):
     message: str = Field(min_length=1)
 
 
-class _ShellCheckReport(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", strict=True)
-
+class _ShellCheckReport(_ToolOutput):
     comments: tuple[_ShellCheckDiagnostic, ...]
 
 

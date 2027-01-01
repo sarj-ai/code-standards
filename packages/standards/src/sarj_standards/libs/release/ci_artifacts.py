@@ -52,14 +52,16 @@ class _CommandState:
     exit_code: int
 
 
-class _Repository(BaseModel):
+class _GitHubRecord(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", frozen=True, strict=True)
+
+
+class _Repository(_GitHubRecord):
     repository_id: RepositoryId = Field(alias="id", gt=0)
     full_name: str
 
 
-class _Run(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", frozen=True, strict=True)
+class _Run(_GitHubRecord):
     run_id: WorkflowRunId = Field(alias="id", gt=0)
     run_attempt: WorkflowRunAttempt = Field(ge=1)
     head_sha: str
@@ -70,27 +72,23 @@ class _Run(BaseModel):
     head_repository: _Repository
 
 
-class _Runs(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", frozen=True, strict=True)
+class _Runs(_GitHubRecord):
     total_count: int = Field(ge=0)
     workflow_runs: tuple[_Run, ...]
 
 
-class WorkflowJob(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", frozen=True, strict=True)
+class WorkflowJob(_GitHubRecord):
     name: str
     status: str
     conclusion: str | None
 
 
-class WorkflowJobs(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", frozen=True, strict=True)
+class WorkflowJobs(_GitHubRecord):
     total_count: int = Field(ge=0)
     jobs: tuple[WorkflowJob, ...]
 
 
-class _ArtifactRun(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", frozen=True, strict=True)
+class _ArtifactRun(_GitHubRecord):
     run_id: WorkflowRunId = Field(alias="id", gt=0)
     head_sha: str
     head_branch: str
@@ -98,8 +96,7 @@ class _ArtifactRun(BaseModel):
     head_repository_id: RepositoryId = Field(gt=0)
 
 
-class TestedArtifact(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", frozen=True, strict=True)
+class TestedArtifact(_GitHubRecord):
     artifact_id: ArtifactId = Field(alias="id", gt=0)
     name: str
     expired: bool
@@ -107,8 +104,7 @@ class TestedArtifact(BaseModel):
     workflow_run: _ArtifactRun
 
 
-class WorkflowArtifacts(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", frozen=True, strict=True)
+class WorkflowArtifacts(_GitHubRecord):
     total_count: int = Field(ge=0)
     artifacts: tuple[TestedArtifact, ...]
 
