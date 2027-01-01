@@ -1522,7 +1522,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         module="sarj_python_lint.rules.no_model_dump_json_default",
         class_name="NoModelDumpJsonDefault",
         code="SARJ762",
-        description="json.dumps uses a Pydantic model_dump as its default encoder.",
+        description="A JSON encoder receives a Pydantic model dumped in Python mode.",
         aliases=(),
         enabled_by_default=True,
     ),
