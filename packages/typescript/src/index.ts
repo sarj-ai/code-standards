@@ -321,6 +321,7 @@ import requireDraggableKeyboardAlternative from "./rules/require-draggable-keybo
 import requireEachTitlePlaceholder from "./rules/require-each-title-placeholder.js";
 import requireExplicitContractImplementation from "./rules/require-explicit-contract-implementation.js";
 import requireExplicitServiceContract from "./rules/require-explicit-service-contract.js";
+import requireFastifyBodyLimitUnit from "./rules/require-fastify-body-limit-unit.js";
 import requireFetchTimeout from "./rules/require-fetch-timeout.js";
 import requireFieldAccessibleName from "./rules/require-field-accessible-name.js";
 import requireHookMemoJustification from "./rules/require-hook-memo-justification.js";
@@ -662,6 +663,7 @@ const RULES = {
   "require-each-title-placeholder": requireEachTitlePlaceholder,
   "require-explicit-contract-implementation": requireExplicitContractImplementation,
   "require-explicit-service-contract": requireExplicitServiceContract,
+  "require-fastify-body-limit-unit": requireFastifyBodyLimitUnit,
   "require-fetch-timeout": requireFetchTimeout,
   "require-field-accessible-name": requireFieldAccessibleName,
   "require-hook-memo-justification": requireHookMemoJustification,

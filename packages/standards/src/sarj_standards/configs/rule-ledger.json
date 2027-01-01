@@ -928,6 +928,7 @@
       "require-each-title-placeholder",
       "require-explicit-contract-implementation",
       "require-explicit-service-contract",
+      "require-fastify-body-limit-unit",
       "require-fetch-timeout",
       "require-field-accessible-name",
       "require-hook-memo-justification",

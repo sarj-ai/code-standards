@@ -7376,6 +7376,14 @@
       "outcome": "Retain the explicitly requested proactive service-interface policy as a warning without autofix. Existing local interfaces, callable aliases, inherited declarations and abstract-class operations satisfy their actual covered surface; do not require public exports for local contracts. Preserve warning ownership with require-port-for-service for exported production services. Decorated or unavailable imported declarations, literal-dead calls, uncalled callbacks and unproven constructor retention are conservatively excluded. The compiler owns signature compatibility. Document bounded same-file resolution and provenance exclusions instead of introducing a second type or scope engine. Promotion follow-up 2026-10-12: Enable the supported default at ERROR in Python 1.33.0 / TypeScript 16.8.0 / Standards 8.52.0. A source-proven retained behavioral collaborator and uncovered invoked service operations require an explicit focused interface; unresolved ancestry and rewritten members abstain. No unsafe autofix or universal semantic-precision claim; preserve required contracts with the documented alternative or reasoned exact-code exception."
     },
     {
+      "task": "rule-audit/typescript/require-fastify-body-limit-unit",
+      "family": "typescript",
+      "ruleId": "require-fastify-body-limit-unit",
+      "state": "pending",
+      "evidence": "Four independent request caps produced four findings. Equivalent byte-named forms and explicit byte types passed the paired checks.",
+      "outcome": "Start at warning for static positive Fastify request caps in production TypeScript. Suggest a byte-named constant and retain Fastify's option name."
+    },
+    {
       "task": "rule-audit/typescript/require-fetch-timeout",
       "family": "typescript",
       "ruleId": "require-fetch-timeout",
