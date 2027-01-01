@@ -8659,6 +8659,42 @@
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"additionalModulePrefixes\": {\n      \"description\": \"Additional maintained module prefixes that tests must not mock.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
+    "oxlint:no-fixed-point-currency": {
+      "sourceSha256": "30a67e14ef54208eb1b55dd92219e482e77e1f193e5507f956d6010b50a5945e",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/total.tsx",
+              "source": "const USD = new Intl.NumberFormat(\"en-US\", { style: \"currency\", currency: \"USD\" });\nexport function Total({ usd }: { usd: number }) {\n  return <p>{USD.format(usd)}</p>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/total.tsx",
+          "id": "currency-formatter",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The formatter places the sign and the separators"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/total.tsx",
+              "source": "export function Total({ usd }: { usd: number }) {\n  return <p>{`$${usd.toFixed(2)}`}</p>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/total.tsx",
+          "id": "sign-beside-fixed-point",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A refund reads $-3.20 and a large total has no separators"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-flake-masking": {
       "sourceSha256": "d8842ad7f91b1b26b2206dcc3789298c627b90bef0ce75267d20cc8a139a79b7",
       "examples": [

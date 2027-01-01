@@ -1031,6 +1031,7 @@ const RULES = {
   "@sarj/no-explicit-type-predicate": "error",
   "@sarj/no-fat-try-blocks": ["error", {"max": 5}],
   "@sarj/no-first-party-module-mock": ["error", {"additionalModulePrefixes": []}],
+  "@sarj/no-fixed-point-currency": "warn",
   "@sarj/no-flake-masking": "error",
   "@sarj/no-frontend-comments": ["error", { allFiles: true }],
   "@sarj/no-generic-json-parser": "error",

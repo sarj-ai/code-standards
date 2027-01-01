@@ -74,6 +74,7 @@ import noExplicitTypePredicate from "./rules/no-explicit-type-predicate.js";
 import noFatTryBlocks from "./rules/no-fat-try-blocks.js";
 import noFillerToast from "./rules/no-filler-toast.js";
 import noFirstPartyModuleMock from "./rules/no-first-party-module-mock.js";
+import noFixedPointCurrency from "./rules/no-fixed-point-currency.js";
 import noFlakeMasking from "./rules/no-flake-masking.js";
 import noForcedScrollToEnd from "./rules/no-forced-scroll-to-end.js";
 import noFormGetValuesInRender from "./rules/no-form-get-values-in-render.js";
@@ -417,6 +418,7 @@ const RULES = {
   "no-fat-try-blocks": noFatTryBlocks,
   "no-filler-toast": noFillerToast,
   "no-first-party-module-mock": noFirstPartyModuleMock,
+  "no-fixed-point-currency": noFixedPointCurrency,
   "no-flake-masking": noFlakeMasking,
   "no-forced-scroll-to-end": noForcedScrollToEnd,
   "no-form-get-values-in-render": noFormGetValuesInRender,

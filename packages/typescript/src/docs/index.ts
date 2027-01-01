@@ -73,6 +73,7 @@ import { NO_EXPLICIT_TYPE_PREDICATE_DOCUMENTATION } from "./no-explicit-type-pre
 import { NO_FAT_TRY_BLOCKS_DOCUMENTATION } from "./no-fat-try-blocks.js";
 import { NO_FILLER_TOAST_DOCUMENTATION } from "./no-filler-toast.js";
 import { NO_FIRST_PARTY_MODULE_MOCK_DOCUMENTATION } from "./no-first-party-module-mock.js";
+import { NO_FIXED_POINT_CURRENCY_DOCUMENTATION } from "./no-fixed-point-currency.js";
 import { NO_FLAKE_MASKING_DOCUMENTATION } from "./no-flake-masking.js";
 import { NO_FORCED_SCROLL_TO_END_DOCUMENTATION } from "./no-forced-scroll-to-end.js";
 import { NO_FORM_GET_VALUES_IN_RENDER_DOCUMENTATION } from "./no-form-get-values-in-render.js";
@@ -416,6 +417,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-fat-try-blocks": NO_FAT_TRY_BLOCKS_DOCUMENTATION,
   "no-filler-toast": NO_FILLER_TOAST_DOCUMENTATION,
   "no-first-party-module-mock": NO_FIRST_PARTY_MODULE_MOCK_DOCUMENTATION,
+  "no-fixed-point-currency": NO_FIXED_POINT_CURRENCY_DOCUMENTATION,
   "no-flake-masking": NO_FLAKE_MASKING_DOCUMENTATION,
   "no-forced-scroll-to-end": NO_FORCED_SCROLL_TO_END_DOCUMENTATION,
   "no-form-get-values-in-render": NO_FORM_GET_VALUES_IN_RENDER_DOCUMENTATION,

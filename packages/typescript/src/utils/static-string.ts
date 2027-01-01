@@ -21,6 +21,12 @@ export function staticString(node: Node | undefined | null): string | null {
     ? value.quasis[0]?.value.cooked ?? null : null;
 }
 
+/** The fixed text a string or template starts with. */
+export function leadingText(node: Node): string {
+  const value = unwrapExpression(node);
+  return value.type === "TemplateLiteral" ? (value.quasis[0]?.value.cooked ?? "") : (staticString(value) ?? "");
+}
+
 /** Find a variable by name from a scope outward. */
 export function findVariable(initialScope: Scope, name: string): TsVariable | null {
   let scope: Scope | null = initialScope;

@@ -682,6 +682,7 @@
       "no-fat-try-blocks",
       "no-filler-toast",
       "no-first-party-module-mock",
+      "no-fixed-point-currency",
       "no-flake-masking",
       "no-forced-scroll-to-end",
       "no-form-get-values-in-render",
