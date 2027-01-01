@@ -998,6 +998,7 @@
       "gh-list-filter-without-limit",
       "hidden-markdown-heading",
       "iac-source-coupled-test",
+      "install-signature-check-disabled",
       "large-shell-program",
       "no-bare-python-script-launch",
       "no-collapsed-secrets-baseline",
@@ -1672,7 +1673,8 @@
       "SARJ345",
       "SARJ346",
       "SARJ347",
-      "SARJ348"
+      "SARJ348",
+      "SARJ349"
     ]
   },
   "retired": [

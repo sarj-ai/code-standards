@@ -54337,6 +54337,72 @@
       ],
       "optionsSchemaSource": null
     },
+    "text:install-signature-check-disabled": {
+      "sourceSha256": "d80e6262866a74b998cae65466ff1368ecc98a7e5cacb8b866a73767599c32f5",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "install-tool.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\nwget --no-check-certificate -O /usr/local/bin/tool https://example.com/tool-1.2.5\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "install-tool.sh",
+          "id": "certificate-check-off",
+          "outcome": "reject",
+          "scenarioId": "certificate",
+          "title": "The tool is installed from whichever server answers"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "install-tool.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\nwget -O /usr/local/bin/tool https://example.com/tool-1.2.5\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "install-tool.sh",
+          "id": "certificate-check-on",
+          "outcome": "accept",
+          "scenarioId": "certificate",
+          "title": "wget rejects a server without a valid certificate"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "install-tool.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\napk add --allow-untrusted --repository https://packages.example.com/alpine example-agent\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "install-tool.sh",
+          "id": "package-signature-off",
+          "outcome": "reject",
+          "scenarioId": "package",
+          "title": "apk accepts an unsigned package from the repository"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "install-tool.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\ncp example.rsa.pub /etc/apk/keys/\napk add --repository https://packages.example.com/alpine example-agent\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "install-tool.sh",
+          "id": "package-signature-on",
+          "outcome": "accept",
+          "scenarioId": "package",
+          "title": "The publisher's key is installed before the package"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "text:large-shell-program": {
       "sourceSha256": "10b95afa891a0d99e08758856f53a8fecd578c292c04ae318235051b763bc443",
       "examples": [

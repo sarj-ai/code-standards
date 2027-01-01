@@ -4867,6 +4867,14 @@
       "outcome": "Exclude literal heredoc data and distinguish complete shell variable tokens from longer names. Preserve bounded source-oracle analysis without general shell dataflow claims. Preserve existing severity; no promotion or new autofix."
     },
     {
+      "task": "rule-audit/text/install-signature-check-disabled",
+      "family": "text",
+      "ruleId": "install-signature-check-disabled",
+      "state": "pending",
+      "evidence": "235 pinned public repositories give 34 findings in ten repositories: 18 apt, four yum, four apk and eight wget. All 34 were read and each turns off the check for a network source. Two apk commands name a local package file as well. Three adopter snapshots give none.",
+      "outcome": "Ship SARJ349 as a warning. Local package files, local repositories, downloads with discarded output and scripts that run a checksum or signature command pass. A variable is followed only when every assignment of it in the file is a public https URL. curl --insecure is left out because health checks use it legitimately. No autofix because the missing certificate or key must be installed first."
+    },
+    {
       "task": "rule-audit/text/large-shell-program",
       "family": "text",
       "ruleId": "large-shell-program",
