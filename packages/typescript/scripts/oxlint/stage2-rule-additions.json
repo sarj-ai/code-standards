@@ -1123,6 +1123,9 @@
     "@sarj/no-utc-date-as-today": {
       "level": "warn"
     },
+    "@sarj/no-type-stated-twice": {
+      "level": "warn"
+    },
     "@sarj/prefer-buffer-encoding": {
       "level": "warn"
     },

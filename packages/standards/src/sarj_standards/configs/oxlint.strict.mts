@@ -334,6 +334,7 @@ const RULES = {
   "@sarj/no-spy-outliving-test": "warn",
   "@sarj/no-test-method-grafting": "error",
   "@sarj/no-trivial-reexport-module": "error",
+  "@sarj/no-type-stated-twice": "warn",
   "@sarj/no-unnecessary-div-wrapper": "error",
   "@sarj/prefer-collection-projection": "error",
   "@sarj/prefer-group-by": "error",

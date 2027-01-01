@@ -6599,6 +6599,14 @@
       "outcome": "Promoted no-trivial-reexport-module from warning to error."
     },
     {
+      "task": "rule-audit/typescript/no-type-stated-twice",
+      "family": "typescript",
+      "ruleId": "no-type-stated-twice",
+      "state": "pending",
+      "evidence": "193 findings in a repository of 140 demo applications and 34 in three product repositories. A random 30 and all 18 found on members were read and none was wrong. The fix changed 211 of them, compiled in TypeScript strict without a new error, and a second run changed nothing. No other rule reported more afterwards. Focused cases cover narrower type arguments, objects, Maps, satisfies, mutable arrays, destructured names, spreads and code without semicolons.",
+      "outcome": "Introduce at WARNING with a fixer for Sets of literals and for as const on objects, literal members and arrays with a readonly annotation. A mutable array annotation gets its own advice without a fix, because it must become readonly first. Spreads and other array annotations also have no fix, because they can need the assertion."
+    },
+    {
       "task": "rule-audit/typescript/no-typed-doc-sections",
       "family": "typescript",
       "ruleId": "no-typed-doc-sections",
