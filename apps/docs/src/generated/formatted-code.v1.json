@@ -3998,7 +3998,7 @@
       "optionsSchemaSource": null
     },
     "iac:require-closed-string-enum-validation": {
-      "sourceSha256": "43e0348ca2f9d6458a2f733f66bbfd0cb9e7f9fb027a669ce2bc64ddc6b495ce",
+      "sourceSha256": "b057bccad1635a5b6026da5b5887aedb19060d74f626d495d9be19fac960b2cf",
       "examples": [
         {
           "expectedCount": 0,
