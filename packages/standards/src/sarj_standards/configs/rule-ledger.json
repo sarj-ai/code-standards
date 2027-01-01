@@ -180,6 +180,7 @@
       "no-invalid-argument-name-suppression",
       "no-invalid-pydantic-bypass",
       "no-invalid-pydantic-validator-return",
+      "no-json-log-envelope-overwrite",
       "no-json-schema-example-values",
       "no-keyed-accessor-helper",
       "no-length-assert-before-unpacking",
@@ -1557,7 +1558,8 @@
       "SARJ879",
       "SARJ880",
       "SARJ884",
-      "SARJ886"
+      "SARJ886",
+      "SARJ887"
     ],
     "sql": [
       "SARJ101",

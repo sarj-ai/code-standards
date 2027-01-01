@@ -34975,6 +34975,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-json-log-envelope-overwrite": {
+      "sourceSha256": "0d54b9c714f0ef25c02999d7266e8ee55864f9a8eef5edd023fc712f86b23c6b",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/logs.py",
+              "source": "import json\nimport sys\nfrom typing import TYPE_CHECKING\n\nif TYPE_CHECKING:\n    from loguru import Message\n\n\ndef write_json(message: Message) -> None:\n    record = message.record\n    entry: dict[str, object] = {\n        \"severity\": record[\"level\"].name,\n        \"message\": record[\"message\"],\n    }\n    entry.update(record[\"extra\"])\n    sys.stdout.write(json.dumps(entry, default=str, allow_nan=False) + \"\\n\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/logs.py",
+          "id": "envelope-overwritten-by-extra",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Extra fields overwrite the JSON log envelope"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/logs.py",
+              "source": "import json\nimport sys\nfrom typing import TYPE_CHECKING\n\nif TYPE_CHECKING:\n    from loguru import Message\n\n\ndef write_json(message: Message) -> None:\n    record = message.record\n    entry: dict[str, object] = {\n        \"severity\": record[\"level\"].name,\n        \"message\": record[\"message\"],\n    }\n    entry.update(\n        {key: value for key, value in record[\"extra\"].items() if key not in entry}\n    )\n    sys.stdout.write(json.dumps(entry, default=str, allow_nan=False) + \"\\n\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/logs.py",
+          "id": "envelope-protected-from-extra",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Envelope keys are preserved when extras collide"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-json-schema-example-values": {
       "sourceSha256": "fbc42fd2a38e82f6c3c2caf879ae4f90129c041654a9d86aa9135551864d010b",
       "examples": [

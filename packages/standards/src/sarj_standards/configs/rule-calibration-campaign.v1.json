@@ -1992,6 +1992,14 @@
       "outcome": "Retain warning severity without autofix. Preserve every legitimate domain/public state and existing native ownership. Canonical verification and latest exact-head CI remain required before administrative merge; finite calibration does not guarantee universal precision."
     },
     {
+      "task": "rule-audit/python/no-json-log-envelope-overwrite",
+      "family": "python",
+      "ruleId": "no-json-log-envelope-overwrite",
+      "state": "pending",
+      "evidence": "Merging caller-supplied log extras after setting top-level JSON envelope keys lets a colliding field replace `severity`, `message`, `time` or trace fields. Ran across 145 production files mentioning both `json` and `severity` in five consumer repositories (2.48s total): 4 findings, all read and all genuine envelope overwrites. Five older snapshots of three repositories added 35 files and 7 findings, all genuine earlier versions of log sinks. Labeled cases cover filtered updates, pre-envelope unpacking, `**kwargs` bound by named parameters, closed TypedDict parameters, constant-key comprehensions, fixed-pair generators, non-logging domain dicts and suppressions.",
+      "outcome": "Introduce SARJ887 at WARNING without autofix: callers may rely on field ordering or collision handling, so authors should unpack extras first or skip colliding keys explicitly. Promote after paired consumer fixes land and warning rollout confirms zero false positives."
+    },
+    {
       "task": "rule-audit/python/no-json-schema-example-values",
       "family": "python",
       "ruleId": "no-json-schema-example-values",
