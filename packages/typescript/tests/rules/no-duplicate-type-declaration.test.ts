@@ -55,7 +55,7 @@ const PLAN = "export interface Plan { id: string; price: number }";
 Object.assign(files, {
   "apps/one/package.json": app("one"), "apps/one/src/plan.ts": PLAN,
   "apps/two/package.json": app("two"), "apps/two/src/keep.ts": "export const keep = 1;",
-  "apps/three/package.json": app("three", { dependencies: { one: "file:../one" } }), "apps/three/src/keep.ts": "export const keep = 1;",
+  "apps/three/package.json": app("three", { dependencies: { one: "file:../one" } }), "apps/three/src/fee.ts": PLAN.replace("Plan", "Fee"),
   "linked/package.json": app("linked", { workspaces: ["*"] }),
   "linked/one/package.json": app("linked-one"), "linked/one/src/plan.ts": PLAN.replace("Plan", "LinkedPlan"),
   "linked/two/package.json": app("linked-two"), "linked/two/src/keep.ts": "export const keep = 1;",
@@ -94,6 +94,7 @@ ruleTester({ cwd: root }).run("no-duplicate-type-declaration", rule, {
   valid: [
     { name: "a copy in a separate application", filename: at("apps/two/src/copy.ts"), code: PLAN },
     { name: "a copy beside a manifest that is not JSON", filename: at("apps/two/src/copy.ts"), code: PLAN.replace("Plan", "BrokenPlan") },
+    { name: "a copy in a workspace of a type outside it", filename: at("linked/two/src/copy.ts"), code: PLAN },
     { name: "a copy of a workspace package outside the workspace", filename: at("apps/two/src/copy.ts"), code: PLAN.replace("Plan", "LinkedPlan") },
     { filename: at("src/brand-other-copy.ts"), code: schema("const InviteIdSchema = z.uuid().brand<'TeamInviteId'>();") },
     { filename: at("src/brand-base-copy.ts"), code: schema("const InviteIdSchema = z.string().brand<'InviteId'>();") },
@@ -115,6 +116,7 @@ ruleTester({ cwd: root }).run("no-duplicate-type-declaration", rule, {
   invalid: [
     { name: "a copy inside one package", filename: at("apps/one/src/copy.ts"), code: PLAN, errors: [{ messageId: "duplicateType" }] },
     { name: "a copy of a listed dependency", filename: at("apps/three/src/copy.ts"), code: PLAN, errors: [{ messageId: "duplicateType" }] },
+    { name: "a copy in a dependency of the package that exports the type", filename: at("apps/one/src/copy.ts"), code: PLAN.replace("Plan", "Fee"), errors: [{ messageId: "duplicateType" }] },
     { name: "a copy in another package of the npm workspace", filename: at("linked/two/src/copy.ts"), code: PLAN.replace("Plan", "LinkedPlan"), errors: [{ messageId: "duplicateType" }] },
     { name: "a copy in another package of the pnpm workspace", filename: at("pnpm/two/src/copy.ts"), code: PLAN.replace("Plan", "PnpmPlan"), errors: [{ messageId: "duplicateType" }] },
     { filename: at("src/branded-copy.ts"), code: schema('const InviteIdSchema = z\n  .uuid()\n  .brand<"InviteId">();'), errors: [{ messageId: "duplicateType" }] },
