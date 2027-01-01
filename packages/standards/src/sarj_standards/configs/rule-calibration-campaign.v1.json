@@ -4735,7 +4735,7 @@
       "family": "text",
       "ruleId": "compose-port-address",
       "state": "pending",
-      "evidence": "Of 27 published port entries in 20 Compose files across three adopter snapshots, 18 omit the host address and nine name loopback. All 67 entries in 39 files in docker/awesome-compose at 2fee7d3e736cd8a6576bdbc8ac8b85508b5f5959 omit it. All 30 randomly selected findings (seed 5025) were genuine omissions. These counts precede manifest exclusions. The tests cover short and long syntax, explicit IPv6 addresses, overrides, YAML merges and invalid input.",
+      "evidence": "Of 27 published port entries in 20 Compose files across three adopter snapshots, 18 omit the host address and nine name loopback. All 67 entries in 39 files in docker/awesome-compose at 2fee7d3e736cd8a6576bdbc8ac8b85508b5f5959 omit it. All 30 randomly selected findings (seed 5025) were genuine omissions. Reading names that continue with a hyphen or underscore adds 40 findings in 20 files of 235 public repositories, all read and genuine; *-compose.yml stays unread because process-compose files match it. These counts precede manifest exclusions. The tests cover short and long syntax, explicit IPv6 addresses, overrides, YAML merges and invalid input.",
       "outcome": "Ship SARJ339 as a warning. Choose a host address for each fixed port pair before promotion. No autofix because changing the bind address can disconnect clients."
     },
     {

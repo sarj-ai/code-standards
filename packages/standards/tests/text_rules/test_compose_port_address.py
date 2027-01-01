@@ -19,7 +19,19 @@ def test_documented_examples() -> None:
     verify_examples(rule.spec.examples, rule.analyze)
 
 
-@pytest.mark.parametrize("name", ["compose.yml", "docker-compose.test.yaml", "dev.compose.yml"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "compose.yml",
+        "docker-compose.test.yaml",
+        "dev.compose.yml",
+        "deploy/dev.compose.yaml",
+        "compose-mysql.yml",
+        "compose_databases.yaml",
+        "docs/docker-compose-mysql.yml",
+        "docker-compose_updated.yaml",
+    ],
+)
 def test_published_ports(rule: ComposePortAddress, name: str) -> None:
     source = """services:
   web:
@@ -91,6 +103,9 @@ def test_other_port_forms(rule: ComposePortAddress, ports: str) -> None:
 def test_unrelated_or_invalid_input(rule: ComposePortAddress, subtests: pytest.Subtests) -> None:
     for filename, source in (
         ("process-compose.yaml", 'services: {web: {ports: ["8080:80"]}}'),
+        ("process-compose.yml", 'services: {web: {ports: ["8080:80"]}}'),
+        ("composer-dev.yaml", 'services: {web: {ports: ["8080:80"]}}'),
+        ("docker-compose-yml", 'services: {web: {ports: ["8080:80"]}}'),
         ("compose.yaml", 'x-example: {ports: ["8080:80"]}\nservices: {web: {expose: ["80"]}}'),
         ("compose.yaml", 'services: {web: {network_mode: host, ports: ["8080:80"]}}'),
         ("compose.yaml", "services: ["),
