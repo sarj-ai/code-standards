@@ -156,6 +156,27 @@ def test_reports_call_switching_state_and_payload(tmp_path: Path, body: str) -> 
 
 
 @pytest.mark.parametrize(
+    ("call", "callee", "state", "payload"),
+    [
+        ("Seat(status={state}, sold_at={payload})", "Seat", "status", "sold_at"),
+        ("store.write({state}, {payload})", "write", "argument 1", "argument 2"),
+    ],
+    ids=["snapshot", "writer"],
+)
+def test_switched_call_message_claims_no_transition(call: str, callee: str, state: str, payload: str) -> None:
+    switched = call.format(state="SeatStatus.SOLD if paid else SeatStatus.HELD", payload="now if paid else None")
+    source = f"{_ENUM}\ndef build(paid: bool, now: str) -> object:\n    return {switched}\n"
+
+    (finding,) = PreferNamedStateTransition().check(Path("app/seats.py"), source)
+
+    assert finding.message == (
+        f"`{callee}` gets `{state}` and `{payload}` from copies of one condition, so an edit to one copy can give a "
+        "`SeatStatus` the wrong payload. Branch on the condition once and make one call per outcome. Where you own "
+        f"`{callee}`, give each outcome its own method or type that takes only its own payload."
+    )
+
+
+@pytest.mark.parametrize(
     "body",
     [
         (

@@ -580,6 +580,9 @@
     "@sarj/no-time-derived-list-key": {
       "level": "error"
     },
+    "@sarj/require-disclosure-state": {
+      "level": "warn"
+    },
     "@sarj/require-draggable-keyboard-alternative": {
       "level": "error"
     },
@@ -1118,6 +1121,9 @@
       "level": "warn"
     },
     "@sarj/prefer-buffer-encoding": {
+      "level": "warn"
+    },
+    "@sarj/prefer-union-from-list": {
       "level": "warn"
     },
     "@sarj/prefer-link-for-navigation": {

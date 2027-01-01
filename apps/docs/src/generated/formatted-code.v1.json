@@ -614,7 +614,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-coupled-bool-payload-variables": {
-      "sourceSha256": "aca409e9885a353bdedf2f8dcf973bdc1f98ddc46f78ab5a1949d66d5cfe59b1",
+      "sourceSha256": "fd0c1726d450ac73e56065e458be01ed72014a8810ef13f0ecd2bd4c0efa6316",
       "examples": [
         {
           "expectedCount": 1,
@@ -2248,6 +2248,47 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:no-redundant-collection-conversion": {
+      "sourceSha256": "c244bf2a3e44e080ac8e1efec45f362618754805100074f7ff71a2233f5ff19c",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "locals {\n  project_filter = join(\" OR \", sort(toset(var.projects)))\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "deduplicated-before-sort",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "toset() removes duplicates before the sort"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "locals {\n  project_filter = join(\" OR \", sort(tolist(var.projects)))\n}\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "main.tf",
+              "source": "locals {\n  project_filter = join(\" OR \", sort(var.projects))\n}\n"
+            }
+          ],
+          "focusPath": "main.tf",
+          "id": "sorted-list-of-set",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "sort() already accepts a set"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:no-redundant-variable-validation": {
       "sourceSha256": "30724ee1a759ab768b95ec28a66989c7474f8f969d1eb88a10b85b3f6597661d",
       "examples": [
@@ -2661,7 +2702,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-string-absence-sentinel": {
-      "sourceSha256": "ead6ac021e1cecd1fc92153bd41e709c9ef15cbc4f0198ce9046fd362f4fe401",
+      "sourceSha256": "2a3ba6d3fb18c0a689f4e4316ccabd6748cdfa4b4ba2ec2bce2c1a9e3f8b0c15",
       "examples": [
         {
           "expectedCount": 1,
@@ -3957,7 +3998,7 @@
       "optionsSchemaSource": null
     },
     "iac:require-closed-string-enum-validation": {
-      "sourceSha256": "43e0348ca2f9d6458a2f733f66bbfd0cb9e7f9fb027a669ce2bc64ddc6b495ce",
+      "sourceSha256": "b057bccad1635a5b6026da5b5887aedb19060d74f626d495d9be19fac960b2cf",
       "examples": [
         {
           "expectedCount": 0,
@@ -5012,6 +5053,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:require-scheduler-retry-count": {
+      "sourceSha256": "0ebb1b7f0ffd0b0be4fee65c4a181a39060d9e5cffd7dde166fd09dcd2eb476b",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_cloud_scheduler_job\" \"daily_report\" {\n  name      = \"daily-report\"\n  schedule  = \"0 9 * * *\"\n  time_zone = \"Etc/UTC\"\n\n  http_target {\n    uri = var.report_url\n  }\n\n  retry_config {\n    retry_count = 3\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "declared-retries",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Try the report again within the same run"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_cloud_scheduler_job\" \"daily_report\" {\n  name      = \"daily-report\"\n  schedule  = \"0 9 * * *\"\n  time_zone = \"Etc/UTC\"\n\n  http_target {\n    uri = var.report_url\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "implicit-single-attempt",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "One failed request loses the daily report"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:require-uniform-bucket-level-access": {
       "sourceSha256": "a0fb6eaacb7bbe45713136e3739257ca744604392f9fba780e2d47d5b1438e57",
       "examples": [
@@ -5997,7 +6074,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-ambient-locale-format": {
-      "sourceSha256": "cd3cabf06736131c06bfb2a7c0014e83521be13c6efb35db87575b6b35e01311",
+      "sourceSha256": "504b615834841dfa19df3a1443adbdb8cfb9fac16f107984c803ffc3da70797b",
       "examples": [
         {
           "expectedCount": 2,
@@ -6028,6 +6105,36 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Every viewer sees the interface's locale"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/due-date.tsx",
+              "source": "export function DueDate({ at }: { at: Date }) {\n  return (\n    <p>\n      {at.toLocaleDateString(\"ar-SA\", {\n        calendar: \"gregory\",\n        day: \"numeric\",\n        month: \"long\",\n      })}\n    </p>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/due-date.tsx",
+          "id": "saudi-date-with-calendar",
+          "outcome": "accept",
+          "scenarioId": "saudi-calendar",
+          "title": "The date names its calendar"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/due-date.tsx",
+              "source": "export function DueDate({ at }: { at: Date }) {\n  return <p>{at.toLocaleDateString(\"ar-SA\", { day: \"numeric\", month: \"long\" })}</p>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/due-date.tsx",
+          "id": "saudi-date-without-calendar",
+          "outcome": "reject",
+          "scenarioId": "saudi-calendar",
+          "title": "The browser's version picks Hijri or Gregorian"
         }
       ],
       "optionsSchemaSource": null
@@ -6416,7 +6523,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-bool-or-state-coupled-nullable": {
-      "sourceSha256": "28d5be9fef50724d922b912117d3edfc1430bcac5b955fc38f122ca5e649b339",
+      "sourceSha256": "30d54395c1efc91b7689744c1b44f133402ef6e517dbd6e9b08b67d734becd33",
       "examples": [
         {
           "expectedCount": 0,
@@ -6482,6 +6589,21 @@
           "expectedCount": 1,
           "files": [
             {
+              "path": "src/send-report.ts",
+              "source": "import { z } from \"zod\";\nexport const SendResponseSchema = z.object({\n  ok: z.boolean(),\n  ts: z.string().optional(),\n  error: z.string().optional(),\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/send-report.ts",
+          "id": "flat-wire-response-schema",
+          "outcome": "reject",
+          "scenarioId": "wire-response",
+          "title": "Flat response schema lets an accepted message carry an error"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
               "path": "src/credential.ts",
               "source": "import { z } from \"zod\";\nconst CredentialStatus = z.enum([\"pending\", \"active\", \"revoked\"]);\nexport const Credential = z.object({\n  status: CredentialStatus,\n  activatedAt: z.string().nullable(),\n  revokedAt: z.string().nullable(),\n});\n"
             }
@@ -6492,6 +6614,21 @@
           "outcome": "reject",
           "scenarioId": "zod-lifecycle",
           "title": "Flat Zod schema lets a pending credential carry a revocation time"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/send-report.ts",
+              "source": "import { z } from \"zod\";\nexport const SendResponseSchema = z.discriminatedUnion(\"ok\", [\n  z.object({ ok: z.literal(true), ts: z.string().optional() }),\n  z.object({ ok: z.literal(false), error: z.string().optional() }),\n]);\nexport type Delivery =\n  | { readonly kind: \"sent\"; readonly ts: string }\n  | { readonly kind: \"unconfirmed\" }\n  | { readonly kind: \"rejected\"; readonly error: string | undefined };\nexport function toDelivery(response: z.infer<typeof SendResponseSchema>): Delivery {\n  if (!response.ok) return { kind: \"rejected\", error: response.error };\n  return response.ts ? { kind: \"sent\", ts: response.ts } : { kind: \"unconfirmed\" };\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/send-report.ts",
+          "id": "normalized-wire-response",
+          "outcome": "accept",
+          "scenarioId": "wire-response",
+          "title": "The schema still accepts a rejection without details, and the code names each outcome"
         },
         {
           "expectedCount": 0,
@@ -7596,8 +7733,23 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-discarded-tagged-outcome": {
-      "sourceSha256": "4cdf81bf9dbefc3f53af2e64b5822a7bdbe1973c7fcb85be5b4382ff919aaec5",
+      "sourceSha256": "08673fd82b17401a86f0bce520c9efc611ca16ad3d36ca1ae3403f975a7e0aa7",
       "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/delete-order.ts",
+              "source": "export async function deleteOrder(id: string, reload: () => void) {\n  const response = await fetch(`/api/orders/${id}`, { method: \"DELETE\" });\n  if (!response.ok) throw new Error(`Could not delete the order (${response.status})`);\n  reload();\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/delete-order.ts",
+          "id": "checked-delete",
+          "outcome": "accept",
+          "scenarioId": "delete-request",
+          "title": "The caller hears that the delete was refused"
+        },
         {
           "expectedCount": 0,
           "files": [
@@ -7627,6 +7779,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Detect the demonstrated gap"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/delete-order.ts",
+              "source": "export async function deleteOrder(id: string, reload: () => void) {\n  await fetch(`/api/orders/${id}`, { method: \"DELETE\" });\n  reload();\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/delete-order.ts",
+          "id": "refused-delete",
+          "outcome": "reject",
+          "scenarioId": "delete-request",
+          "title": "A refused delete still clears the row"
         }
       ],
       "optionsSchemaSource": null
@@ -10826,14 +10993,14 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-magic-arithmetic": {
-      "sourceSha256": "8eccafa185467285b0392e93e7c8af6ab12ba50422581897d4115c057661d2ea",
+      "sourceSha256": "753f3b373c56d2603222821b17345e07fd1509f7fc3514ba2e1bf16e793c23b8",
       "examples": [
         {
           "expectedCount": 0,
           "files": [
             {
               "path": "clock.ts",
-              "source": "const MINUTES_PER_HOUR = 60;\nconst SECONDS_PER_MINUTE = 60;\nconst MILLISECONDS_PER_SECOND = 1000;\nfunction earlier(now: Date, hours: number): Date {\n  return new Date(\n    now.getTime() -\n      hours * MINUTES_PER_HOUR * SECONDS_PER_MINUTE * MILLISECONDS_PER_SECOND,\n  );\n}\n"
+              "source": "const RETENTION_DAYS = 30;\nfunction expired(now: Date): Date {\n  return new Date(now.getTime() - RETENTION_DAYS * 24 * 60 * 60 * 1000);\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -10841,14 +11008,14 @@
           "id": "named-clock-scale",
           "outcome": "accept",
           "scenarioId": "primary",
-          "title": "The named factor carries the unit"
+          "title": "The name carries the amount and its unit"
         },
         {
-          "expectedCount": 3,
+          "expectedCount": 1,
           "files": [
             {
               "path": "clock.ts",
-              "source": "function earlier(now: Date, hours: number): Date {\n  return new Date(now.getTime() - hours * 60 * 60 * 1000);\n}\n"
+              "source": "function expired(now: Date): Date {\n  return new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -10856,7 +11023,7 @@
           "id": "unnamed-clock-scale",
           "outcome": "reject",
           "scenarioId": "primary",
-          "title": "An unnamed factor hides the scale"
+          "title": "The amount has no name"
         }
       ],
       "optionsSchemaSource": null
@@ -18117,7 +18284,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-constant-time-secret-compare": {
-      "sourceSha256": "6eecf3ae4f73ae05ac486e19b38c34f35468dd0452c5fc287ad5bb95f204cb42",
+      "sourceSha256": "7a517ed89afb62c785adbba0d7f5d85e32669fa1b2b6a1607a15f2c1ff191654",
       "examples": [
         {
           "expectedCount": 0,
@@ -20317,8 +20484,23 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-schema-for-api-payload": {
-      "sourceSha256": "e6bb2d2897306b6da999a646b270a61bb0f11738c0c477e89bec002a38419440",
+      "sourceSha256": "63942fc74c6d2a48fa40a3ef4094a0f1df71c08c74461464c6d146f1d7673918",
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/client.ts",
+              "source": "interface Market {\n  index: number;\n}\nfetch(\"/api/market\")\n  .then((response) => response.json())\n  .then((market: Market) => {\n    console.log(market.index);\n  });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/client.ts",
+          "id": "annotated-then-handler",
+          "outcome": "reject",
+          "scenarioId": "then-handler",
+          "title": "A handler's parameter type does not validate the payload"
+        },
         {
           "expectedCount": 1,
           "files": [
@@ -20432,6 +20614,27 @@
           "outcome": "accept",
           "scenarioId": "promise-fulfillment",
           "title": "Validate the fulfilled payload before cleanup"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/client.ts",
+              "source": "import { z } from \"zod\";\nconst MarketSchema = z.object({ index: z.number() });\nfetch(\"/api/market\")\n  .then((response) => response.json())\n  .then((body: unknown) => {\n    console.log(MarketSchema.parse(body).index);\n  });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/client.ts",
+          "id": "parsed-then-handler",
+          "installedDependencies": [
+            {
+              "module": "zod",
+              "version": "4.6.7"
+            }
+          ],
+          "outcome": "accept",
+          "scenarioId": "then-handler",
+          "title": "Parse the payload inside the handler"
         },
         {
           "expectedCount": 1,
@@ -21368,6 +21571,42 @@
           "outcome": "reject",
           "scenarioId": "reflect-alias",
           "title": "Keep the target contract through an alias — before"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:prefer-union-from-list": {
+      "sourceSha256": "6f8bdb77720926ee14be470e6141e2bb54588fed16cafa717ffaaeb39e08420c",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/views.ts",
+              "source": "export const VIEWS = [\"overview\", \"agent\", \"claims\"] as const;\n\nexport type View = (typeof VIEWS)[number];\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/views.ts",
+          "id": "derived-union",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Write the members once"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/views.ts",
+              "source": "export type View = \"agent\" | \"claims\" | \"overview\";\n\nexport const VIEWS: readonly View[] = [\"overview\", \"agent\", \"claims\"];\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/views.ts",
+          "id": "repeated-members",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A new view would be missing from the list"
         }
       ],
       "optionsSchemaSource": null
@@ -22360,7 +22599,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"components\": {\n      \"items\": {\n        \"additionalProperties\": false,\n        \"properties\": {\n          \"export\": { \"minLength\": 1, \"type\": \"string\" },\n          \"module\": { \"minLength\": 1, \"type\": \"string\" }\n        },\n        \"required\": [\"module\", \"export\"],\n        \"type\": \"object\"\n      },\n      \"type\": \"array\"\n    },\n    \"iconModules\": {\n      \"description\": \"Module names whose imported components count as icons.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:require-camelcase-properties": {
-      "sourceSha256": "e465cb585ffd6d84501cfbd9779028d176c48e8acc33e2c2fcc2a6fe1990aa84",
+      "sourceSha256": "282adfcb306b31c6d73f3bd440d6621811101f4a320ee8b6ff400fa3f11743d4",
       "examples": [
         {
           "expectedCount": 0,
@@ -22408,6 +22647,21 @@
           "title": "Use application casing on an application return type"
         },
         {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/save-user.ts",
+              "source": "import type { UserRow } from \"./user-row.js\";\nfunction save(row: UserRow) {\n  return row;\n}\nsave({ user_id: \"a\" });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/save-user.ts",
+          "id": "typed-argument",
+          "outcome": "accept",
+          "scenarioId": "typed-argument",
+          "title": "Leave the names of an argument to the parameter type"
+        },
+        {
           "expectedCount": 1,
           "files": [
             {
@@ -22421,6 +22675,21 @@
           "outcome": "reject",
           "scenarioId": "wire-type",
           "title": "Leave the name unquoted in the type"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/save-user.ts",
+              "source": "import { postJson } from \"./http.js\";\nimport type { UserRow } from \"./user-row.js\";\nexport const saved = postJson<UserRow>(\"/users\", { user_id: \"a\" });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/save-user.ts",
+          "id": "untyped-argument",
+          "outcome": "reject",
+          "scenarioId": "typed-argument",
+          "title": "Pass an untyped object, where the type argument describes the response"
         }
       ],
       "optionsSchemaSource": null
@@ -22534,6 +22803,42 @@
         }
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"signedDurationFields\": {\n      \"description\": \"Exact duration field names whose wire contracts allow signed integers.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    }\n  },\n  \"type\": \"object\"\n}\n"
+    },
+    "oxlint:require-disclosure-state": {
+      "sourceSha256": "90e2efc439eec46c0c3529203484bebfaa8e6fc0bc4b65f0897191ee52b2413c",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/details.tsx",
+              "source": "import { useState } from \"react\";\n\nexport function Details({ title, rows }) {\n  const [open, setOpen] = useState(false);\n  return (\n    <section>\n      <button aria-expanded={open} onClick={() => setOpen((value) => !value)}>\n        {title}\n      </button>\n      {open ? <Rows rows={rows} /> : null}\n    </section>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/details.tsx",
+          "id": "announced-toggle",
+          "outcome": "accept",
+          "scenarioId": "panel",
+          "title": "The button tells whether the rows are open"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/details.tsx",
+              "source": "import { useState } from \"react\";\n\nexport function Details({ title, rows }) {\n  const [open, setOpen] = useState(false);\n  return (\n    <section>\n      <button onClick={() => setOpen((value) => !value)}>{title}</button>\n      {open ? <Rows rows={rows} /> : null}\n    </section>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/details.tsx",
+          "id": "silent-toggle",
+          "outcome": "reject",
+          "scenarioId": "panel",
+          "title": "Only the page changes"
+        }
+      ],
+      "optionsSchemaSource": null
     },
     "oxlint:require-draggable-keyboard-alternative": {
       "sourceSha256": "ff3a3d3b723c32c6adf80739e4c9ab14259f1976f563b38d7d31f9545d921ad1",
@@ -22746,7 +23051,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:require-fetch-timeout": {
-      "sourceSha256": "3aac37a68c8178357bea30475076fc7ebae3105887eb5a39604355f36eabcf97",
+      "sourceSha256": "b147aa0bd21e2f9fb2a91b549bf4971f7015d83dbe0e41b9d4d71166bda2b6f1",
       "examples": [
         {
           "expectedCount": 0,
@@ -22809,7 +23114,7 @@
           "title": "Do not leave fetch unbounded"
         }
       ],
-      "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"allowIn\": {\n      \"description\": \"Glob patterns for wrapper modules exempt from the rule. Matched against the ABSOLUTE file path, so anchor with a `**/` prefix (e.g. `**/http-client.ts`).\",\n      \"items\": { \"type\": \"string\" },\n      \"type\": \"array\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
+      "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"allowIn\": {\n      \"description\": \"Glob patterns for wrapper modules exempt from the rule. Matched against the ABSOLUTE file path, so anchor with a `**/` prefix (e.g. `**/http-client.ts`).\",\n      \"items\": { \"type\": \"string\" },\n      \"type\": \"array\"\n    },\n    \"fetchImports\": {\n      \"description\": \"Exact imports of fetch-compatible clients that rely on the caller's signal.\",\n      \"items\": {\n        \"additionalProperties\": false,\n        \"properties\": {\n          \"export\": { \"minLength\": 1, \"type\": \"string\" },\n          \"module\": { \"minLength\": 1, \"type\": \"string\" }\n        },\n        \"required\": [\"module\", \"export\"],\n        \"type\": \"object\"\n      },\n      \"type\": \"array\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:require-field-accessible-name": {
       "sourceSha256": "c2897402b559409ee18bef0db73fc64b3faae146a59af646a47d0660c412b478",
@@ -24097,6 +24402,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Cancelling communication can leave the owned child running"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:async-undo-skips-cancellation": {
+      "sourceSha256": "cd436fe32d5f70e35de03e3dfb412daf7e7ec692835dd957d7864abe32289569",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/publish.py",
+              "source": "async def publish(storage, catalog, path, data):\n    await storage.upload(path, data)\n    try:\n        await catalog.add(path)\n    except BaseException:\n        await storage.delete(path)\n        raise\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/publish.py",
+          "id": "undo-on-every-failure",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Cancellation also deletes the uploaded file"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/publish.py",
+              "source": "async def publish(storage, catalog, path, data):\n    await storage.upload(path, data)\n    try:\n        await catalog.add(path)\n    except Exception:\n        await storage.delete(path)\n        raise\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/publish.py",
+          "id": "undo-only-on-exception",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Cancellation leaves the uploaded file behind"
         }
       ],
       "optionsSchemaSource": null
@@ -34591,7 +34932,7 @@
       "optionsSchemaSource": null
     },
     "python:no-quadratic-lookup-in-loop": {
-      "sourceSha256": "cf904f85cd096521be7088954426294d82cd7b44a84e5e792eeef4e89aa1de69",
+      "sourceSha256": "4644965f7cd2d346cf7e34a037592592831ff197242dc53fc9d28c57c22c3ef3",
       "examples": [
         {
           "expectedCount": 1,
@@ -35902,7 +36243,7 @@
       "optionsSchemaSource": null
     },
     "python:no-repeated-route-dependency-annotation": {
-      "sourceSha256": "ad74ce302b06097e9a23e17311da04f869f9b7761d85bc1e0cd73348cb5045c4",
+      "sourceSha256": "9de74e9853c897792d4b246257360d3bf931637638f0f7ee06ed462789cbc081",
       "examples": [
         {
           "expectedCount": 2,
@@ -38946,6 +39287,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-utc-date-as-today": {
+      "sourceSha256": "c54a5d4b60b7ed9892a2964ef4f30427ad6a0a4990a063388a7810a028a65424",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/statements.py",
+              "source": "from datetime import datetime\nfrom zoneinfo import ZoneInfo\n\n\ndef opening_request(account_id: str) -> dict[str, str]:\n    return {\n        \"account\": account_id,\n        \"statement_date\": datetime.now(ZoneInfo(\"Asia/Riyadh\")).date().isoformat(),\n    }\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/statements.py",
+          "id": "riyadh-day",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The date is the customer's date"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/statements.py",
+              "source": "from datetime import UTC, datetime\n\n\ndef opening_request(account_id: str) -> dict[str, str]:\n    return {\n        \"account\": account_id,\n        \"statement_date\": datetime.now(UTC).date().isoformat(),\n    }\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/statements.py",
+          "id": "utc-day",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A request made at 01:00 in Riyadh carries yesterday's date"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-vague-suppression-description": {
       "sourceSha256": "bc9f2e9255f6dd6d75b8af7d0befde14e62763e78bdd1526fb9549950dfc7e51",
       "examples": [
@@ -40635,7 +41012,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-discriminated-model-union": {
-      "sourceSha256": "b749f4f2a93a66766972f476490ebcbb774d981083f5f37cd53f82648dea595e",
+      "sourceSha256": "33898206682c54fa76f3c2a734e4f7cfa0b3d30d5142343808228c6974d3507b",
       "examples": [
         {
           "expectedCount": 1,
@@ -42944,7 +43321,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-named-state-transition": {
-      "sourceSha256": "d6f87829705b24ea3eb3a9b1cd8ea5e6beac139beb62576c407a909a23dcd43d",
+      "sourceSha256": "64f3bb42d3013966b195a49554a87b2136e2a3c11402e9924e4cced9439d50b9",
       "examples": [
         {
           "expectedCount": 0,
@@ -52457,7 +52834,7 @@
       "optionsSchemaSource": null
     },
     "sql:require-check-on-defaulted-status-text": {
-      "sourceSha256": "8dd519ba309d3e776b765afdbf5911c04dc581a72c5f77509d0e020de8f8f276",
+      "sourceSha256": "1f8db8bb7889f60a2b2e001419bca2d5c97c8421c3ab090eba6dfd495896b8ab",
       "examples": [
         {
           "expectedCount": 0,
@@ -52744,6 +53121,80 @@
       ],
       "optionsSchemaSource": null
     },
+    "sql:set-not-null-requires-validated-constraint": {
+      "sourceSha256": "30195c12a667dfb6c8a830ed143f423d9e7e3e5d2cb55e74cf015ab9c031ee5a",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "supabase/migrations/002_retries.sql",
+              "source": "ALTER TABLE job\nADD COLUMN retries INTEGER DEFAULT 0;\n\nALTER TABLE job\nALTER COLUMN retries\nSET NOT NULL;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/002_retries.sql",
+          "id": "default-added-then-required",
+          "outcome": "reject",
+          "scenarioId": "column-added-with-default",
+          "title": "A column added with a DEFAULT is made required by a second, scanning statement"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "supabase/migrations/002_retries.sql",
+              "source": "ALTER TABLE job\nADD COLUMN retries INTEGER NOT NULL DEFAULT 0;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/002_retries.sql",
+          "id": "default-and-required-together",
+          "outcome": "accept",
+          "scenarioId": "column-added-with-default",
+          "title": "ADD COLUMN with NOT NULL and a constant DEFAULT needs no scan"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "supabase/migrations/002_email.sql",
+              "source": "UPDATE account\nSET\n  email = ''\nWHERE\n  email IS NULL;\n\nALTER TABLE account\nALTER COLUMN email\nSET NOT NULL;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/002_email.sql",
+          "id": "scan-under-exclusive-lock",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "SET NOT NULL scans an existing table while nobody can use it"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "supabase/migrations/002_check.sql",
+              "source": "ALTER TABLE account\nADD CONSTRAINT email_present CHECK (email IS NOT NULL) NOT VALID;\n"
+            },
+            {
+              "path": "supabase/migrations/003_validate.sql",
+              "source": "ALTER TABLE account VALIDATE CONSTRAINT email_present;\n"
+            },
+            {
+              "path": "supabase/migrations/004_require.sql",
+              "source": "ALTER TABLE account\nALTER COLUMN email\nSET NOT NULL;\n\nALTER TABLE account\nDROP CONSTRAINT IF EXISTS email_present;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/004_require.sql",
+          "id": "validated-check-proves-presence",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A validated CHECK lets SET NOT NULL skip the scan"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "text:agent-instruction-budget": {
       "sourceSha256": "a1d8ec8ecaa242c0537a01a930b80cda4b6d93d27241b7a109cc6c0df9eb60d3",
       "examples": [
@@ -53026,7 +53477,7 @@
       "optionsSchemaSource": null
     },
     "text:compose-port-address": {
-      "sourceSha256": "60b5ce6013d0f21701f10664c6349be2044d3fca81dc96f541e9edf4533ff0a6",
+      "sourceSha256": "d4dd67715d6d1c727effcac3b9f130b37b0cd19cd9a3d19e754423026d666202",
       "examples": [
         {
           "expectedCount": 1,
@@ -54501,7 +54952,7 @@
       "optionsSchemaSource": null
     },
     "text:workflow-job-timeout": {
-      "sourceSha256": "6ebb1a463992becd60c37bb396e7f09009a01513b78c9e27a144bec980c81486",
+      "sourceSha256": "8576362e14ffa215247b68bf0f43ef29278cc86af2bdc42baa12c9ca3c35c56c",
       "examples": [
         {
           "expectedCount": 0,
@@ -54532,6 +54983,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A runner job without a timeout waits for the 360-minute default"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "text:workflow-job-wide-secret": {
+      "sourceSha256": "6cb62d20bf3b56fd391e44d741a5d9f8a9e2603aa1333fd9c507116936f80b3b",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": ".github/workflows/release.yml",
+              "source": "on: push\njobs:\n  release:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 15\n    env:\n      SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}\n    steps:\n      - uses: actions/checkout@v7\n      - run: npm ci\n      - run: npm run upload-source-maps\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": ".github/workflows/release.yml",
+          "id": "job-wide-secret",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The install scripts of every dependency can read the token"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": ".github/workflows/release.yml",
+              "source": "on: push\njobs:\n  release:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 15\n    steps:\n      - uses: actions/checkout@v7\n      - run: npm ci\n      - run: npm run upload-source-maps\n        env:\n          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": ".github/workflows/release.yml",
+          "id": "step-secret",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Only the step that uploads the source maps gets the token"
         }
       ],
       "optionsSchemaSource": null

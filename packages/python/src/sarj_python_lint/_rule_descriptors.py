@@ -6,6 +6,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("async-undo-skips-cancellation"),
+        module="sarj_python_lint.rules.async_undo_skips_cancellation",
+        class_name="AsyncUndoSkipsCancellation",
+        code="SARJ860",
+        description="Undo earlier async work on cancellation too, not only on Exception.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-loguru-rendered-template"),
         module="sarj_python_lint.rules.no_loguru_rendered_template",
         class_name="NoLoguruRenderedTemplate",
@@ -56,6 +65,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         class_name="NoUnknownErrorTextInLog",
         code="SARJ854",
         description="Do not log the text of an exception that can be of any type.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
+        rule_id=RuleId("no-utc-date-as-today"),
+        module="sarj_python_lint.rules.no_utc_date_as_today",
+        class_name="NoUtcDateAsToday",
+        code="SARJ862",
+        description="Do not send or show the UTC date as today's date.",
         aliases=(),
         enabled_by_default=True,
     ),
@@ -2026,7 +2044,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         module="sarj_python_lint.rules.prefer_named_state_transition",
         class_name="PreferNamedStateTransition",
         code="SARJ602",
-        description="Name each state transition instead of choosing it by parameters: a source and target of one state enum, or a state with its payload.",
+        description="Name each state transition instead of choosing it by parameters, and choose a state and its payload in one branch.",
         aliases=(),
         enabled_by_default=True,
     ),

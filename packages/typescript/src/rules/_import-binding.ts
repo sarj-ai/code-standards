@@ -11,6 +11,8 @@ import { findVariable, staticPropertyName } from "../utils/static-string.js";
 export interface ImportBinding {
   readonly source: string;
   readonly imported: string;
+  /** Distinguishes a namespace import from a named export spelled `*`. */
+  readonly namespace?: true;
 }
 
 /** Resolve an identifier to the value import that declares it, or null for any other binding. */
@@ -24,7 +26,7 @@ export function importBinding(sourceCode: SourceCode, identifier: Node): ImportB
   const declaration = parentOf(specifier);
   if (declaration?.type !== "ImportDeclaration" || declaration.importKind === "type") return null;
   if (specifier.type === "ImportDefaultSpecifier") return { source: declaration.source.value, imported: "default" };
-  if (specifier.type === "ImportNamespaceSpecifier") return { source: declaration.source.value, imported: "*" };
+  if (specifier.type === "ImportNamespaceSpecifier") return { source: declaration.source.value, imported: "*", namespace: true };
   if (specifier.importKind === "type") return null;
   return { source: declaration.source.value, imported: importSpecifierName(specifier) };
 }

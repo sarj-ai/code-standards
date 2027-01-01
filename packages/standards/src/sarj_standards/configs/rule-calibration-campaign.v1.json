@@ -281,6 +281,14 @@
       "outcome": "Promote to ERROR under the reviewed source policy. Enforce the existing least-privilege and secret-reference policies within statically resolved Terraform resource blocks. No IAM or secret-reference rewrite is automatic. Broader field calibration retains its existing state."
     },
     {
+      "task": "rule-audit/iac/no-redundant-collection-conversion",
+      "family": "iac",
+      "ruleId": "no-redundant-collection-conversion",
+      "state": "pending",
+      "evidence": "Three consumer repositories (Terraform sources of 2027-01-01) give 12 findings in 6 files, all read: each inner tolist() or toset() is the whole argument of sort() or of a set function. About 25 more were removed by hand the day before. Terraform 1.14.8 and 1.17.3 agree with and without the inner call on 3,000 random expressions, except for tolist() of a literal list with mixed element types, which the rule skips.",
+      "outcome": "Introduce SARJ296 at WARNING with a safe autofix. Guard blocks, strings and sort(toset(x)) stay out of scope."
+    },
+    {
       "task": "rule-audit/iac/no-redundant-variable-validation",
       "family": "iac",
       "ruleId": "no-redundant-variable-validation",
@@ -679,6 +687,14 @@
       "outcome": "Promote the warning released in sarj-iac-lint 0.169.0 to an error. All 17 current declarations explicitly choose a policy. Leave the choice of lifetime to the subscription owner. No autofix or baseline."
     },
     {
+      "task": "rule-audit/iac/require-scheduler-retry-count",
+      "family": "iac",
+      "ruleId": "require-scheduler-retry-count",
+      "state": "pending",
+      "evidence": "Nine of 23 Cloud Scheduler jobs in five repositories and 181 of 275 in 189 public Terraform files declare no retry limit. An independent parse found the same 181, and 30 randomly sampled findings were all correct. Tests cover zero, null, expressions, backoff without a limit, delegated settings, dynamic blocks, Terraform JSON, overrides and suppression.",
+      "outcome": "Warn for each job whose retry policy is left to the default of no retry. Whether a handler can safely run twice needs a reviewer, so there is no autofix."
+    },
+    {
       "task": "rule-audit/iac/require-uniform-bucket-level-access",
       "family": "iac",
       "ruleId": "require-uniform-bucket-level-access",
@@ -773,6 +789,14 @@
       "state": "pending",
       "evidence": "Locally owned asyncio children need cancellation settlement under the application policy. Standalone warning owner SARJ537 preserves the byte-identical synchronous SARJ464 ERROR owner and its native public-example contract. The corpus contains no legacy synchronous finding; preservation also relies on the separate native controls. There is no automatic termination or pipe-handling rewrite. Fresh revision 4 matched full-registry qualification after the upstream Python/SQL runtime integration of the six new owners has 14 inspected true-positive findings, six labeled true-negative cases and two unsupported numeric positives. There are no inspected false positives, unclassified target findings, returned duplicate tuples, non-target changes or legacy-owner changes. Fifty hash-ranked Python files, ten workflows and nine retained historical self-source controls have no target hits and remain unlabeled, not negatives or recall proof. All 34 workers and 68 analyses complete. Native preflight passes 1,729 Python metadata/new/legacy cases and 584 text cases including 91 Slack cases, with clean strict types and no blocking lint findings. All timing pairs and available process/child RSS are retained; shared-VM variation supplies no causal speedup or general overhead bound. See packages/standards/benchmarks/source-audit-python-slack-qualification-20261026.json. Canonical verification, independent commit review and required head CI remain separate delivery gates; field calibration stays pending. Earlier revision 3 raw observations remain historical. Bytecode caches are not normalized, so first-analysis and cold-total timings do not establish cold-start costs or causal speedups. A later incoming scoped-React parser change is qualified by a separate fresh workflow-only revision5 against its exact new baseline. All10workers/20analyses complete with the same originalSlack1/repair0,1TP/1TN,ten unlabeled sample zeroes and no inspectedFP/non-target changes/unknown/parser failures/duplicate tuples/repeat drift. These confirm existing cases and do not increase combined14TP/6TN totals. Three paired workflow rounds retain all timing/RSS observations; shared-VM and unnormalized caches prevent causal speedup or a worst-case bound. Original Pythonv4/TSv3 and the original full report retain their exact historical timing frames; old Python startup timers also hash changed Standards source, so whole-worker current equivalence is not claimed. Incoming complete native2file lint/types and364React tests pass; full direct canonical verification, normal hooks, immutable-commit review and exact-head requiredCI remain separate. A subsequent two-path verification-only Makefile/mise integration preserves every measured runtime/fixture/worker byte and actualnpm12.2.1 identity. Workflowrevision5 retains its d4d baseline/timestamps; no second benchmark or timing repin is claimed. Qualification preserves the original make's three successful native phases, six completed test groups, exit code 2 and failed fourth phase at their original tree. An exact upstream input comparison carries forward only source-compatible completed checks; fresh affected preflights, Standards tests, TypeScript configuration and repository/privacy/shell checks complete under the current final shared native lease. Every test group was actually executed; an older TypeScript result was not substituted. Inputs outside the reviewed transition remain unchanged. PYTEST_ARGS and PYTEST_ADDOPTS remain empty. The earlier evidence-only tree is linked by an exact scalar transition and fresh metadata checks. A subsequent authored-ESLint hook helper and regression-test repair suppresses only native file-ignored notices; real rule warnings and errors remain blocking. Exact input comparisons and fresh targeted native checks qualify that verification-only repair and these evidence clarifications without repeating unchanged engine tests. No earlier make is claimed to have executed these later changes. Earlier qualification counts and measurements remain historical; see post_a5_reconciliation in source-audit-rule-admission-20261026.json for the integrated source scope and separate verification requirements. 2026-11-15 separate severity review: see packages/standards/benchmarks/warning-severity-review-20261115.json. Recognition and autofix boundaries are preserved; native corpus findings match after severity normalization. Field-calibration completion is not claimed.",
       "outcome": "Promote to ERROR under the reviewed source policy. A bounded native provenance/control-flow check identifies blocking event-loop work, an unsettled owned lifecycle, an ineffective failure guard, an unobserved task outcome or an invalid SQL format call. Existing exclusions and precise suppressions remain available. Broader field calibration retains its existing state."
+    },
+    {
+      "task": "rule-audit/python/async-undo-skips-cancellation",
+      "family": "python",
+      "ruleId": "async-undo-skips-cancellation",
+      "state": "pending",
+      "evidence": "Replayed twelve past fixes for work left behind after a cancelled task. Three had this shape: the rule reports each before its fix and is silent after it. The other nine have other shapes and are not reported. Three consumer source trees give 7 findings. Review found six that leave something behind and one judgement call, where a later run may repeat the cancelled step. An earlier version also reported an undo that another function owned, so an undo behind an ownership condition is now excluded. Nine open-source libraries give 4 findings.",
+      "outcome": "Introduce a warning without autofix, because the safe undo depends on whether the cancelled call may have succeeded. Broader calibration remains pending."
     },
     {
       "task": "rule-audit/python/cancel-owned-task-without-join",
@@ -2930,6 +2954,14 @@
       "outcome": "Promoted SARJ846 from WARNING to ERROR with unchanged message text once all four repositories reached zero findings. No autofix, because the column to assign instead depends on the schema."
     },
     {
+      "task": "rule-audit/python/no-utc-date-as-today",
+      "family": "python",
+      "ruleId": "no-utc-date-as-today",
+      "state": "pending",
+      "evidence": "Run on the 7,298 Python files of three consumer repositories: 5 findings in one of them, all read, all a local date taken from the UTC clock (two request dates, three current months). 2,329 files of other private repositories: 0 findings. Report file names, backup ages, expiry checks and seed data that use the UTC day stay silent.",
+      "outcome": "Introduce at WARNING without autofix, as for the TypeScript rule of the same name. Dates that are returned, kept as date objects or read from an injected clock remain open."
+    },
+    {
       "task": "rule-audit/python/no-vague-suppression-description",
       "family": "python",
       "ruleId": "no-vague-suppression-description",
@@ -4667,6 +4699,14 @@
       "outcome": "Introduce SARJ135 at WARNING without autofix. Require a child with an organization column, a single-column reference to a parent that exposes UNIQUE (organization_id, id) in the same or an earlier migration, and no composite reference for the same column. Keep broader calibration pending."
     },
     {
+      "task": "rule-audit/sql/set-not-null-requires-validated-constraint",
+      "family": "sql",
+      "ruleId": "set-not-null-requires-validated-constraint",
+      "state": "complete",
+      "evidence": "Evaluated across 768 SQL files from three repositories: 18 findings in 11 migrations, all read, 0 false positives. Each sets NOT NULL on a table that already holds rows and has no validated constraint for the column. One further SET NOT NULL is withheld because the same migration adds its column without a value and never fills it, which would normally fail unless the table is empty. On PostgreSQL 18 with five million rows, SET NOT NULL took about 2 ms after a validated CHECK or NOT NULL constraint and between 0.4 and 9 seconds without one.",
+      "outcome": "Stage SARJ150 at WARNING without autofix: the constraint has to be validated in a later migration, which a single-file fix cannot create."
+    },
+    {
       "task": "rule-audit/text/agent-instruction-budget",
       "family": "text",
       "ruleId": "agent-instruction-budget",
@@ -4719,7 +4759,7 @@
       "family": "text",
       "ruleId": "compose-port-address",
       "state": "pending",
-      "evidence": "Of 27 published port entries in 20 Compose files across three adopter snapshots, 18 omit the host address and nine name loopback. All 67 entries in 39 files in docker/awesome-compose at 2fee7d3e736cd8a6576bdbc8ac8b85508b5f5959 omit it. All 30 randomly selected findings (seed 5025) were genuine omissions. These counts precede manifest exclusions. The tests cover short and long syntax, explicit IPv6 addresses, overrides, YAML merges and invalid input.",
+      "evidence": "Of 27 published port entries in 20 Compose files across three adopter snapshots, 18 omit the host address and nine name loopback. All 67 entries in 39 files in docker/awesome-compose at 2fee7d3e736cd8a6576bdbc8ac8b85508b5f5959 omit it. All 30 randomly selected findings (seed 5025) were genuine omissions. Reading names that continue with a hyphen or underscore adds 40 findings in 20 files of 235 public repositories, all read and genuine; *-compose.yml stays unread because process-compose files match it. These counts precede manifest exclusions. The tests cover short and long syntax, explicit IPv6 addresses, overrides, YAML merges and invalid input.",
       "outcome": "Ship SARJ339 as a warning. Choose a host address for each fixed port pair before promotion. No autofix because changing the bind address can disconnect clients."
     },
     {
@@ -4961,6 +5001,14 @@
       "outcome": "Ship SARJ330 at WARNING with 100 % agreed precision in every consumer. No autofix: the bound depends on each job's normal duration. Promotion to error is a separate change."
     },
     {
+      "task": "rule-audit/text/workflow-job-wide-secret",
+      "family": "text",
+      "ruleId": "workflow-job-wide-secret",
+      "state": "complete",
+      "evidence": "Scanned 18,702 workflow files of 2,659 public repositories: 196 findings in 81 repositories. The edges were set on the first 11,480 files. Another set of 7,296, from 1,317 mostly new repositories, was then used as a check: 71 findings were read and 2 were wrong (a flag stored as a secret, and a VITE_ value that is published anyway). Before the last change a second reader judged 40 random findings and found 1 wrong. Flags and keys that clients publish are now skipped, which removed 5 findings; 1 of them was right, a token whose name ends in a test suite. 92 workflow files of three consumer repositories give 2 findings, both right; the 12 workflows here give none. Counting sudo installs, cargo install or downloads piped into a shell added no finding, and installs combined with other commands added 3, so they stay limitations.",
+      "outcome": "Ship SARJ347 at WARNING without autofix, because the file does not show which step reads the variable. The rule needs a step in the job that runs outside code and does not mention the variable. It stays silent when most steps may need it, and for registry tokens, build caches, telemetry, GITHUB_TOKEN and identifiers."
+    },
+    {
       "task": "rule-audit/text/workflow-pull-request-concurrency",
       "family": "text",
       "ruleId": "workflow-pull-request-concurrency",
@@ -5120,8 +5168,8 @@
       "family": "typescript",
       "ruleId": "no-ambient-locale-format",
       "state": "pending",
-      "evidence": "Under an Arabic runtime locale, toLocaleDateString(), toLocaleTimeString([]) and toLocaleString(\"default\") all print Arabic digits, so a missing locale, an empty list and \"default\" are the same defect. Linting 4,215 files from three isolated consumer checkouts yields 79 findings, each read in context: 77 put a date, number or download in the viewer's locale inside an English interface, 2 write the same text to a data attribute that no user sees, and none formats with a named locale. A separate syntax scan listed 73 sites; the rule finds all of them and 6 more. Time zone reads through resolvedOptions(), tests and calls with a named locale stay silent.",
-      "outcome": "Introduce at WARNING without autofix, because naming a locale changes the text some viewers see. Promotion waits for the remaining sites to be fixed and a warning release."
+      "evidence": "Under an Arabic runtime locale, toLocaleDateString(), toLocaleTimeString([]) and toLocaleString(\"default\") all print Arabic digits, so a missing locale, an empty list and \"default\" are the same defect. Linting 4,215 files from three isolated consumer checkouts yields 79 findings, each read in context: 77 put a date, number or download in the viewer's locale inside an English interface, 2 write the same text to a data attribute that no user sees, and none formats with a named locale. A separate syntax scan listed 73 sites; the rule finds all of them and 6 more. Time zone reads through resolvedOptions(), tests and calls with a named locale stay silent. The second message covers ar-SA dates without a calendar: Node.js 22.9 (CLDR 45) prints them in Hijri, Node.js 22.12 (CLDR 46) in Gregorian. Linting the 919 files of four consumer repositories that format with a locale yields 44 such findings in one of them, each read: all show a day, month or year. The other lines with ar-SA show numbers, clock times or weekdays or name a calendar, except for a few dates whose locale comes from a parameter or a table or whose options are spread.",
+      "outcome": "Introduce at WARNING without autofix, because naming a locale or a calendar changes the text some viewers see. Promotion waits for the remaining sites to be fixed and a warning release."
     },
     {
       "task": "rule-audit/typescript/no-arbitrary-tailwind-values",
@@ -5376,7 +5424,9 @@
       "task": "rule-audit/typescript/no-discarded-tagged-outcome",
       "family": "typescript",
       "ruleId": "no-discarded-tagged-outcome",
-      "state": "pending"
+      "state": "pending",
+      "evidence": "2027-01-01: the check for a discarded fetch Response reports 21 sites in 20,399 private demo files and none in 5,600 product files. All were read and are right: deletes, resets, sign-outs and saves that go on after a refusal. Of 86 synthetic samples, 74 match; the other 12 are misses or reports without a real site.",
+      "outcome": "Keep at ERROR without autofix. Imported helpers, service bindings, Promise.all and unused response variables remain known false negatives."
     },
     {
       "task": "rule-audit/typescript/no-discarded-validation-result",
@@ -6828,8 +6878,8 @@
       "family": "typescript",
       "ruleId": "prefer-constant-time-secret-compare",
       "state": "complete",
-      "evidence": "On the 2026-12-11 consumer snapshots all 4 findings (banking) were enum-like value-map members such as `MessageType.TOKEN_REFRESH_REQUEST` compared with a selected value; excluding enum and literal value-map members removes those 4 and adds none, and every credential and header case still reports.",
-      "outcome": "Keep at ERROR without autofix; enum and literal value-map members are public constants."
+      "evidence": "On the 2026-12-11 consumer snapshots all 4 findings (banking) were enum-like value-map members such as `MessageType.TOKEN_REFRESH_REQUEST` compared with a selected value; excluding enum and literal value-map members removes those 4 and adds none, and every credential and header case still reports. 2027-01-01: reading credentials from a native Headers value adds 4 findings in 20,399 private demo files, all bearer-token gates, loses none, and adds none in 5,600 product files.",
+      "outcome": "Keep at ERROR without autofix; enum and literal value-map members are public constants. An unresolved receiver of get() stays silent."
     },
     {
       "task": "rule-audit/typescript/prefer-coordinated-react-state",
@@ -7266,6 +7316,14 @@
       "outcome": "Complete scoped calibration; retain the existing explicitly requested error policy without autofix. Keep unknown inputs and runtime keys excluded. Manual rewrites must preserve receivers, accessors and prototype/property behavior. Zero live findings does not establish broad precision."
     },
     {
+      "task": "rule-audit/typescript/prefer-union-from-list",
+      "family": "typescript",
+      "ruleId": "prefer-union-from-list",
+      "state": "pending",
+      "evidence": "198 findings in 53 of our apps and none in three other codebases. The author read 30 random ones: 28 right, 2 harmless (sets that are unlikely to grow), 0 wrong. The better code was applied to every full list in our apps and type checked: no reported list breaks. Attackers wrote 49 samples; the false alarms are fixed and tested, and the rest are listed as limitations. All 83 one-condition mutants are caught.",
+      "outcome": "Introduce at WARNING without autofix, because a readonly tuple narrows reads in other files, which the rule does not see."
+    },
+    {
       "task": "rule-audit/typescript/prefer-url-search-params-for-view-state",
       "family": "typescript",
       "ruleId": "prefer-url-search-params-for-view-state",
@@ -7464,6 +7522,14 @@
       "state": "pending",
       "evidence": "Executable examples and focused controls are maintained in packages/typescript/tests/rules/require-constrained-schema-integer.test.ts. Pinned multi-repository field precision/recall and comparative performance calibration remain pending; focused passing tests do not establish those results. 2026-11-15 separate severity review: see packages/standards/benchmarks/warning-severity-review-20261115.json. Recognition and autofix boundaries are preserved; native corpus findings match after severity normalization. Field-calibration completion is not claimed.",
       "outcome": "Promote to ERROR under the reviewed source policy. Enforce the existing finite native props contract, stable single-use alias convention or explicit limit/version field-domain policy. Preserve partial type-information abstentions, valid sentinels and existing safe-fix boundaries. Broader field calibration retains its existing state."
+    },
+    {
+      "task": "rule-audit/typescript/require-disclosure-state",
+      "family": "typescript",
+      "ruleId": "require-disclosure-state",
+      "state": "pending",
+      "evidence": "126 findings: 122 in 46 demo applications and 4 in one of the two product repositories that have React code. Two reviewers each read 30 random ones in the code: every button shows and hides content of the same component and sounds the same in both states. One is a filter switch for which aria-pressed is the better repair. Many demo applications share copied files, so there are fewer distinct defects than findings.",
+      "outcome": "Introduce at WARNING without a fixer, because the state can mean closed and one of several buttons may only submit. Buttons under another component name, handlers chosen by a condition, and content hidden by a class or in a child component remain accepted. Promote after consumers upgrade."
     },
     {
       "task": "rule-audit/typescript/require-draggable-keyboard-alternative",

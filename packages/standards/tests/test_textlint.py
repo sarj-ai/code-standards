@@ -1732,6 +1732,7 @@ def test_registry_exposes_complete_neutral_rule_metadata() -> None:
         "require-download-retry",
         "workflow-artifact-missing-files",
         "workflow-artifact-retention",
+        "workflow-job-wide-secret",
         "workflow-pull-request-concurrency",
         "workflow-setup-terraform-wrapper",
         "hidden-markdown-heading",
@@ -1864,6 +1865,22 @@ def test_flags_single_commented_assignment_adjacent_to_exact_active_key(
 def test_sentence_about_the_active_entry_is_not_disabled_config(
     tmp_path: Path, source: str, expected: list[str]
 ) -> None:
+    path = _write(tmp_path / "workflow.yml", source)
+    assert [code for code in _codes(path) if code == "SARJ301"] == expected
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("# NOTE: The first run fills the cache.\n# NOTE: Later runs read it.\n- run: make\n", []),
+        ("# NOTE: The first run fills the cache.\n# timeout: 20\ntimeout: 10\n", ["SARJ301"]),
+        ("# note: value\n# retries: 2\ntimeout: 10\n", ["SARJ301"]),
+        ("# note: value\nnote: other\n", ["SARJ301"]),
+        ("# NOTES: value\n# NOTES_DIR: docs\ntimeout: 10\n", ["SARJ301"]),
+    ],
+    ids=["prose", "disabled-key-below-prose", "lowercase-keys", "lowercase-adjacent-key", "uppercase-keys"],
+)
+def test_capital_note_is_prose_only_without_disabled_keys(tmp_path: Path, source: str, expected: list[str]) -> None:
     path = _write(tmp_path / "workflow.yml", source)
     assert [code for code in _codes(path) if code == "SARJ301"] == expected
 

@@ -47,17 +47,17 @@ def _step_nodes(root: MappingNode, kind: WorkflowTargetKind) -> Iterator[Mapping
     if kind is WorkflowTargetKind.ACTION:
         runs = mapping_value(root, "runs")
         steps = mapping_value(runs, "steps") if isinstance(runs, MappingNode) else None
-        yield from _mapping_sequence(steps)
+        yield from mapping_sequence(steps)
         return
     jobs = mapping_value(root, "jobs")
     if not isinstance(jobs, MappingNode):
         return
     for _, job in mapping_items(jobs):
         if isinstance(job, MappingNode):
-            yield from _mapping_sequence(mapping_value(job, "steps"))
+            yield from mapping_sequence(mapping_value(job, "steps"))
 
 
-def _mapping_sequence(node: Node | None) -> Iterator[MappingNode]:
+def mapping_sequence(node: Node | None) -> Iterator[MappingNode]:
     if not isinstance(node, SequenceNode):
         return
     for item in sequence_items(node):

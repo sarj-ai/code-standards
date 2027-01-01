@@ -298,6 +298,7 @@ import preferTestFixtureReuse from "./rules/prefer-test-fixture-reuse.js";
 import preferTotalUnionRecord from "./rules/prefer-total-union-record.js";
 import preferTypedCli from "./rules/prefer-typed-cli.js";
 import preferTypedReflection from "./rules/prefer-typed-reflection.js";
+import preferUnionFromList from "./rules/prefer-union-from-list.js";
 import preferUrlSearchParamsForViewState from "./rules/prefer-url-search-params-for-view-state.js";
 import preferUseOverPromiseEffect from "./rules/prefer-use-over-promise-effect.js";
 import preferWholeObjectAssertion from "./rules/prefer-whole-object-assertion.js";
@@ -324,6 +325,7 @@ import requireBrowserNavigationBasePath from "./rules/require-browser-navigation
 import requireButtonAccessibleName from "./rules/require-button-accessible-name.js";
 import requireCamelcaseProperties from "./rules/require-camelcase-properties.js";
 import requireConstrainedSchemaInteger from "./rules/require-constrained-schema-integer.js";
+import requireDisclosureState from "./rules/require-disclosure-state.js";
 import requireDraggableKeyboardAlternative from "./rules/require-draggable-keyboard-alternative.js";
 import requireEachTitlePlaceholder from "./rules/require-each-title-placeholder.js";
 import requireExplicitContractImplementation from "./rules/require-explicit-contract-implementation.js";
@@ -647,6 +649,7 @@ const RULES = {
   "prefer-total-union-record": preferTotalUnionRecord,
   "prefer-typed-cli": preferTypedCli,
   "prefer-typed-reflection": preferTypedReflection,
+  "prefer-union-from-list": preferUnionFromList,
   "prefer-url-search-params-for-view-state": preferUrlSearchParamsForViewState,
   "prefer-use-over-promise-effect": preferUseOverPromiseEffect,
   "prefer-whole-object-assertion": preferWholeObjectAssertion,
@@ -673,6 +676,7 @@ const RULES = {
   "require-button-accessible-name": requireButtonAccessibleName,
   "require-camelcase-properties": requireCamelcaseProperties,
   "require-constrained-schema-integer": requireConstrainedSchemaInteger,
+  "require-disclosure-state": requireDisclosureState,
   "require-draggable-keyboard-alternative": requireDraggableKeyboardAlternative,
   "require-each-title-placeholder": requireEachTitlePlaceholder,
   "require-explicit-contract-implementation": requireExplicitContractImplementation,

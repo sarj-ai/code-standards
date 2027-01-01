@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 import re
+from types import MappingProxyType
 from typing import TYPE_CHECKING, final, override
 
 from sarj_iac_lint._hcl import (
@@ -23,7 +24,7 @@ from sarj_iac_lint.rule_base import (
     RuleExample,
 )
 from sarj_iac_lint.rules._deployment_identity import NORMALIZERS, deployment_identities
-from sarj_iac_lint.rules._expressions import variables
+from sarj_iac_lint.rules._expressions import split_top_level, variables
 from sarj_iac_lint.rules._module_readers import authored_hcl, calls, file_top_blocks, safe_tokens
 from sarj_iac_lint.rules.no_environment_conditional import ENVIRONMENT_SEGMENTS
 from sarj_iac_lint.rules.no_terraform_guard_blocks import closes_variable_input
@@ -31,7 +32,7 @@ from sarj_iac_lint.terraform import TerraformSession
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Iterator, Mapping, Sequence
     from pathlib import Path
 
     from sarj_iac_lint._hcl import Block
@@ -40,26 +41,42 @@ if TYPE_CHECKING:
 
 _EMPTY_SESSION = TerraformSession({})
 _IGNORED_LITERALS = frozenset({"", "true", "false"})
+_LOCAL_RE = re.compile(r"(?<![\w.-])local\.([A-Za-z_][\w-]*)")
 _SEGMENT_RE = re.compile(r"[^a-z0-9]+")
 _SKIPPED_TOP_BLOCK_TYPES = frozenset({"variable", "check"})
 _GUARD_BLOCK_TYPES = frozenset({"validation", "precondition", "postcondition"})
 _COLLECTION_WRAPPERS = frozenset({"toset", "tolist"})
 _CALL_PRECEDING_KEYWORDS = frozenset({"if", "in"})
 _READER_TRIGGERS = ("==", "!=", "contains", "lookup", "try")
-_OPENERS = frozenset("([{")
-_CLOSERS = frozenset(")]}")
 _CONTAINS_ARGS = 2
 _LOOKUP_ARGS = 3
 _MIN_TRY_ARGS = 2
 _BINARY_PAIR = 2
 _TRY_INDEX_OFFSET = 2
 _MAX_SHOWN_LITERALS = 3
+_LOCAL_PREFIX = "local."
+_MAX_NESTED_VALUES = 16
+_VALUE_ARGUMENTS = MappingProxyType({"replace": 0, "split": 1, "tonumber": 0, "trimprefix": 0, "trimsuffix": 0})
+_FALLBACK_ARGUMENTS = MappingProxyType({"try": 1, "lookup": 2})
+
+
+@dataclass(frozen=True, slots=True)
+class _Reader:
+    local: str | None
+    value: str
 
 
 @dataclass(frozen=True, slots=True)
 class _ComparisonMatch:
     name: str
     literal: str
+
+
+@dataclass(frozen=True, slots=True)
+class _NestedValues:
+    compared: tuple[str, ...]
+    values: tuple[tuple[str, ...], ...]
+    fallbacks: tuple[tuple[str, ...], ...]
 
 
 @final
@@ -98,6 +115,15 @@ class RequireClosedStringEnumValidation(Rule):
                 "Satisfied by any validation block accepted as input-closing by SARJ222, as well as && conjunctions "
                 "containing a closing conjunct, nullable closed-set validations (var.<name> == null || ... or ternary "
                 "null guards), toset/tolist wrappers, and normalized subject comparisons."
+            ),
+            (
+                "A literal compared by == or != in a conditional, or a key in try() or lookup(), is not counted when the "
+                "remaining branch, or every later argument, is the variable itself, also through lower(), upper(), "
+                "trimspace(), trimprefix(), trimsuffix(), replace(), split() or tonumber(), or as the only item of a list "
+                "or object. Still reported: a conditional inside another function call, a string template or a for "
+                "expression, a contains() test, text built around the value, and a result stored in a local that is "
+                'compared (local.x == "...") or looked up. A comparison of that local through an index, a loop or another '
+                "function is not followed."
             ),
         ),
         examples={
@@ -288,10 +314,10 @@ def _condition_closes_variable(parts: tuple[str, ...], var_name: str) -> bool:
         return False
     if (ternary := top_level_ternary(parts)) is not None:
         return _ternary_closes_variable(ternary, var_name)
-    disjuncts = _split_top_level(parts, "||")
+    disjuncts = split_top_level(parts, "||")
     if len(disjuncts) > 1:
         return _disjuncts_close_variable(disjuncts, var_name)
-    conjuncts = _split_top_level(parts, "&&")
+    conjuncts = split_top_level(parts, "&&")
     if len(conjuncts) > 1:
         return any(_condition_closes_variable(conjunct, var_name) for conjunct in conjuncts)
     return _atomic_closes_variable(parts, var_name)
@@ -354,7 +380,7 @@ def _is_literal_collection(raw: tuple[str, ...]) -> bool:
 
 
 def _equality_closes_variable(parts: tuple[str, ...], var_name: str) -> bool:
-    sides = _split_top_level(parts, "==")
+    sides = split_top_level(parts, "==")
     if len(sides) != _BINARY_PAIR:
         return False
     left, right = sides
@@ -364,7 +390,7 @@ def _equality_closes_variable(parts: tuple[str, ...], var_name: str) -> bool:
 
 
 def _is_null_comparison(parts: tuple[str, ...], var_name: str, operator: str) -> bool:
-    sides = _split_top_level(strip_outer_parentheses(parts), operator)
+    sides = split_top_level(strip_outer_parentheses(parts), operator)
     if len(sides) != _BINARY_PAIR:
         return False
     left, right = strip_outer_parentheses(sides[0]), strip_outer_parentheses(sides[1])
@@ -372,44 +398,133 @@ def _is_null_comparison(parts: tuple[str, ...], var_name: str, operator: str) ->
     return (left == subject and right == ("null",)) or (right == subject and left == ("null",))
 
 
-def _split_top_level(parts: tuple[str, ...], operator: str) -> list[tuple[str, ...]]:
-    terms: list[tuple[str, ...]] = []
-    start = 0
-    depth = 0
-    for index, part in enumerate(parts):
-        if part in _OPENERS:
-            depth += 1
-        elif part in _CLOSERS:
-            depth -= 1
-        elif part == operator and depth == 0:
-            terms.append(parts[start:index])
-            start = index + 1
-    terms.append(parts[start:])
-    return terms
-
-
 def _module_compared_literals(module_blocks: Sequence[Block]) -> dict[str, tuple[str, ...]]:
     found: dict[str, set[str]] = {}
+    readers = list(_readers(module_blocks))
+    compared_locals = _compared_locals(readers)
+    for reader in readers:
+        _scan_reader_value(reader.value, found, closed=reader.local in compared_locals)
+    return {name: tuple(sorted(values)) for name, values in found.items() if values}
+
+
+def _readers(module_blocks: Sequence[Block]) -> Iterator[_Reader]:
     stack = [block for block in reversed(module_blocks) if block.type not in _SKIPPED_TOP_BLOCK_TYPES]
     while stack:
         block = stack.pop()
         for attribute in block.attributes:
-            _scan_reader_value(attribute.value, found)
+            yield _Reader(attribute.name if block.type == "locals" else None, attribute.value)
         stack.extend(child for child in reversed(block.blocks) if child.type not in _GUARD_BLOCK_TYPES)
-    return {name: tuple(sorted(values)) for name, values in found.items() if values}
 
 
-def _scan_reader_value(val: str, found: dict[str, set[str]]) -> None:
+def _compared_locals(readers: Sequence[_Reader]) -> frozenset[str | None]:
+    found: dict[str, set[str]] = {}
+    for reader in readers:
+        if _LOCAL_PREFIX in reader.value:
+            _scan_reader_value(reader.value, found, closed=False)
+    compared: set[str | None] = {name.removeprefix(_LOCAL_PREFIX) for name in found if name.startswith(_LOCAL_PREFIX)}
+    pending = list(compared)
+    while pending:
+        current = pending.pop()
+        sources = {
+            match[1] for reader in readers if reader.local == current for match in _LOCAL_RE.finditer(reader.value)
+        } - compared
+        compared |= sources
+        pending.extend(sources)
+    return frozenset(compared)
+
+
+def _scan_reader_value(val: str, found: dict[str, set[str]], *, closed: bool) -> None:
     if not _has_reader_trigger(val):
         return
     if parts := safe_tokens(val):
-        _scan_expression_literals(parts, found)
+        (_scan_expression_literals if closed else _scan_closed_literals)(parts, found)
     if "${" in val or "%{" in val:
         _scan_template_literals(val, found)
 
 
 def _has_reader_trigger(value: str) -> bool:
-    return "var." in value and any(trigger in value for trigger in _READER_TRIGGERS)
+    return ("var." in value or _LOCAL_PREFIX in value) and any(trigger in value for trigger in _READER_TRIGGERS)
+
+
+def _scan_closed_literals(parts: tuple[str, ...], found: dict[str, set[str]], depth: int = 0) -> None:
+    parts = strip_outer_parentheses(parts)
+    nested = _nested_values(parts) if depth < _MAX_NESTED_VALUES else None
+    if nested is None:
+        _scan_expression_literals(parts, found)
+        return
+    own: dict[str, set[str]] = {}
+    _scan_expression_literals(nested.compared, own)
+    for name, literals in own.items():
+        if not all(_keeps_value(fallback, name) for fallback in nested.fallbacks):
+            found.setdefault(name, set()).update(literals)
+    for value in nested.values:
+        _scan_closed_literals(value, found, depth + 1)
+
+
+def _nested_values(parts: tuple[str, ...]) -> _NestedValues | None:
+    if (ternary := top_level_ternary(parts)) is not None:
+        return _NestedValues(ternary.condition, (ternary.then_branch, ternary.else_branch), (parts,))
+    if parts and parts[0] in _FALLBACK_ARGUMENTS and (args := call_arguments(parts)) is not None:
+        return _NestedValues(parts, args, args[_FALLBACK_ARGUMENTS[parts[0]] :])
+    if (members := _group_members(parts)) is not None:
+        return _NestedValues((), members, ())
+    return None
+
+
+def _group_members(parts: tuple[str, ...]) -> tuple[tuple[str, ...], ...] | None:
+    if parts[:1] == ("[",) and _matching_close(parts, 0, "[", "]") == len(parts) - 1:
+        return comma_parts(parts[1:-1])
+    if parts[:1] == ("{",) and _matching_close(parts, 0, "{", "}") == len(parts) - 1:
+        return None if (members := object_members(parts)) is None else tuple(members.values())
+    return None
+
+
+def _keeps_value(parts: tuple[str, ...], name: str) -> bool:
+    pending = [parts]
+    while pending:
+        value = strip_outer_parentheses(pending.pop())
+        if (ternary := top_level_ternary(value)) is not None:
+            outcome = _unlisted_outcome(ternary.condition, name)
+            pending.extend(
+                [ternary.then_branch] * (outcome is not False) + [ternary.else_branch] * (outcome is not True)
+            )
+        elif (source := _value_source(value)) is not None:
+            pending.append(source)
+        elif _unwrap_var(value) != name:
+            return False
+    return True
+
+
+def _value_source(parts: tuple[str, ...]) -> tuple[str, ...] | None:
+    if (members := _group_members(parts)) is not None:
+        return members[0] if len(members) == 1 else None
+    if parts and parts[0] in _VALUE_ARGUMENTS and (end := _matching_close(parts, 1, "(", ")")) is not None:
+        args = comma_parts(parts[2:end])
+        rest = parts[end + 1 :]
+        index = _VALUE_ARGUMENTS[parts[0]]
+        if index < len(args) and (not rest or (rest[0] == "[" and _matching_close(rest, 0, "[", "]") == len(rest) - 1)):
+            return args[index]
+    return None
+
+
+def _unlisted_outcome(condition: tuple[str, ...], name: str, depth: int = 0) -> bool | None:
+    if depth == _MAX_NESTED_VALUES:
+        return None
+    condition = strip_outer_parentheses(condition)
+    for operator, decisive in (("||", True), ("&&", False)):
+        if len(terms := split_top_level(condition, operator)) > 1:
+            outcomes = [_unlisted_outcome(term, name, depth + 1) for term in terms]
+            if decisive in outcomes:
+                return decisive
+            return None if None in outcomes else not decisive
+    for operator, outcome in (("==", False), ("!=", True)):
+        sides = split_top_level(condition, operator)
+        if len(sides) == _BINARY_PAIR and (
+            _is_null_comparison(condition, name, operator)
+            or ((match := _equality_match(sides[0], sides[1])) is not None and match.name == name)
+        ):
+            return outcome
+    return None
 
 
 def _scan_template_literals(value: str, found: dict[str, set[str]]) -> None:
@@ -508,6 +623,8 @@ def _unwrap_var(operand: tuple[str, ...]) -> str | None:
         if len(args) != 1:
             return None
         parts = strip_outer_parentheses(args[0])
+    if len(parts) == 1 and parts[0].startswith(_LOCAL_PREFIX):
+        return ".".join(parts[0].split(".")[:2])
     if len(parts) == 1 and parts[0].startswith("var."):
         name = parts[0].removeprefix("var.")
         if name and "." not in name:
