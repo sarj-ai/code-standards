@@ -7330,7 +7330,7 @@
       "family": "typescript",
       "ruleId": "prefer-required-private-parameters",
       "state": "complete",
-      "evidence": "Read all 70 findings on current checkouts: 41 in platform, 4 in banking, 10 in ai and 15 in code-standards. Every one was correct: each use in the module passes a value that can't be undefined, or no call passes the parameter. An independent review then tried about 70 snippets. Six kinds of wrong advice it found are now silent and tested, such as an indexed value without noUncheckedIndexedAccess and a prop that a parent injects.",
+      "evidence": "Read all 70 findings on current checkouts: 41 in platform, 4 in banking, 10 in ai and 15 in code-standards. Every one was correct: each use in the module passes a value that can't be undefined, or no call passes the parameter. An independent review then tried about 70 snippets. Six kinds of wrong advice it found are now silent and tested, such as an indexed value without noUncheckedIndexedAccess and a prop that a parent injects. On 2027-01-01 the rule was widened to null and undefined that no use passes: 10 findings in platform, none in banking or ai and 23 in code-standards, all read, and all compile with the narrower type.",
       "outcome": "Warn only, without a fix: a default that supplied the type needs an annotation in its place. Findings in code-standards are fixed in the same change."
     },
     {

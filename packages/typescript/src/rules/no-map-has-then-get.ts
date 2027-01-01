@@ -229,8 +229,7 @@ export default defineRule({
   },
 });
 
-function inspectCollectionType(native: NativeTypes, type: Type | undefined): CollectionVerdict {
-  if (type === undefined) return UNMATCHED_VERDICT;
+function inspectCollectionType(native: NativeTypes, type: Type): CollectionVerdict {
   const flags = native.sync.TypeFlags;
   const nonNullable = type.getNonNullableType();
   if ((nonNullable.flags & (flags.Any | flags.Unknown | flags.Never | flags.TypeParameter | flags.Union | flags.Intersection)) !== 0) {

@@ -20764,7 +20764,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-required-private-parameters": {
-      "sourceSha256": "287f6cc5e3c4dc1564ef82acd880ea313a239d62240b4cc03fb705695ade37ca",
+      "sourceSha256": "82457243c6c3761b56147363ad85c80c77df9e6872dbb37ab1e40cfd9f67a163",
       "examples": [
         {
           "expectedCount": 1,
@@ -20780,6 +20780,36 @@
           "outcome": "reject",
           "scenarioId": "unused-default",
           "title": "Drop a default that never applies"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "greeting.ts",
+              "source": "function greet(name: string) {\n  return `Hello ${name}`;\n}\nexport const greetings = [greet(\"Mona\"), greet(\"Sara\")];\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "greeting.ts",
+          "id": "never-null-input",
+          "outcome": "accept",
+          "scenarioId": "unused-null",
+          "title": "Ask for the value every call has"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "greeting.ts",
+              "source": "function greet(name: string | null) {\n  if (name === null) return \"Hello\";\n  return `Hello ${name}`;\n}\nexport const greetings = [greet(\"Mona\"), greet(\"Sara\")];\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "greeting.ts",
+          "id": "null-no-call-passes",
+          "outcome": "reject",
+          "scenarioId": "unused-null",
+          "title": "Drop a null that no call passes"
         },
         {
           "expectedCount": 1,
