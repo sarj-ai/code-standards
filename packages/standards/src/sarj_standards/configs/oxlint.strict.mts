@@ -314,6 +314,7 @@ const RULES = {
   "@sarj/next-component-names-its-role": "warn",
   "@sarj/no-ignored-max-duration": "warn",
   "@sarj/no-server-local-time": "warn",
+  "@sarj/no-month-shift-overflow": "warn",
   "@sarj/no-silent-zod-recovery": "error",
   "@sarj/no-space-between-utilities": "error",
   "@sarj/no-static-file-parser-import": "error",

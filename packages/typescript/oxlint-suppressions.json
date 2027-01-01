@@ -806,7 +806,7 @@
   },
   "src/rules/no-server-local-time.ts": {
     "@sarj/no-frontend-comments": {
-      "count": 7
+      "count": 6
     }
   },
   "src/rules/no-server-only-mock.ts": {

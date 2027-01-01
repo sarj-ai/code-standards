@@ -145,6 +145,9 @@
     "@sarj/no-server-local-time": {
       "level": "warn"
     },
+    "@sarj/no-month-shift-overflow": {
+      "level": "warn"
+    },
     "@sarj/no-fixed-point-currency": {
       "level": "warn"
     },
