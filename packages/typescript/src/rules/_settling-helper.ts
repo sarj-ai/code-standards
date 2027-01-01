@@ -92,7 +92,8 @@ function verdict({ node, resolve }: Helper, verdicts: Position["verdicts"]) {
   return result;
 }
 
-function localValues({ params, body }: FunctionNode): Position["locals"] {
+/** What a helper assigns to each name it declares, or the pattern that binds the name when the value is not its own. */
+export function localValues({ params, body }: FunctionNode): Position["locals"] {
   const locals = new Map<string, Node[]>();
   const bind = (pattern: Node, value: Node | null = pattern): void => {
     for (const name of patternNames(pattern)) locals.set(name, [...locals.get(name) ?? [], ...value === null ? [] : [pattern.type === "Identifier" ? value : pattern]]);

@@ -1,4 +1,7 @@
 // vitest: shared-module-graph
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { expect, it } from "vitest";
 
 import { RULES } from "../../src/catalog.js";
@@ -203,6 +206,142 @@ ruleTester().run("no-discarded-tagged-outcome: discarded Response", rule, {
     discarded("const send = (path, init) => fetch(path, { method: 'POST', ...init }); await send(url);"),
     discarded("const send = (method, path) => fetch(path, { method }); await send('DELETE', url);"),
     discarded("const send = (path, method = 'POST') => fetch(path, { method }); await send(url);"),
+  ],
+});
+
+const root = mkdtempSync(join(tmpdir(), "no-discarded-tagged-outcome-"));
+mkdirSync(join(root, "lib"));
+const project = {
+  "package.json": "{}",
+  "tsconfig.json": `{ "compilerOptions": { "paths": { "@/*": ["./*"] } } }`,
+  "lib/http.ts": `
+    export async function request({ body, method = "GET", url }: Options): Promise<Result> {
+      let response: Response;
+      try {
+        response = await fetch(url, { body: body === undefined ? undefined : JSON.stringify(body), method });
+      } catch (error) {
+        return { error: String(error), ok: false };
+      }
+      const raw: unknown = await response.json();
+      if (!response.ok) return { error: codeOf(raw) ?? "http", ok: false };
+      return { data: raw, ok: true };
+    }
+    function codeOf(raw: unknown): string | null { return typeof raw === "string" ? raw : null; }
+    export async function requireOk(response: Response) { if (!response.ok) throw new Error("refused"); return response; }
+  `,
+  "lib/client.ts": `
+    import { toast } from "sonner";
+    import { request, requireOk } from "./http";
+    const transport = globalThis.fetch.bind(globalThis);
+    const postInit = (body: unknown) => ({ body: JSON.stringify(body), method: "POST" });
+    async function requestJson(path: string, init: RequestInit) {
+      try {
+        const res = await fetch(path, { ...init, signal: AbortSignal.timeout(1000) });
+        if (!res.ok) { console.warn(res.status); return null; }
+        const parsed = Schema.safeParse(await res.json());
+        return parsed.success ? parsed.data : null;
+      } catch (error) { console.warn(error); return null; }
+    }
+    const send = (body: unknown) => transport("/api", postInit(body));
+    const showError = (message: string) => toast.error(message);
+    export async function remove(id: string) { const r = await request({ method: "DELETE", url: "/api/" + id }); return r.ok; }
+    export async function save(body: unknown) { try { const r = await send(body); return r.ok; } catch { return false; } }
+    export const rename = async (body: unknown) => requestJson("/api", postInit(body));
+    export async function reset() { const r = await request({ method: "POST", url: "/api" }); return r.ok && isOk(r.data); }
+    export async function disconnect() { return (await requestJson("/api", postInit({}))) !== null; }
+    export const api = Object.freeze({ patch: async (id: string): Promise<Result> => request({ method: "PATCH", url: id }) });
+    export async function untested(body: unknown) { try { const res = await fetch("/api", { method: "POST", body }); return await res.json(); } catch { return null; } }
+    export async function put(path: string, method = "PUT") { const res = await fetch(path, { method }); return res.ok ? res.json() : null; }
+    export async function optional(path: string, options: Options) { const res = await fetch(path, { keepalive: options.keepalive, method: options.method ?? "GET" }); return { ok: res.ok }; }
+
+    export async function warm(path: string) { const r = await request({ url: path }); return r.ok; }
+    export async function throwing(id: string) { const r = await requireOk(await fetch(id, { method: "DELETE" })); return r.status === 204 ? null : r.json(); }
+    export async function rethrowing(body: unknown) { const r = await send(body); if (!r.ok) throw new Error("refused"); return true; }
+    export async function told(body: unknown) { const ok = await save(body); if (!ok) reportFailure(); return ok; }
+    export async function toldInside(body: unknown) { return told(body); }
+    export async function toldShort(body: unknown) { const r = await send(body); if (!r.ok) showError(String(r.status)); return r.ok; }
+    export async function toldByState(body: unknown) { const r = await send(body); store.failed = !r.ok; return r.ok; }
+    export async function toldByCount(body: unknown) { const r = await send(body); if (!r.ok) store.failed++; return r.ok; }
+    export async function toldByAssign(body: unknown) { const r = await send(body); if (!r.ok) Object.assign(store, { failed: true }); return r.ok; }
+    export async function toldByNew(body: unknown) { const r = await send(body); if (!r.ok) new Notification("Not saved"); return r.ok; }
+    export async function toldByReader(body: unknown) { const r = await send(body); const count = countOf(r); return r.ok; }
+    const countOf = (response: Response) => store.count++;
+    export async function timed(body: unknown) { try { const r = await send(body); const size = new Headers(r.headers); return r.ok; } catch { return false; } }
+    export async function bodyVerdict(body: unknown) { try { const res = await send(body); const data = await res.json(); return { ok: data.ok === true }; } catch { return { ok: false }; } }
+    export async function bySchema(body: unknown) { try { const res = await send(body); const parsed = Schema.safeParse(await res.json()); return { ok: parsed.success }; } catch { return { ok: false }; } }
+    export async function selfAnd(body: unknown) { let ok; const r = await send(body); ok = ok && r.ok; return ok ? r.ok : false; }
+    export async function selfOr(body: unknown) { let last; const r = await send(body); last = last || !r.ok; return last ? false : r.ok; }
+    export async function toldByHandler(body: unknown) { const r = await send(body).catch(report); return r.ok; }
+    export async function twice(body: unknown) { await send(body); const r = await send(body); return r.ok; }
+    export async function work(body: unknown) { await db.insert(body); const r = await send(body); return r.ok; }
+    export async function nothing(body: unknown) { try { await send(body); } catch { return; } }
+    export async function otherRefusal(body: unknown) { try { const r = await send(body); if (!r.ok) return { error: "refused" }; return r.json(); } catch { return null; } }
+    export async function byStatus(body: unknown) { try { const r = await send(body); return r.status === 200 ? r.json() : { error: 1 }; } catch { return null; } }
+    export async function beacon(body: unknown) { const r = await fetch("/api", { body, keepalive: true, method: "POST" }); return r.ok; }
+    export async function injected(fetch: Send) { const r = await fetch("/api", { method: "POST" }); return r.ok; }
+  `,
+  "lib/index.ts": `export * from "./client"; export { remove as removeRow } from "./client";`,
+};
+for (const [path, text] of Object.entries(project)) writeFileSync(join(root, path), text);
+
+const names = "api, beacon, bodyVerdict, bySchema, byStatus, disconnect, injected, nothing, optional, otherRefusal, put, remove, rename, reset, rethrowing, save, selfAnd, selfOr, throwing, timed, told, toldByAssign, toldByCount, toldByHandler, toldByNew, toldByReader, toldByState, toldInside, toldShort, twice, untested, warm, work";
+const screen = (body: string, imports = `import { ${names} } from "./client";`) => ({ code: `${imports} export async function run(id, show) { ${body} }`, filename: join(root, "lib", "screen.ts") });
+const refusal = (test: ReturnType<typeof screen>, helper: string, given: string, messageId = "discardedRefusal") => ({ ...test, errors: [{ messageId, data: { helper, refusal: given } }] });
+
+ruleTester().run("no-discarded-tagged-outcome: refusal given back by a request helper", rule, {
+  valid: [
+    screen("if (await remove(id)) show();"),
+    screen("const ok = await remove(id); show(ok);"),
+    screen("show(); await remove(id);"),
+    screen("if (id) { await remove(id); return; } show();"),
+    screen("await remove(id); return;"),
+    screen("try { await remove(id); show(); } catch {}"),
+    screen("await remove(id).catch(() => {}); show();"),
+    screen("remove(id); show();"),
+    screen("void remove(id); show();"),
+    screen("remove(id).then(() => show());"),
+    screen("await remove(id); show();", 'import { remove } from "client";'),
+    screen("await remove(id); show();", 'import { remove } from "./missing";'),
+    screen("await id.remove(id); show();"),
+    screen("await optional(id, {}); show();"),
+    screen("await optional(id, { method: 'GET' }); show();"),
+    screen("await optional(id, { keepalive: true, method: 'POST' }); show();"),
+    screen("await put(id, 'GET'); show();"),
+    ...["warm", "throwing", "rethrowing", "told", "toldInside", "toldShort", "toldByState", "toldByCount", "toldByAssign", "toldByNew", "toldByReader", "toldByHandler", "twice", "work", "nothing", "otherRefusal", "byStatus", "beacon", "injected"]
+      .map((helper) => screen(`await ${helper}(id); show();`)),
+    screen("const post = async () => { try { const r = await fetch(id, { method: 'POST' }); return r.ok; } catch (error) { setError(error); return false; } }; await post(); show();"),
+    screen("let failed = 0; const post = async () => { const r = await fetch(id, { method: 'POST' }); if (!r.ok) failed++; return r.ok; }; await post(); show(failed);"),
+    { ...screen(""), code: 'import { save } from "./client"; export function useRows(useSave, close) { const save = useSave({ onError: "toast" }); const post = async (id) => { const ok = await save(id, { method: "POST" }); return ok; }; return async () => { await post(1); close(); }; }' },
+    { ...screen(""), code: "export function client(fetch, close) { const post = async () => { const r = await fetch('/a', { method: 'POST' }); return r.ok; }; return async () => { await post(); close(); }; }" },
+    { ...screen("await remove(id); show();"), filename: join(root, "lib", "screen.test.ts") },
+  ],
+  invalid: [
+    refusal(screen("await remove(id); show();"), "remove", "`false`"),
+    refusal(screen("await remove(id); show();", 'import { remove } from "@/lib/client";'), "remove", "`false`"),
+    refusal(screen("await removeRow(id); show();", 'import { removeRow } from "./index";'), "removeRow", "`false`"),
+    refusal(screen("await all.remove(id); show();", 'import * as all from "@/lib";'), "all.remove", "`false`"),
+    refusal(screen("await save(id); show();"), "save", "`false`"),
+    refusal(screen("await rename(id); show();"), "rename", "`null`"),
+    refusal(screen("await reset(); show();"), "reset", "`false`"),
+    refusal(screen("await disconnect(); show();"), "disconnect", "`false`"),
+    refusal(screen("await api.patch(id); show();"), "api.patch", "`{ ok: false }`"),
+    refusal(screen("await put(id); show();"), "put", "`null`"),
+    refusal(screen("await optional(id, { method: 'POST' }); show();"), "optional", "`{ ok: false }`"),
+    refusal(screen("await untested(id); show();"), "untested", "`null`", "discardedUntestedAnswer"),
+    refusal(screen("await timed(id); show();"), "timed", "`false`"),
+    refusal(screen("await bodyVerdict(id); show();"), "bodyVerdict", "`{ ok: false }`"),
+    refusal(screen("await bySchema(id); show();"), "bySchema", "`{ ok: false }`", "discardedUntestedAnswer"),
+    refusal(screen("await selfAnd(id); show();"), "selfAnd", "`false`"),
+    refusal(screen("await selfOr(id); show();"), "selfOr", "`false`"),
+    refusal(screen(`const post = async () => { const r = await fetch(id, { method: "POST" }); const b0 = r.ok; ${Array.from({ length: 40 }, (_, index) => `const b${index + 1} = b${index} && b${index};`).join(" ")} return b40; }; await post(); show();`), "post", "`false`"),
+    refusal(screen("const url = '/a'; const inner = async () => { const r = await fetch(url, { method: 'POST' }); return r.ok; }; const post = async () => inner(); await post(); show();"), "post", "`false`"),
+    refusal(screen("try { await remove(id); } finally { show(); }"), "remove", "`false`"),
+    refusal(screen("try { await remove(id); show(); } catch { fail(); }"), "remove", "`false`"),
+    refusal(screen("await remove(id).catch(report); show();"), "remove", "`false`"),
+    refusal(screen("if (id) await remove(id); show();"), "remove", "`false`"),
+    refusal(screen("const patch = useCallback(async (fields) => { const row = await rename(fields); if (row) setRow(row); return row; }, []); await patch(id); show();"), "patch", "`null`"),
+    refusal(screen("const post = (body) => fetch('/api', { body, method: 'POST' }); const send = async () => { const r = await fetch(id, { method: 'POST' }); return r.ok; }; await send(); show(post);"), "send", "`false`"),
+    refusal(screen("await send(id, { method: 'DELETE' }); show();", "export const send = (path, init) => request(path, init); const request = async (path, init) => { const response = await fetch(path, init); return response; };"), "send", "a `Response` whose `ok` is `false`"),
   ],
 });
 

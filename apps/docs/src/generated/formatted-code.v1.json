@@ -8021,7 +8021,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-discarded-tagged-outcome": {
-      "sourceSha256": "8be00228b1d2fa648e99a7bf8099201e3ca2eff2d1e32db2467487cc986b3720",
+      "sourceSha256": "b0452ce63628cfcde2decb9104bfc2af0ae2206da9b68170911a8326736a9ae3",
       "examples": [
         {
           "expectedCount": 0,
@@ -8037,6 +8037,25 @@
           "outcome": "accept",
           "scenarioId": "delete-request",
           "title": "The caller hears that the delete was refused"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/orders-client.ts",
+              "source": "export async function deleteOrder(id: string): Promise<boolean> {\n  try {\n    const response = await fetch(`/api/orders/${id}`, { method: \"DELETE\" });\n    return response.ok;\n  } catch {\n    return false;\n  }\n}\n"
+            },
+            {
+              "path": "src/remove-order.ts",
+              "source": "import { deleteOrder } from \"./orders-client\";\n\nexport async function removeOrder(\n  id: string,\n  hideRow: () => void,\n  showError: (text: string) => void,\n) {\n  const deleted = await deleteOrder(id);\n  if (deleted) hideRow();\n  else showError(\"The order was not deleted. Try again.\");\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/remove-order.ts",
+          "id": "checked-helper",
+          "outcome": "accept",
+          "scenarioId": "helper-request",
+          "title": "The row stays and the failure is shown"
         },
         {
           "expectedCount": 0,
@@ -8082,6 +8101,25 @@
           "outcome": "reject",
           "scenarioId": "delete-request",
           "title": "A refused delete still clears the row"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/orders-client.ts",
+              "source": "export async function deleteOrder(id: string): Promise<boolean> {\n  try {\n    const response = await fetch(`/api/orders/${id}`, { method: \"DELETE\" });\n    return response.ok;\n  } catch {\n    return false;\n  }\n}\n"
+            },
+            {
+              "path": "src/remove-order.ts",
+              "source": "import { deleteOrder } from \"./orders-client\";\n\nexport async function removeOrder(id: string, hideRow: () => void) {\n  await deleteOrder(id);\n  hideRow();\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/remove-order.ts",
+          "id": "refused-helper",
+          "outcome": "reject",
+          "scenarioId": "helper-request",
+          "title": "The helper says no, and the row disappears anyway"
         }
       ],
       "optionsSchemaSource": null
@@ -10164,7 +10202,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"attributes\": {\n      \"description\": \"JSX attributes whose value is a condition.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    },\n    \"names\": {\n      \"description\": \"Regular expression matched against the last name of a compared value (for example `model`, `selectedModel`). Add `provider` to also check provider names.\",\n      \"minLength\": 1,\n      \"type\": \"string\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:no-hono-header-before-next": {
-      "sourceSha256": "de65de21e80a39d462d16a30097d04227d816b57243d61a162b52352a2a4ca50",
+      "sourceSha256": "4f1550758989ab1e089191717635a5b91e9f6144737e4513efd8b95c232f180b",
       "examples": [
         {
           "expectedCount": 0,
@@ -23901,6 +23939,42 @@
         }
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"callees\": {\n      \"description\": \"Regular expression matched against the callee name of an analytics call (a function name, or the property of a member call).\",\n      \"minLength\": 1,\n      \"type\": \"string\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
+    },
+    "oxlint:require-announced-action-error": {
+      "sourceSha256": "3e30bc8d98f4639bb1520763fc9c4a056e02e6eab3bb4fee2bbd0e5857d67790",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/save-number.tsx",
+              "source": "import { useState } from \"react\";\n\nexport function SaveNumber({ save }) {\n  const [error, setError] = useState(null);\n  const submit = async () => {\n    setError(null);\n    const result = await save();\n    if (!result.ok) setError(result.reason);\n  };\n  return (\n    <div>\n      <button onClick={submit}>Save</button>\n      {error ? (\n        <p className=\"text-red-700\" role=\"alert\">\n          {error}\n        </p>\n      ) : null}\n    </div>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/save-number.tsx",
+          "id": "announced-error",
+          "outcome": "accept",
+          "scenarioId": "save",
+          "title": "An alert is usually read when it appears"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/save-number.tsx",
+              "source": "import { useState } from \"react\";\n\nexport function SaveNumber({ save }) {\n  const [error, setError] = useState(null);\n  const submit = async () => {\n    setError(null);\n    const result = await save();\n    if (!result.ok) setError(result.reason);\n  };\n  return (\n    <div>\n      <button onClick={submit}>Save</button>\n      {error ? <p className=\"text-red-700\">{error}</p> : null}\n    </div>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/save-number.tsx",
+          "id": "silent-error",
+          "outcome": "reject",
+          "scenarioId": "save",
+          "title": "Nothing announces that saving failed"
+        }
+      ],
+      "optionsSchemaSource": null
     },
     "oxlint:require-assert-never": {
       "sourceSha256": "2c7e52f4e1e7a30e4b81eb0adc2a136ba26150ac62f9ea7c389844d0edc98c68",
