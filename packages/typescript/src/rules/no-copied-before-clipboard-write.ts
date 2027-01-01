@@ -258,7 +258,9 @@ function expressionUncheckedWrites(input: Node, block: readonly Node[], source: 
   let { node } = unwrapped;
   const outerCatch = promiseStep(node, "catch");
   const innerFinally = outerCatch === null ? null : promiseStep(outerCatch.promise, "finally");
-  if (innerFinally !== null) return finallyUncheckedWrites(innerFinally, block, isAwaited, outerCatch.handlers[0], source);
+  if (outerCatch !== null && innerFinally !== null) {
+    return finallyUncheckedWrites(innerFinally, block, isAwaited, outerCatch.handlers[0], source);
+  }
   const settled = promiseStep(node, "finally");
   if (settled !== null) return finallyUncheckedWrites(settled, block, isAwaited, undefined, source);
   let body = block;
@@ -319,7 +321,9 @@ function finallyUncheckedWrites(
 
 function isSwallowedHandler(handler: Node | undefined, source: SourceCode, options: QuietOptions): boolean {
   if (handler === undefined) return false;
-  return isFunction(handler) ? isQuiet(handler.body, source, options) : LOGGING.test(source.getText(handler));
+  return isFunction(handler)
+    ? handler.body === null || isQuiet(handler.body, source, options)
+    : LOGGING.test(source.getText(handler));
 }
 
 function promiseStep(node: Node, method: string): { readonly promise: Node; readonly handlers: readonly Node[] } | null {
