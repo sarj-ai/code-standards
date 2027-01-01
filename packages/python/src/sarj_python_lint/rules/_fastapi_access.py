@@ -578,6 +578,8 @@ class SecurityResolver:
             }:
                 parts = annotation.slice.elts if isinstance(annotation.slice, ast.Tuple) else [annotation.slice]
                 return any(self._is_security(item, at, annotation=True) for item in parts[1:])
+            case ast.Attribute() if at is not None:
+                return self._imported_declares(annotation, at, depth)
             case _:
                 pass
         return False
@@ -591,7 +593,7 @@ class SecurityResolver:
             return self._index.is_imported_security_alias(annotation) or self._imported_declares(annotation, at, depth)
         return False
 
-    def _imported_declares(self, annotation: ast.Name, at: ast.AST, depth: int) -> bool:
+    def _imported_declares(self, annotation: ast.Name | ast.Attribute, at: ast.AST, depth: int) -> bool:
         match self._graph.definition(self._context, annotation, at, annotation=True):
             case _Definition(context=context, binding=ast.Name() as binding):
                 return SecurityResolver(context, self._graph, hops=self._hops).binding_declares(binding, depth + 1)

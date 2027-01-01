@@ -1335,4 +1335,6 @@ def test_native_tool_setup_passes_github_token_and_complete_guards_reviewed_ci()
         )
         for job_name in ("static-analysis", "adoption-smoke")
     )
-    assert all("needs.changes.outputs.rule-local != 'true'" in step.condition for step in ci.jobs["complete"].steps[2:])
+    assert {
+        "needs.changes.outputs.rule-local != 'true'" in step.condition for step in ci.jobs["complete"].steps[2:]
+    } == {True}

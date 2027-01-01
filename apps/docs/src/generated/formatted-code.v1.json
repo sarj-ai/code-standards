@@ -1522,7 +1522,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-increase-over-log-metric": {
-      "sourceSha256": "c61b0d1cc85ed2dcb09013ef0185b2924e36062b965e3f8754b8a10f96e0bd62",
+      "sourceSha256": "7364b540f2822b827d3e043319cfb4b47606b519cae7b9e4892fa6b5de7ac6bd",
       "examples": [
         {
           "expectedCount": 1,
@@ -7807,7 +7807,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-discarded-tagged-outcome": {
-      "sourceSha256": "08673fd82b17401a86f0bce520c9efc611ca16ad3d36ca1ae3403f975a7e0aa7",
+      "sourceSha256": "8be00228b1d2fa648e99a7bf8099201e3ca2eff2d1e32db2467487cc986b3720",
       "examples": [
         {
           "expectedCount": 0,
@@ -7904,6 +7904,42 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Return the parsed value"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-dropped-load-failure": {
+      "sourceSha256": "47f6dd2fc2bd3158137a770b859142e4ddce7c9a88a0cc15304070801c345f9e",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/order-card.tsx",
+              "source": "import { useEffect, useState } from \"react\";\nimport { fetchOrder, type Order } from \"./orders\";\n\nexport function OrderCard({ id }: { readonly id: string }) {\n  const [order, setOrder] = useState<Order | null>(null);\n  const [failed, setFailed] = useState(false);\n  const [attempt, setAttempt] = useState(0);\n  useEffect(() => {\n    let current = true;\n    const load = async () => {\n      const result = await fetchOrder(id);\n      if (!current) return;\n      setFailed(!result.ok);\n      if (result.ok) setOrder(result.data);\n    };\n    void load();\n    return () => {\n      current = false;\n    };\n  }, [id, attempt]);\n  if (failed)\n    return (\n      <button\n        onClick={() => {\n          setAttempt(attempt + 1);\n        }}\n        type=\"button\"\n      >\n        The order didn't load. Try again\n      </button>\n    );\n  if (order === null) return <p>Loading order…</p>;\n  return <p>{order.title}</p>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/order-card.tsx",
+          "id": "failure-has-a-state",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Store the failure and show it"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/order-card.tsx",
+              "source": "import { useEffect, useState } from \"react\";\nimport { fetchOrder, type Order } from \"./orders\";\n\nexport function OrderCard({ id }: { readonly id: string }) {\n  const [order, setOrder] = useState<Order | null>(null);\n  useEffect(() => {\n    let current = true;\n    const load = async () => {\n      const result = await fetchOrder(id);\n      if (current && result.ok) setOrder(result.data);\n    };\n    void load();\n    return () => {\n      current = false;\n    };\n  }, [id]);\n  if (order === null) return <p>Loading order…</p>;\n  return <p>{order.title}</p>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/order-card.tsx",
+          "id": "failure-keeps-loading",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not drop a failed answer"
         }
       ],
       "optionsSchemaSource": null
@@ -8446,6 +8482,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-every-assertion-on-possibly-empty": {
+      "sourceSha256": "530df8821d01e21e268bcf151d208c9df18dc215f447072353bb8b855011bb07",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/orders.test.ts",
+              "source": "import { expect, test } from \"vitest\";\nimport { cancelAll } from \"./orders.js\";\n\ntest(\"cancels every order\", async () => {\n  const orders = await cancelAll();\n  expect(orders.every((order) => order.status === \"cancelled\")).toBe(true);\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/orders.test.ts",
+          "id": "possibly-empty",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "An empty result passes"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/orders.test.ts",
+              "source": "import { expect, test } from \"vitest\";\nimport { cancelAll } from \"./orders.js\";\n\ntest(\"cancels every order\", async () => {\n  const orders = await cancelAll();\n  expect(orders.map((order) => order.status)).toEqual([\"cancelled\", \"cancelled\"]);\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/orders.test.ts",
+          "id": "values-compared",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The values are compared"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-exception-text-in-5xx-response": {
       "sourceSha256": "a535f9e5fee671b5e96c51bf8b0c945b127596e4916929b25a693b432c12c43e",
       "examples": [
@@ -8875,7 +8947,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-explicit-type-predicate": {
-      "sourceSha256": "3ab7cfe35d1a1a9862606ae35c4c9c1896c9483985b6fa5ee3fce49563d89972",
+      "sourceSha256": "ffe74801568a0526b0410dab232e6ac599b092db86b765cfe06372fcce5d018e",
       "examples": [
         {
           "expectedCount": 0,
@@ -8891,6 +8963,21 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Let the compiler narrow the tagged union"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/scores.ts",
+              "source": "export const mean = (scores: readonly (number | null)[]) =>\n  average(scores.filter((score) => score !== null));\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/scores.ts",
+          "id": "inferred-filter",
+          "outcome": "accept",
+          "scenarioId": "filter",
+          "title": "The same filter narrows without an annotation"
         },
         {
           "expectedCount": 0,
@@ -8921,6 +9008,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Avoid an unchecked narrowing annotation"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/scores.ts",
+              "source": "export const mean = (scores: readonly (number | null)[]) =>\n  average(scores.filter((score): score is number => score !== null));\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/scores.ts",
+          "id": "written-filter",
+          "outcome": "reject",
+          "scenarioId": "filter",
+          "title": "A filter callback repeats what the compiler infers"
         },
         {
           "expectedCount": 1,
@@ -9855,6 +9957,50 @@
           "outcome": "accept",
           "scenarioId": "tested-value",
           "title": "Use the value alone"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-ignored-max-duration": {
+      "sourceSha256": "2b94f3786b49ae80e38d206701ebe766772903e83360311fc72cf7ba892e4950",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/api/chat/route.ts",
+              "source": "export const maxDuration = 60;\n\nexport async function POST(request: Request) {\n  return fetch(\"https://model.example.com/chat\", {\n    method: \"POST\",\n    body: await request.text(),\n  });\n}\n"
+            },
+            {
+              "path": "package.json",
+              "source": "{ \"dependencies\": { \"@opennextjs/cloudflare\": \"1.21.2\", \"next\": \"16.0.0\" } }\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/api/chat/route.ts",
+          "id": "ignored-limit",
+          "outcome": "reject",
+          "scenarioId": "time-limit",
+          "title": "The adapter ignores this limit"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/api/chat/route.ts",
+              "source": "export async function POST(request: Request) {\n  return fetch(\"https://model.example.com/chat\", {\n    method: \"POST\",\n    body: await request.text(),\n    signal: AbortSignal.timeout(60_000),\n  });\n}\n"
+            },
+            {
+              "path": "package.json",
+              "source": "{ \"dependencies\": { \"@opennextjs/cloudflare\": \"1.21.2\", \"next\": \"16.0.0\" } }\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/api/chat/route.ts",
+          "id": "limit-on-the-call",
+          "outcome": "accept",
+          "scenarioId": "time-limit",
+          "title": "The call has its own limit"
         }
       ],
       "optionsSchemaSource": null
@@ -12633,7 +12779,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-quadratic-lookup-in-loop": {
-      "sourceSha256": "ebee20e6eb00e651af170ec2fbf46559eaa393e99ecc5f3449e3905cb9d3d4e3",
+      "sourceSha256": "ff49e5d0fdb63ada8535bb3a6ba819ac5577057d1f818c760d06e40984e1291c",
       "examples": [
         {
           "expectedCount": 0,
@@ -14011,6 +14157,42 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Import the identifier's brand"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-repeated-search": {
+      "sourceSha256": "3ef895574760fed3e2c8c5086d64b03f2cf40bca4a0682eed0a8757ccb8228e1",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/agent-label.ts",
+              "source": "interface Agent {\n  readonly id: string;\n  readonly name: string;\n  readonly team: string;\n}\nexport function agentLabel(agents: readonly Agent[], id: string) {\n  const agent = agents.find((item) => item.id === id);\n  return `${agent?.name ?? \"\"} (${agent?.team ?? \"\"})`;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/agent-label.ts",
+          "id": "one-find",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Keep the found item"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/agent-label.ts",
+              "source": "interface Agent {\n  readonly id: string;\n  readonly name: string;\n  readonly team: string;\n}\nexport function agentLabel(agents: readonly Agent[], id: string) {\n  const name = agents.find((agent) => agent.id === id)?.name ?? \"\";\n  const team = agents.find((agent) => agent.id === id)?.team ?? \"\";\n  return `${name} (${team})`;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/agent-label.ts",
+          "id": "same-find-twice",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Search once and read both values from the result"
         }
       ],
       "optionsSchemaSource": null
@@ -16298,6 +16480,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-throwing-parse-in-hono-handler": {
+      "sourceSha256": "20011a2652ff06c9cd3be3eda4a1169330e430fb0116ffefead4651de211487a",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/routes.ts",
+              "source": "import { Hono } from \"hono\";\nimport { z } from \"zod\";\n\nconst QuerySchema = z.object({ name: z.string().max(100).optional() });\nconst app = new Hono();\n\napp.get(\"/events\", async (c) => {\n  const query = QuerySchema.safeParse(c.req.query());\n  if (!query.success) return c.json({ error: \"Invalid query\" }, 400);\n  return c.json(await listEvents(query.data));\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/routes.ts",
+          "id": "safe-query",
+          "outcome": "accept",
+          "scenarioId": "query",
+          "title": "An invalid query gets status 400"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/routes.ts",
+              "source": "import { Hono } from \"hono\";\nimport { z } from \"zod\";\n\nconst QuerySchema = z.object({ name: z.string().max(100).optional() });\nconst app = new Hono();\n\napp.get(\"/events\", async (c) => {\n  const query = QuerySchema.parse(c.req.query());\n  return c.json(await listEvents(query));\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/routes.ts",
+          "id": "throwing-query",
+          "outcome": "reject",
+          "scenarioId": "query",
+          "title": "An invalid query gets status 500"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-time-derived-list-key": {
       "sourceSha256": "3b2516e6482f4607e877edee8fe291b02ab8a93910ca1bf74e3a0ec27bd0a767",
       "examples": [
@@ -16438,6 +16656,82 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not re-export solely from one sibling file"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-type-stated-twice": {
+      "sourceSha256": "ea226a7b5a28c2a725ab895cbfdb7b8899e56029287724bad3ac0f2584befd06",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/tabs.ts",
+              "source": "type Tab = \"orders\" | \"team\" | \"billing\";\n\nexport const TABS: readonly Tab[] = [\"orders\", \"team\"] as const;\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "src/tabs.ts",
+              "source": "type Tab = \"orders\" | \"team\" | \"billing\";\n\nexport const TABS: readonly Tab[] = [\"orders\", \"team\"];\n"
+            }
+          ],
+          "focusPath": "src/tabs.ts",
+          "id": "annotated-const-assertion",
+          "outcome": "reject",
+          "scenarioId": "const-assertion",
+          "title": "Do not write `as const` beside an annotation"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/orders.ts",
+              "source": "type Status = \"open\" | \"paid\" | \"cancelled\";\n\nexport const CLOSED: ReadonlySet<Status> = new Set([\"paid\", \"cancelled\"]);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/orders.ts",
+          "id": "inferred-type-argument",
+          "outcome": "accept",
+          "scenarioId": "set",
+          "title": "Let the annotation type the Set"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/orders.ts",
+              "source": "type Status = \"open\" | \"paid\" | \"cancelled\";\n\nexport const CLOSED: ReadonlySet<Status> = new Set<Status>([\"paid\", \"cancelled\"]);\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "src/orders.ts",
+              "source": "type Status = \"open\" | \"paid\" | \"cancelled\";\n\nexport const CLOSED: ReadonlySet<Status> = new Set([\"paid\", \"cancelled\"]);\n"
+            }
+          ],
+          "focusPath": "src/orders.ts",
+          "id": "repeated-type-argument",
+          "outcome": "reject",
+          "scenarioId": "set",
+          "title": "Do not repeat the type of a Set"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/tabs.ts",
+              "source": "type Tab = \"orders\" | \"team\" | \"billing\";\n\nexport const TABS = [\"orders\", \"team\"] as const satisfies readonly Tab[];\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/tabs.ts",
+          "id": "satisfies-keeps-literals",
+          "outcome": "accept",
+          "scenarioId": "const-assertion",
+          "title": "Keep the literal types with `satisfies`"
         }
       ],
       "optionsSchemaSource": null
@@ -18513,7 +18807,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-constant-time-secret-compare": {
-      "sourceSha256": "7a517ed89afb62c785adbba0d7f5d85e32669fa1b2b6a1607a15f2c1ff191654",
+      "sourceSha256": "a4af0893fa6c87eb569c77bf07806bd1eaa88eb634a6b069f62dbe4a687b899e",
       "examples": [
         {
           "expectedCount": 0,
@@ -18934,6 +19228,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "An effect mirrors a callback prop into a ref for a subscription"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:prefer-form-submit": {
+      "sourceSha256": "9157ce210ed4e7aee08830660f11903b74eec62a89a600c20518e833ed21be40",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/ticket-search.tsx",
+              "source": "export function TicketSearch({ ticket, onChange, onLookup }) {\n  return (\n    <div>\n      <input\n        aria-label=\"Ticket\"\n        value={ticket}\n        onChange={onChange}\n        onKeyDown={(event) => event.key === \"Enter\" && onLookup()}\n      />\n      <button type=\"button\" disabled={ticket === \"\"} onClick={onLookup}>\n        Look up\n      </button>\n    </div>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/ticket-search.tsx",
+          "id": "enter-handler",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not run the button's action from a key handler"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/ticket-search.tsx",
+              "source": "export function TicketSearch({ ticket, onChange, onLookup }) {\n  return (\n    <form\n      onSubmit={(event) => {\n        event.preventDefault();\n        onLookup();\n      }}\n    >\n      <input aria-label=\"Ticket\" value={ticket} onChange={onChange} />\n      <button type=\"submit\" disabled={ticket === \"\"}>\n        Look up\n      </button>\n    </form>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/ticket-search.tsx",
+          "id": "form-submit",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Let the form send Enter to its button"
         }
       ],
       "optionsSchemaSource": null
@@ -20536,7 +20866,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-required-private-parameters": {
-      "sourceSha256": "287f6cc5e3c4dc1564ef82acd880ea313a239d62240b4cc03fb705695ade37ca",
+      "sourceSha256": "82457243c6c3761b56147363ad85c80c77df9e6872dbb37ab1e40cfd9f67a163",
       "examples": [
         {
           "expectedCount": 1,
@@ -20552,6 +20882,36 @@
           "outcome": "reject",
           "scenarioId": "unused-default",
           "title": "Drop a default that never applies"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "greeting.ts",
+              "source": "function greet(name: string) {\n  return `Hello ${name}`;\n}\nexport const greetings = [greet(\"Mona\"), greet(\"Sara\")];\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "greeting.ts",
+          "id": "never-null-input",
+          "outcome": "accept",
+          "scenarioId": "unused-null",
+          "title": "Ask for the value every call has"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "greeting.ts",
+              "source": "function greet(name: string | null) {\n  if (name === null) return \"Hello\";\n  return `Hello ${name}`;\n}\nexport const greetings = [greet(\"Mona\"), greet(\"Sara\")];\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "greeting.ts",
+          "id": "null-no-call-passes",
+          "outcome": "reject",
+          "scenarioId": "unused-null",
+          "title": "Drop a null that no call passes"
         },
         {
           "expectedCount": 1,
@@ -23626,6 +23986,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:require-pg-client-error-listener": {
+      "sourceSha256": "2d93556afea88c740f4e3fee7ffa963818097e757ea9ab99c102ec1365d1831e",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/database.ts",
+              "source": "import { Pool } from \"pg\";\n\nconst logError = (error: Error) => console.error(error.message);\nconst pool = new Pool();\npool.on(\"error\", logError);\npool.on(\"acquire\", (client) => client.on(\"error\", logError));\npool.on(\"release\", (_error, client) => client.off(\"error\", logError));\n\nexport async function readInTransaction() {\n  const client = await pool.connect();\n  try {\n    await client.query(\"BEGIN READ ONLY\");\n  } finally {\n    client.release(true);\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/database.ts",
+          "id": "checked-out-clients",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Listen on each client while it is checked out"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/database.ts",
+              "source": "import { Pool } from \"pg\";\n\nconst pool = new Pool();\npool.on(\"error\", (error) => console.error(error.message));\n\nexport async function readInTransaction() {\n  const client = await pool.connect();\n  try {\n    await client.query(\"BEGIN READ ONLY\");\n  } finally {\n    client.release(true);\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/database.ts",
+          "id": "idle-clients-only",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not rely on the pool's own error event"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:require-port-for-service": {
       "sourceSha256": "b9ccbc76d6c35f8851559c3d1f75952cf354daff45b6ccef0c0d06a629087083",
       "examples": [
@@ -25973,7 +26369,7 @@
       "optionsSchemaSource": null
     },
     "python:inline-single-use-local": {
-      "sourceSha256": "52581f33cb1ae3075060e11ec9ff9ad5d2985ed5da0db3fb90e7b318de2c4938",
+      "sourceSha256": "d94e7cff18a2721a1b38a81c84a09dea588de6014208cff66e52754f842676e9",
       "examples": [
         {
           "expectedCount": 0,
@@ -26644,7 +27040,7 @@
       "optionsSchemaSource": null
     },
     "python:no-assert-all-of-possibly-empty": {
-      "sourceSha256": "edc2ee55b0386ea9f8adeae2dcb6f454874ee7fa6c5dec44bb199eacd5d8be6c",
+      "sourceSha256": "fdec975d60d0047a3c14c78424b4e074e68bfea1a3c06d722083382f857ad616",
       "examples": [
         {
           "expectedCount": 1,
@@ -27417,7 +27813,7 @@
       "optionsSchemaSource": null
     },
     "python:no-check-then-subscript": {
-      "sourceSha256": "4d51608ee907e17e7f389b8ca3ddc8db0aa6ef13aa5448b42cdcf0c9c369c83a",
+      "sourceSha256": "03ae64685a6468792f8851e0f9f99dc1bd8f48aa819a998ded0eb616220e5a62",
       "examples": [
         {
           "expectedCount": 1,
@@ -30774,6 +31170,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-escaped-json-for-model": {
+      "sourceSha256": "e1b0546a19295d4460d14b94f8aeaf1e1a2863ea9c0db15cf4c6cc0517351d53",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/messages.py",
+              "source": "import json\n\n\ndef tool_message(call_id: str, goals: list[str]) -> dict[str, str]:\n    return {\"role\": \"tool\", \"tool_call_id\": call_id, \"content\": json.dumps(goals)}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/messages.py",
+          "id": "escaped-tool-result",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The model gets a customer's Arabic goal names as escapes"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/messages.py",
+              "source": "import json\n\n\ndef tool_message(call_id: str, goals: list[str]) -> dict[str, str]:\n    return {\n        \"role\": \"tool\",\n        \"tool_call_id\": call_id,\n        \"content\": json.dumps(goals, ensure_ascii=False),\n    }\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/messages.py",
+          "id": "readable-tool-result",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The model gets the names as the customer wrote them"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-exception-text-in-500-detail": {
       "sourceSha256": "3c3ea05d370a0c8b22a33b8b9bc721cc5635b3d9029d04d1bc824c0c81106e96",
       "examples": [
@@ -33460,7 +33892,7 @@
       "optionsSchemaSource": null
     },
     "python:no-model-dump-json-default": {
-      "sourceSha256": "e0a58e84b75179b4e2e6223eb6e5244482256fbc21ec42f97463a575de018044",
+      "sourceSha256": "f72733a2a7fa799444a6c593a3d4ea23a136d5963803bd8cbbc8bbc9967af0f7",
       "examples": [
         {
           "expectedCount": 0,
@@ -33563,6 +33995,50 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A scenario update preserves a calling window by testing field presence"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-module-reexport": {
+      "sourceSha256": "95d60e695e3e7944e68fe1f4b930ea4d26ee1ac0ac04a0978ed0f65538658f03",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "models.py",
+              "source": "class Invoice:\n    pass\n"
+            },
+            {
+              "path": "store.py",
+              "source": "from models import Invoice\n\n\nclass InvoiceStore:\n    def load(self) -> Invoice:\n        return Invoice()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "store.py",
+          "id": "service-imports-model",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The store imports the model for its own use"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "models.py",
+              "source": "class Invoice:\n    pass\n"
+            },
+            {
+              "path": "store.py",
+              "source": "from models import Invoice as Invoice\n\n\nclass InvoiceStore:\n    def load(self) -> Invoice:\n        return Invoice()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "store.py",
+          "id": "service-reexports-model",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A store module re-exports the model it uses"
         }
       ],
       "optionsSchemaSource": null
@@ -36689,7 +37165,7 @@
       "optionsSchemaSource": null
     },
     "python:no-repeated-route-dependency-annotation": {
-      "sourceSha256": "9de74e9853c897792d4b246257360d3bf931637638f0f7ee06ed462789cbc081",
+      "sourceSha256": "69547cc12599c0cca90de7f90fcf137254356e449274552f783d6fa80de91dec",
       "examples": [
         {
           "expectedCount": 2,
@@ -38546,6 +39022,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A model field uses a name imported only for type checking"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-ungrouped-currency": {
+      "sourceSha256": "e404156ae130508356cb60281a9e6289423be0dd8276a776b7e1f13813cafa85",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/receipts.py",
+              "source": "def receipt(amount: float) -> str:\n    return f\"Paid SAR {amount:,.2f}\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/receipts.py",
+          "id": "grouped",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The format sets the decimals and the separators"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/receipts.py",
+              "source": "def receipt(amount: float) -> str:\n    return f\"Paid SAR {amount}\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/receipts.py",
+          "id": "raw-float",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A receipt for fifty riyals says SAR 50.0"
         }
       ],
       "optionsSchemaSource": null
@@ -41136,7 +41648,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-dataclass-slots": {
-      "sourceSha256": "7508550673a4271bebe5d0e9bb303debbc096ae4b512a4b64264aa34264963a1",
+      "sourceSha256": "3f900cec255d9ca0edceb0f3f9be060780f4d5ee98a0d783900f33854b40c085",
       "examples": [
         {
           "expectedCount": 0,
@@ -41249,7 +41761,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-defaultdict": {
-      "sourceSha256": "f7077cefe1e828ebea52689471ff8d9843e6ba761831d58ae37fbd619ea85906",
+      "sourceSha256": "96750b8ef99cc978643e358db544d282f17d24ddca74bf474587324f61d64d0c",
       "examples": [
         {
           "expectedCount": 0,
@@ -43011,7 +43523,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-match-type-dispatch": {
-      "sourceSha256": "c46e766f8fca6afedfc26e9bf5cc447492a88222391138a3d9a1c111373f8562",
+      "sourceSha256": "d331c3fafd20b179858b313ccf2171a73bebc78ed86d1057fdf08de385e16438",
       "examples": [
         {
           "expectedCount": 0,
@@ -47836,7 +48348,7 @@
       "optionsSchemaSource": null
     },
     "python:pytest-large-table-as-cases": {
-      "sourceSha256": "df43c89de54269a571a08f8d9ceb40454eebd55140c37507fdd9a063bdc05b14",
+      "sourceSha256": "2d9e12a5b1aabb2d8e1adaed848203b87a156bb789777538e0984543c63a2f04",
       "examples": [
         {
           "expectedCount": 1,
@@ -48866,6 +49378,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "One service operation still needs its contract"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:require-explicit-session-recording": {
+      "sourceSha256": "37d35d530279726a679e3b7108d5af067a91b8d467211e665f7d0fdc7f4f7e68",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/agent.py",
+              "source": "from livekit.agents import Agent, AgentSession, JobContext\n\n\nasync def entrypoint(ctx: JobContext) -> None:\n    session = AgentSession()\n    await session.start(\n        agent=Agent(instructions=\"Help the caller.\"), room=ctx.room, record=False\n    )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/agent.py",
+          "id": "code-decides",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The code says that nothing is uploaded"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/agent.py",
+              "source": "from livekit.agents import Agent, AgentSession, JobContext\n\n\nasync def entrypoint(ctx: JobContext) -> None:\n    session = AgentSession()\n    await session.start(agent=Agent(instructions=\"Help the caller.\"), room=ctx.room)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/agent.py",
+          "id": "project-setting-decides",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A project setting decides whether the call is uploaded"
         }
       ],
       "optionsSchemaSource": null
@@ -54545,6 +55093,72 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not grep Terraform source in a shell test"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "text:install-signature-check-disabled": {
+      "sourceSha256": "d80e6262866a74b998cae65466ff1368ecc98a7e5cacb8b866a73767599c32f5",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "install-tool.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\nwget --no-check-certificate -O /usr/local/bin/tool https://example.com/tool-1.2.5\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "install-tool.sh",
+          "id": "certificate-check-off",
+          "outcome": "reject",
+          "scenarioId": "certificate",
+          "title": "The tool is installed from whichever server answers"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "install-tool.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\nwget -O /usr/local/bin/tool https://example.com/tool-1.2.5\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "install-tool.sh",
+          "id": "certificate-check-on",
+          "outcome": "accept",
+          "scenarioId": "certificate",
+          "title": "wget rejects a server without a valid certificate"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "install-tool.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\napk add --allow-untrusted --repository https://packages.example.com/alpine example-agent\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "install-tool.sh",
+          "id": "package-signature-off",
+          "outcome": "reject",
+          "scenarioId": "package",
+          "title": "apk accepts an unsigned package from the repository"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "install-tool.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\ncp example.rsa.pub /etc/apk/keys/\napk add --repository https://packages.example.com/alpine example-agent\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "install-tool.sh",
+          "id": "package-signature-on",
+          "outcome": "accept",
+          "scenarioId": "package",
+          "title": "The publisher's key is installed before the package"
         }
       ],
       "optionsSchemaSource": null

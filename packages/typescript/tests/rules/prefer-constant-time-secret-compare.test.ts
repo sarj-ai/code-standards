@@ -6,6 +6,19 @@ const RULE_TESTER = ruleTester();
 
 RULE_TESTER.run("prefer-constant-time-secret-compare", rule, {
   valid: [
+    "if (getEnvVar('NODE_ENV') === mode) { run(); }",
+    "const token = getEnvVar('OPERATOR_TOKEN'); if (token === undefined) { fail(); }",
+    "if (getEnvVar('VITE_GOOGLE_MAPS_API_KEY') === shown) { hide(); }",
+    "if (getEnvVar('TOKEN_TYPE') === kind) { run(); }",
+    "if (payload.iss !== getEnvVar('JWT_ISSUER')) { deny(); }",
+    "if (header === getEnvVar('API_KEY_HEADER')) { run(); }",
+    "if (getEnvVar('NEXT_PUBLIC_GOOGLE_MAPS_API_KEY') === shown) { hide(); }",
+    "if (getEnvVar('EXAMPLE_TOKEN') === given) { warn(); }",
+    "if (hasEnv('BASIC_AUTH_TOKEN') !== hasEnv('BASIC_AUTH_PASSWORD')) { fail(); }",
+    "if (getEnvVar('READ_TOKEN') === getEnvVar('WRITE_TOKEN')) { warn(); }",
+    "const reading = getEnvVar('READ_TOKEN'); const writing = getEnvVar('WRITE_TOKEN'); if (reading === writing) { warn(); }",
+    "if (getEnvVar(name) === provided) { run(); }",
+    "if (translate('OPERATOR_TOKEN') === label) { run(); }",
     { name: "dynamic credential-header names remain opaque", code: "function check(req: Request, expected: string, key: string) { const given = req.headers.get(key); return given === expected; }" },
     { name: "transformed credential is not inferred sensitive", code: "function check(req: Request, expected: string) { const given = isAllowed(req.headers.get('authorization')); return given === expected; }" },
     { name: "request reassignment invalidates header provenance", code: "function check(req: Request, expected: string) { req = model; const given = req.headers.get('authorization'); return given === expected; }" },
@@ -210,6 +223,17 @@ RULE_TESTER.run("prefer-constant-time-secret-compare", rule, {
 
     {
       code: "if (tokenHash === storedTokenHash) { allow(); }",
+      errors: [{ messageId: "preferConstantTimeSecretCompare" }],
+    },
+
+    {
+      name: "a token read from the environment through a const",
+      code: "const configured = getEnvVar('OPERATOR_TOKEN'); if (configured !== undefined) { allow(provided === configured); }",
+      errors: [{ messageId: "preferConstantTimeSecretCompare", data: { operator: "===", name: "configured" } }],
+    },
+    {
+      name: "an environment reader on an object",
+      code: "if (provided !== config.readEnv('WEBHOOK_TOKEN')) { deny(); }",
       errors: [{ messageId: "preferConstantTimeSecretCompare" }],
     },
   ],

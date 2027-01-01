@@ -1081,7 +1081,7 @@
       "family": "python",
       "ruleId": "no-assert-all-of-possibly-empty",
       "state": "pending",
-      "evidence": "Run on every Python test file of three consumer repositories (branches of 2026-12-26) and this repository: 33 findings (20, 8 and 5) and 18 here, now rewritten. The author read all 51 and a separate reviewer the 33: none wrong. Three wider versions were rejected. The first read helpers, fixtures and parametrized tests; running the rewritten tests showed 3 parametrized ones in which an empty result is right for one case. The second did not see that names computed from the collection were asserted, which the reviewer found in 3 places. The third read functions nested in a test; 7 rewritten ones here were helpers that also run for sources without findings, and their tests failed. Conditions other than equality (`!=`, `in`, `isinstance`, truthiness) are not reported, because the set of values says nothing shorter there.",
+      "evidence": "Run on every Python test file of three consumer repositories (branches of 2026-12-26) and this repository: 33 findings (20, 8 and 5) and 18 here, now rewritten. The author read all 51 and a separate reviewer the 33: none wrong. Three wider versions were rejected. The first read helpers, fixtures and parametrized tests; running the rewritten tests showed 3 parametrized ones in which an empty result is right for one case. The second did not see that names computed from the collection were asserted, which the reviewer found in 3 places. The third read functions nested in a test; 7 rewritten ones here were helpers that also run for sources without findings, and their tests failed. Conditions other than equality were left out at first, because the set of values says nothing shorter there. Those that say what each item is (`in`, a property, a call) were added later, because an empty result passes them just the same. Widened to conditions that say what each item is, such as `item.passed`: on three consumer repositories the reports went from 1 to 29, and all were read. In each of them the checked items can be missing without failing the test.",
       "outcome": "Introduce at WARNING with a suggested edit: the values may not be hashable, and a test that never checked anything fails after it. Evaluate error promotion after consumers are clean."
     },
     {
@@ -1640,6 +1640,14 @@
       "result": "Promoted SARJ604 (no-erased-numeric-bound) to ERROR after corpus calibration (27/27 true positives, 0 false positives across internal Python codebases)."
     },
     {
+      "task": "rule-audit/python/no-escaped-json-for-model",
+      "family": "python",
+      "ruleId": "no-escaped-json-for-model",
+      "state": "pending",
+      "evidence": "Run on the 7,302 Python files of three consumer repositories: 3 findings in two of them, all read, all tool results that a language model reads, two in the same conversation and one from the saved history. On one revision from before a hand-made fix it finds all 8 places that fix changed. 2,245 files of other private repositories and 3,660 files of published model and voice libraries: 0 findings.",
+      "outcome": "Introduce at WARNING without autofix, because unescaped text can hold half of a split character that UTF-8 cannot encode. Text that passes through a parameter or an attribute remains open."
+    },
+    {
       "task": "rule-audit/python/no-exception-text-in-500-detail",
       "family": "python",
       "ruleId": "no-exception-text-in-500-detail",
@@ -2089,7 +2097,7 @@
       "ruleId": "no-model-dump-json-default",
       "state": "pending",
       "evidence": "The platform Python corpus at 037758f3 yielded 1 finding: agent/salla.py:151, json.dumps(default=pydantic.BaseModel.model_dump), which consolidates the 9 Salla call sites lane 07 counted at 132ee927. It is a true positive: model_dump() defaults to Python mode, so a nested datetime, UUID or Decimal reaches json.dumps unconverted and raises TypeError. No other sarj-ai repository contains the pattern; code-standards itself reports 0.",
-      "outcome": "Promote the import-proven BaseModel callback when the payload is not visibly JSON-safe. The one-site census scored 1/1 with verified JSON formatting and escaping behavior. Unresolved and lambda forms stay advisory."
+      "outcome": "Promote the import-proven BaseModel callback when the payload is not visibly JSON-safe. The one-site census scored 1/1 with verified JSON formatting and escaping behavior. Unresolved and lambda forms stay advisory. On 2027-01-01 the rule also began to warn about Python-mode dumps given to json.dumps, JSONResponse or a json= argument: 59 findings in three product repositories, all of them dumps that reach a JSON encoder."
     },
     {
       "task": "rule-audit/python/no-model-dump-revalidate",
@@ -2106,6 +2114,14 @@
       "state": "pending",
       "evidence": "The platform Python corpus at ce1415fc yielded 15 findings in 10 files, all reviewed as true positives: each chooses between the caller's value and a stored or default value by a named model_fields_set test. Generic patch iteration, assertions and JSON Merge Patch bodies governed by SARJ631 are not reported.",
       "outcome": "Shipped SARJ783 at WARNING in 9.260.1; promoted to ERROR (15/15 meets the error bar)."
+    },
+    {
+      "task": "rule-audit/python/no-module-reexport",
+      "family": "python",
+      "ruleId": "no-module-reexport",
+      "state": "pending",
+      "evidence": "Run on every tracked Python file of three consumer repositories (7,301 files): 125 findings (122, 3 and 0). A separate script that resolves importers found the same 122 in the first: 104 are used by other modules, 18 by none. For the 109 whose both modules could be resolved, the static import closure is 276 first-party modules (median) through the re-export and 65 from the defining module. No finding was a package facade, a pytest fixture or a third-party name. This repository has 64 findings.",
+      "outcome": "Introduce at WARNING without autofix, because the callers are in other files. Evaluate error promotion after consumers are clean."
     },
     {
       "task": "rule-audit/python/no-mutable-field-on-frozen-model",
@@ -2830,6 +2846,14 @@
       "state": "complete",
       "evidence": "Pydantic builds field annotations when a model is created and FastAPI when a route is registered, so a name imported only under TYPE_CHECKING is undefined there. An isolated scan of 22,427 files from 311 pinned third-party distributions and 3,076 files from a consumer repository found no hit and no crash, and re-calibration across 4,130 internal consumer files and 1,551 code-standards files found 0 hits (0 false positives).",
       "outcome": "Promoted SARJ680 to error without autofix after zero-FP calibration across third-party, consumer, and dogfood repositories."
+    },
+    {
+      "task": "rule-audit/python/no-ungrouped-currency",
+      "family": "python",
+      "ruleId": "no-ungrouped-currency",
+      "state": "pending",
+      "evidence": "Scanned the 7,458 Python files of four consumer repositories. The rule reports 28 amounts in two of them, and all 28 were read: 10 print a float without a format, 18 use a fixed-point format without separators. All are money shown to a person: on-screen confirmations, a text message, a cost dashboard and failure texts of a test suite.",
+      "outcome": "Introduce at WARNING without autofix, because a program may read the text back."
     },
     {
       "task": "rule-audit/python/no-unguarded-min-max",
@@ -4130,6 +4154,14 @@
       "outcome": "Retain SARJ465 at ERROR without autofix. Native retained-callback dispatch and per-call HTTP operations establish a service boundary regardless of Queue/Client suffixes. Reuse an ABC or Protocol that covers the operations. Preserve value/lifecycle exclusions, proven contract ancestry and unresolved/escaping ownership guards."
     },
     {
+      "task": "rule-audit/python/require-explicit-session-recording",
+      "family": "python",
+      "ruleId": "require-explicit-session-recording",
+      "state": "pending",
+      "evidence": "Run on the 7,306 Python files of three consumer repositories: 1 finding, read and real. It starts a customer call without deciding what is recorded, beside another path that turns every upload off. Run on the 1,400 Python files of the public livekit/agents repository: 34 findings in 34 example agents, every one an AgentSession started with a room and no record argument. Avatar and background audio objects, which also have a start method with a room, stay silent. The defaults were checked against livekit-agents 1.8.11 and 1.9.5.",
+      "outcome": "Introduce at WARNING without autofix, because what may be uploaded is a decision about the product. Sessions whose type is only known in another file are found when the call passes agent by keyword."
+    },
+    {
       "task": "rule-audit/python/require-finite-timedelta-input",
       "family": "python",
       "ruleId": "require-finite-timedelta-input",
@@ -4875,6 +4907,14 @@
       "outcome": "Exclude literal heredoc data and distinguish complete shell variable tokens from longer names. Preserve bounded source-oracle analysis without general shell dataflow claims. Preserve existing severity; no promotion or new autofix."
     },
     {
+      "task": "rule-audit/text/install-signature-check-disabled",
+      "family": "text",
+      "ruleId": "install-signature-check-disabled",
+      "state": "pending",
+      "evidence": "235 pinned public repositories give 34 findings in ten repositories: 18 apt, four yum, four apk and eight wget. All 34 were read and each turns off the check for a network source. Two apk commands name a local package file as well. Three adopter snapshots give none.",
+      "outcome": "Ship SARJ349 as a warning. Local package files, local repositories, downloads with discarded output and scripts that run a checksum or signature command pass. A variable is followed only when every assignment of it in the file is a public https URL. curl --insecure is left out because health checks use it legitimately. No autofix because the missing certificate or key must be installed first."
+    },
+    {
       "task": "rule-audit/text/large-shell-program",
       "family": "text",
       "ruleId": "large-shell-program",
@@ -5485,6 +5525,14 @@
       "outcome": "Promote to ERROR under the reviewed source policy. Require consumption of proven output-changing validation and preserve resource lifetime across returns. Intentional exceptional contracts need an explained local exception; no call deletion or ownership rewrite is automatic. Broader field calibration retains its existing state."
     },
     {
+      "task": "rule-audit/typescript/no-dropped-load-failure",
+      "family": "typescript",
+      "ruleId": "no-dropped-load-failure",
+      "state": "pending",
+      "evidence": "Run on every TypeScript file of four private repositories: 32 findings in 14 applications of one repository, none in the other three. All 32 were read in their whole component, with the request helper, by the author of the rule and by an independent reader: none is wrong, 2 on development pages are arguable. 9 screens keep their loading view after a failed load, and 23 look as if there were no data. Focused cases cover failures stored, thrown, returned or passed on, failures stored as an empty value, drawn defaults, flags that end, polling, optional extras, notices of another state and null answers that can mean no data.",
+      "outcome": "Introduce at WARNING without a fixer, because the message and the way to try again need a decision. States that are renamed by a memo, put in a context, returned from a hook or hold their own loading flag, and failures that another file reports, remain known limits."
+    },
+    {
       "task": "rule-audit/typescript/no-duplicate-lifecycle-refresh-listeners",
       "family": "typescript",
       "ruleId": "no-duplicate-lifecycle-refresh-listeners",
@@ -5555,6 +5603,14 @@
       "state": "complete",
       "evidence": "Consumer snapshot calibration (16 inspected findings across 4 files, 16 true positives, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
       "outcome": "Promoted no-error-message-dispatch from warning to error."
+    },
+    {
+      "task": "rule-audit/typescript/no-every-assertion-on-possibly-empty",
+      "family": "typescript",
+      "ruleId": "no-every-assertion-on-possibly-empty",
+      "state": "pending",
+      "evidence": "Three consumer repositories were scanned. The rule reported 8 assertions in 6 test files, and all 8 were read. In each one the checked list can be empty without failing the test. A first version without the limit on conditions reported 20. The 12 it dropped only rule something out, are it.each cases where an empty list is right, or have their number asserted through a slice or rowCount.",
+      "outcome": "Publish as a warning without autofix, because the expected number of elements is not in the code. It matches the Python rule no-assert-all-of-possibly-empty in what counts as proof and in leaving out parametrized tests."
     },
     {
       "task": "rule-audit/typescript/no-exception-text-in-5xx-response",
@@ -5713,6 +5769,14 @@
       "state": "pending",
       "evidence": "41 findings of equal branches in 146 demo applications and none in three product repositories. All 41 were read and are right: copied text or colors, null on both sides, and leftover conditions. The two later forms, `x === \"a\" ? \"a\" : x` and `if (c) return v; return v;`, gave 13 and 6 findings there and none in the product repositories; all 19 were read, 18 are right and one is a harmless leftover in a test double. Focused cases cover narrowing for overloads through a constant, a destructured union, an object argument and a spread.",
       "outcome": "Introduce at WARNING without a fixer, because only the author knows whether a branch is wrong. A branch that passes a tested value, or one declared with it, to a call is accepted, which hides three known repeats."
+    },
+    {
+      "task": "rule-audit/typescript/no-ignored-max-duration",
+      "family": "typescript",
+      "ruleId": "no-ignored-max-duration",
+      "state": "pending",
+      "evidence": "19 findings in 18 of the applications of a repository of demo applications on Cloudflare Workers, and none in three product repositories. All 19 were inspected, and the count matches an independent text search. Six published adapter versions from 1.3.0 to 1.21.2 never read the value.",
+      "outcome": "Introduce at WARNING without an autofix, because a call without its own limit needs one first."
     },
     {
       "task": "rule-audit/typescript/no-imperative-enum-subset-rejection",
@@ -6301,6 +6365,14 @@
       "outcome": "Promoted no-renamed-zod-brand from warning to error."
     },
     {
+      "task": "rule-audit/typescript/no-repeated-search",
+      "family": "typescript",
+      "ruleId": "no-repeated-search",
+      "state": "pending",
+      "evidence": "22 findings in 140 demo applications, 18 without copies in sibling applications, and none in three product repositories. All 22 were read and are right: nothing between the two searches can change what they read, and one result can serve both places.",
+      "outcome": "Introduce at WARNING without a fixer, because the author has to name the result. Any write to a member and any call that is not a built-in read keeps the rule silent, and searches that make new objects (map, flatMap, reduce) are left out. That gives up correct findings, among them 7 of map, but needs no guess about what a call changes."
+    },
+    {
       "task": "rule-audit/typescript/no-repeated-string-literal",
       "family": "typescript",
       "ruleId": "no-repeated-string-literal",
@@ -6623,6 +6695,14 @@
       "outcome": "Warn only. Moving a branch can change evaluation order. In four alternating runs with the same comparison rules, first runs took 14.83 and 12.98 seconds. Warm medians went from 11.35 to 11.91 seconds and median peak memory from 284 to 294 MiB on a shared host."
     },
     {
+      "task": "rule-audit/typescript/no-throwing-parse-in-hono-handler",
+      "family": "typescript",
+      "ruleId": "no-throwing-parse-in-hono-handler",
+      "state": "pending",
+      "evidence": "Two of seven consumer repositories import Hono. They validate request data in handlers 39 times: 38 with safeParse and once with parse. The rule reported that one, which was read and is correct. After every safeParse was changed to parse in a copy, it also reported 35 of the 38. The other three are a helper that returns a string, a schema built with the z export of @hono/zod-openapi, and a handler passed to a local registration function. Requests to Hono 4.8.5 and 5.0.1 confirm that an uncaught ZodError is answered with status 500.",
+      "outcome": "Publish as a warning without autofix, because the 400 response is the application's choice. Skip schemas that accept every value the client can send, a parse inside a try with a catch, and files that test for ZodError. An onError handler in another file that converts ZodError is a known false positive."
+    },
+    {
       "task": "rule-audit/typescript/no-time-derived-list-key",
       "family": "typescript",
       "ruleId": "no-time-derived-list-key",
@@ -6653,6 +6733,14 @@
       "state": "complete",
       "evidence": "Consumer snapshot calibration (1 inspected finding, 1 true positive, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
       "outcome": "Promoted no-trivial-reexport-module from warning to error."
+    },
+    {
+      "task": "rule-audit/typescript/no-type-stated-twice",
+      "family": "typescript",
+      "ruleId": "no-type-stated-twice",
+      "state": "pending",
+      "evidence": "193 findings in a repository of 140 demo applications and 34 in three product repositories. A random 30 and all 18 found on members were read and none was wrong. The fix changed 211 of them, compiled in TypeScript strict without a new error, and a second run changed nothing. No other rule reported more afterwards. Focused cases cover narrower type arguments, objects, Maps, satisfies, mutable arrays, destructured names, spreads and code without semicolons.",
+      "outcome": "Introduce at WARNING with a fixer for Sets of literals and for as const on objects, literal members and arrays with a readonly annotation. A mutable array annotation gets its own advice without a fix, because it must become readonly first. Spreads and other array annotations also have no fix, because they can need the assertion."
     },
     {
       "task": "rule-audit/typescript/no-typed-doc-sections",
@@ -6994,6 +7082,14 @@
       "outcome": "Promoted prefer-effect-event-over-latest-ref from warning to error."
     },
     {
+      "task": "rule-audit/typescript/prefer-form-submit",
+      "family": "typescript",
+      "ruleId": "prefer-form-submit",
+      "state": "pending",
+      "evidence": "46 findings: 44 in 26 demo applications, 2 in one product repository and none in two others. All 46 were read beside their button. In at least 19 the button can be disabled and Enter ignores that. The two product findings may sit inside an outer form, where the message asks for preventDefault().",
+      "outcome": "Introduce at WARNING without a fixer, because the form becomes a new element in the layout. Equal calls with equal arguments are required, so suggestion buttons, state setters and imported helpers do not count as the same action."
+    },
+    {
       "task": "rule-audit/typescript/prefer-group-by",
       "family": "typescript",
       "ruleId": "prefer-group-by",
@@ -7250,7 +7346,7 @@
       "family": "typescript",
       "ruleId": "prefer-required-private-parameters",
       "state": "complete",
-      "evidence": "Read all 70 findings on current checkouts: 41 in platform, 4 in banking, 10 in ai and 15 in code-standards. Every one was correct: each use in the module passes a value that can't be undefined, or no call passes the parameter. An independent review then tried about 70 snippets. Six kinds of wrong advice it found are now silent and tested, such as an indexed value without noUncheckedIndexedAccess and a prop that a parent injects.",
+      "evidence": "Read all 70 findings on current checkouts: 41 in platform, 4 in banking, 10 in ai and 15 in code-standards. Every one was correct: each use in the module passes a value that can't be undefined, or no call passes the parameter. An independent review then tried about 70 snippets. Six kinds of wrong advice it found are now silent and tested, such as an indexed value without noUncheckedIndexedAccess and a prop that a parent injects. On 2027-01-01 the rule was widened to null and undefined that no use passes: 10 findings in platform, none in banking or ai and 23 in code-standards, all read, and all compile with the narrower type.",
       "outcome": "Warn only, without a fix: a default that supplied the type needs an annotation in its place. Findings in code-standards are fixed in the same change."
     },
     {
@@ -7696,6 +7792,14 @@
       "state": "complete",
       "evidence": "Five-agent design review plus a 33-codebase syntax-aware corpus study parsed 957 unique Zod-bearing files without failures and proved 3,951 handwritten production schema bindings. PascalCase was 95.5%; only one binding used a *_SCHEMA name. The broader canonical suffix policy intentionally exposes 2,278 legacy Z-prefixed and 137 camelCase-suffixed bindings for staged migration rather than silently preserving competing conventions.",
       "outcome": "Renamed and narrowed the rule to positively proven module-level Zod contracts, made PascalCase plus Schema the sole canonical spelling, added aliased/namespace/default import provenance and same-file derived-schema/alias tracking, excluded value-returning terminals and local/test/generated code, removed unsafe convention options and autofix, widened the generic global-constant lexical gate to permit PascalCase, and staged the semantic rule as a warning."
+    },
+    {
+      "task": "rule-audit/typescript/require-pg-client-error-listener",
+      "family": "typescript",
+      "ruleId": "require-pg-client-error-listener",
+      "state": "pending",
+      "evidence": "Three product repositories make three node-postgres pools outside tests. Two hand out clients without a listener and are reported, the third adds one and is silent. With pg 8.23.1, dropping the connection of a checked-out client ended the Node.js process in both cases tried, during a query and between queries. With the listener the process kept running.",
+      "outcome": "Introduce at WARNING without an autofix, because where an error is logged is the application's choice."
     },
     {
       "task": "rule-audit/typescript/require-port-for-service",
