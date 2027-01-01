@@ -133,6 +133,24 @@ CASES = (
     _case("escaped-logger", 'from loguru import logger\nconfigure(logger)\nlogger.error("%s", value)\n'),
     _case("namespace-mutation", 'from loguru import logger\nglobals().update(overrides)\nlogger.error("%s", value)\n'),
     _case(
+        "record-dict-read",
+        'from loguru import logger\ndef read(record):\n    return record.__dict__.get("extra")\nlogger.error("%s", value)\n',
+        matches=True,
+    ),
+    _case(
+        "read-only-self-module-vars",
+        'import sys\nfrom loguru import logger\ndef load(name):\n    namespace = vars(sys.modules[__name__])\n    factory = namespace.get(name)\n    return factory() if callable(factory) else None\nlogger.error("%s", value)\n',
+        matches=True,
+    ),
+    _case(
+        "self-module-vars-mutation",
+        'import sys\nfrom loguru import logger\ndef tamper():\n    namespace = vars(sys.modules[__name__])\n    namespace["logger"] = fake\nlogger.error("%s", value)\n',
+    ),
+    _case(
+        "import-module-loguru",
+        'import importlib\nfrom loguru import logger\ndef tamper():\n    importlib.import_module("loguru").logger.error = fake\nlogger.error("%s", value)\n',
+    ),
+    _case(
         "suppression",
         'from loguru import logger\nlogger.error("%s", value)  # sarj-noqa: SARJ509 -- Reviewed literal diagnostic.\n',
     ),

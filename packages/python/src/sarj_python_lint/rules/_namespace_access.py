@@ -50,15 +50,22 @@ def dynamic_file_namespace(nodes: Iterable[ast.AST], imports: ImportIndex, paren
     return _has_namespace_reference(indexed, imports, parents, readers=_name_readers(indexed, imports))
 
 
-def names_can_be_rebound(nodes: Iterable[ast.AST], imports: ImportIndex, parents: Mapping[ast.AST, ast.AST]) -> bool:
+def dynamic_file_namespace_references(
+    nodes: Iterable[ast.AST], imports: ImportIndex, parents: Mapping[ast.AST, ast.AST]
+) -> tuple[ast.AST, ...]:
     indexed = tuple(nodes)
     aliases = _namespace_api_aliases(indexed)
     modules = _namespace_module_bindings(indexed)
     readers = _name_readers(indexed, imports)
+    return tuple(
+        node for node in indexed if _namespace_reference(node, aliases, modules, imports, parents, readers=readers)
+    )
+
+
+def names_can_be_rebound(nodes: Iterable[ast.AST], imports: ImportIndex, parents: Mapping[ast.AST, ast.AST]) -> bool:
     return any(
-        _namespace_reference(node, aliases, modules, imports, parents, readers=readers)
-        and not _leaves_module_names(node, imports, parents)
-        for node in indexed
+        not _leaves_module_names(node, imports, parents)
+        for node in dynamic_file_namespace_references(nodes, imports, parents)
     )
 
 
@@ -67,9 +74,9 @@ def _leaves_module_names(node: ast.AST, imports: ImportIndex, parents: Mapping[a
         case ast.Name(), ast.Attribute() as member:
             return _leaves_module_names(member, imports, parents)
         case ast.Name(id="vars"), ast.Call(func=function, args=[value], keywords=[]):
-            return function is node and imports.builtin_is_unshadowed("vars") and _is_a_plain_object(value, imports)
+            return function is node and imports.builtin_is_unshadowed("vars") and is_plain_object(value, imports)
         case ast.Attribute(attr="__dict__", value=value), _:
-            return _is_a_plain_object(value, imports)
+            return is_plain_object(value, imports)
         case ast.Attribute(attr="__setattr__" | "__delattr__"), ast.Call(func=function, args=[ast.Name(id="self"), *_]):
             return function is node
         case (
@@ -83,7 +90,7 @@ def _leaves_module_names(node: ast.AST, imports: ImportIndex, parents: Mapping[a
             return False
 
 
-def _is_a_plain_object(value: ast.expr, imports: ImportIndex) -> bool:
+def is_plain_object(value: ast.expr, imports: ImportIndex) -> bool:
     return not any(
         (isinstance(node, ast.Attribute) and node.attr == "__class__")
         or (
