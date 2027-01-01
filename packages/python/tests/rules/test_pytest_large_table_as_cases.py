@@ -164,9 +164,9 @@ def _fixed(tmp_path: Path, body: str) -> str | None:
             id="pytest-params",
         ),
         pytest.param(
-            f"@pytest.mark.parametrize('value', [{_ROWS}, Digit.NINE, (1, -2)])\n"
+            f"@pytest.mark.parametrize('value', [{_ROWS}, 9, (1, -2)])\n"
             "def test_value(value: int | tuple[int, int]) -> None:\n    assert check(value)\n",
-            f"def test_value(subtests: pytest.Subtests) -> None:\n    for value in [{_ROWS}, Digit.NINE, (1, -2)]:\n"
+            f"def test_value(subtests: pytest.Subtests) -> None:\n    for value in [{_ROWS}, 9, (1, -2)]:\n"
             "        with subtests.test(value=value):\n            assert check(value)\n",
             id="annotated-values",
         ),
@@ -278,6 +278,11 @@ def test_declares_a_dictionary_when_the_rows_have_names(tmp_path: Path, decorato
         pytest.param(f"[{_ROWS}, {{**BASE}}]", "dict[str, int]", id="unpacked-dict"),
         pytest.param(f"[{_ROWS}, {{}}, BASE]", "dict[str, object]", id="dict-by-name"),
         pytest.param("([1], [2], [3], [4])", "list[int]", id="table-is-a-tuple"),
+        pytest.param(f"[{', '.join(['lambda n: n'] * 8)}]", "Callable[[int], int]", id="lambda-with-a-parameter"),
+        pytest.param(f"[{', '.join(['re.match(text, text)'] * 8)}]", "re.Match[str]", id="call-that-may-return-none"),
+        pytest.param(f"[{_ROWS}, Kind.A]", "str", id="enum-member-for-text"),
+        pytest.param(f"[{_ROWS}, build()]", "Token", id="undeclared-helper"),
+        pytest.param(f"[{', '.join(['Child()'] * 8)}]", "Base", id="instance-of-a-subclass"),
     ],
 )
 def test_keeps_the_table_when_a_row_may_not_fit_the_annotation(tmp_path: Path, rows: str, annotation: str) -> None:
@@ -286,6 +291,42 @@ def test_keeps_the_table_when_a_row_may_not_fit_the_annotation(tmp_path: Path, r
         f"def test_value(value: {annotation}):\n    assert check(value)\n"
     )
     assert _fixed(tmp_path, body) is None
+
+
+@pytest.mark.parametrize(
+    ("row", "annotation", "fixed"),
+    [
+        ("LONG", "str", True),
+        ("LONG.replace('a', 'b')", "str | None", True),
+        ("LONG + '!' * 3", "str", True),
+        ("json.dumps({'a': 1})", "str", True),
+        ("LIMIT", "int", True),
+        ("LIMIT", "Limit", False),
+        ("KIND", "Kind", True),
+        ("LOOP", "Kind", False),
+        ("SELF", "tuple[int, ...]", False),
+        ("(Kind.A, Kind.B)", "tuple[Kind, ...]", True),
+        ("load('a')", "str", False),
+        ("UNKNOWN", "str", False),
+        ("frozenset[Kind]()", "frozenset[Kind]", True),
+    ],
+)
+def test_annotated_rows_need_values_of_a_known_type(tmp_path: Path, row: str, annotation: str, *, fixed: bool) -> None:
+    rows = ", ".join([row] * 8)
+    body = (
+        "import json\nfrom app import Kind, Limit, UNKNOWN, load\nLONG = 'aaa'\nLIMIT: int = load()\nKIND = Kind('a')\n"
+        f"LOOP = BACK\nBACK = LOOP\nSELF = (\n    SELF,\n)\n@pytest.mark.parametrize('value', [{rows}])\n"
+        f"def test_value(value: {annotation}):\n    assert check(value)\n"
+    )
+    assert (_fixed(tmp_path, body) is not None) is fixed
+
+
+def test_keeps_annotated_list_rows_with_columns_of_several_types(tmp_path: Path) -> None:
+    rows = ", ".join(f"[{number}, 'v{number}']" for number in range(8))
+    table = f"@pytest.mark.parametrize(('n', 'text'), [{rows}])\n"
+    check = "    assert check(n, text)\n"
+    assert _fixed(tmp_path, f"{table}def test_value(n: int, text: str):\n{check}") is None
+    assert _fixed(tmp_path, f"{table}def test_value(n, text):\n{check}") is not None
 
 
 def test_keeps_the_table_when_json_value_is_another_type(tmp_path: Path) -> None:
@@ -532,6 +573,22 @@ def test_fixes_beside_a_call_that_makes_no_fixture(tmp_path: Path, call: str) ->
             id="unpacked-name-in-another-decorator",
         ),
         pytest.param(f"@ pytest.mark.parametrize('value', [{_ROWS}])\n{_CHECK}", id="space-after-at"),
+        pytest.param(f"{_TABLE}{_CHECK}    # assert slow(value)\n\nOTHER = 1\n", id="comment-at-the-end-of-the-body"),
+        pytest.param(
+            f"LIMITS = {{'low': 1}}\n@pytest.mark.parametrize('value', [{_ROWS}, LIMITS['low']])\n{_CHECK}"
+            "def test_first():\n    LIMITS['low'] = 2\n",
+            id="item-of-a-changed-module-variable",
+        ),
+        pytest.param(
+            f"LIMIT = 1\n@pytest.mark.parametrize('value', [{_ROWS}, LIMIT])\n{_CHECK}"
+            "def configure():\n    global LIMIT\n    LIMIT = 2\n",
+            id="name-declared-global",
+        ),
+        pytest.param(
+            f"error = 1\n@pytest.mark.parametrize('value', [{_ROWS}, error])\n{_CHECK}"
+            "try:\n    prepare()\nexcept ValueError as error:\n    pass\n",
+            id="name-bound-by-a-later-except",
+        ),
         pytest.param(f"@(pytest.mark.parametrize('value', [{_ROWS}]))\n{_CHECK}", id="parenthesised-decorator"),
         pytest.param(f"@pytest.mark.parametrize('msg', [{_ROWS}])\ndef test_value(msg):\n    assert msg\n", id="msg"),
         pytest.param(f"@pytest.mark.parametrize('value', [{_ROWS}, pytest.param(9)])\n{_CHECK}", id="mixed-rows"),
@@ -551,12 +608,22 @@ def test_reports_without_a_fix_when_the_rewrite_could_change_the_test(tmp_path: 
     assert _fixed(tmp_path, body) is None
 
 
+@pytest.mark.parametrize(("returns", "fixed"), [(" -> Token", True), (" -> Token | None", False), ("", False)])
+def test_a_helper_row_needs_the_declared_type(tmp_path: Path, returns: str, *, fixed: bool) -> None:
+    rows = ", ".join(f"build({number})" for number in range(8))
+    body = (
+        f"from models import Token\ndef build(n){returns}:\n    return make(n)\n"
+        f"@pytest.mark.parametrize('value', [{rows}])\ndef test_value(value: Token):\n    assert check(value)\n"
+    )
+    assert (_fixed(tmp_path, body) is not None) is fixed
+
+
 def test_warning_only_table_preserves_an_annotation_import_for_a_sibling_fix(tmp_path: Path) -> None:
     source = (
         "import pytest\nfrom models import Token\n\n"
-        f"@pytest.mark.parametrize('value', [{', '.join(f'build({n})' for n in range(8))}])\n"
+        f"@pytest.mark.parametrize('value', [{', '.join(f'Token({n})' for n in range(8))}])\n"
         "def test_long(value: Token) -> None:\n    assert check(value)\n\n"
-        "@pytest.mark.parametrize('value', [build(8), build(9), build(10), build(11)], ids=['a', 'b', 'c', 'd'])\n"
+        "@pytest.mark.parametrize('value', [Token(8), Token(9), Token(10), Token(11)], ids=['a', 'b', 'c', 'd'])\n"
         "def test_short(value: Token) -> None:\n    assert check(value)\n"
     )
     long, short = _diagnostics(tmp_path, source)
