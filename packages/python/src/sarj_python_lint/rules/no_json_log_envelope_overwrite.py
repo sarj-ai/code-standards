@@ -184,28 +184,10 @@ class NoJsonLogEnvelopeOverwrite(Rule):
                     _MESSAGE,
                     severity=Severity.WARNING,
                 )
-                for node in _overwrites_in_function(function, module_consts)
+                for node in _overwrites_in_function(function, context, module_consts)
                 if not context.suppressions.is_suppressed(node.lineno, self.code)
             )
         return diagnostics
-
-
-def _own_nodes(function: ast.FunctionDef | ast.AsyncFunctionDef) -> Iterator[ast.AST]:
-    for statement in function.body:
-        yield from _walk_own_node(statement)
-
-
-def _walk_own_node(node: ast.AST) -> Iterator[ast.AST]:
-    if isinstance(node, (ast.Assign, ast.AnnAssign)):
-        for child in ast.iter_child_nodes(node):
-            yield from _walk_own_node(child)
-        yield node
-        return
-    yield node
-    if isinstance(node, (*_FUNCTIONS, ast.ClassDef)):
-        return
-    for child in ast.iter_child_nodes(node):
-        yield from _walk_own_node(child)
 
 
 def _module_string_sets(tree: ast.Module) -> dict[str, frozenset[str]]:
@@ -253,21 +235,25 @@ def _same_file_json_write_helpers(context: PythonFileContext) -> set[ast.Functio
 
 def _has_json_call(function: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileContext) -> bool:
     return any(
-        isinstance(node, ast.Call) and context.imports.resolved_qualified_name(node.func) in _WRITERS
-        for node in _own_nodes(function)
+        context.binding_inventory.scope(call) is function
+        and context.imports.resolved_qualified_name(call.func) in _WRITERS
+        for call in context.nodes(ast.Call)
     )
 
 
 def _has_stream_write(function: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileContext) -> bool:
-    for node in _own_nodes(function):
-        match node:
-            case ast.Call(func=ast.Attribute(attr="write")) | ast.Call(func=ast.Name(id="print")):
-                return True
-            case ast.Call(func=callee) if context.imports.resolved_qualified_name(callee) == "json.dump":
-                return True
-            case _:
-                pass
-    return False
+    return any(
+        context.binding_inventory.scope(call) is function and _is_stream_write(call, context)
+        for call in context.nodes(ast.Call)
+    )
+
+
+def _is_stream_write(call: ast.Call, context: PythonFileContext) -> bool:
+    match call:
+        case ast.Call(func=ast.Attribute(attr="write")) | ast.Call(func=ast.Name(id="print")):
+            return True
+        case ast.Call(func=callee):
+            return context.imports.resolved_qualified_name(callee) == "json.dump"
 
 
 def _is_json_log_writer(
@@ -301,7 +287,10 @@ def _calls_json_write_helper(
     }
     if not module_helpers and not class_helpers:
         return False
-    return any(_is_helper_call(node, module_helpers, class_helpers) for node in _own_nodes(function))
+    return any(
+        context.binding_inventory.scope(call) is function and _is_helper_call(call, module_helpers, class_helpers)
+        for call in context.nodes(ast.Call)
+    )
 
 
 def _is_helper_call(node: ast.AST, module_helpers: Collection[str], class_helpers: Collection[str]) -> bool:
@@ -328,12 +317,19 @@ def _has_record_annotation(arg: ast.arg, context: PythonFileContext) -> bool:
 
 def _overwrites_in_function(
     function: ast.FunctionDef | ast.AsyncFunctionDef,
+    context: PythonFileContext,
     module_consts: Mapping[str, frozenset[str]],
 ) -> list[ast.expr | ast.stmt]:
+    nodes = [
+        node
+        for node in context.nodes(ast.Dict, ast.Assign, ast.AnnAssign, ast.Call, ast.AugAssign)
+        if context.binding_inventory.scope(node) is function
+    ]
+    nodes.sort(key=_evaluation_order)
     findings: list[ast.expr | ast.stmt] = []
     env_vars: dict[str, frozenset[str]] = {}
     filtered_locals: dict[str, frozenset[str]] = {}
-    for node in _own_nodes(function):
+    for node in nodes:
         if isinstance(node, ast.Dict):
             findings.extend(_dict_literal_overwrites(node, function, env_vars, module_consts, filtered_locals))
         elif _record_binding(node, env_vars, filtered_locals, module_consts):
@@ -341,6 +337,12 @@ def _overwrites_in_function(
         elif (overwrite := _mutation_overwrite(node, function, env_vars, module_consts, filtered_locals)) is not None:
             findings.append(overwrite)
     return findings
+
+
+def _evaluation_order(node: ast.expr | ast.stmt) -> tuple[int, int, bool]:
+    end_line = node.lineno if node.end_lineno is None else node.end_lineno
+    end_col = node.col_offset if node.end_col_offset is None else node.end_col_offset
+    return (end_line, end_col, isinstance(node, (ast.Assign, ast.AnnAssign)))
 
 
 def _record_binding(
@@ -412,12 +414,11 @@ def _mutation_overwrite(
     return None
 
 
-def _envelope_keys_of_dict(node: ast.Dict, env_vars: Mapping[str, frozenset[str]] | None = None) -> frozenset[str]:
+def _envelope_keys_of_dict(node: ast.Dict, env_vars: Mapping[str, frozenset[str]]) -> frozenset[str]:
     keys: set[str] = {k.value for k in node.keys if isinstance(k, ast.Constant) and isinstance(k.value, str)}
-    if env_vars is not None:
-        for k, v in zip(node.keys, node.values, strict=True):
-            if k is None and isinstance(v, ast.Name) and v.id in env_vars:
-                keys.update(env_vars[v.id])
+    for k, v in zip(node.keys, node.values, strict=True):
+        if k is None and isinstance(v, ast.Name) and v.id in env_vars:
+            keys.update(env_vars[v.id])
     if _PRIMARY_KEY in keys and not keys.isdisjoint(_SECONDARY_KEYS):
         return frozenset(keys & _ENVELOPE_KEYS)
     return frozenset()
