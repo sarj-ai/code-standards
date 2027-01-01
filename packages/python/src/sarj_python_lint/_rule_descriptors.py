@@ -2719,7 +2719,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         module="sarj_python_lint.rules.require_exp_on_jwt_decode",
         class_name="RequireExpOnJwtDecode",
         code="SARJ504",
-        description="PyJWT decode calls require the exp claim.",
+        description="PyJWT decode calls require and verify the exp claim.",
         aliases=(),
         enabled_by_default=True,
     ),
