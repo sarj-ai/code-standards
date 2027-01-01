@@ -13,6 +13,8 @@ const BINDING_PARENTS: ReadonlySet<string> = new Set([
   "ArrayPattern", "AssignmentPattern", "ObjectPattern", "Property", "VariableDeclarator",
 ]);
 
+const VALUE_READS: ReadonlySet<string> = new Set(["ChainExpression", "Identifier", "MemberExpression"]);
+
 function sameTokens(left: Node, right: Node, source: SourceCode): boolean {
   const [leftText, rightText] = [left, right].map((node) => source.getText(node).replaceAll(/\s+/gu, ""));
   if (leftText !== rightText) return false;
@@ -41,12 +43,18 @@ function relatedNames(root: Node, source: SourceCode): ReadonlySet<string> {
   }));
 }
 
+/** What a call takes: its arguments and the object of its method, but not the name of the called function. */
+function callInputs(node: Node): readonly Node[] {
+  if (node.type === "TaggedTemplateExpression") return node.quasi.expressions;
+  if (node.type !== "CallExpression" && node.type !== "NewExpression") return [];
+  return node.callee.type === "MemberExpression" ? [node.callee.object, ...node.arguments] : node.arguments;
+}
+
 /** `isText(value) ? show(value) : show(value)` can be there to give an overloaded function one member of a union at a time. */
 function mayNarrowArgument(test: Node, result: Node, source: SourceCode): boolean {
   const tested = relatedNames(test, source);
   const visit = (node: Node): boolean =>
-    (node.type === "CallExpression" || node.type === "NewExpression" || node.type === "TaggedTemplateExpression") &&
-      [...relatedNames(node, source)].some((name) => tested.has(name)) ||
+    callInputs(node).some((input) => [...relatedNames(input, source)].some((name) => tested.has(name))) ||
     forEachAstChild(node, source.visitorKeys, visit);
   return visit(result);
 }
@@ -56,7 +64,7 @@ function testedValue({ test, consequent, alternate }: ESTree.ConditionalExpressi
   if (test.type !== "BinaryExpression" || test.operator !== "===" && test.operator !== "!==") return null;
   const [whenEqual, otherwise] = test.operator === "===" ? [consequent, alternate] : [alternate, consequent];
   const [literal, value] = isExactLiteral(test.right) ? [test.right, test.left] : [test.left, test.right];
-  if (!isExactLiteral(literal) || value.type !== "Identifier" && value.type !== "MemberExpression" || hasSideEffect(value, source)) return null;
+  if (!isExactLiteral(literal) || !VALUE_READS.has(value.type) || hasSideEffect(value, source)) return null;
   return sameTokens(literal, whenEqual, source) && sameTokens(value, otherwise, source) ? value : null;
 }
 

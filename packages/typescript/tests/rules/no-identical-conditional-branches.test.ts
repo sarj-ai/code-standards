@@ -70,6 +70,8 @@ ruleTester({ lang: "tsx" }).run("no-identical-conditional-branches", rule, withD
     "const a = c ? /* warm */ 1 : 1;",
     "const a = isReady() ? 1 : 1;",
     "const a = open ? show(row.open) : show(row.open);",
+    "const { t, lang } = useLang(); const a = lang === 'ar' ? t('save') : t('save');",
+    "const close = ({ open, onClose }: Props) => open ? onClose() : onClose();",
     "const a = open ? show({ open: 1 }) : show({ open: 1 });",
     "function label(lang: Lang, text: Lang) { return lang === 'ar' ? show(text) : show(text); }",
   ].map((code) => ({ code, errors: [{ messageId: "identical" }], output: null })).concat([
@@ -81,6 +83,7 @@ ruleTester({ lang: "tsx" }).run("no-identical-conditional-branches", rule, withD
     "const a = x === true ? true : x;",
     "const a = body.balance !== undefined ? body.balance : undefined;",
     "const a = x === null ? null : x;",
+    "const a = row?.name === undefined ? undefined : row?.name;",
     "const a = y === 'b' ? 'c' : x === 'a' ? 'a' : x;",
   ].map((code) => ({ code, errors: [{ messageId: "testedValue" }], output: null })), [
     sameReturn.files[0].source,
