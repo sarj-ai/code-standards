@@ -1188,6 +1188,7 @@ const RULES = {
   "@sarj/require-draggable-keyboard-alternative": "error",
   "@sarj/require-explicit-contract-implementation": "error",
   "@sarj/require-explicit-service-contract": "error",
+  "@sarj/require-fastify-body-limit-unit": "warn",
   "@sarj/require-fetch-timeout": ["error", {}],
   "@sarj/require-jwt-lifetime": "error",
   "@sarj/require-pascal-case-zod-schema-name": "error",

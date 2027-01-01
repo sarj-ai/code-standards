@@ -22016,6 +22016,72 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:require-fastify-body-limit-unit": {
+      "sourceSha256": "ce03d099b991a1372e58b6dbfdba673b40460ca867363ad266b2ebf5ca5e12ae",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/server.ts",
+              "source": "import fastify from \"fastify\";\nconst app = fastify();\napp.addContentTypeParser(\n  \"application/octet-stream\",\n  { parseAs: \"buffer\", bodyLimit: 65536 },\n  (_request, body, done) => done(null, body),\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/server.ts",
+          "id": "inline-parser-cap",
+          "outcome": "reject",
+          "scenarioId": "parser-cap",
+          "title": "An inline parser cap"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/server.ts",
+              "source": "import fastify from \"fastify\";\nconst MAX_UPLOAD_BYTES = 65536;\nconst app = fastify();\napp.addContentTypeParser(\n  \"application/octet-stream\",\n  { parseAs: \"buffer\", bodyLimit: MAX_UPLOAD_BYTES },\n  (_request, body, done) => done(null, body),\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/server.ts",
+          "id": "named-parser-cap",
+          "outcome": "accept",
+          "scenarioId": "parser-cap",
+          "title": "A parser cap named in bytes"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/server.ts",
+              "source": "import fastify from \"fastify\";\nconst reportBodyLimitBytes = 2 * 1024 * 1024;\nconst app = fastify();\napp.post(\"/reports\", { bodyLimit: reportBodyLimitBytes }, async () => ({\n  queued: true,\n}));\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/server.ts",
+          "id": "named-route-cap",
+          "outcome": "accept",
+          "scenarioId": "route-cap",
+          "title": "The cap's name tells the reader its unit"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/server.ts",
+              "source": "import fastify from \"fastify\";\nconst reportBodyLimit = 2 * 1024 * 1024;\nconst app = fastify();\napp.post(\"/reports\", { bodyLimit: reportBodyLimit }, async () => ({ queued: true }));\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/server.ts",
+          "id": "unnamed-route-cap",
+          "outcome": "reject",
+          "scenarioId": "route-cap",
+          "title": "A numeric cap whose declaration omits the unit"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:require-fetch-timeout": {
       "sourceSha256": "3aac37a68c8178357bea30475076fc7ebae3105887eb5a39604355f36eabcf97",
       "examples": [

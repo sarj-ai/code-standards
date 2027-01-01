@@ -1084,6 +1084,9 @@
     "@sarj/no-unchecked-error-status-in-response": {
       "level": "warn"
     },
+    "@sarj/require-fastify-body-limit-unit": {
+      "level": "warn"
+    },
     "@sarj/require-time-unit-in-name": {
       "level": "warn"
     },
