@@ -10867,14 +10867,14 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-magic-arithmetic": {
-      "sourceSha256": "8eccafa185467285b0392e93e7c8af6ab12ba50422581897d4115c057661d2ea",
+      "sourceSha256": "753f3b373c56d2603222821b17345e07fd1509f7fc3514ba2e1bf16e793c23b8",
       "examples": [
         {
           "expectedCount": 0,
           "files": [
             {
               "path": "clock.ts",
-              "source": "const MINUTES_PER_HOUR = 60;\nconst SECONDS_PER_MINUTE = 60;\nconst MILLISECONDS_PER_SECOND = 1000;\nfunction earlier(now: Date, hours: number): Date {\n  return new Date(\n    now.getTime() -\n      hours * MINUTES_PER_HOUR * SECONDS_PER_MINUTE * MILLISECONDS_PER_SECOND,\n  );\n}\n"
+              "source": "const RETENTION_DAYS = 30;\nfunction expired(now: Date): Date {\n  return new Date(now.getTime() - RETENTION_DAYS * 24 * 60 * 60 * 1000);\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -10882,14 +10882,14 @@
           "id": "named-clock-scale",
           "outcome": "accept",
           "scenarioId": "primary",
-          "title": "The named factor carries the unit"
+          "title": "The name carries the amount and its unit"
         },
         {
-          "expectedCount": 3,
+          "expectedCount": 1,
           "files": [
             {
               "path": "clock.ts",
-              "source": "function earlier(now: Date, hours: number): Date {\n  return new Date(now.getTime() - hours * 60 * 60 * 1000);\n}\n"
+              "source": "function expired(now: Date): Date {\n  return new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -10897,7 +10897,7 @@
           "id": "unnamed-clock-scale",
           "outcome": "reject",
           "scenarioId": "primary",
-          "title": "An unnamed factor hides the scale"
+          "title": "The amount has no name"
         }
       ],
       "optionsSchemaSource": null
