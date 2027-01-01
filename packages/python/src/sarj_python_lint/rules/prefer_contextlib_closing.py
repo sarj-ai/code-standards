@@ -598,7 +598,7 @@ def _joined_to_outer(
         body is None
         or opening.comment
         or not opening.alone
-        or not comments.isdisjoint(range(_end_line(last) + 1, closed.assignment.lineno))
+        or not comments.isdisjoint(range(_end_line(last), closed.assignment.lineno))
     ):
         return None
     line, column = _end_line(last), (last.end_col_offset or 0) + 1

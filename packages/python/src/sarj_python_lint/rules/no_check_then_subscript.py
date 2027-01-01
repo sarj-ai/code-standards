@@ -91,6 +91,9 @@ class _SubscriptUse(NamedTuple):
     is_load: bool
 
 
+_UNTYPED_READS: Final = frozenset({"fromkeys", "json", "literal_eval", "load", "loads", "safe_load"})
+
+
 @dataclass(frozen=True, slots=True)
 class _EnclosingScopes:
     function: ast.FunctionDef | ast.AsyncFunctionDef | None
@@ -140,7 +143,8 @@ class NoCheckThenSubscript(Rule):
             (
                 "Automatic fixes apply only inside a function, when the types that the file and the modules it imports "
                 "declare prove that `d` is a standard mapping whose values are never `None` and that `k` has exactly "
-                "its key type (`.get()` rejects other types, `in` doesn't), and when nothing that runs before a read "
+                "its key type (`.get()` rejects other types, `in` doesn't), when `d` is not filled from a "
+                "call without a declared result, such as `json.loads()` or `dict.fromkeys()`, and when nothing that runs before a read "
                 "of `d[k]` could replace the entry. Tests, test-support modules, and generated files are excluded."
             ),
         ),
@@ -221,7 +225,11 @@ def _check_if_node(
         return None
     fixes: tuple[Fix, ...] = ()
     types = DeclaredTypes(context)
-    if scopes.function is not None and _get_finds_the_same(key_expr, map_expr, types):
+    if (
+        scopes.function is not None
+        and _get_finds_the_same(key_expr, map_expr, types)
+        and not _trusts_annotation_alone(map_expr, scopes.function, context, types)
+    ):
         fix = _build_safe_fix(_Lookup(if_node, key_expr, map_expr, uses, scopes.function), context, types, source_hash)
         if fix is not None:
             fixes = (fix,)
@@ -246,6 +254,94 @@ def _get_finds_the_same(key_expr: ast.expr, map_expr: ast.expr, types: DeclaredT
             return value.is_never_none and types.of(key_expr) == key
         case _:
             return False
+
+
+def _trusts_annotation_alone(
+    mapping: ast.expr, function: ast.AST, context: PythonFileContext, types: DeclaredTypes
+) -> bool:
+    if isinstance(mapping, ast.Name) and _reads_untyped_data(function):
+        return True
+    pending = [ast.unparse(mapping)]
+    seen: set[str] = set()
+    while pending:
+        name = pending.pop()
+        nodes = [] if name in seen else [*_nodes_in_scope(name, function, context)]
+        seen.add(name)
+        if any(_stores_untyped_item(node, name) for node in nodes):
+            return True
+        values = _assigned_values(nodes, name)
+        if not all(_has_proven_items(value, types) for value in values):
+            return True
+        pending.extend(_names_of(values))
+    return False
+
+
+def _names_of(values: Sequence[ast.expr]) -> list[str]:
+    return [value.id for value in values if isinstance(value, ast.Name)]
+
+
+def _assigned_values(nodes: Sequence[ast.AST], name: str) -> list[ast.expr]:
+    return [value for node in nodes if (value := _assigned_value(node, name)) is not None]
+
+
+def _assigned_value(node: ast.AST, name: str) -> ast.expr | None:
+    match node:
+        case ast.Assign(targets=targets, value=value) if any(ast.unparse(target) == name for target in targets):
+            return value
+        case ast.AnnAssign(target=target, value=value) if ast.unparse(target) == name:
+            return value
+        case _:
+            return None
+
+
+def _stores_untyped_item(node: ast.AST, name: str) -> bool:
+    match node:
+        case (
+            ast.Assign(targets=[ast.Subscript(value=owner)])
+            | ast.Call(func=ast.Attribute(value=owner, attr="setdefault" | "update"))
+        ):
+            return ast.unparse(owner) == name and _reads_untyped_data(node)
+        case _:
+            return False
+
+
+def _nodes_in_scope(name: str, function: ast.AST, context: PythonFileContext) -> Iterator[ast.AST]:
+    for node in context.nodes(ast.Assign, ast.AnnAssign, ast.Call):
+        owner = context.parents.get(node)
+        while owner is not None and not isinstance(owner, ast.FunctionDef | ast.AsyncFunctionDef):
+            owner = context.parents.get(owner)
+        if "." in name or owner is None or owner is function:
+            yield node
+
+
+def _has_proven_items(value: ast.expr, types: DeclaredTypes) -> bool:
+    if _reads_untyped_data(value):
+        return False
+    match value:
+        case ast.Dict() | ast.DictComp() | ast.Call(func=ast.Name(id="zip")):
+            return True
+        case ast.IfExp(body=left, orelse=right) | ast.BinOp(left=left, op=ast.BitOr(), right=right):
+            return _has_proven_items(left, types) and _has_proven_items(right, types)
+        case ast.Call(func=ast.Name() | ast.Attribute() as builder, args=items) if (kind := terminal_name(builder)) in {
+            "OrderedDict",
+            "defaultdict",
+            "dict",
+        }:
+            return all(_has_proven_items(item, types) for item in items[kind == "defaultdict" :])
+        case _:
+            return types.of(value) is not None
+
+
+def _reads_untyped_data(value: ast.AST) -> bool:
+    for node in walk_ast(value):
+        match node:
+            case (
+                ast.Call(func=ast.Attribute(attr=name)) | ast.Call(func=ast.Name(id="literal_eval" | "loads" as name))
+            ) if name in _UNTYPED_READS:
+                return True
+            case _:
+                pass
+    return False
 
 
 def _is_field_key(node: ast.expr) -> bool:
