@@ -6351,6 +6351,14 @@
       "outcome": "Complete scoped calibration; retain warning without autofix. A copy operation does not prove quadratic work unless the collection grows. Preserve observable snapshots and callback semantics; exclude loops, nested scopes, unknown receivers and non-fresh seeds. No error promotion."
     },
     {
+      "task": "rule-audit/typescript/no-redundant-cloudflare-env-read",
+      "family": "typescript",
+      "ruleId": "no-redundant-cloudflare-env-read",
+      "state": "pending",
+      "evidence": "67 findings in 28 of the applications of a repository of demo applications on Cloudflare Workers, and none in four other repositories. All 67 were read: each second read is dead code. An independent text search finds the same 67. The adapter's own start-up code, run locally, put a string variable into process.env, and left out a boolean and an object.",
+      "outcome": "Introduce at WARNING without an autofix, because the second read sits in helpers of different shapes."
+    },
+    {
       "task": "rule-audit/typescript/no-redundant-cn-wrapper",
       "family": "typescript",
       "ruleId": "no-redundant-cn-wrapper",
