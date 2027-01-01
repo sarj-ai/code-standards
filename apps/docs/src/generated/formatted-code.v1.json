@@ -7892,6 +7892,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-default-in-sql-coalesce": {
+      "sourceSha256": "79f3ada821988a21dc61bdd202a4c33f0ea05ccaed9d00d803053484258d97ec",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/webhook-store.ts",
+              "source": "export async function saveCall(\n  db: D1Database,\n  id: string,\n  direction?: string | null,\n  endedAt?: string | null,\n): Promise<void> {\n  await db\n    .prepare(\n      `UPDATE calls SET\n         direction = COALESCE(?, direction),\n         ended_at = COALESCE(?, ended_at)\n       WHERE id = ?`,\n    )\n    .bind(direction ?? null, endedAt ?? null, id)\n    .run();\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/webhook-store.ts",
+          "id": "bind-null-when-absent",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Bind null when the incoming value is missing"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/webhook-store.ts",
+              "source": "export async function upsertCall(\n  db: D1Database,\n  id: string,\n  rawDirection?: string | null,\n): Promise<void> {\n  const direction = rawDirection ?? \"inbound\";\n  await db\n    .prepare(\n      `INSERT INTO calls (id, direction) VALUES (?, ?)\n       ON CONFLICT(id) DO UPDATE SET\n         direction = COALESCE(excluded.direction, calls.direction)`,\n    )\n    .bind(id, direction)\n    .run();\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/webhook-store.ts",
+          "id": "non-null-default-defeats-coalesce",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not bind a non-null default into COALESCE(incoming, col)"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-default-on-nullable-override": {
       "sourceSha256": "eba729422156f270d37b3b37b2a9eb69b6ddd5b47210276c087aa47d7867f344",
       "examples": [

@@ -58,6 +58,7 @@ import noCrossRequestPromise from "./rules/no-cross-request-promise.js";
 import noDangerouslyAllowSvg from "./rules/no-dangerously-allow-svg.js";
 import noDeclarationCommentWall from "./rules/no-declaration-comment-wall.js";
 import noDefaultBeforeComparison from "./rules/no-default-before-comparison.js";
+import noDefaultInSqlCoalesce from "./rules/no-default-in-sql-coalesce.js";
 import noDefaultOnNullableOverride from "./rules/no-default-on-nullable-override.js";
 import noDefaultRetryOnPostClient from "./rules/no-default-retry-on-post-client.js";
 import noDeleteFromObjectCopy from "./rules/no-delete-from-object-copy.js";
@@ -448,6 +449,7 @@ const RULES = {
   "no-dangerously-allow-svg": noDangerouslyAllowSvg,
   "no-declaration-comment-wall": noDeclarationCommentWall,
   "no-default-before-comparison": noDefaultBeforeComparison,
+  "no-default-in-sql-coalesce": noDefaultInSqlCoalesce,
   "no-default-on-nullable-override": noDefaultOnNullableOverride,
   "no-default-retry-on-post-client": noDefaultRetryOnPostClient,
   "no-delete-from-object-copy": noDeleteFromObjectCopy,
