@@ -5,15 +5,13 @@
 import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
 import { parentOf, unwrapChain, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
-import { staticText } from "../utils/jsx-accessibility.js";
+import { hasSpread, staticText, tagOf } from "../utils/jsx-accessibility.js";
 import { localValue, stableConstInitializer } from "../utils/stable-value-binding.js";
 import { classTokens, isClassCompositorCall } from "../utils/tailwind.js";
 import { calledName, functionNode, isProductCode, ServerReadTrace, some, someValue, words } from "./_server-reads.js";
 
 const NAME = "require-dialog-role";
 const PRESS_HANDLERS: readonly string[] = ["onClick", "onMouseDown", "onPointerDown"];
-const MOTION = /^(?:motion|m)$/u;
-const INTRINSIC = /^[a-z]/u;
 /** Nothing in an enlarged picture takes the focus. An `img` has no children, so it is no panel anyway. */
 const MEDIA = /^(?:canvas|picture|svg|video)$/u;
 const BUTTON = /^(?:b|\w*B)utton$/u;
@@ -34,12 +32,6 @@ const RESPONSIVE = /^(?:max-)?(?:sm|md|lg|xl|2xl):(?:hidden|static|sticky|relati
 interface ScrimAndPanel {
   readonly scrim: ESTree.JSXElement;
   readonly panel: ESTree.JSXElement;
-}
-
-/** The tag of a native element or of its `motion` version; null for any other component. */
-function tagOf({ openingElement: { name } }: ESTree.JSXElement): string | null {
-  if (name.type === "JSXIdentifier") return INTRINSIC.test(name.name) ? name.name : null;
-  return name.type === "JSXMemberExpression" && name.object.type === "JSXIdentifier" && MOTION.test(name.object.name) ? name.property.name : null;
 }
 
 /** An attribute that is written out, also when a spread follows it. */
@@ -81,10 +73,6 @@ function drawn(children: readonly Node[]): readonly Node[] {
 /** A native element without a spread, which could bring the role. */
 function isPlain(node: ESTree.JSXElement): boolean {
   return tagOf(node) !== null && !hasSpread(node);
-}
-
-function hasSpread({ openingElement }: ESTree.JSXElement): boolean {
-  return openingElement.attributes.some((entry) => entry.type === "JSXSpreadAttribute");
 }
 
 /** A native or a shared button. */

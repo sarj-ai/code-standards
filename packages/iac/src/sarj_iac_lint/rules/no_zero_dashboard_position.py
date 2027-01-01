@@ -4,10 +4,9 @@ from math import floor
 import re
 from typing import TYPE_CHECKING, Final, NamedTuple, final, override
 
-from sarj_iac_lint._hcl import call_arguments, structural_tokens
+from sarj_iac_lint._hcl import call_arguments, structural_tokens, tokens
 from sarj_iac_lint.rule_base import (
     AutofixPolicy,
-    DefaultLevel,
     Diagnostic,
     ExampleOutcome,
     Rule,
@@ -22,11 +21,12 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
     from pathlib import Path
 
-    from sarj_iac_lint._hcl import StructuralToken
+    from sarj_iac_lint._hcl import Block, StructuralToken
 
 
 _EMPTY_SESSION = TerraformSession({})
 _DASHBOARD = "google_monitoring_dashboard"
+_IGNORED = frozenset({"all", "dashboard_json"})
 _POSITION = re.compile(r'"?([xy]Pos)"?')
 _NUMBER_OR_NAME = re.compile(r"\w+(?:\.\d+)?")
 _INDEX_AND_VALUE = 2
@@ -58,7 +58,6 @@ class NoZeroDashboardPosition(Rule):
     id = "no-zero-dashboard-position"
     code = "SARJ295"
     documentation = RuleDocumentation(
-        default_level=DefaultLevel.WARNING,
         summary="Leave xPos and yPos out of a dashboard tile when they are 0.",
         rationale=(
             "Cloud Monitoring drops zero positions when it saves a dashboard. Terraform finds them missing on the next read "
@@ -72,9 +71,9 @@ class NoZeroDashboardPosition(Rule):
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Only modules that declare a google_monitoring_dashboard are checked, in .tf files. Dashboards in JSON files, heredocs and templates are not read.",
+            "Only modules that declare a google_monitoring_dashboard are checked, in .tf files, and only if at least one of its dashboards does not ignore changes of dashboard_json. Dashboards in JSON files, heredocs and templates are not read.",
             "A computed position is reported when it uses only numbers, floor() and the index of a surrounding for expression over a list or a range from 0, and the first element gets 0. Positions that read other values are skipped, and so are computed ones where the for expression contains an if or a conditional.",
-            "Other dashboard fields with the value 0 are not checked.",
+            "A zero that a later expression removes again is still reported. Other dashboard fields with the value 0 are not checked.",
         ),
         examples={
             "computed-position": RuleExample(
@@ -118,7 +117,7 @@ class NoZeroDashboardPosition(Rule):
         except ValueError:
             return []
         if not any(
-            block.type == "resource" and block.labels[:1] == (_DASHBOARD,)
+            block.type == "resource" and block.labels[:1] == (_DASHBOARD,) and not _ignores_changes(block)
             for block in self.session.blocks(path) or here
         ):
             return []
@@ -129,10 +128,15 @@ class NoZeroDashboardPosition(Rule):
                 position.col,
                 self.code,
                 f"Cloud Monitoring drops a zero {position.axis}, so every later plan adds it again. Leave {position.axis} out of this tile.",
-                severity=DefaultLevel.WARNING,
             )
             for position in _zero_positions(structural_tokens(source))
         ]
+
+
+def _ignores_changes(dashboard: Block) -> bool:
+    lifecycle = dashboard.child("lifecycle")
+    ignored = None if lifecycle is None else lifecycle.attribute("ignore_changes")
+    return ignored is not None and not _IGNORED.isdisjoint(tokens(ignored.value))
 
 
 class _Position(NamedTuple):

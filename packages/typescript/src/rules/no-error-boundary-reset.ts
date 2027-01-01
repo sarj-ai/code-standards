@@ -1,11 +1,11 @@
 /** @fileoverview no-error-boundary-reset — report a retry button on a Next.js error page that never asks the server again. */
 
 import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
-import { isFunction, outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
+import { isFunction, outerExpression, parentOf } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { declaresPackage } from "../utils/is-frontend-source.js";
 import { scopedFilename } from "../utils/paths.js";
-import { stableConstInitializer, stableFunctionDeclaration } from "../utils/stable-value-binding.js";
+import { stableFunction } from "../utils/stable-value-binding.js";
 import { getPropertyName } from "../utils/static-string.js";
 
 const NAME = "no-error-boundary-reset";
@@ -36,7 +36,7 @@ export default defineRule({
       },
       ExportDefaultDeclaration(node): void {
         const source = context.sourceCode;
-        const component = resolveFunction(node.declaration, source);
+        const component = stableFunction(source, node.declaration);
         if (component === null) return;
         for (const use of resetUses(component, source)) {
           if (isWholeEventHandler(use)) context.report({ node: use, messageId: "resetOnly" });
@@ -45,16 +45,6 @@ export default defineRule({
     };
   },
 });
-
-function resolveFunction(exported: Node, source: SourceCode): FunctionNode | null {
-  const node = unwrapExpression(exported);
-  if (isFunction(node)) return node;
-  if (node.type !== "Identifier") return null;
-  const value = stableConstInitializer(source, node)?.value;
-  if (value === undefined) return stableFunctionDeclaration(source, node);
-  const initializer = unwrapExpression(value);
-  return isFunction(initializer) ? initializer : null;
-}
 
 // Every read of the `reset` prop. A page that also takes `retry` offers both on purpose.
 function resetUses(component: FunctionNode, source: SourceCode): readonly Node[] {

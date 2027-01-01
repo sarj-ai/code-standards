@@ -419,6 +419,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "prefer-injected-dependency-over-monkeypatch": RulePrefilter("test"),
         "prefer-injected-service": RulePrefilter("prod"),
         "prefer-hashlib-file-digest": RulePrefilter(None, ((False, ("hashlib",)), (False, ("update",)))),
+        "prefer-isdecimal-before-int": RulePrefilter(None, ((False, ("isdigit", "isnumeric")),)),
         "prefer-itertools-batched": RulePrefilter(None, ((False, ("range",)),)),
         "prefer-literal-argument-domain": RulePrefilter("prod"),
         "prefer-literal-mapping-value": RulePrefilter("prod"),

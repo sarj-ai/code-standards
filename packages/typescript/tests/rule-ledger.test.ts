@@ -63,9 +63,9 @@ describe("rule ledger", () => {
 
   it("points every rename at a rule that exists", () => {
     const live = new Set(Object.keys(RULES).map((name) => `@sarj/${name}`));
-    for (const entry of LEDGER.retired.filter(
-      (candidate) => candidate.kind === "oxlint" && candidate.status === "renamed",
-    )) {
+    const renames = LEDGER.retired.filter((entry) => entry.kind === "oxlint" && entry.status === "renamed");
+    expect(renames.length).toBeGreaterThan(0);
+    for (const entry of renames) {
       expect(live.has(entry.replacement ?? "")).toBe(true);
     }
   });

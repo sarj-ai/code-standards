@@ -25,7 +25,7 @@ from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
 from sarj_standards.libs.diagnostics import SourceDocument
 from sarj_standards.libs.json_boundary import parse_json_result, parse_unique_json
 from sarj_standards.libs.linting.kubernetes_context import CONTAINER_KINDS, POD_SPEC_PATHS
-from sarj_standards.libs.linting.text_paths import is_dockerfile_name
+from sarj_standards.libs.linting.text_paths import is_dockerfile_name, is_openapi_json_name
 from sarj_standards.libs.linting.toml_literals import parse_toml_string_lines
 from sarj_standards.libs.result import Failure, Result, Success
 from sarj_standards.libs.typed_containers import is_object_list, is_object_mapping
@@ -804,6 +804,8 @@ def execution_blocks(relative: str, source: str, *, platform: str | None = None)
         or (name == "config.toml" and ".mise" in relative.split("/"))
     ):
         return _toml_blocks(source)
+    if is_openapi_json_name(name) and '"openapi"' in source:
+        return []
     if name.endswith((".yaml", ".yml", ".json")):
         return _yaml_blocks(relative, source, platform=sys.platform if platform is None else platform)
     return []

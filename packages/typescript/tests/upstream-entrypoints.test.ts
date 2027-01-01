@@ -97,6 +97,7 @@ console.log(JSON.stringify(loaded));`,
   const plugins = jsPlugins(MANAGED);
   const ownedPlugins = plugins.filter(({ specifier }) => specifier.startsWith("@sarj/eslint-plugin/"));
   const externalPlugins = plugins.filter(({ specifier }) => !specifier.startsWith("@sarj/eslint-plugin/"));
+  expect(Math.min(ownedPlugins.length, externalPlugins.length)).toBeGreaterThan(0);
   for (const { name } of ownedPlugins) {
     expect(loaded[name]).toEqual(
       [
