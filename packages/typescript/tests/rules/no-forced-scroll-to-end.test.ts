@@ -29,7 +29,7 @@ const growthEffect = (body: string) => view(`const seen = useRef(0); useEffect((
 const grow = "if (messages.length > seen.current) pinned.current = true;";
 const accepted = (name: string, code: string, filename?: string) => ({ name, ...file(code, filename) });
 const reported = (name: string, code: string, list = "messages") => ({ name, ...file(code), errors: [{ messageId: "askReader", data: { list } }] });
-const reportsPin = (name: string, code: string, list = "messages") => ({ name, ...file(code), errors: [{ messageId: "keepPin", data: { list, pin: "pinned" } }] });
+const reportsPin = (name: string, code: string) => ({ name, ...file(code), errors: [{ messageId: "keepPin", data: { list: "messages", pin: "pinned" } }] });
 
 ruleTester({ lang: "tsx" }).run("no-forced-scroll-to-end", rule, {
   valid: [

@@ -7068,6 +7068,14 @@
       "outcome": "Promoted prefer-required-prerequisite from warning to error."
     },
     {
+      "task": "rule-audit/typescript/prefer-required-private-parameters",
+      "family": "typescript",
+      "ruleId": "prefer-required-private-parameters",
+      "state": "complete",
+      "evidence": "Read all 70 findings on current checkouts: 41 in platform, 4 in banking, 10 in ai and 15 in code-standards. Every one was correct: each use in the module passes a value that can't be undefined, or no call passes the parameter. An independent review then tried about 70 snippets. Six kinds of wrong advice it found are now silent and tested, such as an indexed value without noUncheckedIndexedAccess and a prop that a parent injects.",
+      "outcome": "Warn only, without a fix: a default that supplied the type needs an annotation in its place. Findings in code-standards are fixed in the same change."
+    },
+    {
       "task": "rule-audit/typescript/prefer-safe-parse-data",
       "family": "typescript",
       "ruleId": "prefer-safe-parse-data",

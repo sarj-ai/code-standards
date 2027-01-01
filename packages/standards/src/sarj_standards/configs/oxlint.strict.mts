@@ -1157,6 +1157,7 @@ const RULES = {
   "@sarj/prefer-readonly-record-fields": "error",
   "@sarj/prefer-required-constructor-parameters": "warn",
   "@sarj/prefer-required-prerequisite": "error",
+  "@sarj/prefer-required-private-parameters": "warn",
   "@sarj/prefer-safe-parse-data": "warn",
   "@sarj/prefer-schema-for-api-payload": "error",
   "@sarj/prefer-semantic-colors": ["error", {"requireSemanticTokens": true}],
