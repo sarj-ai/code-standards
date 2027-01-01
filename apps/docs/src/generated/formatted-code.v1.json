@@ -6214,8 +6214,23 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-ambient-locale-format": {
-      "sourceSha256": "504b615834841dfa19df3a1443adbdb8cfb9fac16f107984c803ffc3da70797b",
+      "sourceSha256": "1366e33d336cfba7866836546f642d7ad09a81ac3326d6ab19a769e4708112f5",
       "examples": [
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "src/filter-items.tsx",
+              "source": "export function matchesQuery(label: string, query: string): boolean {\n  return label.toLocaleLowerCase().includes(query.toLocaleLowerCase());\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/filter-items.tsx",
+          "id": "ambient-locale-case",
+          "outcome": "reject",
+          "scenarioId": "locale-case",
+          "title": "The viewer's browser picks how I and i fold"
+        },
         {
           "expectedCount": 2,
           "files": [
@@ -6230,6 +6245,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "The viewer's browser picks the date order and the digits"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/filter-items.tsx",
+              "source": "export function matchesQuery(label: string, query: string): boolean {\n  return label.toLowerCase().includes(query.toLowerCase());\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/filter-items.tsx",
+          "id": "independent-case-match",
+          "outcome": "accept",
+          "scenarioId": "locale-case",
+          "title": "Locale-independent case folding matches consistently"
         },
         {
           "expectedCount": 0,
