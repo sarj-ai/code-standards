@@ -1198,6 +1198,7 @@ const RULES = {
   "@sarj/require-fastify-body-limit-unit": "warn",
   "@sarj/require-fetch-timeout": ["error", {}],
   "@sarj/require-jwt-lifetime": "error",
+  "@sarj/require-openapi-body-required": "warn",
   "@sarj/require-pascal-case-zod-schema-name": "error",
   "@sarj/require-port-for-service": "error",
   "@sarj/require-schema-for-server-action-input": "error",

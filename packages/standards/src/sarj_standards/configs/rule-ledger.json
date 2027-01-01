@@ -954,6 +954,7 @@
       "require-hook-memo-justification",
       "require-ime-safe-enter-handler",
       "require-jwt-lifetime",
+      "require-openapi-body-required",
       "require-pascal-case-zod-schema-name",
       "require-port-for-service",
       "require-request-schema-length-bounds",
