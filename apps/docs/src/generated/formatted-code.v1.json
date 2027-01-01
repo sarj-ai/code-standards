@@ -53114,7 +53114,7 @@
       "optionsSchemaSource": null
     },
     "text:require-download-retry": {
-      "sourceSha256": "6482aa3f6828c15c51538bc12e97d88ce254159dda75edd76ba25235c6e82552",
+      "sourceSha256": "4a1d02449faca51b9e5f055d4db9f7b6e8806bd79b39f368e8ef007584f51252",
       "examples": [
         {
           "expectedCount": 0,
