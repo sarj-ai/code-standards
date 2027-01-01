@@ -59,6 +59,24 @@ class LoanReminders:
     async def due(self) -> list[Loan]:
         return await self._loans.due_before({now})
 """
+_SUMMARY: Final = """\
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class LoanSummary:
+    title: str
+    due: str
+{field}
+
+def summarize(loan: Loan) -> LoanSummary:
+    return LoanSummary(title=loan.book.title, due=loan.due.isoformat(){argument})
+
+
+def describe(loan: Loan) -> str:
+    summary = summarize(loan)
+    return f"{{summary.title}}, due {{summary.due}}"
+"""
 
 
 class _StoredParameter(NamedTuple):
@@ -77,9 +95,13 @@ class NoUnreadConstructorDependency(Rule):
         rationale=(
             "Every caller and every test must build and pass the value, and the constructor says the class depends on "
             "something it does not use. These parameters stay for years after the last method that read them is gone, "
-            "because storing the value hides it from checks for unused arguments."
+            "because storing the value hides it from checks for unused arguments. A dataclass field that nothing reads "
+            "has the same cost."
         ),
-        remediation="Remove the parameter and the attribute, and stop passing the value where the class is created.",
+        remediation=(
+            "Remove the parameter and the attribute, or the dataclass field, and stop passing the value where the class "
+            "is created. If the value was meant to be used, use it."
+        ),
         category=RuleCategory.ARCHITECTURE,
         autofix=AutofixPolicy.NONE,
         limitations=(
@@ -101,6 +123,18 @@ class NoUnreadConstructorDependency(Rule):
                 "Three kinds of parameter are reported although they have a purpose: one that lets several classes be "
                 "created with the same arguments, one that is stored only to keep an object alive, such as the owner of a "
                 "native handle, and one added ahead of the code that will read it."
+            ),
+            (
+                "Reports a field of a standard library dataclass when no code outside the tests reads an attribute with "
+                "that name. The search covers the Python files, scripts and HTML templates of the Git checkout, not SQL, "
+                "Markdown or configuration files. It does not follow types, so a field stays silent when anything else "
+                "with the same name is read. Without a Git checkout, fields are not checked."
+            ),
+            (
+                "Fields stay silent when the rule sees a use of the record as a whole: `asdict`, a comparison, a dictionary "
+                "key, a call to a library or logger, a Pydantic model that holds it, a subclass. It does not find every "
+                "such use. A function without type annotations and a field typed `Any` can hide one. A field read only by code outside the "
+                "repository is reported."
             ),
             "Tests, test support and generated files are not checked.",
         ),
@@ -142,6 +176,28 @@ class NoUnreadConstructorDependency(Rule):
                 expected_count=0,
                 public=True,
                 scenario="private-attribute",
+            ),
+            "dataclass-field-not-read": RuleExample(
+                title="No code reads one field of a dataclass",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "app/summaries.py": _SUMMARY.format(
+                        field="    branch_code: str\n", argument=", branch_code=loan.branch.code"
+                    )
+                },
+                focus_path="app/summaries.py",
+                expected_count=1,
+                public=True,
+                scenario="dataclass-field",
+            ),
+            "dataclass-fields-read": RuleExample(
+                title="Code reads every field",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/summaries.py": _SUMMARY.format(field="", argument="")},
+                focus_path="app/summaries.py",
+                expected_count=0,
+                public=True,
+                scenario="dataclass-field",
             ),
         },
     )

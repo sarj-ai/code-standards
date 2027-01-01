@@ -28628,8 +28628,23 @@
       "optionsSchemaSource": null
     },
     "python:no-discarded-validation-result": {
-      "sourceSha256": "d2f5c2fe084da79d5e04f0b11a16b17e76f72b2b23f5bc46d502f194681debee",
+      "sourceSha256": "2f124e03a771acfc16f15925348189e445b33e7daf928d7ba5c3323912242db9",
       "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/jobs.py",
+              "source": "def run(items: list[str]) -> str:\n    def send() -> None:\n        if items:\n            print(*items)\n\n    send()\n    return \"ok\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/jobs.py",
+          "id": "caller-writes-the-result",
+          "outcome": "accept",
+          "scenarioId": "constant-result",
+          "title": "The caller writes the text once"
+        },
         {
           "expectedCount": 0,
           "files": [
@@ -28689,6 +28704,51 @@
           "outcome": "reject",
           "scenarioId": "flag",
           "title": "A returned validity flag is ignored"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/imports.py",
+              "source": "def import_rows(rows: list[str], seen: set[str]) -> int:\n    def add_row(row: str) -> bool:\n        if row in seen:\n            return False\n        seen.add(row)\n        return True\n\n    return sum(add_row(row) for row in rows)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/imports.py",
+          "id": "result-is-read",
+          "outcome": "accept",
+          "scenarioId": "unread-result",
+          "title": "The caller counts the rows that were added"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/imports.py",
+              "source": "def import_rows(rows: list[str], seen: set[str]) -> None:\n    def add_row(row: str) -> bool:\n        if row in seen:\n            return False\n        seen.add(row)\n        return True\n\n    for row in rows:\n        add_row(row)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/imports.py",
+          "id": "result-nobody-reads",
+          "outcome": "reject",
+          "scenarioId": "unread-result",
+          "title": "No call reads what a nested function returns"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/jobs.py",
+              "source": "def run(items: list[str]) -> str:\n    def send() -> str:\n        if not items:\n            return \"ok\"\n        print(*items)\n        return \"ok\"\n\n    return send()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/jobs.py",
+          "id": "same-result-on-every-path",
+          "outcome": "reject",
+          "scenarioId": "constant-result",
+          "title": "Every path returns the same text"
         }
       ],
       "optionsSchemaSource": null
@@ -38061,8 +38121,38 @@
       "optionsSchemaSource": null
     },
     "python:no-unread-constructor-dependency": {
-      "sourceSha256": "06fba6e958fbf7c2c543d5a3d564c1e8d885286a33298e25f56cc4500116a7a5",
+      "sourceSha256": "1276ee69604a0d0caf1f468dbe710b5979d9b4dcb704853bf7d2b27ecfff3bab",
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/summaries.py",
+              "source": "from dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass LoanSummary:\n    title: str\n    due: str\n    branch_code: str\n\n\ndef summarize(loan: Loan) -> LoanSummary:\n    return LoanSummary(\n        title=loan.book.title, due=loan.due.isoformat(), branch_code=loan.branch.code\n    )\n\n\ndef describe(loan: Loan) -> str:\n    summary = summarize(loan)\n    return f\"{summary.title}, due {summary.due}\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/summaries.py",
+          "id": "dataclass-field-not-read",
+          "outcome": "reject",
+          "scenarioId": "dataclass-field",
+          "title": "No code reads one field of a dataclass"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/summaries.py",
+              "source": "from dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass LoanSummary:\n    title: str\n    due: str\n\n\ndef summarize(loan: Loan) -> LoanSummary:\n    return LoanSummary(title=loan.book.title, due=loan.due.isoformat())\n\n\ndef describe(loan: Loan) -> str:\n    summary = summarize(loan)\n    return f\"{summary.title}, due {summary.due}\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/summaries.py",
+          "id": "dataclass-fields-read",
+          "outcome": "accept",
+          "scenarioId": "dataclass-field",
+          "title": "Code reads every field"
+        },
         {
           "expectedCount": 1,
           "files": [
