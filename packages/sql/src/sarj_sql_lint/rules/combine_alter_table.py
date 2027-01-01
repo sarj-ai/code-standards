@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from bisect import bisect_right
 import re
-from typing import TYPE_CHECKING, NamedTuple, final, override
+from typing import TYPE_CHECKING, Literal, NamedTuple, final, override
 
 from sarj_rule_contracts import TextEdit, apply_edits
 
@@ -87,9 +87,12 @@ class _Target(NamedTuple):
     descendants: bool
 
 
+type _Namespace = Literal["column", "constraint", "table"]
+
+
 class _Action(NamedTuple):
     family: str
-    namespace: str
+    namespace: _Namespace
     name: str
 
 

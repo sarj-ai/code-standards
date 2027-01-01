@@ -2,7 +2,14 @@ from dataclasses import dataclass
 import re
 from typing import TYPE_CHECKING
 
-from sarj_iac_lint._hcl import comma_parts, literal_string, strip_outer_parentheses, tokens, top_level_ternary
+from sarj_iac_lint._hcl import (
+    balanced_structure,
+    comma_parts,
+    literal_string,
+    strip_outer_parentheses,
+    tokens,
+    top_level_ternary,
+)
 from sarj_iac_lint.rules._literal_policy import balanced_blocks, grant_roles, local_collections
 
 
@@ -12,7 +19,11 @@ if TYPE_CHECKING:
 
 _GRANTS = frozenset({"google_project_iam_member", "google_project_iam_binding"})
 _SERVICE_ACCOUNT_PREFIX = "serviceAccount:"
-_MEMBER_ATTRIBUTE = re.compile(r"(?:data\.)?google_service_account\.[\w-]+(?:\[[^\[\]*]+\])?\.member")
+_ACCOUNT = re.compile(
+    r"(?:(?:data|resource)\.)?google_service_account\.[A-Za-z_][\w-]*"
+    r"(?:\[(?!\*\])(?P<index>.+)\])?(?:\.(?P<attribute>[\w-]+))?",
+    re.DOTALL,
+)
 _MAX_COLLECTION_CONVERSIONS = 32
 _EACH_ROLE = frozenset({"each.value", "each.key"})
 
@@ -21,6 +32,13 @@ _EACH_ROLE = frozenset({"each.value", "each.key"})
 class ServiceAccountGrant:
     block: Block
     roles: tuple[str, ...]
+
+
+def service_account_attribute(expression: str) -> str | None:
+    account = _ACCOUNT.fullmatch(expression)
+    if account is None or not balanced_structure(account["index"] or ""):
+        return None
+    return account["attribute"] or ""
 
 
 def unconditioned_service_account_grants(source: str, denied_roles: frozenset[str]) -> list[ServiceAccountGrant]:
@@ -124,7 +142,7 @@ def _grants_service_account(block: Block) -> bool:
 
 def _is_service_account(parts: tuple[str, ...]) -> bool:
     parts = strip_outer_parentheses(parts)
-    if _MEMBER_ATTRIBUTE.fullmatch("".join(parts)) is not None:
+    if service_account_attribute("".join(parts)) == "member":
         return True
     if len(parts) != 1:
         return False

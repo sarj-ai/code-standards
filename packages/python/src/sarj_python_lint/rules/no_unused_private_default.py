@@ -16,8 +16,10 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._ast_index import walk as walk_ast
-from sarj_python_lint.rules._closed_helpers import call_matches, closed_references, direct_call, returns_construction
+from sarj_python_lint.rules._closed_helpers import closed_references, returns_construction
 from sarj_python_lint.rules._closed_methods import closed_method_calls, is_method, takes_receiver
+from sarj_python_lint.rules._closed_records import record_constructor, record_references
+from sarj_python_lint.rules._helper_calls import HelperCall, helper_call
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._private_default_edits import (
     Function,
@@ -71,6 +73,19 @@ class Reminders:
     def _reminder(self, name: str, language: str{default}) -> str:
         return f"{{name}} ({{language}})"
 """
+_RECORD: Final = """\
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class _Reminder:
+    name: str
+    language: str{default}
+
+
+def first_reminder(name: str, language: str) -> _Reminder:
+    return _Reminder(name, language)
+"""
 _FIXED_LANGUAGE: Final = """\
 def _reminder(name: str) -> str:
     return f"{name} (en)"
@@ -89,6 +104,17 @@ def last_reminder(name: str) -> str:
 class _UnusedDefaults:
     always_passed: tuple[UnusedDefault, ...]
     never_passed: tuple[UnusedDefault, ...]
+    is_forwarded: bool
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _Options:
+    positional: Sequence[UnusedDefault]
+    keyword_only: Sequence[UnusedDefault]
+
+    @property
+    def every(self) -> tuple[UnusedDefault, ...]:
+        return (*self.positional, *self.keyword_only)
 
 
 @final
@@ -97,7 +123,7 @@ class NoUnusedPrivateDefault(ProjectRule):
     code = "SARJ807"
     documentation = RuleDocumentation(
         default_level=Severity.WARNING,
-        summary="Give a private function's parameter a default only when some calls pass a value and others don't.",
+        summary="Give a private function's parameter or record's field a default only when some calls rely on it.",
         rationale=(
             "A default says that some callers leave the argument out, so a reader looks for the call that does and for "
             "what happens then. When there is none, the default only hides mistakes: a new call that forgets the "
@@ -116,7 +142,8 @@ class NoUnusedPrivateDefault(ProjectRule):
             (
                 "Checks undecorated module-level functions and methods, static and class methods included, whose name "
                 "starts with one underscore and that take no `*args` or `**kwargs`. Every use of the name in the file "
-                "must be a direct call without unpacking."
+                "must be a call without unpacking, made directly or through a `functools.partial` or "
+                "`asyncio.to_thread` that the module imports."
             ),
             (
                 "Silent when a Python file of the project imports the name, reads it as an attribute or names it in a "
@@ -137,11 +164,22 @@ class NoUnusedPrivateDefault(ProjectRule):
                 "method, a base class in another file that declares it, and names built at run time are not seen."
             ),
             (
+                "A private module-level `dataclass` or `NamedTuple` is checked in the same way, for fields that every "
+                "construction passes: outside its annotations, type aliases, patterns and `isinstance` checks, the file "
+                "may only call it. It must have no other base class, no `__init__` or `__new__` of its own and no use of "
+                "`cls`. The rule stays silent when a model, a decorated function or a call such as `TypeAdapter(...)` "
+                "names the record, because a library may then build it from data. A library that builds it through another "
+                "class or in another file is not seen. The edit is a suggestion, and only a "
+                "check of the whole project reports it. A field that no construction passes is often state, so it is "
+                "not reported."
+            ),
+            (
                 "A parameter that no call passes is reported outside tests, when its default is a plain value: a "
                 "literal, a constant named in capitals, or a tuple, `timedelta` or `Decimal` of those. A function "
                 "such as `asyncio.sleep` is a dependency that a test may replace, a list, dictionary or set may hold "
                 "state between calls, and SARJ485 asks for a parameter that sets how long a loop sleeps, so none of "
-                "these is reported. There is no automatic edit."
+                "these is reported. A `partial` may get the argument later, so one use of it keeps this report silent. "
+                "There is no automatic edit."
             ),
             (
                 "In tests, the rule reports a parameter that no call passes only on a private module helper that "
@@ -152,8 +190,8 @@ class NoUnusedPrivateDefault(ProjectRule):
             (
                 "`--fix` searches every file that Git tracks or would add for the name, and applies the edit when no other "
                 "file reaches the function and the defaults are literals of annotated parameters. It leaves the edit "
-                "to you when a comment or docstring of the function explains the parameter, a default names something, "
-                "`None` is missing from the annotation, or the file has accepted type errors or a file-wide `noqa`."
+                "to you when a use goes through `partial` or `to_thread`, a comment or docstring of the function "
+                "explains the parameter, a default names something, `None` is missing from the annotation, or the file has accepted type errors or a file-wide `noqa`."
             ),
             (
                 "`--fix` also leaves the edit to you outside a Git repository, in nested repositories, next to submodules, "
@@ -237,6 +275,24 @@ class NoUnusedPrivateDefault(ProjectRule):
                 expected_count=0,
                 public=True,
             ),
+            "every-construction-passes-it": RuleExample(
+                title="Every construction of the record passes the language",
+                scenario="record",
+                outcome=ExampleOutcome.MATCH,
+                files={_PATH: _RECORD.format(default=' = "en"')},
+                focus_path=_PATH,
+                expected_count=1,
+                public=True,
+            ),
+            "record-without-a-default": RuleExample(
+                title="The record requires the language",
+                scenario="record",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={_PATH: _RECORD.format(default="")},
+                focus_path=_PATH,
+                expected_count=0,
+                public=True,
+            ),
             "one-call-relies-on-it": RuleExample(
                 title="One call relies on the default",
                 outcome=ExampleOutcome.NO_MATCH,
@@ -253,12 +309,7 @@ class NoUnusedPrivateDefault(ProjectRule):
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         if context.path.suffix == ".pyi" or context.generated or context.tree is None:
             return []
-        found = [
-            (function, unused)
-            for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef)
-            if not (self.project_indexes is None and is_method(function, context))
-            and (unused := _unused_defaults(function, context))
-        ]
+        found = [*self._functions(context), *self._records(context)]
         if not found:
             return []
         shared = self._names_with_other_uses(context, tuple(function.name for function, _ in found))
@@ -268,6 +319,22 @@ class NoUnusedPrivateDefault(ProjectRule):
             if function.name not in shared
             for diagnostic in self._diagnostics(function, unused, context)
         ]
+
+    def _functions(self, context: PythonFileContext) -> Iterator[tuple[Function, _UnusedDefaults]]:
+        for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):
+            if self.project_indexes is None and is_method(function, context):
+                continue
+            if unused := _unused_defaults(function, context):
+                yield function, unused
+
+    def _records(self, context: PythonFileContext) -> Iterator[tuple[Function, _UnusedDefaults]]:
+        if self.project_indexes is None:
+            return
+        for record in context.nodes(ast.ClassDef):
+            if (constructor := record_constructor(record, context)) is None:
+                continue
+            if unused := _unused_record_defaults(record, constructor, context):
+                yield constructor, unused
 
     def _diagnostics(
         self, function: Function, unused: _UnusedDefaults, context: PythonFileContext
@@ -283,7 +350,9 @@ class NoUnusedPrivateDefault(ProjectRule):
                     f"default{'s' if len(options) > 1 else ''}, so that the type checker reports a call that forgets it"
                 ),
                 severity=Severity.WARNING,
-                fixes=build_fix(function, options, context, proven=self.project_indexes is None),
+                fixes=build_fix(
+                    function, options, context, proven=self.project_indexes is None and not unused.is_forwarded
+                ),
             )
         if options := unused.never_passed:
             yield Diagnostic(
@@ -314,37 +383,65 @@ class NoUnusedPrivateDefault(ProjectRule):
 
 def _unused_defaults(function: Function, context: PythonFileContext) -> _UnusedDefaults | None:
     method = is_method(function, context)
-    positional = [*function.args.posonlyargs, *function.args.args]
-    required = len(positional) - len(function.args.defaults)
-    optional = list(map(UnusedDefault, positional[required:], function.args.defaults, strict=True))
-    keyword_only = [
-        UnusedDefault(parameter, default)
-        for parameter, default in zip(function.args.kwonlyargs, function.args.kw_defaults, strict=True)
-        if default is not None
-    ]
-    if not function.name.startswith("_") or not (optional or keyword_only):
+    options = _options(function)
+    if not function.name.startswith("_") or not options.every:
         return None
-    calls = (
-        _names_passed(closed_method_calls(function, context), positional[takes_receiver(function) :])
-        if method
-        else _names_passed_by_each_call(function, positional, context)
-    )
-    if not calls:
+    helper_calls = closed_method_calls(function, context) if method else _calls(function, context)
+    if not helper_calls:
         return None
-    by_every_call = calls[0].intersection(*calls)
-    settled = by_every_call - _sharing_a_constant_in_use((*optional, *keyword_only), by_every_call)
+    parameters = [*function.args.posonlyargs, *function.args.args]
+    calls = _names_passed(helper_calls, parameters[takes_receiver(function) :] if method else parameters)
     unused = _UnusedDefaults(
-        always_passed=(
-            *takewhile(lambda option: option.parameter.arg in settled, optional),
-            *(option for option in keyword_only if option.parameter.arg in settled),
+        always_passed=_passed_by_every_call(options, calls),
+        never_passed=(
+            _never_passed(function, options.every, calls, context)
+            if all(call.is_complete for call in helper_calls)
+            else ()
         ),
-        never_passed=_never_passed(function, (*optional, *keyword_only), calls, context),
+        is_forwarded=not all(call.is_direct for call in helper_calls),
     )
     return (
         unused
         if (unused.always_passed or unused.never_passed)
         and (method or closed_references(context, function, context.resource_provenance))
         else None
+    )
+
+
+def _unused_record_defaults(
+    record: ast.ClassDef, constructor: ast.FunctionDef, context: PythonFileContext
+) -> _UnusedDefaults | None:
+    options = _options(constructor)
+    names = frozenset(option.parameter.arg for option in options.every)
+    if not names or not (references := record_references(record, names, context)):
+        return None
+    helper_calls = [helper_call(reference, constructor, context) for reference in references]
+    known_calls = [call for call in helper_calls if call is not None]
+    if len(known_calls) < len(helper_calls):
+        return None
+    always_passed = _passed_by_every_call(options, _names_passed(known_calls, constructor.args.args))
+    return _UnusedDefaults(always_passed=always_passed, never_passed=(), is_forwarded=True) if always_passed else None
+
+
+def _options(function: Function) -> _Options:
+    positional = [*function.args.posonlyargs, *function.args.args]
+    required = len(positional) - len(function.args.defaults)
+    return _Options(
+        positional=list(map(UnusedDefault, positional[required:], function.args.defaults, strict=True)),
+        keyword_only=[
+            UnusedDefault(parameter, default)
+            for parameter, default in zip(function.args.kwonlyargs, function.args.kw_defaults, strict=True)
+            if default is not None
+        ],
+    )
+
+
+def _passed_by_every_call(options: _Options, calls: Sequence[frozenset[str]]) -> tuple[UnusedDefault, ...]:
+    by_every_call = calls[0].intersection(*calls)
+    settled = by_every_call - _sharing_a_constant_in_use(options.every, by_every_call)
+    return (
+        *takewhile(lambda option: option.parameter.arg in settled, options.positional),
+        *(option for option in options.keyword_only if option.parameter.arg in settled),
     )
 
 
@@ -395,26 +492,23 @@ def _sharing_a_constant_in_use(options: Sequence[UnusedDefault], by_every_call: 
     return frozenset(option.parameter.arg for option in options if ast.dump(option.default) in in_use)
 
 
-def _names_passed_by_each_call(
-    function: Function, positional: Sequence[ast.arg], context: PythonFileContext
-) -> list[frozenset[str]]:
-    calls: list[ast.Call] = []
+def _calls(function: Function, context: PythonFileContext) -> list[HelperCall]:
+    calls: list[HelperCall] = []
     for reference in context.nodes(ast.Name):
         if reference.id != function.name:
             continue
-        call = direct_call(reference, context)
-        if call is None or not call_matches(function, call):
+        if (call := helper_call(reference, function, context)) is None:
             return []
         calls.append(call)
-    return _names_passed(calls, positional)
+    return calls
 
 
-def _names_passed(calls: Sequence[ast.Call], positional: Sequence[ast.arg]) -> list[frozenset[str]]:
+def _names_passed(calls: Sequence[HelperCall], positional: Sequence[ast.arg]) -> list[frozenset[str]]:
     return [
         frozenset(
             (
-                *(parameter.arg for parameter in positional[: len(call.args)]),
-                *(keyword.arg for keyword in call.keywords if keyword.arg is not None),
+                *(parameter.arg for parameter in positional[: len(call.arguments.args)]),
+                *(keyword.arg for keyword in call.arguments.keywords if keyword.arg is not None),
             )
         )
         for call in calls

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import ast
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum, auto
 from functools import cached_property
@@ -19,7 +19,9 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics
 from sarj_python_lint.rules._ast_index import walk as walk_ast
+from sarj_python_lint.rules._constant_results import constant_results
 from sarj_python_lint.rules._resource_provenance import ResourceProvenance, import_location, import_name_for_binding
+from sarj_python_lint.rules._unread_results import unread_results
 
 
 if TYPE_CHECKING:
@@ -30,6 +32,7 @@ if TYPE_CHECKING:
 
 type _Function = ast.FunctionDef | ast.AsyncFunctionDef
 _MAX_REEXPORTS = 8
+_SHOWN_CONSTANT = 40
 _MAX_ALIASES = 8
 _MAX_ANNOTATION_DEPTH = 32
 _VALUE_BUILTINS = frozenset(
@@ -294,7 +297,7 @@ class NoDiscardedValidationResult(Rule):
             or (isinstance(node.value, ast.Await) and isinstance(node.value.value, ast.Call))
         ]
         if not calls:
-            return []
+            return list(self._constant_results(context))
         analysis = _ValidationResults(context)
         findings: list[Diagnostic] = []
         for statement, call in calls:
@@ -316,7 +319,40 @@ class NoDiscardedValidationResult(Rule):
                     severity=severity,
                 )
             )
+        findings.extend(self._unread_results(context, analysis, frozenset(finding.line for finding in findings)))
+        findings.extend(self._constant_results(context))
         return findings
+
+    def _constant_results(self, context: PythonFileContext) -> Iterator[Diagnostic]:
+        for function, constant in constant_results(context).items():
+            yield Diagnostic(
+                path=context.path,
+                line=function.lineno,
+                col=function.col_offset + 1,
+                code=self.code,
+                message=f"`{function.name}` returns {constant if len(constant) <= _SHOWN_CONSTANT else f'{constant[:_SHOWN_CONSTANT]}...'} on every path, so callers learn nothing; return None, and let a caller that needs the value write it",
+                severity=Severity.WARNING,
+            )
+
+    def _unread_results(
+        self, context: PythonFileContext, analysis: _ValidationResults, reported: frozenset[int]
+    ) -> Iterator[Diagnostic]:
+        def is_explained(statement: ast.Expr) -> bool:
+            return (
+                statement.lineno in reported
+                or context.suppressions.is_suppressed(statement.lineno, self.code)
+                or analysis.expected_exception(statement)
+            )
+
+        for function in unread_results(context, is_explained):
+            yield Diagnostic(
+                path=context.path,
+                line=function.lineno,
+                col=function.col_offset + 1,
+                code=self.code,
+                message=f"No call of `{function.name}` reads the value it returns; act on it, or return None",
+                severity=Severity.WARNING,
+            )
 
 
 @final
@@ -328,7 +364,7 @@ class _ValidationResults:
         self.contracts: dict[_Function, bool] = {}
 
     def discarded(self, statement: ast.Expr, call: ast.Call) -> bool:
-        if self.provenance.dynamic_namespace or self.provenance.wildcard or self._expected_exception(statement):
+        if self.provenance.dynamic_namespace or self.provenance.wildcard or self.expected_exception(statement):
             return False
         resolved = self._resolve(call.func)
         if resolved is None:
@@ -353,7 +389,7 @@ class _ValidationResults:
         )
 
     def discarded_flag(self, statement: ast.Expr, call: ast.Call) -> bool:
-        if self.provenance.dynamic_namespace or self.provenance.wildcard or self._expected_exception(statement):
+        if self.provenance.dynamic_namespace or self.provenance.wildcard or self.expected_exception(statement):
             return False
         resolved = self._resolve(call.func)
         if resolved is None:
@@ -740,7 +776,7 @@ class _ValidationResults:
                 )
         return False
 
-    def _expected_exception(self, node: ast.AST) -> bool:
+    def expected_exception(self, node: ast.AST) -> bool:
         parent = self.context.parents.get(node)
         while parent is not None and not isinstance(parent, ast.FunctionDef | ast.AsyncFunctionDef):
             if isinstance(parent, ast.With) and any(

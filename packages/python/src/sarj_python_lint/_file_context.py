@@ -102,7 +102,10 @@ class PythonFileContext:
 
     @cached_property
     def binding_inventory(self) -> BindingInventory:
-        return BindingInventory.from_context(self)
+        module = self._shared_module
+        if module.binding_inventory is None:
+            module.binding_inventory = BindingInventory.from_context(self)
+        return module.binding_inventory
 
     @cached_property
     def runtime_bindings(self) -> RuntimeBindings:
@@ -140,7 +143,10 @@ class PythonFileContext:
 
     @cached_property
     def dynamic_namespace(self) -> bool:
-        return dynamic_file_namespace(self.nodes(ast.AST), self.imports, self.parents)
+        module = self._shared_module
+        if module.dynamic_namespace is None:
+            module.dynamic_namespace = dynamic_file_namespace(self.nodes(ast.AST), self.imports, self.parents)
+        return module.dynamic_namespace
 
     @cached_property
     def rebinds_names(self) -> bool:

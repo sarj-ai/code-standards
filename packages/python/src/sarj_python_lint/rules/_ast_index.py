@@ -11,6 +11,8 @@ from weakref import WeakValueDictionary
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping, Sequence
 
+    from sarj_python_lint.rules._binding_inventory import BindingInventory
+
 
 _AST = ast.AST
 
@@ -100,6 +102,15 @@ def comprehension_results(node: ast.ListComp | ast.SetComp | ast.DictComp | ast.
     return [child for child in children(node) if isinstance(child, ast.expr)]
 
 
+def own_scope(function: ast.FunctionDef | ast.AsyncFunctionDef) -> Iterator[ast.AST]:
+    pending: list[ast.AST] = list(function.body)
+    while pending:
+        node = pending.pop()
+        yield node
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)):
+            pending.extend(children(node))
+
+
 def has_own_yield(function: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda) -> bool:
     pending: list[ast.AST] = [function.body] if isinstance(function, ast.Lambda) else list(function.body)
     while pending:
@@ -142,6 +153,8 @@ class SharedModule:
     def __init__(self, tree: ast.Module) -> None:
         self.tree = tree
         self._index: NodeIndex | None = None
+        self.binding_inventory: BindingInventory | None = None
+        self.dynamic_namespace: bool | None = None
 
     @property
     def index(self) -> NodeIndex:

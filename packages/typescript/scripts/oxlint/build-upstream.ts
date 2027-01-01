@@ -55,6 +55,7 @@ const PLUGINS = [
   ["@eslint-react", "@eslint-react/eslint-plugin", "react-correctness"],
   ["next-js", "@next/eslint-plugin-next", "next"],
 ] as const;
+type PluginAlias = (typeof PLUGINS)[number][0];
 
 // Ordinary builds consume reviewed, engine-free snapshots. Upstream source
 // packages and their required ESLint peers belong only to the refresh fixture.
@@ -202,14 +203,14 @@ export * as ESLintUtils from ${JSON.stringify(join(dirname(path), "eslint-utils/
 // The authored plugin bundles jsonc-parser; its other dependencies stay external.
 const bundledPackages = new Set<string>([join(PACKAGE_DIR, "node_modules/jsonc-parser")]);
 function rulesRoot(
-  alias: string,
+  alias: PluginAlias,
   { name, packageRoot, directRules }: { readonly name: string; readonly packageRoot: string; readonly directRules: boolean },
 ): string {
   if (alias === "next-js") return join(packageRoot, "dist");
   return directRules && alias !== "unicorn-js" ? dirname(resolveSource(name)) : packageRoot;
 }
 
-function localAdapter(alias: string, rules: readonly string[]): string {
+function localAdapter(alias: PluginAlias, rules: readonly string[]): string {
   if (alias === "effects" && rules.includes("no-derived-state")) {
     return `import { localDerivedState } from ${JSON.stringify(join(PACKAGE_DIR, "scripts/oxlint/local-derived-state.ts"))};\nrules["no-derived-state"]=localDerivedState(rules["no-derived-state"]);\nimport { localDeferredSetters } from ${JSON.stringify(join(PACKAGE_DIR, "scripts/oxlint/local-deferred-setters.ts"))};\nrules["no-adjust-state-on-prop-change"]=localDeferredSetters(rules["no-adjust-state-on-prop-change"]);\nimport { localParentData, localParentLiveState } from ${JSON.stringify(join(PACKAGE_DIR, "scripts/oxlint/local-parent-state.ts"))};\nrules["no-pass-live-state-to-parent"]=localParentLiveState(rules["no-pass-live-state-to-parent"],rules["no-pass-data-to-parent"]);\nrules["no-pass-data-to-parent"]=localParentData(rules["no-pass-data-to-parent"]);`;
   }

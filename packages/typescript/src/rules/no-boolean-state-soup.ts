@@ -6,7 +6,7 @@ import { defineRule, type ESTree } from "../types.js";
 import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isStoryFile, isTestFile } from "../utils/paths.js";
-import { getPropertyName } from "../utils/static-string.js";
+import { isUseStateCall } from "../utils/react-prop-bindings.js";
 
 const NAME = "no-boolean-state-soup";
 const DEFAULT_MAX = 4;
@@ -58,12 +58,6 @@ function extractBooleanState(declarator: ESTree.VariableDeclarator): BooleanStat
   const init = unwrapExpression(declarator.init);
   if (init.type !== "CallExpression" || !isUseStateCall(init) || !isBooleanStateCall(init)) return null;
   return { name: stateId.name, call: init };
-}
-
-function isUseStateCall(call: ESTree.CallExpression): boolean {
-  const callee = unwrapExpression(call.callee);
-  if (callee.type === "Identifier") return callee.name === "useState";
-  return callee.type === "MemberExpression" && getPropertyName(callee) === "useState";
 }
 
 function isBooleanStateCall(call: ESTree.CallExpression): boolean {

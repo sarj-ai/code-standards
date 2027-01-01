@@ -144,7 +144,12 @@ export function staticValue(node: Node | null | undefined): Static {
       const left = staticValue(node.left);
       const right = left === null ? null : staticValue(node.right);
       if (left === null || right === null) return null;
-      return binary(node.operator, left.value, right.value);
+      try {
+        return binary(node.operator, left.value, right.value);
+      } catch {
+        // BigInt operators throw, such as `1n / 0n`, `1n + 1` and `2n ** 99_999_999_999n`.
+        return null;
+      }
     }
     case "LogicalExpression":
       return logicalValue(node);
@@ -205,10 +210,12 @@ function logicalValue(node: LogicalNode): Static {
 }
 
 /** Whether a logical expression's left operand alone decides its value. */
-function shortCircuits(operator: string, left: unknown): boolean {
-  if (operator === "||") return Boolean(left);
-  if (operator === "&&") return !left;
-  return left != null;
+function shortCircuits(operator: ESTree.LogicalExpression["operator"], left: unknown): boolean {
+  switch (operator) {
+    case "||": return Boolean(left);
+    case "&&": return !left;
+    case "??": return left != null;
+  }
 }
 
 function unaryValue(node: UnaryNode): Static {
@@ -219,7 +226,8 @@ function unaryValue(node: UnaryNode): Static {
   const value = argument.value as never;
   switch (node.operator) {
     case "-": return { value: -value };
-    case "+": return { value: +value };
+    // Unary plus on a BigInt throws.
+    case "+": return typeof argument.value === "bigint" ? null : { value: +value };
     case "!": return { value: !value };
     case "~": return { value: ~value };
     case "typeof": return { value: typeof value };
@@ -243,7 +251,7 @@ function arrayValue(node: ArrayNode): Static {
   return { value: values };
 }
 
-function binary(operator: string, left: unknown, right: unknown): Static {
+function binary(operator: ESTree.BinaryExpression["operator"], left: unknown, right: unknown): Static {
   const l = left as never;
   const r = right as never;
   switch (operator) {
@@ -269,4 +277,9 @@ function binary(operator: string, left: unknown, right: unknown): Static {
     case "&": return { value: l & r };
     default: return null;
   }
+}
+
+export function isUnshadowedGlobal(sourceCode: SourceCode, node: Node & { readonly name: string }): boolean {
+  const variable = findVariable(sourceCode.getScope(node), node.name);
+  return variable === null || variable.defs.length === 0;
 }

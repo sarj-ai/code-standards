@@ -275,6 +275,81 @@ def test_proven_concrete_service_substitution_needs_port(
             id="spy-runs-the-real-operation",
         ),
         pytest.param(
+            "class Spy(Settlement):\n"
+            "    async def settle(self) -> bool:\n"
+            "        delegate = super().settle\n"
+            "        return await delegate()\n",
+            0,
+            id="spy-delegates-through-bound-method-alias",
+        ),
+        pytest.param(
+            "class Canned(Settlement):\n"
+            "    async def settle(self) -> bool:\n"
+            "        return await super().settle() if self.live else True\n",
+            1,
+            id="conditional-expression-skips-base",
+        ),
+        pytest.param(
+            "class Spy(Settlement):\n"
+            "    async def settle(self) -> bool:\n"
+            "        return await super().settle() if self.live else await Settlement.settle(self)\n",
+            0,
+            id="conditional-expression-delegates-on-both-branches",
+        ),
+        pytest.param(
+            "class Spy(Settlement):\n"
+            "    async def settle(self) -> bool:\n"
+            "        return True if {**{}} else await super().settle()\n",
+            0,
+            id="conditional-expression-with-unpacked-guard",
+        ),
+        pytest.param(
+            "class Flaky(Settlement):\n"
+            "    async def settle(self) -> bool:\n"
+            "        if not (await super().settle() if self.live else False):\n"
+            "            raise RuntimeError\n"
+            "        return True\n",
+            0,
+            id="conditional-guard-that-raises-without-the-base",
+        ),
+        pytest.param(
+            "import pytest\n\n"
+            "class Flaky(Settlement):\n"
+            "    async def settle(self) -> bool:\n"
+            "        return await super().settle() if self.live else pytest.fail('fault injected')\n",
+            0,
+            id="conditional-expression-with-fault-helper",
+        ),
+        pytest.param(
+            "class Canned(Settlement):\n"
+            "    async def settle(self) -> bool:\n"
+            "        return True if True else await super().settle()\n",
+            1,
+            id="constant-condition-skips-the-base",
+        ),
+        pytest.param(
+            "class Canned(Settlement):\n"
+            "    async def settle(self, use_base: bool = True) -> bool:\n"
+            "        return await super().settle() if use_base else True\n",
+            1,
+            id="parameter-condition-skips-the-base",
+        ),
+        pytest.param(
+            "from typing import TYPE_CHECKING\n\n"
+            "class Spy(Settlement):\n"
+            "    async def settle(self) -> bool:\n"
+            "        return True if TYPE_CHECKING else await super().settle()\n",
+            0,
+            id="conditional-expression-with-module-constant",
+        ),
+        pytest.param(
+            "class Spy(Settlement):\n"
+            "    async def settle(self) -> bool:\n"
+            "        return await super().settle() if True.real else False\n",
+            0,
+            id="conditional-expression-with-non-self-attribute",
+        ),
+        pytest.param(
             "class Labelled(Settlement):\n    def __init__(self) -> None:\n        self.label = 'x'\n",
             0,
             id="constructor-only",

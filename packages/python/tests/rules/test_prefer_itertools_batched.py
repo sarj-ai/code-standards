@@ -3,6 +3,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from sarj_python_lint._analysis_session import AnalysisSession
+from sarj_python_lint._file_context import PythonFileContext
 from sarj_python_lint.rule_base import AutofixPolicy, Severity
 from sarj_python_lint.rules import DEFAULT_REGISTRY
 from sarj_python_lint.rules.prefer_itertools_batched import PreferItertoolsBatched
@@ -13,6 +15,7 @@ if TYPE_CHECKING:
 
 
 FILES = "files = list(load())\n"
+BATCHING = FILES + "for offset in range(0, len(files), SIZE):\n    run(files[offset : offset + SIZE])\n"
 
 
 def _check(source: str, path: str = "app/batches.py") -> list[Diagnostic]:
@@ -153,6 +156,60 @@ def test_declared_python_api_support(tmp_path: Path, minimum: str) -> None:
     else:
         [finding] = findings
         assert ("strict=False" in finding.message) is (minimum == "3.13")
+
+
+@pytest.mark.parametrize(
+    ("script_minimum", "project_minimum", "recommendations"),
+    [
+        ("3.11", "3.14", []),
+        ("3.12", "3.14", ["itertools.batched(files, SIZE)"]),
+        ("3.13", "3.14", ["itertools.batched(files, SIZE, strict=False)"]),
+        ("3.14", "3.11", []),
+        ("3.14", "3.12", ["itertools.batched(files, SIZE)"]),
+    ],
+)
+def test_script_and_project_python_support(
+    tmp_path: Path, script_minimum: str, project_minimum: str, recommendations: list[str]
+) -> None:
+    (tmp_path / "pyproject.toml").write_text(f'[project]\nrequires-python = ">={project_minimum}"\n')
+    source = f'# /// script\n# requires-python = ">={script_minimum}"\n# ///\n' + BATCHING
+    assert [finding.message for finding in _check(source, str(tmp_path / "batches.py"))] == [
+        f"Manual chunking of `files` states the batch size twice; iterate `{recommendation}`."
+        for recommendation in recommendations
+    ]
+
+
+@pytest.mark.parametrize(
+    "prefix",
+    [
+        "# /// script\n# dependencies = []\n# ///\n",
+        '# /// script\n# requires-python = ">=3.11\n# ///\n',
+        '# /// script\n# requires-python = ">=early"\n# ///\n',
+        "# /// script\n# requires-python = 3.11\n# ///\n",
+        '# /// script\n# requires-python = ">=3.11"\n',
+        '# /// script\n# requires-python = ">=3.11"\n# ///\n' * 2,
+        'EXAMPLE = """\n# /// script\n# requires-python = ">=3.11"\n# ///\n"""\n',
+    ],
+    ids=["missing", "invalid-toml", "invalid-specifier", "wrong-type", "unclosed", "duplicate", "string"],
+)
+def test_invalid_or_absent_inline_target_uses_project(tmp_path: Path, prefix: str) -> None:
+    (tmp_path / "pyproject.toml").write_text('[project]\nrequires-python = ">=3.12"\n')
+    [finding] = _check(prefix + BATCHING, str(tmp_path / "batches.py"))
+    assert "`itertools.batched(files, SIZE)`" in finding.message
+
+
+def test_inline_target_uses_current_crlf_source_even_with_metadata_example(tmp_path: Path) -> None:
+    path = tmp_path / "batches.py"
+    example = 'EXAMPLE = """\n# /// script\n# requires-python = ">=3.13"\n# ///\n"""\n'
+    source = ('# /// script\n# requires-python = ">=3.11"\n# ///\n' + example + BATCHING).replace("\n", "\r\n")
+    newer = source.replace(">=3.11", ">=3.13")
+    path.write_text(source)
+    session = AnalysisSession()
+    rule = PreferItertoolsBatched()
+    [finding] = rule.check_context(PythonFileContext(path, newer, session))
+    assert "strict=False" in finding.message
+    assert rule.check_context(PythonFileContext(path, source, session)) == []
+    assert rule.check_context(PythonFileContext(path, newer, session)) == [finding]
 
 
 def test_class_field_does_not_shadow_builtins_in_other_scopes() -> None:

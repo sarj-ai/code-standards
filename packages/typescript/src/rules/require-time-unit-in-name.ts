@@ -4,17 +4,21 @@
  * The TypeScript twin of the unnamed constants in the Python rule `prefer-semantic-temporal-types`.
  */
 
-import { defineRule, type ESTree, type Identifier, type Node, type SourceCode } from "../types.js";
-import { isErasedExpression, parentOf } from "../utils/ast.js";
+import { defineRule, type ESTree, type Identifier, type Node, type SourceCode, tsReference, type TsReference } from "../types.js";
+import { isErasedExpression, isWrittenOrDeleted, outerExpression, parentOf } from "../utils/ast.js";
 import { splitIdentifier } from "../utils/comments.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isWireProperty } from "../utils/is-wire-property.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
-import { enclosingFunction } from "../utils/stable-value-binding.js";
-import { getPropertyName } from "../utils/static-string.js";
+import { enclosingFunction, stableValueBinding } from "../utils/stable-value-binding.js";
+import { getPropertyName, staticPropertyName } from "../utils/static-string.js";
 import { zodFactory, zodNumberKeys } from "./_zod-schema.js";
 
 const NAME = "require-time-unit-in-name";
+const TIMERS: ReadonlySet<string> = new Set(["setTimeout", "setInterval"]);
+const GLOBAL_OBJECTS: ReadonlySet<string> = new Set(["globalThis", "global", "window", "self"]);
+// Oxlint reuses its SourceCode object across files.
+const WRITTEN_GLOBAL_TIMERS = new WeakMap<ESTree.Program, ReadonlySet<string>>();
 
 const SPANS: ReadonlySet<string> = new Set([
   "backoff", "cooldown", "deadline", "debounce", "delay", "duration", "grace", "throttle", "timeout", "ttl",
@@ -134,6 +138,59 @@ function isForeignShape(call: ESTree.CallExpression, shape: Node | null, source:
     shape.properties.some((field) => field.type === "Property" && SNAKE_CASE.test(getPropertyName(field) ?? ""));
 }
 
+/** The parameter that a native timer reads directly as its delay in milliseconds. */
+function timerDelayParameter(call: ESTree.CallExpression, source: SourceCode): Identifier | null {
+  const { callee } = call;
+  const [callback, delay] = call.arguments;
+  if (call.optional || callee.type !== "Identifier" || !TIMERS.has(callee.name) ||
+    callback?.type === "SpreadElement" || delay?.type !== "Identifier" ||
+    (delay.name !== "interval" && !hidesUnit(delay.name))) return null;
+
+  const timer = valueReference(source, callee)?.resolved;
+  if (timer === undefined) return null;
+  if (timer === null) {
+    const unresolved = source.scopeManager.globalScope?.through ?? [];
+    if (unresolved.some((reference) => reference.identifier.name === callee.name && reference.isWrite())) return null;
+  } else if (timer.defs.length !== 0 || !stableValueBinding(timer)) {
+    return null;
+  }
+
+  const binding = valueReference(source, delay)?.resolved;
+  const definition = binding?.defs[0];
+  if (binding?.defs.length !== 1 || definition?.type !== "Parameter") return null;
+
+  const parameter = definition.name;
+  // Defaults and destructuring have an intervening pattern node.
+  return parameter.type === "Identifier" && parentOf(parameter) === definition.node &&
+    parameter.typeAnnotation?.typeAnnotation.type === "TSNumberKeyword" && stableValueBinding(binding) &&
+    !writtenGlobalTimers(source).has(callee.name) ? parameter : null;
+}
+
+function valueReference(source: SourceCode, identifier: Identifier): TsReference | undefined {
+  const reference = source.getScope(identifier).references.find((candidate) => candidate.identifier === identifier);
+  return reference === undefined ? undefined : tsReference(reference);
+}
+
+/** A write through a global object can replace the timer read by a bare call. */
+function writtenGlobalTimers(source: SourceCode): ReadonlySet<string> {
+  const cached = WRITTEN_GLOBAL_TIMERS.get(source.ast);
+  if (cached !== undefined) return cached;
+  const timers = new Set<string>();
+  for (const scope of source.scopeManager.scopes) {
+    for (const entry of scope.references) {
+      const { identifier, isValueReference, resolved } = tsReference(entry);
+      if (!GLOBAL_OBJECTS.has(identifier.name) || isValueReference === false || (resolved?.defs.length ?? 0) > 0) continue;
+      const receiver = outerExpression(identifier);
+      const member = parentOf(receiver);
+      if (member?.type !== "MemberExpression" || member.object !== receiver || !isWrittenOrDeleted(member)) continue;
+      const name = staticPropertyName(member, source);
+      if (name !== null && TIMERS.has(name)) timers.add(name);
+    }
+  }
+  WRITTEN_GLOBAL_TIMERS.set(source.ast, timers);
+  return timers;
+}
+
 export default defineRule({
   meta: {
     type: "suggestion",
@@ -146,6 +203,8 @@ export default defineRule({
     },
   },
   createOnce(context) {
+    const checkedTimerParameters = new WeakSet<Identifier>();
+
     function check(node: Identifier, owner: Node, messageId: "nameDefaultUnit" | "nameKeyUnit" | "nameUnit"): void {
       const { name } = node;
       if (statesUnit(owner, name, context.sourceCode)) return;
@@ -172,6 +231,11 @@ export default defineRule({
         check(left, node, isShorthand ? "nameDefaultUnit" : "nameUnit");
       },
       CallExpression(node: ESTree.CallExpression): void {
+        const parameter = timerDelayParameter(node, context.sourceCode);
+        if (parameter !== null && !checkedTimerParameters.has(parameter)) {
+          checkedTimerParameters.add(parameter);
+          check(parameter, parameter, "nameUnit");
+        }
         let isForeign: boolean | undefined;
         for (const key of zodNumberKeys(node, context.sourceCode)) {
           if (!hidesUnit(key.name)) continue;

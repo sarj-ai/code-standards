@@ -119,6 +119,35 @@ def test_a_check_killed_twice_fails_and_says_that_nothing_was_judged(launcher: _
     assert finished.stderr.count(_NOT_JUDGED) == 1
 
 
+@pytest.mark.parametrize(
+    ("arguments", "expects_previous_run"),
+    [
+        pytest.param(("--trust-repository-code",), True, id="trusted"),
+        pytest.param((), False, id="safe"),
+        pytest.param(("--", "--trust-repository-code"), False, id="positional"),
+    ],
+)
+def test_only_a_trusted_retry_names_the_killed_attempt(
+    launcher: _Launcher, arguments: tuple[str, ...], *, expects_previous_run: bool
+) -> None:
+    script = (
+        'if [ "$run" -eq 1 ]; then\n'
+        '  [ -z "$SARJ_STANDARDS_RETRY_OF" ] || exit 2\n'
+        '  echo "$SARJ_STANDARDS_RUN" > first-run\n'
+        f"  {_KILLED_FOR_MEMORY}"
+        "fi\n"
+        'printf "%s" "$SARJ_STANDARDS_RETRY_OF" > retry-of\n'
+        '[ "$SARJ_STANDARDS_RUN" != "$(cat first-run)" ]\n'
+    )
+
+    finished = launcher.finish(script, *arguments)
+
+    assert (finished.status, finished.runs) == (0, 2)
+    first = (launcher.root / "first-run").read_text(encoding="utf-8").strip()
+    assert len(first) == 16
+    assert (launcher.root / "retry-of").read_text(encoding="utf-8") == (first if expects_previous_run else "")
+
+
 def test_a_check_that_reports_the_kill_as_a_status_is_repeated_too(launcher: _Launcher) -> None:
     finished = launcher.finish("[ \"$run\" -gt 1 ] && exit 0\necho 'oom_kill 4' > counters; exit 137\n")
 

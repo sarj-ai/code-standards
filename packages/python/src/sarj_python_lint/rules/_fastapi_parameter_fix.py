@@ -146,7 +146,7 @@ class ParameterFixes:
         is_body = (
             not self._in_a_path(parameter.arg)
             and all(route.method in _BODY_METHODS for route in self._routes)
-            and self._is_model(annotation)
+            and self.is_model(annotation)
         )
         return "Body" if is_body else None
 
@@ -168,7 +168,7 @@ class ParameterFixes:
             and all(isinstance(item, ast.Call) and types.origin(item.func, context) in _VALIDATORS for item in metadata)
         )
 
-    def _is_model(self, annotation: ast.expr) -> bool:
+    def is_model(self, annotation: ast.expr) -> bool:
         types = DeclaredTypes(self._context, refuses_rebinding=True)
         base = annotation
         context = self._context

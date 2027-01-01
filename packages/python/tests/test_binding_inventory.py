@@ -85,22 +85,22 @@ def test_binding_inventory_containers_are_immutable_and_policy_caches_stay_separ
     assert static.mutated == {"runtime"}
 
 
+_INVENTORY_RULES = (
+    "async-cleanup-registered-synchronously",
+    "no-swallowed-asyncio-cancellation",
+    "prefer-direct-import-module",
+    "duplicate-closed-pure-helper",
+    "prefer-required-constructor-parameters",
+    "no-redundant-local-alias",
+    "prefer-str-enum",
+    "no-repeated-structured-string-literal",
+)
+
+
 @pytest.mark.parametrize("static_first", [False, True])
 @pytest.mark.parametrize("reverse_rules", [False, True])
 @pytest.mark.parametrize("expected_match", [False, True], ids=("no-match", "match"))
-@pytest.mark.parametrize(
-    "rule_id",
-    [
-        "async-cleanup-registered-synchronously",
-        "no-swallowed-asyncio-cancellation",
-        "prefer-direct-import-module",
-        "duplicate-closed-pure-helper",
-        "prefer-required-constructor-parameters",
-        "no-redundant-local-alias",
-        "prefer-str-enum",
-        "no-repeated-structured-string-literal",
-    ],
-)
+@pytest.mark.parametrize("rule_id", _INVENTORY_RULES)
 def test_shared_inventory_preserves_diagnostics_in_provider_and_rule_orders(
     rule_id: RuleId,
     *,
@@ -108,17 +108,7 @@ def test_shared_inventory_preserves_diagnostics_in_provider_and_rule_orders(
     reverse_rules: bool,
     expected_match: bool,
 ) -> None:
-    selected = (
-        "async-cleanup-registered-synchronously",
-        "no-swallowed-asyncio-cancellation",
-        "prefer-direct-import-module",
-        "duplicate-closed-pure-helper",
-        "prefer-required-constructor-parameters",
-        "no-redundant-local-alias",
-        "prefer-str-enum",
-        "no-repeated-structured-string-literal",
-    )
-    rules = [REGISTRY[rule_id]() for rule_id in selected]
+    rules = [REGISTRY[name]() for name in _INVENTORY_RULES]
     rule = REGISTRY[rule_id]()
     example = next(
         example

@@ -5,7 +5,7 @@ import rule from "../../src/rules/no-overlapping-state-reset-timer.js";
 import { verifyRuleExamples } from "../../src/verify-rule-examples.js";
 import { ruleTester } from "./_tester.js";
 
-const IMPORT = "import { useState, useEffect, useLayoutEffect, useInsertionEffect } from 'react';";
+const IMPORT = "import { useCallback, useRef, useState, useEffect, useLayoutEffect, useInsertionEffect } from 'react';";
 const STATE = "const [active, update] = useState(false);";
 const RESET = "setTimeout(() => update(false), 2000);";
 const HANDLER = `function show() { update(true); ${RESET} }`;
@@ -62,6 +62,132 @@ ruleTester({ lang: "tsx" }).run("no-overlapping-state-reset-timer", rule, {
     { name: "undefined literal", code: view("function show() { update(1); setTimeout(() => update(undefined), 2000); }", "const [active, update] = useState<number | undefined>(undefined);"), errors: [ERROR] },
     { name: "static template value", code: view("function show() { update('done'); setTimeout(() => update(`idle`), 2000); }", "const [active, update] = useState('idle');"), errors: [ERROR] },
     { name: "non-React effect name", code: view(`useEffect(() => { update(true); ${RESET} }, []);`, STATE, "import { useState } from 'react'; import { useEffect } from './local';"), errors: [ERROR] },
+  ],
+});
+
+const PICKED = "const [picked, pick] = useState<string | null>(null);";
+const UNPICK = "setTimeout(() => pick(null), 2000);";
+
+function picker(body: string, parameters = "id: string", state = PICKED): string {
+  return view(`async function show(${parameters}) { ${body} }`, state);
+}
+
+ruleTester({ lang: "tsx" }).run("no-overlapping-state-reset-timer values known at run time", rule, {
+  valid: [
+    { name: "timer replaced", code: picker("clearTimeout(timer.current); pick(id); timer.current = setTimeout(() => pick(null), 2000);") },
+    { name: "updater as the earlier value", code: picker(`pick(current => current ?? id); ${UNPICK}`) },
+    { name: "function expression as the earlier value", code: picker(`pick(function (current) { return current ?? id; }); ${UNPICK}`) },
+    { name: "updater held in a const", code: picker(`const next = (current: string | null) => current ?? id; pick(next); ${UNPICK}`) },
+    { name: "updater declared by name", code: picker(`function next() { return id; } pick(next); ${UNPICK}`) },
+    { name: "imported value may be the reset or an updater", code: `import { NEXT } from './values'; ${picker(`pick(NEXT); ${UNPICK}`)}` },
+    { name: "updater guard in the reset", code: picker("pick(id); setTimeout(() => pick(current => current === id ? null : current), 2000);") },
+    { name: "one item added and removed", code: picker("pick(list => [...list, id]); setTimeout(() => pick(list => list.filter(item => item !== id)), 2000);", "id: string", "const [list, pick] = useState<string[]>([]);") },
+    { name: "possible boolean before a boolean reset", code: view(`function show(next: boolean) { update(next); ${RESET} }`) },
+    { name: "negated state before a boolean reset", code: view(`function show() { update(!active); ${RESET} }`) },
+    { name: "conditional whose known outcome is the reset", code: view(`function show(next: boolean) { update(next ? false : ready()); ${RESET} }`) },
+    { name: "const conditional whose outcomes are the reset", code: picker(`const next = id ? null : null; pick(next); ${UNPICK}`) },
+    { name: "no earlier update", code: picker(UNPICK) },
+    { name: "no delay", code: picker("pick(id); setTimeout(() => pick(null));") },
+    { name: "zero delay", code: picker("pick(id); setTimeout(() => pick(null), 0);") },
+    { name: "update in a branch that returns", code: picker(`if (id) { pick(id); return; } ${UNPICK}`) },
+    { name: "update in a nested branch that throws", code: picker(`if (id) { if (ready) { pick(id); } throw new Error(id); } ${UNPICK}`) },
+    { name: "update and timer in separate branches", code: picker(`if (id) { pick(id); } else { ${UNPICK} }`) },
+    { name: "update and timer in separate cases", code: picker(`switch (id) { case 'a': pick(id); break; default: ${UNPICK} }`) },
+    { name: "timer only after the update failed", code: picker(`try { pick(id); await save(id); } catch { ${UNPICK} }`) },
+    { name: "early return while the state is set", code: picker(`if (picked !== null) return; pick(id); ${UNPICK}`) },
+    { name: "early return in a block around a nested timer", code: picker(`if (picked) { return; } try { pick(id); await save(id); ${UNPICK} } catch { log(); }`) },
+    { name: "early return through a derived const", code: picker(`if (busy) return; pick(id); ${UNPICK}`, "id: string", `${PICKED} const shown = picked !== null; const busy = shown || loading;`) },
+    { name: "timer started only while the state is empty", code: picker(`if (picked === null) { pick(id); ${UNPICK} }`) },
+    { name: "effect callback", code: view(`useEffect(() => { pick(id); ${UNPICK} }, [id]);`, PICKED) },
+    { name: "test file", filename: "view.test.tsx", code: picker(`pick(id); ${UNPICK}`) },
+  ],
+  invalid: [
+    { name: "parameter", code: picker(`pick(id); ${UNPICK}`), errors: [ERROR] },
+    { name: "object", code: picker(`pick({ id }); ${UNPICK}`), errors: [ERROR] },
+    { name: "object before a boolean reset", code: view(`function show(id: string) { update({ id }); ${RESET} }`), errors: [ERROR] },
+    { name: "array before a boolean reset", code: view(`function show(id: string) { update([id]); ${RESET} }`), errors: [ERROR] },
+    { name: "template before a boolean reset", code: view(`function show(id: string) { update(\`Saved \${id}\`); ${RESET} }`), errors: [ERROR] },
+    { name: "call result", code: picker(`pick(translate(id)); ${UNPICK}`), errors: [ERROR] },
+    { name: "member of a caught error", code: picker(`try { await save(id); } catch (error) { pick(error.message); ${UNPICK} }`), errors: [ERROR] },
+    { name: "conditional with two constants", code: picker("pick(id ? 'copied' : 'failed'); setTimeout(() => pick('idle'), 2000);"), errors: [ERROR] },
+    { name: "conditional with one boolean outcome that differs", code: view(`function show(next: boolean) { update(next ? true : false); ${RESET} }`), errors: [ERROR] },
+    { name: "const computed from the parameter", code: picker(`const next = id.trim(); pick(next); ${UNPICK}`), errors: [ERROR] },
+    { name: "update in a branch that goes on to the timer", code: picker(`if (id) { pick(id); } else { log(); } ${UNPICK}`), errors: [ERROR] },
+    { name: "both in one case", code: picker(`switch (id) { case 'a': pick(id); ${UNPICK} break; }`), errors: [ERROR] },
+    { name: "early return on something else", code: picker(`if (!id || busy) return; pick(id); ${UNPICK}`, "id: string", `${PICKED} const [busy] = useState(false);`), errors: [ERROR] },
+    { name: "condition on the state that does not exit", code: picker(`if (picked) { log(); } pick(id); ${UNPICK}`), errors: [ERROR] },
+  ],
+});
+
+const BUTTON = "<button onClick={() => show(id)}>{id}</button>";
+
+function rows(jsx: string, constant = false, body = ""): string {
+  const update = constant ? "pick('set');" : "pick(id);";
+  return `${IMPORT} export function Rows({ ids }: { ids: string[] }) { ${PICKED} const show = (id: string) => { ${body} ${update} ${UNPICK} }; return <>{ids.map(id => ${jsx})}</>; }`;
+}
+
+ruleTester({ lang: "tsx" }).run("no-overlapping-state-reset-timer controls gated by the state", rule, {
+  valid: [
+    ...[false, true].flatMap((constant) => {
+      const kind = constant ? "constant" : "run-time value";
+      return [
+        { name: `rendered only while idle: ${kind}`, code: rows(`picked === null ? ${BUTTON} : <p>{picked}</p>`, constant) },
+        { name: `rendered after a logical test: ${kind}`, code: rows(`picked === null && ${BUTTON}`, constant) },
+        { name: `handler attached only while idle: ${kind}`, code: rows("<button onClick={picked === null ? () => show(id) : undefined}>{id}</button>", constant) },
+        { name: `disabled while set: ${kind}`, code: rows("<button disabled={picked !== null} onClick={() => show(id)}>{id}</button>", constant) },
+        { name: `early return: ${kind}`, code: rows(BUTTON, constant, "if (picked) return;") },
+        { name: `early return through a local function: ${kind}`, code: rows(BUTTON, constant, "const free = () => picked === null; if (!free()) return;") },
+        { name: `once-only ref: ${kind}`, code: rows(BUTTON, constant, "if (seen.current) return; seen.current = true;").replace("const show", "const seen = useRef(false); const show") },
+      ];
+    }),
+    { name: "declared functions", code: picker(`if (!free()) return; pick(id); ${UNPICK}`, "id: string", `${PICKED} function free() { return picked === null; }`) },
+    { name: "busy ref released with the reset", code: rows(BUTTON, false, "if (seen.current) return; seen.current = true; setTimeout(() => { seen.current = false; }, 2000);").replace("const show", "const seen = useRef(false); const show") },
+    { name: "busy ref tested with another condition", code: rows(BUTTON, false, "if (seen.current || !id) return; seen.current = true;").replace("const show", "const seen = useRef(false); const show") },
+    { name: "busy ref compared with true", code: rows(BUTTON, false, "if (seen.current === true) return; seen.current = true;").replace("const show", "const seen = useRef(false); const show") },
+    { name: "busy ref in an enclosing condition", code: picker(`if (!seen.current) { seen.current = true; pick(id); ${UNPICK} }`, "id: string", `${PICKED} const seen = useRef(false);`) },
+    { name: "loose comparison with null", code: rows("<button disabled={picked != null} onClick={() => show(id)}>{id}</button>").replace("pick(null)", "pick(undefined)") },
+    { name: "disabled for every value the state gets", code: view(`const show = () => { update('a'); setTimeout(() => update(null), 2000); }; const other = () => update('b'); return <button disabled={active === 'a' || active === 'b'} onClick={show} />;`, "const [active, update] = useState<string | null>(null);") },
+    { name: "case after one that exits", code: picker(`switch (picked) { case 'a': return; case null: pick(id); ${UNPICK} }`) },
+    { name: "rendered in the alternate of a test", code: rows(`picked ? <p>{picked}</p> : ${BUTTON}`) },
+    { name: "hidden by a logical or", code: rows(`picked || ${BUTTON}`) },
+    { name: "state set before the wait", code: picker(`if (picked) return; pick('saving'); await save(); pick('saved'); ${UNPICK}`) },
+    { name: "state set before a promise callback", code: picker(`if (picked) return; pick('saving'); save().then(() => { pick('saved'); ${UNPICK} });`) },
+    { name: "busy ref cleared by another handler", code: picker(`if (seen.current) return; seen.current = true; pick(id); ${UNPICK}`, "id: string", `${PICKED} const seen = useRef(false); const restart = () => { seen.current = false; };`) },
+    { name: "switch on the state", code: picker(`switch (picked) { case null: pick(id); ${UNPICK} break; default: }`) },
+    { name: "handler wrapped in useCallback", code: view(`const show = useCallback(() => { update(true); ${RESET} }, []); return <button disabled={active} onClick={show} />;`) },
+  ],
+  invalid: [
+    { name: "constant update keeps its report without a delay", code: view("function show() { update(true); setTimeout(() => update(false)); }"), errors: [ERROR] },
+    { name: "early return for the same row through a const", code: rows(BUTTON, false, "const mine = picked === id; if (mine) return;"), errors: [ERROR] },
+    { name: "handler runs in the test itself", code: rows("<button onClick={() => { if (show(id) || picked !== null) log(); }}>{id}</button>"), errors: [ERROR] },
+    { name: "unmount flag", code: view(`const gone = useRef(false); useEffect(() => () => { gone.current = true; }, []); async function show() { await save(); if (gone.current) return; update(true); ${RESET} }`), errors: [ERROR] },
+    { name: "busy ref set after a wait", code: rows(BUTTON, false, "if (seen.current) return; await save(); seen.current = true;").replace("(id: string) =>", "async (id: string) =>").replace("const show", "const seen = useRef(false); const show"), errors: [ERROR] },
+    { name: "busy ref set in one branch only", code: rows(BUTTON, false, "if (seen.current) return; if (id) { seen.current = true; }").replace("const show", "const seen = useRef(false); const show"), errors: [ERROR] },
+    { name: "answer of a request that sends the state", code: picker("const res = await send(picked); if (!res.ok) return; pick('saved'); setTimeout(() => pick(null), 2000);"), errors: [ERROR] },
+    { name: "each button disabled for its own literal", code: view(`const a = () => { pick('a'); ${UNPICK} }; const b = () => { pick('b'); ${UNPICK} }; return <><button disabled={picked === 'a'} onClick={a} /><button disabled={picked === 'b'} onClick={b} /></>;`, PICKED), errors: [ERROR, ERROR] },
+    { name: "disabled for a key built from the row", code: rows("<button disabled={picked === `row-${id}`} onClick={() => show(`row-${id}`)}>{id}</button>"), errors: [ERROR] },
+    { name: "disabled for a key held in a const", code: rows("<button onClick={() => { const key = `row-${id}`; if (picked === key) return; show(key); }}>{id}</button>"), errors: [ERROR] },
+    { name: "shown only while the state is set", code: rows(`picked && ${BUTTON}`), errors: [ERROR] },
+    { name: "disabled when another condition holds too", code: rows("<button disabled={picked !== null && slow} onClick={() => show(id)}>{id}</button>"), errors: [ERROR] },
+    { name: "case that another one falls through to", code: picker(`switch (picked) { case 'a': case null: pick(id); ${UNPICK} }`), errors: [ERROR] },
+    { name: "setter handed to a child", code: view(`const show = () => { update('a'); setTimeout(() => update(null), 2000); }; return <Field set={update}><button disabled={active === 'a'} onClick={show} /></Field>;`, "const [active, update] = useState<string | null>(null);"), errors: [ERROR] },
+    { name: "initializers that name each other", code: picker(`if (first) return; pick(id); ${UNPICK}`, "id: string", `${PICKED} const first = second; const second = first + picked;`), errors: [ERROR] },
+    { name: "state guard before a wait", code: picker(`if (picked) return; await save(); pick('saved'); ${UNPICK}`), errors: [ERROR] },
+    { name: "disabled control before a wait", code: view(`const show = async () => { await save(); pick('saved'); ${UNPICK} }; return <button disabled={picked !== null} onClick={show} />;`, PICKED), errors: [ERROR] },
+    { name: "state guard before a promise callback", code: picker(`if (picked) return; save().then(() => { pick('saved'); ${UNPICK} });`), errors: [ERROR] },
+    { name: "awaited value behind a state guard", code: picker(`if (picked) return; pick(await read(id)); ${UNPICK}`), errors: [ERROR] },
+    { name: "wait around a callback that runs at once", code: picker(`if (picked) return; await save(); [id].forEach(item => { pick(item); ${UNPICK} });`), errors: [ERROR] },
+    { name: "state cleared before the wait", code: picker(`if (picked) return; pick(null); await save(); pick('saved'); ${UNPICK}`), errors: [ERROR] },
+    { name: "state set before the wait in one branch only", code: picker(`if (picked) return; if (id) { pick('saving'); } await save(); pick('saved'); ${UNPICK}`), errors: [ERROR] },
+    { name: "busy ref released when the request ends", code: picker(`if (seen.current) return; seen.current = true; save().finally(() => { seen.current = false; }); pick('saved'); ${UNPICK}`, "id: string", `${PICKED} const seen = useRef(false);`), errors: [ERROR] },
+    { name: "one use is not gated", code: rows(`<>{picked === null && ${BUTTON}}${BUTTON}</>`), errors: [ERROR] },
+    { name: "one use is not gated, constant", code: rows(`<>{picked === null && ${BUTTON}}${BUTTON}</>`, true), errors: [ERROR] },
+    { name: "disabled for its own row only", code: rows("<button disabled={picked === id} onClick={() => show(id)}>{id}</button>"), errors: [ERROR] },
+    { name: "early return for the same row only", code: rows(BUTTON, false, "if (picked === id) return;"), errors: [ERROR] },
+    { name: "disabled by another state", code: rows("<button disabled={busy} onClick={() => show(id)}>{id}</button>").replace("const show", "const [busy] = useState(false); const show"), errors: [ERROR] },
+    { name: "state read only in the test that holds the handler", code: rows("<button onClick={() => show(id)}>{picked === null ? 'Copy' : 'Copied'}</button>"), errors: [ERROR] },
+    { name: "busy ref released before the timer ends", code: rows(BUTTON, false, "if (seen.current) return; seen.current = true;").replace("const show", "const seen = useRef(false); const show").replace("pick(null), 2000);", "pick(null), 2000); seen.current = false;"), errors: [ERROR] },
+    { name: "recursive handler without a gate", code: view(`function show() { update(true); ${RESET} show(); }`), errors: [ERROR] },
   ],
 });
 

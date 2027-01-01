@@ -10,9 +10,10 @@
  * Examples: https://github.com/sarj-ai/code-standards/blob/main/packages/typescript/tests/rules/prefer-nominal-id-types.test.ts
  */
 
-import { defineRule, type Context, type ESTree, type Node, type SourceCode } from "../types.js";
+import { defineRule, type Context, type ESTree, type Node, type SourceCode, tsVariable } from "../types.js";
 import { directArgumentCall, outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
 import { nativeTypes, type NativeTypes } from "../utils/checked-native-source.js";
+import { directCalls } from "../utils/direct-calls.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isPresent } from "../utils/is-present.js";
 import { isGeneratedFile } from "../utils/paths.js";
@@ -102,16 +103,14 @@ function collectHelper(node: ESTree.Function, parameter: Identifier, source: Sou
   const variables = source.getDeclaredVariables(node);
   const binding = variables.find(v => v.identifiers.some(id => id === node.id));
   const input = variables.find(v => v.identifiers.some(id => id === parameter));
-  if (binding?.defs.length !== 1 || binding.references.length === 0 || input?.defs.length !== 1 ||
+  const calls = binding ? directCalls(tsVariable(binding)) : [];
+  if (binding?.defs.length !== 1 || calls.length === 0 || input?.defs.length !== 1 ||
     input.references.length !== 1) return;
   const read = input.references[0]?.identifier;
   if (!read || enclosingFunction(read) !== node) return;
   const index = node.params.findIndex(p => p === parameter);
   const inputs: Identifier[] = [];
-  for (const ref of binding.references) {
-    const call = parentOf(ref.identifier);
-    if (!ref.isReadOnly() || call?.type !== "CallExpression" || call.callee !== ref.identifier ||
-      call.arguments.some(arg => arg.type === "SpreadElement")) return;
+  for (const call of calls) {
     const argument = call.arguments[index];
     if (argument?.type !== "Identifier") return;
     inputs.push(argument);

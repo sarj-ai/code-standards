@@ -8,7 +8,7 @@
  */
 
 import { defineRule, type ESTree, type Node, type TsVariable } from "../types.js";
-import { directArgumentCall, forEachOwnAstChild, isErasedExpression, parentOf, unwrapExpression } from "../utils/ast.js";
+import { directArgumentCall, forEachOwnAstChild, isErasedExpression, parentOf, rootIdentifier, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isTestFile } from "../utils/paths.js";
 import { enclosingFunction } from "../utils/stable-value-binding.js";
@@ -31,15 +31,6 @@ const FUNCTION_TYPES: ReadonlySet<string> = new Set([
   "ArrowFunctionExpression",
 ]);
 const MIN_CASES = 2;
-
-function rootIdentifier(callee: Node): Identifier | null {
-  callee = unwrapExpression(callee);
-  if (callee.type === "Identifier") return callee;
-  if (callee.type === "MemberExpression") return rootIdentifier(callee.object);
-  if (callee.type === "CallExpression") return rootIdentifier(callee.callee);
-  if (callee.type === "TaggedTemplateExpression") return rootIdentifier(callee.tag);
-  return null;
-}
 
 function staticMemberName(member: ESTree.MemberExpression): string | null {
   if (!member.computed && member.property.type === "Identifier") return member.property.name;

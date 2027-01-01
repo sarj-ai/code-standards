@@ -47,6 +47,17 @@ def test_cli_preserves_validation_when_module_overrides_can_change_its_type_cont
             '# resource "google_storage_bucket" "old" {\n# name = "old"\n# }\nlocals { a = 1 }\n',
             "\n\n\nlocals { a = 1 }\n",
         ),
+        ('# color = "#fff"\nlocals { a = 1 }\n', "\nlocals { a = 1 }\n"),
+        ('# url = "https://example.test"\nlocals { a = 1 }\n', "\nlocals { a = 1 }\n"),
+        ("# ----\n# ====\n# ----\n# ####\n# ----\nlocals { a = 1 }\n", "\n\n\n\n\nlocals { a = 1 }\n"),
+        (
+            "# ----\n# State was imported by hand.\n# ----\n# ==== Never rename ====\n# ----\nlocals { a = 1 }\n",
+            "\n# State was imported by hand.\n\n# ==== Never rename ====\n\nlocals { a = 1 }\n",
+        ),
+        (
+            "# ----\nlocals {\n  a = <<EOT\n# ----\nEOT\n}\n",
+            "\nlocals {\n  a = <<EOT\n# ----\nEOT\n}\n",
+        ),
     ],
 )
 def test_comment_fixes_preserve_tokens_and_converge(source: str, expected: str) -> None:
@@ -83,6 +94,10 @@ def test_uncertain_or_owned_hcl_is_preserved(subtests: pytest.Subtests) -> None:
         'variable "v" {\n type = string\n validation {\n # Preserve constraint rationale.\n condition = can(var.v)\n error_message = "Must be readable."\n }\n}\n',
         '# Preserve old module because retirement requires review.\n# resource "x" "old" {\n# }\nlocals { a = 1 }\n',
         'variable "v" {\n type = string\n broken =\n validation {\n condition = can(var.v)\n error_message = "Must be readable."\n }\n}\n',
+        "# validate_ssl = true # The certificate is self-signed.\nlocals { a = 1 }\n",
+        "# validate_ssl = true // The certificate is self-signed.\nlocals { a = 1 }\n",
+        "# validate_ssl = true /* The certificate is self-signed. */\nlocals { a = 1 }\n",
+        '# check "https" {\n#   validate_ssl = true # The certificate is self-signed.\n# }\nlocals { a = 1 }\n',
         'locals {\n  # Set instance type\n    # Keep this because compatibility requires review.\n  instance_type = "small"\n}\n',
     ]:
         with subtests.test(source=source):
@@ -151,6 +166,22 @@ def test_cli_fix_refuses_symlink(tmp_path: Path, capsys: pytest.CaptureFixture[s
     assert path.read_bytes() == source
     assert link.is_symlink()
     assert "symlink" in capsys.readouterr().err
+
+
+def test_cli_fix_names_the_module_it_leaves_alone(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    banner = "# ==== Network ====\n"
+    plain = tmp_path / "a" / "main.tf"
+    observed = tmp_path / "b" / "main.tf"
+    source = banner + 'locals { digest = filesha256("main.tf") }\n'
+    for path, text in ((plain, banner), (observed, source)):
+        path.parent.mkdir()
+        path.write_text(text, encoding="utf-8")
+
+    assert main(["check", "--rule", "no-comment-cruft", "--fix", str(plain), str(observed)]) == 2
+
+    assert plain.read_text(encoding="utf-8") != banner
+    assert observed.read_text(encoding="utf-8") == source
+    assert capsys.readouterr().err.startswith(f"error: {observed} was not fixed: ")
 
 
 def test_fix_source_keeps_a_banner_that_states_a_reason() -> None:

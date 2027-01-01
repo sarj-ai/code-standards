@@ -16,6 +16,7 @@ import {
 const NAME = "no-space-between-utilities";
 // `gap` takes no negative value, so `-space-*` overlap and the `reverse` modifier have no replacement.
 const SPACE_UTILITY_RE = /^space-([xy])-(?!reverse$)(.+)$/u;
+const OTHER_DISPLAY_RE = /^(?:(?:inline-)?block|inline|contents|flow-root|list-item|(?:inline-)?table(?:-.+)?)$/u;
 const FLEX_OR_GRID_RE = /^(?:inline-)?(?:flex|grid)$/u;
 
 function replacementForSpace(tokens: readonly string[], token: string): string | null {
@@ -25,6 +26,8 @@ function replacementForSpace(tokens: readonly string[], token: string): string |
   if (match === null) return null;
   const [, axis, scale] = match;
   if (axis === undefined || scale === undefined) return null;
+  // A gap does nothing in another display.
+  if (tokens.some((entry) => OTHER_DISPLAY_RE.test(tailwindBase(entry)))) return null;
   const hasLayout = tokens.some((entry) => FLEX_OR_GRID_RE.test(tailwindBase(entry)));
   if (hasLayout) return `${variant}gap-${axis}-${scale}`;
   return axis === "y"

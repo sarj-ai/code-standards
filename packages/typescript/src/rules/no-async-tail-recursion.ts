@@ -1,9 +1,9 @@
 /** @fileoverview no-async-tail-recursion — report async functions that take their next turn by calling themselves last, where a loop with `await` says the same. */
 
 import { defineRule, type ESTree, type Node, type SourceCode, tsReference, tsVariable } from "../types.js";
-import { forEachAstChild, outerExpression, parentOf } from "../utils/ast.js";
+import { forEachAstChild, isFunction, outerExpression, parentOf } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
-import { isFunction, isLoop, statementsOf } from "../utils/loop-flow.js";
+import { isLoop, statementsOf } from "../utils/loop-flow.js";
 import { isGeneratedFile } from "../utils/paths.js";
 import { isConstDeclaration, stableValueBinding, typeOnlyReference } from "../utils/stable-value-binding.js";
 import { getPropertyName } from "../utils/static-string.js";
