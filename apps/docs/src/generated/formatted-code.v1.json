@@ -25096,7 +25096,7 @@
       "optionsSchemaSource": null
     },
     "python:fastapi-route-declares-security": {
-      "sourceSha256": "65a0dae2d59efac50e8b6694cc7a13bfa66955f403e19cd15fc3d6b72187e5ea",
+      "sourceSha256": "bc836717703a2d1b911d773e54bb7067fbe40934cded649510b5e5915a69f512",
       "examples": [
         {
           "expectedCount": 0,
@@ -25142,6 +25142,36 @@
           "outcome": "accept",
           "scenarioId": "inherited-router-access",
           "title": "An included router inherits the application's Security declaration"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/routes.py",
+              "source": "from fastapi import APIRouter\n\n\nclass Items:\n    def build(self) -> APIRouter:\n        router = APIRouter()\n        router.add_api_route(\"/items\", self.create, methods=[\"POST\"])\n        return router\n\n    def create(self) -> Item: ...\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/routes.py",
+          "id": "registered-method",
+          "outcome": "reject",
+          "scenarioId": "registered-route",
+          "title": "`add_api_route` registers a method that no check reaches"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/routes.py",
+              "source": "from fastapi import APIRouter, Security\n\n\nclass Items:\n    def build(self) -> APIRouter:\n        router = APIRouter()\n        router.add_api_route(\n            \"/items\",\n            self.create,\n            methods=[\"POST\"],\n            dependencies=[Security(require_user)],\n        )\n        return router\n\n    def create(self) -> Item: ...\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/routes.py",
+          "id": "registered-method-security",
+          "outcome": "accept",
+          "scenarioId": "registered-route",
+          "title": "The `add_api_route` call declares a `Security` dependency"
         },
         {
           "expectedCount": 1,

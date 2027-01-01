@@ -219,6 +219,16 @@ class FastapiAccessGraph:
         method = next((item for item in found.binding.body if isinstance(item, _FUNCTIONS) and item.name == name), None)
         return None if method is None else _Function(found.context, method)
 
+    def endpoint(self, context: PythonFileContext, registration: ast.Call) -> _Function | None:
+        match registration:
+            case ast.Call(args=[_, handler, *_]):
+                pass
+            case _:
+                handler = _keyword(registration, "endpoint")
+        if handler is None:
+            return None
+        return own_method(context, handler) or self.callee(context, handler)
+
     def resolver(self, context: PythonFileContext) -> SecurityResolver:
         return SecurityResolver(context, self, hops=_DEPENDENCY_HOPS)
 
@@ -449,6 +459,20 @@ def _keyword(call: ast.Call, name: str) -> ast.expr | None:
     return next((keyword.value for keyword in call.keywords if keyword.arg == name), None)
 
 
+def own_method(context: PythonFileContext, expression: ast.expr) -> _Function | None:
+    match expression:
+        case ast.Attribute(value=ast.Name(id="self"), attr=name):
+            owner = context.parents.get(expression)
+        case _:
+            return None
+    while owner is not None and not isinstance(owner, ast.ClassDef):
+        owner = context.parents.get(owner)
+    if owner is None:
+        return None
+    method = next((item for item in owner.body if isinstance(item, _FUNCTIONS) and item.name == name), None)
+    return None if method is None else _Function(context, method)
+
+
 def _loopback(host: ast.expr | None) -> bool:
     match host:
         case ast.Constant(value=str() as value):
@@ -576,6 +600,8 @@ class SecurityResolver:
     def _guards(self, dependency: ast.expr, at: ast.AST, *, annotation: bool) -> bool:
         if self._is_scheme(dependency, at, annotation=annotation):
             return True
+        if (method := own_method(self._context, dependency)) is not None:
+            return SecurityResolver(method.context, self._graph, hops=self._hops - 1).binding_declares(method.node, 0)
         found = self._graph.definition(self._context, dependency, at, annotation=annotation) or self._instance_call(
             dependency
         )
@@ -624,7 +650,7 @@ class SecurityResolver:
                     if isinstance(part, ast.expr)
                 )
             case ast.Call(func=function):
-                found = self._graph.callee(self._context, function)
+                found = own_method(self._context, function) or self._graph.callee(self._context, function)
                 return found is not None and SecurityResolver(found.context, self._graph, hops=self._hops - 1).rejects(
                     found.node
                 )
