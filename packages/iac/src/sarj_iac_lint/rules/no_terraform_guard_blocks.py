@@ -22,6 +22,7 @@ from sarj_iac_lint.rule_base import (
     RuleDocumentation,
     RuleExample,
 )
+from sarj_iac_lint.rules._deployment_identity import reference_parts
 from sarj_iac_lint.terraform import is_terraform, terraform_blocks
 
 
@@ -288,12 +289,16 @@ def _closes(term: tuple[str, ...], subject: str) -> bool:
         return False
     match term[0], call_arguments(term):
         case "contains", (items, value):
-            return strip_outer_parentheses(value) == (subject,) and _literal_list(strip_outer_parentheses(items))
+            return _is_subject(value, subject) and _literal_list(strip_outer_parentheses(items))
         case "can", (checked,):
             inner = strip_outer_parentheses(checked)
             return bool(inner) and _format_check(inner[0], call_arguments(inner), subject)
         case _:
             return _equals_literal(term, subject)
+
+
+def _is_subject(value: tuple[str, ...], subject: str) -> bool:
+    return reference_parts(value) == tuple(subject.split("."))
 
 
 def _literal_list(items: tuple[str, ...]) -> bool:
@@ -306,18 +311,14 @@ def _literal_list(items: tuple[str, ...]) -> bool:
 def _format_check(function: str, args: tuple[tuple[str, ...], ...] | None, subject: str) -> bool:
     match function, args:
         case "cidrnetmask", (value,):
-            return strip_outer_parentheses(value) == (subject,)
+            return _is_subject(value, subject)
         case "cidrhost", (value, number):
             unwrapped_number = strip_outer_parentheses(number)
-            return (
-                strip_outer_parentheses(value) == (subject,)
-                and len(unwrapped_number) == 1
-                and unwrapped_number[0].isdigit()
-            )
+            return _is_subject(value, subject) and len(unwrapped_number) == 1 and unwrapped_number[0].isdigit()
         case "regex", (pattern, value):
             unwrapped_pattern = strip_outer_parentheses(pattern)
             return (
-                strip_outer_parentheses(value) == (subject,)
+                _is_subject(value, subject)
                 and len(unwrapped_pattern) == 1
                 and literal_string(unwrapped_pattern[0]) is not None
             )
@@ -349,8 +350,8 @@ def _equals_literal(term: tuple[str, ...], subject: str) -> bool:
         return False
     left = strip_outer_parentheses(term[:equals_index])
     right = strip_outer_parentheses(term[equals_index + 1 :])
-    if left == (subject,):
+    if _is_subject(left, subject):
         return len(right) == 1 and literal_string(right[0]) is not None
-    if right == (subject,):
+    if _is_subject(right, subject):
         return len(left) == 1 and literal_string(left[0]) is not None
     return False

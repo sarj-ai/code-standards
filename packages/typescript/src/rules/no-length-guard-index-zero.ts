@@ -6,8 +6,9 @@ import type { Comment, Fixer } from "@oxlint/plugins";
 import type { Type } from "tsrs/sync";
 
 import { defineRule, type ESTree, type Identifier, type Node, type SourceCode } from "../types.js";
-import { forEachAstChild, isErasedExpression, outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
+import { collectReferencedIdentifiers, declarationBindsAny, forEachAstChild, isErasedExpression, isFunction, outerExpression, parentOf, patternBindsAny, unwrapExpression } from "../utils/ast.js";
 import { nativeTypes, type NativeTypes, unionMembers } from "../utils/checked-native-source.js";
+import { hasCommentInSpan } from "../utils/comment-edits.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { hasSideEffect } from "../utils/has-side-effect.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
@@ -453,10 +454,6 @@ function hasOptionalMember(node: Node): boolean {
     current = current.object;
   }
   return current.type === "ChainExpression";
-}
-
-function hasCommentInSpan(comments: readonly Comment[], start: number, end: number): boolean {
-  return comments.some((comment) => comment.range[0] < end && comment.range[1] > start);
 }
 
 function safeAccessText(
@@ -915,7 +912,7 @@ function scanForBlindIndexZero(
 
   function visit(node: Node): boolean {
     if (result.kind !== "none") return true;
-    if (isFunctionBoundary(node) || isShadowedScope(node, trackedNames)) return false;
+    if (isFunction(node) || isShadowedScope(node, trackedNames)) return false;
 
     if (node.type === "ForInStatement" || node.type === "ForOfStatement") {
       return visitForInOrOf(node);
@@ -942,14 +939,6 @@ function scanForBlindIndexZero(
   return result;
 }
 
-function isFunctionBoundary(node: Node): boolean {
-  return (
-    node.type === "FunctionDeclaration" ||
-    node.type === "FunctionExpression" ||
-    node.type === "ArrowFunctionExpression"
-  );
-}
-
 function isShadowedScope(node: Node, trackedNames: ReadonlySet<string>): boolean {
   if (node.type === "BlockStatement") {
     return node.body.some((statement) => declarationBindsAny(statement, trackedNames));
@@ -965,52 +954,6 @@ function trackedIdentifierNames(target: Node, source: SourceCode): Set<string> {
   const names = new Set<string>();
   collectReferencedIdentifiers(target, source, names);
   return names;
-}
-
-function collectReferencedIdentifiers(node: Node, source: SourceCode, names: Set<string>): void {
-  const unwrapped = unwrapExpression(node);
-  if (unwrapped.type === "Identifier") {
-    names.add(unwrapped.name);
-    return;
-  }
-  if (unwrapped.type === "MemberExpression") {
-    collectReferencedIdentifiers(unwrapped.object, source, names);
-    if (unwrapped.computed) collectReferencedIdentifiers(unwrapped.property, source, names);
-    return;
-  }
-  forEachAstChild(unwrapped, source.visitorKeys, (child) => {
-    collectReferencedIdentifiers(child, source, names);
-  });
-}
-
-function declarationBindsAny(statement: ESTree.Statement, names: ReadonlySet<string>): boolean {
-  if (statement.type === "VariableDeclaration") {
-    return statement.declarations.some((declarator) => patternBindsAny(declarator.id, names));
-  }
-  if (statement.type === "FunctionDeclaration" || statement.type === "ClassDeclaration") {
-    return statement.id !== null && names.has(statement.id.name);
-  }
-  return false;
-}
-
-function patternBindsAny(pattern: Node | null | undefined, names: ReadonlySet<string>): boolean {
-  if (pattern == null) return false;
-  switch (pattern.type) {
-    case "Identifier":
-      return names.has(pattern.name);
-    case "ObjectPattern":
-      return pattern.properties.some((prop) =>
-        prop.type === "RestElement" ? patternBindsAny(prop.argument, names) : patternBindsAny(prop.value, names),
-      );
-    case "ArrayPattern":
-      return pattern.elements.some((element) => patternBindsAny(element, names));
-    case "AssignmentPattern":
-      return patternBindsAny(pattern.left, names);
-    case "RestElement":
-      return patternBindsAny(pattern.argument, names);
-    default:
-      return false;
-  }
 }
 
 function isIndexZeroReadOf(node: Node, target: Node): IndexZeroAccess | null {

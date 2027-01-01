@@ -13,6 +13,7 @@ import {
   scopedFilename,
 } from "../utils/paths.js";
 import { findVariable, staticString } from "../utils/static-string.js";
+import { hasServerBoundary, isTypeOnlyExportNamed, isTypeOnlyImport } from "./_import-binding.js";
 
 const NAME = "no-static-heavy-client-import";
 
@@ -69,32 +70,10 @@ function matchPackageList(source: string, packages: readonly string[]): string |
   return packages.find((pkg) => source === pkg || source.startsWith(`${pkg}/`)) ?? null;
 }
 
-function hasServerBoundary(program: ESTree.Program): boolean {
-  return program.body.some(
-    (statement) =>
-      (statement.type === "ExpressionStatement" && statement.directive === "use server") ||
-      (statement.type === "ImportDeclaration" && statement.source.value === "server-only"),
-  );
-}
-
 function hasClientBoundary(program: ESTree.Program): boolean {
   return program.body.some(
     (statement) => statement.type === "ExpressionStatement" && statement.directive === "use client",
   );
-}
-
-function isTypeOnlyImport(node: ESTree.ImportDeclaration): boolean {
-  if (node.importKind === "type") return true;
-  if (node.specifiers.length === 0) return false;
-  return node.specifiers.every(
-    (specifier) => specifier.type === "ImportSpecifier" && specifier.importKind === "type",
-  );
-}
-
-function isTypeOnlyExportNamed(node: ESTree.ExportNamedDeclaration): boolean {
-  if (node.exportKind === "type") return true;
-  if (node.specifiers.length === 0) return false;
-  return node.specifiers.every((specifier) => specifier.exportKind === "type");
 }
 
 export default defineRule({

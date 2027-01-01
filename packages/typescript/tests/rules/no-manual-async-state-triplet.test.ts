@@ -5,8 +5,15 @@ import rule from "../../src/rules/no-manual-async-state-triplet.js";
 import { verifyRuleExamples } from "../../src/verify-rule-examples.js";
 import { ruleTester } from "./_tester.js";
 
+const loader = (state: string, effect: string, rest = ""): string => `import { useEffect, useState } from 'react'; export function Runs() { const [runs, setRuns] = useState([]); const [loading, setLoading] = useState(true); ${state} useEffect(() => { ${effect} }, []); ${rest} return { runs, loading }; }`;
+const FAILED = "const [failed, setFailed] = useState(false);";
+
 ruleTester().run("no-manual-async-state-triplet", rule, {
   valid: [
+    { name: "a failed flag of another action", filename: "src/runs.tsx", code: loader(FAILED, "fetchRuns().then(setRuns); fetchRuns().then((next) => { setRuns(next); setLoading(false); });", "async function remove() { try { await drop(); } catch { setFailed(true); } }") },
+    { name: "a list of failed items", filename: "src/runs.tsx", code: loader("const [failed, setFailed] = useState([]);", "fetchRuns().then((next) => { setRuns(next); setFailed(next.failed); setLoading(false); });") },
+    { name: "a failed flag without the loading flag", filename: "src/runs.tsx", code: loader(FAILED, "fetchRuns().then((next) => setRuns(next)).catch(() => setFailed(true));") },
+    { name: "a flag that only starts with failed", filename: "src/runs.tsx", code: loader("const [failedOnly, setFailedOnly] = useState(false);", "fetchRuns().then((next) => { setRuns(next); setFailedOnly(false); setLoading(false); });") },
     {
       name: "uses useQuery instead of manual state triplet",
       filename: "src/components/voices.tsx",
@@ -24,6 +31,18 @@ ruleTester().run("no-manual-async-state-triplet", rule, {
     },
   ],
   invalid: [
+    ...["failed", "isFailed", "hasFailed", "loadFailed", "fetchFailed", "requestFailed", "queryFailed", "listFailed"].map((name) => ({
+      name: `an effect that sets ${name}`,
+      filename: "src/runs.tsx",
+      code: loader(`const [${name}, setProblem] = useState(false);`, "fetchRuns().then((next) => setRuns(next)).catch(() => setProblem(true)).finally(() => setLoading(false));"),
+      errors: [{ messageId: "manualAsyncStateTriplet" }],
+    })),
+    {
+      name: "a failed flag beside an error slot counts as data",
+      filename: "src/runs.tsx",
+      code: "import { useEffect, useState } from 'react'; export function Save() { const [failed, setFailed] = useState(false); const [loading, setLoading] = useState(true); const [error, setError] = useState(null); useEffect(() => { ping().then(() => { setFailed(false); setLoading(false); }); }, []); return { failed, loading, error, setError }; }",
+      errors: [{ messageId: "manualAsyncStateTriplet" }],
+    },
     {
       name: "async IIFE useEffect updating data, loading, and error",
       filename: "src/components/voices.tsx",

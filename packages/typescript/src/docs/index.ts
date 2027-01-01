@@ -58,6 +58,7 @@ import { NO_DETACHED_GLOBAL_FETCH_DOCUMENTATION } from "./no-detached-global-fet
 import { NO_DISCARDED_TAGGED_OUTCOME_DOCUMENTATION } from "./no-discarded-tagged-outcome.js";
 import { NO_DISCARDED_VALIDATION_RESULT_DOCUMENTATION } from "./no-discarded-validation-result.js";
 import { NO_DUPLICATE_LIFECYCLE_REFRESH_LISTENERS_DOCUMENTATION } from "./no-duplicate-lifecycle-refresh-listeners.js";
+import { NO_DUPLICATE_MODULE_FUNCTION_DOCUMENTATION } from "./no-duplicate-module-function.js";
 import { NO_DUPLICATE_TEST_CASE_DOCUMENTATION } from "./no-duplicate-test-case.js";
 import { NO_DUPLICATE_TYPE_DECLARATION_DOCUMENTATION } from "./no-duplicate-type-declaration.js";
 import { NO_DYNAMIC_SQL_DOCUMENTATION } from "./no-dynamic-sql.js";
@@ -82,6 +83,7 @@ import { NO_HAND_ROLLED_SLEEP_DOCUMENTATION } from "./no-hand-rolled-sleep.js";
 import { NO_HAND_ROLLED_SPINNER_DOCUMENTATION } from "./no-hand-rolled-spinner.js";
 import { NO_HARDCODED_MODEL_ID_LIST_DOCUMENTATION } from "./no-hardcoded-model-id-list.js";
 import { NO_HARDCODED_MODEL_RENDER_CONDITION_DOCUMENTATION } from "./no-hardcoded-model-render-condition.js";
+import { NO_IDENTICAL_CONDITIONAL_BRANCHES_DOCUMENTATION } from "./no-identical-conditional-branches.js";
 import { NO_IMPERATIVE_ENUM_SUBSET_REJECTION_DOCUMENTATION } from "./no-imperative-enum-subset-rejection.js";
 import { NO_IMPOSSIBLE_ZOD_LITERAL_BOUNDS_DOCUMENTATION } from "./no-impossible-zod-literal-bounds.js";
 import { NO_IN_OPERATOR_ON_BUILT_IN_COLLECTIONS_DOCUMENTATION } from "./no-in-operator-on-built-in-collections.js";
@@ -177,7 +179,9 @@ import { NO_SILENT_PROMISE_CATCH_DOCUMENTATION } from "./no-silent-promise-catch
 import { NO_SILENT_ZOD_RECOVERY_DOCUMENTATION } from "./no-silent-zod-recovery.js";
 import { NO_SLEEP_IN_TEST_BODY_DOCUMENTATION } from "./no-sleep-in-test-body.js";
 import { NO_SPACE_BETWEEN_UTILITIES_DOCUMENTATION } from "./no-space-between-utilities.js";
+import { NO_SPLIT_SQL_WRITES_DOCUMENTATION } from "./no-split-sql-writes.js";
 import { NO_SPY_OUTLIVING_TEST_DOCUMENTATION } from "./no-spy-outliving-test.js";
+import { NO_STALE_EFFECT_ANSWER_DOCUMENTATION } from "./no-stale-effect-answer.js";
 import { NO_STALE_SEARCH_PARAMS_IN_TIMER_DOCUMENTATION } from "./no-stale-search-params-in-timer.js";
 import { NO_STATE_UPDATE_BEFORE_TRANSITION_AWAIT_DOCUMENTATION } from "./no-state-update-before-transition-await.js";
 import { NO_STATIC_FILE_PARSER_IMPORT_DOCUMENTATION } from "./no-static-file-parser-import.js";
@@ -209,12 +213,14 @@ import { NO_UNLOCALIZED_JSX_TEXT_DOCUMENTATION } from "./no-unlocalized-jsx-text
 import { NO_UNLOCALIZED_TOAST_DOCUMENTATION } from "./no-unlocalized-toast.js";
 import { NO_UNNECESSARY_DIV_WRAPPER_DOCUMENTATION } from "./no-unnecessary-div-wrapper.js";
 import { NO_UNNECESSARY_USE_CLIENT_DOCUMENTATION } from "./no-unnecessary-use-client.js";
+import { NO_UNPROVEN_ZOD_CUSTOM_DOCUMENTATION } from "./no-unproven-zod-custom.js";
 import { NO_UNRELEASED_OBJECT_URL_STATE_DOCUMENTATION } from "./no-unreleased-object-url-state.js";
 import { NO_UNSAFE_MOCK_CASTING_DOCUMENTATION } from "./no-unsafe-mock-casting.js";
 import { NO_UNSAFE_OMIT_DOCUMENTATION } from "./no-unsafe-omit.js";
 import { NO_UNSAFE_TEST_DOUBLE_CAST_DOCUMENTATION } from "./no-unsafe-test-double-cast.js";
 import { NO_UNSIGNALED_POLL_DOCUMENTATION } from "./no-unsignaled-poll.js";
 import { NO_USE_CLIENT_IN_PAGE_OR_LAYOUT_DOCUMENTATION } from "./no-use-client-in-page-or-layout.js";
+import { NO_UTC_DATE_AS_TODAY_DOCUMENTATION } from "./no-utc-date-as-today.js";
 import { NO_VAGUE_SUPPRESSION_DESCRIPTION_DOCUMENTATION } from "./no-vague-suppression-description.js";
 import { NO_WIDE_INTERFACE_DOCUMENTATION } from "./no-wide-interface.js";
 import { NO_ZOD_ANY_UNKNOWN_FIELD_DOCUMENTATION } from "./no-zod-any-unknown-field.js";
@@ -267,6 +273,7 @@ import { PREFER_READONLY_RECORD_CONSTANT_DOCUMENTATION } from "./prefer-readonly
 import { PREFER_READONLY_RECORD_FIELDS_DOCUMENTATION } from "./prefer-readonly-record-fields.js";
 import { PREFER_REQUIRED_CONSTRUCTOR_PARAMETERS_DOCUMENTATION } from "./prefer-required-constructor-parameters.js";
 import { PREFER_REQUIRED_PREREQUISITE_DOCUMENTATION } from "./prefer-required-prerequisite.js";
+import { PREFER_SAFE_PARSE_DATA_DOCUMENTATION } from "./prefer-safe-parse-data.js";
 import { PREFER_SCHEMA_FOR_API_PAYLOAD_DOCUMENTATION } from "./prefer-schema-for-api-payload.js";
 import { PREFER_SEMANTIC_COLORS_DOCUMENTATION } from "./prefer-semantic-colors.js";
 import { PREFER_SERVER_ACTIONS_DOCUMENTATION } from "./prefer-server-actions.js";
@@ -313,6 +320,7 @@ import { REQUIRE_EACH_TITLE_PLACEHOLDER_DOCUMENTATION } from "./require-each-tit
 import { REQUIRE_EXPLICIT_CONTRACT_IMPLEMENTATION_DOCUMENTATION } from "./require-explicit-contract-implementation.js";
 import { REQUIRE_EXPLICIT_SERVICE_CONTRACT_DOCUMENTATION } from "./require-explicit-service-contract.js";
 import { REQUIRE_FETCH_TIMEOUT_DOCUMENTATION } from "./require-fetch-timeout.js";
+import { REQUIRE_FIELD_ACCESSIBLE_NAME_DOCUMENTATION } from "./require-field-accessible-name.js";
 import { REQUIRE_HOOK_MEMO_JUSTIFICATION_DOCUMENTATION } from "./require-hook-memo-justification.js";
 import { REQUIRE_IME_SAFE_ENTER_HANDLER_DOCUMENTATION } from "./require-ime-safe-enter-handler.js";
 import { REQUIRE_JWT_LIFETIME_DOCUMENTATION } from "./require-jwt-lifetime.js";
@@ -390,6 +398,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-discarded-tagged-outcome": NO_DISCARDED_TAGGED_OUTCOME_DOCUMENTATION,
   "no-discarded-validation-result": NO_DISCARDED_VALIDATION_RESULT_DOCUMENTATION,
   "no-duplicate-lifecycle-refresh-listeners": NO_DUPLICATE_LIFECYCLE_REFRESH_LISTENERS_DOCUMENTATION,
+  "no-duplicate-module-function": NO_DUPLICATE_MODULE_FUNCTION_DOCUMENTATION,
   "no-duplicate-test-case": NO_DUPLICATE_TEST_CASE_DOCUMENTATION,
   "no-duplicate-type-declaration": NO_DUPLICATE_TYPE_DECLARATION_DOCUMENTATION,
   "no-dynamic-sql": NO_DYNAMIC_SQL_DOCUMENTATION,
@@ -414,6 +423,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-hand-rolled-spinner": NO_HAND_ROLLED_SPINNER_DOCUMENTATION,
   "no-hardcoded-model-id-list": NO_HARDCODED_MODEL_ID_LIST_DOCUMENTATION,
   "no-hardcoded-model-render-condition": NO_HARDCODED_MODEL_RENDER_CONDITION_DOCUMENTATION,
+  "no-identical-conditional-branches": NO_IDENTICAL_CONDITIONAL_BRANCHES_DOCUMENTATION,
   "no-imperative-enum-subset-rejection": NO_IMPERATIVE_ENUM_SUBSET_REJECTION_DOCUMENTATION,
   "no-impossible-zod-literal-bounds": NO_IMPOSSIBLE_ZOD_LITERAL_BOUNDS_DOCUMENTATION,
   "no-in-operator-on-built-in-collections": NO_IN_OPERATOR_ON_BUILT_IN_COLLECTIONS_DOCUMENTATION,
@@ -509,7 +519,9 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-silent-zod-recovery": NO_SILENT_ZOD_RECOVERY_DOCUMENTATION,
   "no-sleep-in-test-body": NO_SLEEP_IN_TEST_BODY_DOCUMENTATION,
   "no-space-between-utilities": NO_SPACE_BETWEEN_UTILITIES_DOCUMENTATION,
+  "no-split-sql-writes": NO_SPLIT_SQL_WRITES_DOCUMENTATION,
   "no-spy-outliving-test": NO_SPY_OUTLIVING_TEST_DOCUMENTATION,
+  "no-stale-effect-answer": NO_STALE_EFFECT_ANSWER_DOCUMENTATION,
   "no-stale-search-params-in-timer": NO_STALE_SEARCH_PARAMS_IN_TIMER_DOCUMENTATION,
   "no-state-update-before-transition-await": NO_STATE_UPDATE_BEFORE_TRANSITION_AWAIT_DOCUMENTATION,
   "no-static-file-parser-import": NO_STATIC_FILE_PARSER_IMPORT_DOCUMENTATION,
@@ -541,12 +553,14 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-unlocalized-toast": NO_UNLOCALIZED_TOAST_DOCUMENTATION,
   "no-unnecessary-div-wrapper": NO_UNNECESSARY_DIV_WRAPPER_DOCUMENTATION,
   "no-unnecessary-use-client": NO_UNNECESSARY_USE_CLIENT_DOCUMENTATION,
+  "no-unproven-zod-custom": NO_UNPROVEN_ZOD_CUSTOM_DOCUMENTATION,
   "no-unreleased-object-url-state": NO_UNRELEASED_OBJECT_URL_STATE_DOCUMENTATION,
   "no-unsafe-mock-casting": NO_UNSAFE_MOCK_CASTING_DOCUMENTATION,
   "no-unsafe-omit": NO_UNSAFE_OMIT_DOCUMENTATION,
   "no-unsafe-test-double-cast": NO_UNSAFE_TEST_DOUBLE_CAST_DOCUMENTATION,
   "no-unsignaled-poll": NO_UNSIGNALED_POLL_DOCUMENTATION,
   "no-use-client-in-page-or-layout": NO_USE_CLIENT_IN_PAGE_OR_LAYOUT_DOCUMENTATION,
+  "no-utc-date-as-today": NO_UTC_DATE_AS_TODAY_DOCUMENTATION,
   "no-vague-suppression-description": NO_VAGUE_SUPPRESSION_DESCRIPTION_DOCUMENTATION,
   "no-wide-interface": NO_WIDE_INTERFACE_DOCUMENTATION,
   "no-zod-any-unknown-field": NO_ZOD_ANY_UNKNOWN_FIELD_DOCUMENTATION,
@@ -599,6 +613,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "prefer-readonly-record-fields": PREFER_READONLY_RECORD_FIELDS_DOCUMENTATION,
   "prefer-required-constructor-parameters": PREFER_REQUIRED_CONSTRUCTOR_PARAMETERS_DOCUMENTATION,
   "prefer-required-prerequisite": PREFER_REQUIRED_PREREQUISITE_DOCUMENTATION,
+  "prefer-safe-parse-data": PREFER_SAFE_PARSE_DATA_DOCUMENTATION,
   "prefer-schema-for-api-payload": PREFER_SCHEMA_FOR_API_PAYLOAD_DOCUMENTATION,
   "prefer-semantic-colors": PREFER_SEMANTIC_COLORS_DOCUMENTATION,
   "prefer-server-actions": PREFER_SERVER_ACTIONS_DOCUMENTATION,
@@ -645,6 +660,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "require-explicit-contract-implementation": REQUIRE_EXPLICIT_CONTRACT_IMPLEMENTATION_DOCUMENTATION,
   "require-explicit-service-contract": REQUIRE_EXPLICIT_SERVICE_CONTRACT_DOCUMENTATION,
   "require-fetch-timeout": REQUIRE_FETCH_TIMEOUT_DOCUMENTATION,
+  "require-field-accessible-name": REQUIRE_FIELD_ACCESSIBLE_NAME_DOCUMENTATION,
   "require-hook-memo-justification": REQUIRE_HOOK_MEMO_JUSTIFICATION_DOCUMENTATION,
   "require-ime-safe-enter-handler": REQUIRE_IME_SAFE_ENTER_HANDLER_DOCUMENTATION,
   "require-jwt-lifetime": REQUIRE_JWT_LIFETIME_DOCUMENTATION,

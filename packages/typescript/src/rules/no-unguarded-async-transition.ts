@@ -7,13 +7,13 @@
  * error handler, so nothing on the page says that the work failed.
  */
 
-import { defineRule, type ESTree, type Identifier, type Node, type SourceCode, type TsVariable } from "../types.js";
-import { forEachOwnAstChild, parentOf, unwrapExpression } from "../utils/ast.js";
+import { defineRule, type ESTree, type Node, type SourceCode, type TsVariable } from "../types.js";
+import { forEachOwnAstChild, isFunction, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { importsReactValue, reactHook } from "../utils/react-prop-bindings.js";
 import { transitionStarter } from "../utils/react-transition.js";
-import { stableValueBinding } from "../utils/stable-value-binding.js";
+import { localValue, stableValueBinding } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
 
 const NAME = "no-unguarded-async-transition";
@@ -72,10 +72,6 @@ function asyncFunction(node: Node): AsyncFunction | null {
     return null;
   }
   return value.async && !value.generator ? value : null;
-}
-
-function isFunction(node: Node): boolean {
-  return node.type === "ArrowFunctionExpression" || node.type === "FunctionExpression" || node.type === "FunctionDeclaration";
 }
 
 /**
@@ -180,17 +176,6 @@ function firstVisit(visited: Set<Node>, node: Node): boolean {
   if (visited.has(node)) return false;
   visited.add(node);
   return true;
-}
-
-/** The function declaration or initializer behind a name that is never reassigned. */
-function localValue(source: SourceCode, identifier: Identifier): Node | null {
-  const variable = findVariable(source.getScope(identifier), identifier.name);
-  if (variable === null || variable.defs.length !== 1 || !stableValueBinding(variable)) return null;
-  // A parameter's definition node is its function, so the definition kind decides.
-  const [definition] = variable.defs;
-  if (definition?.type === "FunctionName") return definition.node;
-  const declarator = definition?.type === "Variable" ? definition.node : null;
-  return declarator?.type === "VariableDeclarator" && declarator.id.type === "Identifier" ? declarator.init : null;
 }
 
 /** The called property, also when it was destructured: `const { refetch: reload } = query`. */

@@ -6,6 +6,7 @@ from sarj_iac_lint.rules.no_coupled_bool_payload_variables import NoCoupledBoolP
 from sarj_iac_lint.rules.no_environment_conditional import NoEnvironmentConditional
 from sarj_iac_lint.rules.no_hardcoded_deployment_location import NoHardcodedDeploymentLocation
 from sarj_iac_lint.rules.no_literal_key_option_bag import NoLiteralKeyOptionBag
+from sarj_iac_lint.rules.no_namespace_wide_external_egress import NoNamespaceWideExternalEgress
 from sarj_iac_lint.rules.no_nullable_boolean_variable import NoNullableBooleanVariable
 from sarj_iac_lint.rules.no_plaintext_secret_env import NoPlaintextSecretEnv
 from sarj_iac_lint.rules.no_reserved_serverless_env_name import NoReservedServerlessEnvName
@@ -40,6 +41,7 @@ SESSION_RULES: Final = MappingProxyType(
         NoEnvironmentConditional.id: NoEnvironmentConditional,
         NoHardcodedDeploymentLocation.id: NoHardcodedDeploymentLocation,
         NoLiteralKeyOptionBag.id: NoLiteralKeyOptionBag,
+        NoNamespaceWideExternalEgress.id: NoNamespaceWideExternalEgress,
         NoNullableBooleanVariable.id: NoNullableBooleanVariable,
         NoPlaintextSecretEnv.id: NoPlaintextSecretEnv,
         NoReservedServerlessEnvName.id: NoReservedServerlessEnvName,

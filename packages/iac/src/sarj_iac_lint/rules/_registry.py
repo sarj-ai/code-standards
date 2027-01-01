@@ -29,6 +29,7 @@ from sarj_iac_lint.rules.no_literal_secret_version import NoLiteralSecretVersion
 from sarj_iac_lint.rules.no_managed_service_account_key import NoManagedServiceAccountKey
 from sarj_iac_lint.rules.no_missing_data_without_duration import NoMissingDataWithoutDuration
 from sarj_iac_lint.rules.no_mocked_terraform_test_oracle import NoMockedTerraformTestOracle
+from sarj_iac_lint.rules.no_namespace_wide_external_egress import NoNamespaceWideExternalEgress
 from sarj_iac_lint.rules.no_nested_conditional import NoNestedConditional
 from sarj_iac_lint.rules.no_nullable_boolean_variable import NoNullableBooleanVariable
 from sarj_iac_lint.rules.no_plaintext_secret_env import NoPlaintextSecretEnv
@@ -101,6 +102,7 @@ if TYPE_CHECKING:
 
 REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoNamespaceWideExternalEgress.id: NoNamespaceWideExternalEgress,
         RequireConfigChecksum.id: RequireConfigChecksum,
         RequireCloudRunJobRetries.id: RequireCloudRunJobRetries,
         RequireArtifactRegistryCleanupMode.id: RequireArtifactRegistryCleanupMode,

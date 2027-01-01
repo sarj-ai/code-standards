@@ -205,6 +205,62 @@ def test_alloydb_force_deletion_policy_is_not_mistaken_for_protection():
     assert len(_check(src)) == 1
 
 
+def test_alloydb_deletion_policy_drops_the_provider_default(subtests: pytest.Subtests):
+    for policy in ('"FORCE"', '"DEFAULT"', "null", "var.policy", '"FORCE"\n  deletion_protection = null'):
+        with subtests.test(policy):
+            [diag] = _check(f'resource "google_alloydb_cluster" "main" {{\n  deletion_policy = {policy}\n}}\n')
+            assert diag.severity is DefaultLevel.ERROR
+
+
+@pytest.mark.parametrize("resource_type", ["google_alloydb_cluster", "google_spanner_database"])
+def test_null_guard_with_a_protected_default_is_advisory(resource_type: str):
+    [diag] = _check(f'resource "{resource_type}" "main" {{\n  deletion_protection = null\n}}\n')
+    assert diag.severity is DefaultLevel.WARNING
+
+
+@pytest.mark.parametrize("value", ["false", "null", "var.drop_protection"])
+def test_spanner_drop_protection_does_not_undo_the_provider_default(value: str):
+    source = 'resource "google_spanner_database" "main" {\n  enable_drop_protection = VALUE\n}\n'
+    assert _check(source.replace("VALUE", value)) == []
+    [diag] = _check(source.replace("VALUE", f"{value}\n  deletion_protection = false"))
+    assert "deletion_protection = false" in diag.message
+
+
+def test_spanner_delete_policy_is_not_covered_by_the_provider_default():
+    [diag] = _check('resource "google_spanner_database" "main" {\n  deletion_policy = "DELETE"\n}\n')
+    assert diag.severity is DefaultLevel.ERROR
+
+
+def test_external_dataset_holds_no_rows():
+    reference = '  external_dataset_reference {\n    external_source = "google-cloudspanner:/projects/p"\n  }\n'
+    assert _check(f'resource "google_bigquery_dataset" "main" {{\n{reference}}}\n') == []
+    assert (
+        len(_check(f'resource "google_bigtable_instance" "main" {{\n  deletion_protection = false\n{reference}}}')) == 1
+    )
+
+
+@pytest.mark.parametrize("child", ["view", "external_data_configuration", "external_catalog_dataset_options"])
+def test_dataset_with_another_child_is_reported(child: str):
+    assert len(_check(f'resource "google_bigquery_dataset" "main" {{\n  {child} {{}}\n}}\n')) == 1
+
+
+def test_memcached_cluster_holds_no_durable_data():
+    assert _check('resource "aws_elasticache_cluster" "main" {\n  engine = "memcached"\n}\n') == []
+
+
+def test_cache_that_may_be_durable_is_reported(subtests: pytest.Subtests):
+    for resource_type, engine in (
+        ("aws_elasticache_cluster", '"redis"'),
+        ("aws_elasticache_cluster", '"valkey"'),
+        ("aws_elasticache_cluster", "var.engine"),
+        ("aws_elasticache_cluster", 'var.redis ? "redis" : "memcached"'),
+        ("aws_elasticache_cluster", "null"),
+        ("aws_elasticache_replication_group", '"memcached"'),
+    ):
+        with subtests.test(resource_type=resource_type, engine=engine):
+            assert len(_check(f'resource "{resource_type}" "main" {{\n  engine = {engine}\n}}\n')) == 1
+
+
 def test_filestore_requires_a_deletion_guard():
     src = """
 resource "google_filestore_instance" "files" {
@@ -800,10 +856,12 @@ def test_every_protected_type_is_wired_in(resource_type: str):
     src = f'resource "{resource_type}" "example" {{\n  name = "example"\n}}\n'
     diags = _check(src)
     if resource_type in {
+        "google_alloydb_cluster",
         "google_bigquery_table",
         "google_bigtable_instance",
         "google_container_cluster",
         "google_redis_instance",
+        "google_spanner_database",
         "google_sql_database_instance",
     }:
         assert diags == []

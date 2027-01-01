@@ -154,9 +154,25 @@ RULE_TESTER.run("require-camelcase-properties", rule, {
       errors: [ERROR],
     })),
     {
+      name: "preserves writes to DayPicker class names and checks a shadowed factory",
+      filename: "src/calendar.js",
+      code: `import { getDefaultClassNames as getNames } from 'react-day-picker';
+        const defaults = getNames();
+        defaults.button_next = 'next';
+        getNames().button_previous = 'back';
+        function local(getNames) { getNames().button_next = 'next'; }`,
+      errors: [{ ...ERROR, line: 5 }],
+    },
+    {
       name: "reports interface and class members",
       code: "interface Wire { date_from: string; read_value(): string } class Value { date_from = ''; get read_value() { return ''; } run_task() {} }",
       errors: [ERROR, ERROR, ERROR, ERROR, ERROR],
+    },
+    {
+      name: "reports private members whose automatic rename would give them the same name",
+      code: "export {}; interface Local { v1_2: number; v_12: number }",
+      output: null,
+      errors: [ERROR, ERROR],
     },
     {
       name: "checks application properties when the generator banner appears after code",

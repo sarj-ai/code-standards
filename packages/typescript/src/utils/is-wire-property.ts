@@ -15,6 +15,7 @@ const MAX_PROVENANCE_DEPTH = 8;
 
 export function isWireProperty(source: SourceCode, key: Node): boolean {
   const member = parentOf(key);
+  if (member?.type === "MemberExpression") return contractValue(source, member.object);
   if (member?.type !== "Property") return false;
   const container = parentOf(member);
   if (container?.type === "ObjectExpression") return contractObject(source, container);

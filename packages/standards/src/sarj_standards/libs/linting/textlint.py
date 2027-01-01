@@ -428,6 +428,7 @@ _CONFIG_RESTATEMENT_RE = re.compile(r"^(?P<key>.+?)\s+(?:is|equals)\s+(?P<value>
 _YAML_SCALAR_ENTRY_RE = re.compile(r"^\s*(?:-\s+)?(?P<key>[A-Za-z_][\w.-]*)\s*:\s*(?P<value>[^\s].*?)\s*$")
 _TOML_SCALAR_ENTRY_RE = re.compile(r"^\s*(?P<key>[A-Za-z_][\w.-]*)\s*=\s*(?P<value>[^\s].*?)\s*$")
 _YAML_CONSTANTS: Final = frozenset({"true", "false", "yes", "no", "on", "off", "null"})
+_PERMISSION_LEVELS: Final = frozenset({"read", "write"})
 _PLAIN_NUMBER_RE = re.compile(r"[-+]?\.?\d[\w.]*%?|null|~|\$\{\w+\}")
 _TAGGED_NAME_RE = re.compile(r"[\w./-]+:[\w.-]+")
 _CONFIG_TOKEN_RE = re.compile(r"[A-Za-z][A-Za-z0-9_-]*|\d+(?:\.\d+)?")
@@ -2006,6 +2007,16 @@ _SHELL_SOURCE_READ_COMMANDS: Final = frozenset({"cat", "read"})
 _SHELL_ASSERT_TOKENS: Final = frozenset({"[", "[[", "assert", "grep", "rg", "test"})
 _SHELL_SEPARATOR_RE: Final = re.compile(r"[()\]]*[;|&][;|&()\[]*")
 _SHELL_SEPARATOR_PART_RE: Final = re.compile(r"[)\[]|[;|&]+")
+_SHELL_SUBSTITUTION_VALUE_RE: Final = re.compile(
+    r"""\s*(?:local\s+)?\w+=(?P<quote>"?)\$\((?P<command>.*)\)(?P=quote)\s*(?P<after>(?:;|&&|\|\|).*)?"""
+    r"""(?:(?<=\s)#.*)?$"""
+)
+_IAC_EVALUATOR_RE: Final = re.compile(
+    r"(?:.*/)?(?:packer|terraform|terragrunt|tofu)|\$(?:\w*(?:packer|terraform|terragrunt|tofu)(?:_bin)?|"
+    r"\{\w*(?:packer|terraform|terragrunt|tofu)(?:_bin)?\})",
+    re.IGNORECASE,
+)
+_IAC_SOURCE_SUBCOMMANDS: Final = frozenset({"fix", "fmt", "hcl", "hcl2_upgrade", "hclfmt"})
 _GREP_VALUE_OPTIONS: Final = frozenset(
     {
         "--after-context",
@@ -2040,15 +2051,8 @@ def _shell_iac_source_findings(path: Path, relative: str, source: str) -> list[F
         tokens = _shell_tokens(logical_line.command)
         if not tokens:
             continue
-        assignment = _shell_assignment(tokens)
-        has_iac = _shell_has_iac_path(tokens, path_names)
-        if assignment is not None:
-            path_names.discard(assignment)
-            tainted.discard(assignment)
-            if has_iac and not _shell_has_source_read(tokens):
-                path_names.add(assignment)
-            elif has_iac and _shell_has_source_read(tokens):
-                tainted.add(assignment)
+        if (assignment := _shell_assignment(tokens)) is not None:
+            _track_shell_assignment(assignment, logical_line.command, tokens, path_names, tainted)
             continue
 
         if _shell_asserts_source(tokens, path_names, tainted):
@@ -2061,10 +2065,38 @@ def _shell_iac_source_findings(path: Path, relative: str, source: str) -> list[F
                 )
             )
             continue
-        read_target = _shell_read_target(tokens) if has_iac else None
+        read_target = _shell_read_target(tokens) if _shell_has_iac_path(tokens, path_names) else None
         if read_target is not None:
             tainted.add(read_target)
     return findings
+
+
+def _track_shell_assignment(
+    name: str, command: str, tokens: Sequence[str], path_names: set[str], tainted: set[str]
+) -> None:
+    holds_source = _shell_has_iac_path(tokens, path_names) and not _shell_assigns_evaluated_iac(command, path_names)
+    path_names.discard(name)
+    tainted.discard(name)
+    if holds_source:
+        (tainted if _shell_has_source_read(tokens) else path_names).add(name)
+
+
+def _shell_assigns_evaluated_iac(command: str, path_names: AbstractSet[str]) -> bool:
+    match = _SHELL_SUBSTITUTION_VALUE_RE.match(command)
+    if match is None or _shell_has_iac_path(_shell_tokens(match.group("after") or ""), path_names):
+        return False
+    evaluated = match.group("command")
+    if "$(" in evaluated or "`" in evaluated:
+        return False
+    segments = _shell_segments(_shell_tokens(evaluated))
+    return bool(segments) and all(
+        _runs_iac_evaluator(segment) or not _shell_has_iac_path(segment, path_names) for _separator, segment in segments
+    )
+
+
+def _runs_iac_evaluator(tokens: Sequence[str]) -> bool:
+    argv = _command_argv(tokens)
+    return bool(argv) and _IAC_EVALUATOR_RE.fullmatch(argv[0]) is not None and _IAC_SOURCE_SUBCOMMANDS.isdisjoint(argv)
 
 
 def _shell_test_path(relative: str) -> bool:
@@ -3179,10 +3211,22 @@ def _has_adjacent_config_key(
             and len(lines[neighbor]) - len(lines[neighbor].lstrip()) == indent
             and _standalone_comment(path, lines[neighbor]) is None
             and _commented_config_key(path, lines[neighbor].strip()) == shaped_key
+            and not _explains_active_entry(path, lines[start:end], lines[neighbor])
             for neighbor in (start - 1, end)
         )
         if single_key
         else False
+    )
+
+
+def _explains_active_entry(path: Path, comments: Sequence[str], active_line: str) -> bool:
+    active = active_line.partition(" #")[0].strip()
+    value = _setting_value(path, active).lower()
+    if value not in _YAML_CONSTANTS | _PERMISSION_LEVELS and _PLAIN_NUMBER_RE.fullmatch(value) is None:
+        return False
+    return any(
+        comment is not None and re.match(rf"{re.escape(active)}(?:\s+[A-Za-z][\w'-]*){{2}}", comment.body) is not None
+        for comment in (_standalone_comment(path, line) for line in comments)
     )
 
 

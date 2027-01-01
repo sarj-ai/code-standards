@@ -47,6 +47,61 @@ def test_resolves_global_argument_defaults(lines: Callable[[str, str], list[int]
     assert lines("image/Dockerfile", source) == [3, 5]
 
 
+def test_reports_the_resolved_reference(subtests: pytest.Subtests) -> None:
+    rule = BuildImageDigest()
+    for name, source, image in (
+        ("tag", "ARG V=3.13\nFROM python:${V}-slim\n", "python:3.13-slim"),
+        ("plain-variable", "ARG V=3.13\nFROM python:$V\n", "python:3.13"),
+        ("several-on-one-line", "ARG V=3.13 OS=slim\nFROM python:$V-${OS}\n", "python:3.13-slim"),
+        ("continued-line", "ARG V=1 \\\n  OS=slim\nFROM python:$V-${OS}\n", "python:1-slim"),
+        ("earlier-argument", "ARG V=3\nARG T=$V-slim\nARG V=4\nFROM python:$T\n", "python:3-slim"),
+        ("registry", "ARG R=ghcr.io/acme\nFROM $R/app:1\n", "ghcr.io/acme/app:1"),
+        ("official-name", "ARG N=python\nFROM $N:3.13\n", "python:3.13"),
+        ("redeclared-keeps-default", "ARG V=3.13\nARG V\nFROM python:$V\n", "python:3.13"),
+        ("quoted", 'ARG V="3.13"\nFROM "python:$V"\n', "python:3.13"),
+        ("quoted-space", 'ARG V=3 X="a V=1"\nFROM python:$V\n', "python:3"),
+        ("empty-prefix", "ARG R=\nFROM ${R}python:3\n", "python:3"),
+        ("fallback", "FROM python:${V:-3.13}\n", "python:3.13"),
+        ("fallback-for-empty", "ARG V=\nFROM python:${V:-3.13}\n", "python:3.13"),
+        ("default-before-fallback", "ARG V=3.14\nFROM python:${V:-3.13}\n", "python:3.14"),
+        ("nested-fallback", "ARG V=3\nFROM ${B:-python:${V}}\n", "python:3"),
+        ("unused-nested-fallback", "ARG V=3 B=node:2\nFROM ${B:-python:${V}}\n", "node:2"),
+        ("single-quoted", "ARG V='3'\nFROM python:$V\n", "python:3"),
+        ("name-suffix", "ARG V=3 X-V=4\nFROM python:$V\n", "python:3"),
+        ("empty-fallback", "FROM python:3${OS:-}\n", "python:3"),
+    ):
+        with subtests.test(name):
+            messages = [finding.message for finding in rule.check(Path("Dockerfile"), source)]
+            assert messages == [f"Image {image!r} is not pinned by digest; append @sha256:<digest>."]
+
+
+def test_unresolved_pinned_and_local_references_pass(
+    lines: Callable[[str, str], list[int]], subtests: pytest.Subtests
+) -> None:
+    for name, source in (
+        ("no-default", "ARG V\nFROM python:${V}-slim\n"),
+        ("one-without-default", "ARG V=3 OS\nFROM python:$V-$OS\n"),
+        ("digest-without-default", "ARG V=3 D\nFROM python:$V@$D\n"),
+        ("registry-without-default", "ARG V=3 R\nFROM $R/python:$V\n"),
+        ("optional-digest", "ARG V=3\nFROM python:$V${D:+@$D}\n"),
+        ("literal-digest", f"ARG V=3\nFROM python:$V{_DIGEST}\n"),
+        ("default-digest", f"ARG V=3 D={_DIGEST[1:]}\nFROM python:$V@$D\n"),
+        ("digest-in-tag", f"ARG V=3{_DIGEST}\nFROM python:$V\n"),
+        ("later-argument", "ARG T=$V\nARG V=3\nFROM python:$T\n"),
+        ("default-replaced", "ARG V=3\nARG V=$NEXT\nFROM python:$V\n"),
+        ("stage-argument", "FROM scratch\nARG V=3\nFROM python:$V\n"),
+        ("empty-tag", "ARG V=\nFROM python:$V\n"),
+        ("empty-tag-start", "ARG V=\nFROM python:$V-slim\n"),
+        ("empty-digest", "ARG D=\nFROM python:3@$D\n"),
+        ("placeholder-digest", "ARG D=latest\nFROM python@$D\n"),
+        ("empty-registry", "ARG R=\nFROM $R/python:3\n"),
+        ("local-tag", "ARG V=1\nFROM app-runtime:$V\n"),
+        ("stage-name", "ARG E=prod\nFROM scratch AS acme/prod\nFROM acme/$E\n"),
+    ):
+        with subtests.test(name):
+            assert lines("Dockerfile", source) == []
+
+
 def test_joins_continued_from_lines(lines: Callable[[str, str], list[int]]) -> None:
     assert lines("app.Dockerfile", "FROM \\\n  python:3.14-slim\n") == [1]
 

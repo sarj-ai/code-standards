@@ -6,6 +6,24 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("sip-create-sent-once"),
+        module="sarj_python_lint.rules.sip_create_sent_once",
+        class_name="SipCreateSentOnce",
+        code="SARJ855",
+        description="Create LiveKit SIP calls, trunks and dispatch rules through a client that sends each request once.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
+        rule_id=RuleId("no-unknown-error-text-in-log"),
+        module="sarj_python_lint.rules.no_unknown_error_text_in_log",
+        class_name="NoUnknownErrorTextInLog",
+        code="SARJ854",
+        description="Do not log the text of an exception that can be of any type.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-guessed-event-loop-turns"),
         module="sarj_python_lint.rules.no_guessed_event_loop_turns",
         class_name="NoGuessedEventLoopTurns",

@@ -13,7 +13,7 @@ import {
   type TsReference,
   type TsVariable,
 } from "../types.js";
-import { outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
+import { isFunction, outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
 import { nativeTypes, type NativeTypes, unionMembers } from "../utils/checked-native-source.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
@@ -610,20 +610,12 @@ function hasPositiveInstanceofErrorGuard(
   let child: Node = startNode;
   let parent = parentOf(child);
   while (parent !== null) {
-    if (isFunctionBoundary(parent)) return false;
+    if (isFunction(parent)) return false;
     if (guardsChildAsError(parent, child, name, variable, source)) return true;
     child = parent;
     parent = parentOf(child);
   }
   return false;
-}
-
-function isFunctionBoundary(node: Node): boolean {
-  return (
-    node.type === "FunctionDeclaration" ||
-    node.type === "FunctionExpression" ||
-    node.type === "ArrowFunctionExpression"
-  );
 }
 
 function guardsChildAsError(

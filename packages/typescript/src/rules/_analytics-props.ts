@@ -8,6 +8,7 @@
 
 import type { ESTree, Node, ObjectPropertyNode } from "../types.js";
 import { unwrapExpression } from "../utils/ast.js";
+import { calleeName } from "../utils/logging.js";
 import { getPropertyName } from "../utils/static-string.js";
 
 export const DEFAULT_ANALYTICS_CALLEES = String.raw`^(?:track[A-Z]\w*|track|capture|logEvent)$`;
@@ -27,7 +28,7 @@ export function compileAnalyticsCallees(pattern: string | undefined): RegExp {
 
 /** The object literals carrying the event properties (the last object argument and its nested `properties`), empty when the call is not an analytics call. */
 export function analyticsProps(node: ESTree.CallExpression, callees: RegExp): ESTree.ObjectExpression[] {
-  const name = calleeName(node);
+  const name = calleeName(node.callee);
   const receiverMissing = callees.source === DEFAULT_ANALYTICS_CALLEES && !hasAnalyticsReceiver(node);
   if (name === null || !callees.test(name) || NOT_AN_EVENT.test(name) || receiverMissing) return [];
   for (const argument of [...node.arguments].reverse()) {
@@ -47,12 +48,6 @@ function hasAnalyticsReceiver(node: ESTree.CallExpression): boolean {
   while (receiver.type === "CallExpression") receiver = unwrapExpression(receiver.callee);
   const name = receiver.type === "Identifier" ? receiver.name : receiver.type === "MemberExpression" ? getPropertyName(receiver) : null;
   return name === null ? receiver.type === "ThisExpression" : ANALYTICS_RECEIVER.test(name);
-}
-
-function calleeName(node: ESTree.CallExpression): string | null {
-  const callee = unwrapExpression(node.callee);
-  if (callee.type === "Identifier") return callee.name;
-  return callee.type === "MemberExpression" ? getPropertyName(callee) : null;
 }
 
 export interface PropEntry {

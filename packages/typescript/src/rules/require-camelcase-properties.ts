@@ -49,7 +49,7 @@ export default defineRule({
       },
       AccessorProperty: checkProperty,
       AssignmentExpression({ left }: ESTree.AssignmentExpression): void {
-        // Only JavaScript declares a property by writing it.
+        // A JavaScript assignment may be the property's only declaration.
         if (left.type === "MemberExpression" && JAVASCRIPT_FILE_RE.test(context.filename)) {
           checkPropertyNode({ key: left.property, computed: left.computed });
         }

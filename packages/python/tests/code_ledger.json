@@ -602,5 +602,7 @@
   "SARJ849": "no-unread-failure-reason",
   "SARJ850": "prefer-literal-record-field",
   "SARJ851": "no-guessed-event-loop-turns",
-  "SARJ853": "prefer-whole-outcome-assertion"
+  "SARJ853": "prefer-whole-outcome-assertion",
+  "SARJ854": "no-unknown-error-text-in-log",
+  "SARJ855": "sip-create-sent-once"
 }

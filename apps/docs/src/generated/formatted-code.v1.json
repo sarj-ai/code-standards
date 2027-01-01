@@ -1749,6 +1749,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:no-namespace-wide-external-egress": {
+      "sourceSha256": "522aae1a8914c7ee98c89cd9b64343c9111f65dfd975af01fc71e18e9af97b25",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_deployment_v1\" \"api\" {\n  metadata {\n    name      = \"api\"\n    namespace = \"shop\"\n  }\n}\n\nresource \"kubernetes_cron_job_v1\" \"cleanup\" {\n  metadata {\n    name      = \"cleanup\"\n    namespace = \"shop\"\n  }\n}\n\nresource \"kubernetes_network_policy_v1\" \"defaults\" {\n  metadata {\n    name      = \"defaults\"\n    namespace = \"shop\"\n  }\n  spec {\n    pod_selector {}\n    policy_types = [\"Egress\"]\n    egress {\n      to {\n        namespace_selector {\n          match_labels = { \"kubernetes.io/metadata.name\" = \"kube-system\" }\n        }\n      }\n      ports {\n        protocol = \"UDP\"\n        port     = \"53\"\n      }\n    }\n    egress {\n      to {\n        ip_block {\n          cidr = \"0.0.0.0/0\"\n        }\n      }\n      ports {\n        protocol = \"TCP\"\n        port     = \"443\"\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "internet-for-every-pod",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The cleanup job may reach the internet because the API needs it"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_deployment_v1\" \"api\" {\n  metadata {\n    name      = \"api\"\n    namespace = \"shop\"\n  }\n}\n\nresource \"kubernetes_cron_job_v1\" \"cleanup\" {\n  metadata {\n    name      = \"cleanup\"\n    namespace = \"shop\"\n  }\n}\n\nresource \"kubernetes_network_policy_v1\" \"api_to_internet\" {\n  metadata {\n    name      = \"api-to-internet\"\n    namespace = \"shop\"\n  }\n  spec {\n    pod_selector {\n      match_labels = { app = \"api\" }\n    }\n    policy_types = [\"Egress\"]\n    egress {\n      to {\n        ip_block {\n          cidr = \"0.0.0.0/0\"\n        }\n      }\n      ports {\n        protocol = \"TCP\"\n        port     = \"443\"\n      }\n    }\n  }\n}\n\nresource \"kubernetes_network_policy_v1\" \"defaults\" {\n  metadata {\n    name      = \"defaults\"\n    namespace = \"shop\"\n  }\n  spec {\n    pod_selector {}\n    policy_types = [\"Egress\"]\n    egress {\n      to {\n        namespace_selector {\n          match_labels = { \"kubernetes.io/metadata.name\" = \"kube-system\" }\n        }\n      }\n      ports {\n        protocol = \"UDP\"\n        port     = \"53\"\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "internet-for-one-workload",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Only the API may reach the internet; every pod keeps DNS"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:no-nested-conditional": {
       "sourceSha256": "a7c6e01f3db0ec5d6d4c2e5007f6f55287d6f81f1ec11082af967fc5a29607c5",
       "examples": [
@@ -7459,6 +7495,58 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-duplicate-module-function": {
+      "sourceSha256": "4623f51f3a5d657f09b06e7a09147aa910e7300ddf0815b7bd06e8368280074b",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{ \"name\": \"shop\" }\n"
+            },
+            {
+              "path": "src/cart/total.ts",
+              "source": "function formatPrice(cents: number, currency: string) {\n  const amount = (cents / 100).toFixed(2);\n  return `${amount} ${currency.toUpperCase()}`;\n}\nexport const total = (cents: number) => formatPrice(cents, \"sar\");\n"
+            },
+            {
+              "path": "src/format-price.ts",
+              "source": "export function formatPrice(cents: number, currency: string) {\n  const amount = (cents / 100).toFixed(2);\n  return `${amount} ${currency.toUpperCase()}`;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/cart/total.ts",
+          "id": "copied-function",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not copy the function into another module"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{ \"name\": \"shop\" }\n"
+            },
+            {
+              "path": "src/cart/total.ts",
+              "source": "import { formatPrice } from \"../format-price\";\nexport const total = (cents: number) => formatPrice(cents, \"sar\");\n"
+            },
+            {
+              "path": "src/format-price.ts",
+              "source": "export function formatPrice(cents: number, currency: string) {\n  const amount = (cents / 100).toFixed(2);\n  return `${amount} ${currency.toUpperCase()}`;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/cart/total.ts",
+          "id": "imported-function",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Import the function"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-duplicate-test-case": {
       "sourceSha256": "67ba429f75a5f7fc41a70c36f08ac4e229e334992e375c6563116d7775d219cb",
       "examples": [
@@ -9153,6 +9241,42 @@
         }
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"attributes\": {\n      \"description\": \"JSX attributes whose value is a condition.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    },\n    \"names\": {\n      \"description\": \"Regular expression matched against the last name of a compared value (for example `model`, `selectedModel`). Add `provider` to also check provider names.\",\n      \"minLength\": 1,\n      \"type\": \"string\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
+    },
+    "oxlint:no-identical-conditional-branches": {
+      "sourceSha256": "e3e65570d23de2f320af5c4686b2231f0c2c1a636790f9529abdef578143a654",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/badge-color.ts",
+              "source": "export const badgeColor = (isUrgent: boolean) => (isUrgent ? \"red\" : \"gray\");\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/badge-color.ts",
+          "id": "different-branches",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Choose between different values"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/badge-color.ts",
+              "source": "export const badgeColor = (isUrgent: boolean) => (isUrgent ? \"red\" : \"red\");\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/badge-color.ts",
+          "id": "same-branches",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not choose between equal values"
+        }
+      ],
+      "optionsSchemaSource": null
     },
     "oxlint:no-imperative-enum-subset-rejection": {
       "sourceSha256": "0771a272bdb28fa8e603d569f87d171b3bfaed3b36920a3a63c7a7b723d2bbab",
@@ -11288,7 +11412,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-overlapping-state-reset-timer": {
-      "sourceSha256": "c75b71cad2aa7a1540011facd6bcb4f6ba9d739f754c8807fcfaf02c7c807cde",
+      "sourceSha256": "292373c418de39c43c1ff6acd762d44943c3257df59f15e5d44ddb7de491381b",
       "examples": [
         {
           "expectedCount": 1,
@@ -11321,6 +11445,21 @@
           "title": "Feedback can be cleared by the previous invocation"
         },
         {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/rows.tsx",
+              "source": "import { useState } from \"react\";\nexport function Rows({ ids }: { ids: string[] }) {\n  const [copied, setCopied] = useState<string | null>(null);\n  function copy(id: string) {\n    setCopied(id);\n    setTimeout(() => setCopied(null), 1500);\n  }\n  return ids.map((id) => (\n    <button key={id} onClick={() => copy(id)}>\n      {copied === id ? \"Copied\" : \"Copy\"}\n    </button>\n  ));\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/rows.tsx",
+          "id": "discarded-row-reset",
+          "outcome": "reject",
+          "scenarioId": "copied-row",
+          "title": "Copying a second row loses its tick early"
+        },
+        {
           "expectedCount": 0,
           "files": [
             {
@@ -11349,6 +11488,21 @@
           "outcome": "accept",
           "scenarioId": "dom-class",
           "title": "Replace the pending expiry for the same DOM element"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/rows.tsx",
+              "source": "import { useEffect, useRef, useState } from \"react\";\nexport function Rows({ ids }: { ids: string[] }) {\n  const [copied, setCopied] = useState<string | null>(null);\n  const timer = useRef<number | undefined>(undefined);\n  useEffect(() => () => window.clearTimeout(timer.current), []);\n  function copy(id: string) {\n    window.clearTimeout(timer.current);\n    setCopied(id);\n    timer.current = window.setTimeout(() => setCopied(null), 1500);\n  }\n  return ids.map((id) => (\n    <button key={id} onClick={() => copy(id)}>\n      {copied === id ? \"Copied\" : \"Copy\"}\n    </button>\n  ));\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/rows.tsx",
+          "id": "replaced-row-reset",
+          "outcome": "accept",
+          "scenarioId": "copied-row",
+          "title": "Cancel the pending reset before starting another"
         }
       ],
       "optionsSchemaSource": null
@@ -14474,6 +14628,72 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-split-sql-writes": {
+      "sourceSha256": "83adfc50fd478a6ed900497b935737d9a9bb3e4464833fa2aa2e13801f719a1e",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/address-store.ts",
+              "source": "export async function replaceAddress(\n  db: D1Database,\n  userId: string,\n  city: string,\n): Promise<void> {\n  await db.batch([\n    db.prepare(\"DELETE FROM addresses WHERE user_id = ?\").bind(userId),\n    db\n      .prepare(\"INSERT INTO addresses (user_id, city) VALUES (?, ?)\")\n      .bind(userId, city),\n  ]);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/address-store.ts",
+          "id": "one-batch",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Send both writes in one batch"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/address-store.ts",
+              "source": "export async function replaceAddress(\n  db: D1Database,\n  userId: string,\n  city: string,\n): Promise<void> {\n  await db.prepare(\"DELETE FROM addresses WHERE user_id = ?\").bind(userId).run();\n  await db\n    .prepare(\"INSERT INTO addresses (user_id, city) VALUES (?, ?)\")\n    .bind(userId, city)\n    .run();\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/address-store.ts",
+          "id": "separate-commits",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not commit half of a change"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/close-account.ts",
+              "source": "import { sql } from \"./database.js\";\n\nexport async function closeAccount(id: string): Promise<void> {\n  await sql.begin(async (tx) => {\n    await tx`DELETE FROM sessions WHERE account_id = ${id}`;\n    await tx`UPDATE accounts SET closed = true WHERE id = ${id}`;\n  });\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/close-account.ts",
+          "id": "tagged-transaction",
+          "outcome": "accept",
+          "scenarioId": "sql-tag",
+          "title": "Run tagged writes in one transaction"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/close-account.ts",
+              "source": "import { sql } from \"./database.js\";\n\nexport async function closeAccount(id: string): Promise<void> {\n  await sql`DELETE FROM sessions WHERE account_id = ${id}`;\n  await sql`UPDATE accounts SET closed = true WHERE id = ${id}`;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/close-account.ts",
+          "id": "tagged-writes",
+          "outcome": "reject",
+          "scenarioId": "sql-tag",
+          "title": "Do not await related tagged writes one by one"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-spy-outliving-test": {
       "sourceSha256": "7787bf6c33b636aba6c7caba26037293b137fae33511935c5cfb26ca36e7dbba",
       "examples": [
@@ -14514,6 +14734,72 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "The second test still gets the fake user"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-stale-effect-answer": {
+      "sourceSha256": "974c98237c461f2c8a9dcdf73880f4a9a8fb2d35fdab103e7951b67334360380",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/search.tsx",
+              "source": "\"use client\";\nimport { useEffect, useState } from \"react\";\n\nimport { searchOrders } from \"./orders\";\n\nexport function Search() {\n  const [query, setQuery] = useState(\"\");\n  const [rows, setRows] = useState<readonly string[]>([]);\n  useEffect(() => {\n    let current = true;\n    const timer = setTimeout(async () => {\n      const found = await searchOrders(query);\n      if (current) setRows(found);\n    }, 200);\n    return () => {\n      current = false;\n      clearTimeout(timer);\n    };\n  }, [query]);\n  return (\n    <>\n      <input\n        onChange={(event) => {\n          setQuery(event.target.value);\n        }}\n        value={query}\n      />\n      <p>{rows.join(\", \")}</p>\n    </>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/search.tsx",
+          "id": "guarded-search",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The cleanup marks the older run, and its answer is dropped"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/tickets.tsx",
+              "source": "\"use client\";\nimport { useCallback, useEffect, useRef, useState } from \"react\";\n\nimport { fetchTickets } from \"./tickets-client\";\n\nexport function Tickets() {\n  const [team, setTeam] = useState(\"sales\");\n  const [tickets, setTickets] = useState<readonly string[]>([]);\n  const request = useRef(0);\n  const load = useCallback(async () => {\n    request.current += 1;\n    const mine = request.current;\n    const found = await fetchTickets(team);\n    if (mine === request.current) setTickets(found);\n  }, [team]);\n  useEffect(() => {\n    load().catch(console.error);\n  }, [load]);\n  return (\n    <>\n      <input\n        onChange={(event) => {\n          setTeam(event.target.value);\n        }}\n        value={team}\n      />\n      <button\n        onClick={() => {\n          load().catch(console.error);\n        }}\n        type=\"button\"\n      >\n        {tickets.length}\n      </button>\n    </>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/tickets.tsx",
+          "id": "numbered-loader",
+          "outcome": "accept",
+          "scenarioId": "shared-loader",
+          "title": "A loader that a button also starts counts its requests"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/tickets.tsx",
+              "source": "\"use client\";\nimport { useCallback, useEffect, useState } from \"react\";\n\nimport { fetchTickets } from \"./tickets-client\";\n\nexport function Tickets() {\n  const [team, setTeam] = useState(\"sales\");\n  const [tickets, setTickets] = useState<readonly string[]>([]);\n  const load = useCallback(async () => {\n    setTickets(await fetchTickets(team));\n  }, [team]);\n  useEffect(() => {\n    load().catch(console.error);\n  }, [load]);\n  return (\n    <>\n      <input\n        onChange={(event) => {\n          setTeam(event.target.value);\n        }}\n        value={team}\n      />\n      <button\n        onClick={() => {\n          load().catch(console.error);\n        }}\n        type=\"button\"\n      >\n        {tickets.length}\n      </button>\n    </>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/tickets.tsx",
+          "id": "shared-loader",
+          "outcome": "reject",
+          "scenarioId": "shared-loader",
+          "title": "A loader that a button also starts stores every answer"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/search.tsx",
+              "source": "\"use client\";\nimport { useEffect, useState } from \"react\";\n\nimport { searchOrders } from \"./orders\";\n\nexport function Search() {\n  const [query, setQuery] = useState(\"\");\n  const [rows, setRows] = useState<readonly string[]>([]);\n  useEffect(() => {\n    const timer = setTimeout(async () => {\n      setRows(await searchOrders(query));\n    }, 200);\n    return () => {\n      clearTimeout(timer);\n    };\n  }, [query]);\n  return (\n    <>\n      <input\n        onChange={(event) => {\n          setQuery(event.target.value);\n        }}\n        value={query}\n      />\n      <p>{rows.join(\", \")}</p>\n    </>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/search.tsx",
+          "id": "unguarded-search",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The rows of an older query can replace the newer ones"
         }
       ],
       "optionsSchemaSource": null
@@ -15571,7 +15857,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-unguarded-async-transition": {
-      "sourceSha256": "1c57db57ccc58905bc9b962872189321ca4dfddcb700cc26d16da1dbcf313426",
+      "sourceSha256": "f1002d11d1113344b40e55c79c3d9d6798707c35eb26517fe70d44ee0354eb50",
       "examples": [
         {
           "expectedCount": 0,
@@ -15858,6 +16144,96 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-unproven-zod-custom": {
+      "sourceSha256": "19622753343f07385b5bef82d9106db68de47640aec101b3ffaddc3fbee87568",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/draft.ts",
+              "source": "import { z } from \"zod\";\n\ninterface Draft {\n  readonly amount: number;\n  readonly payee: string;\n}\n\nconst isRecord = (value: unknown): value is Record<string, unknown> =>\n  typeof value === \"object\" && value !== null;\n\nexport const DraftSchema = z.custom<Draft>(isRecord);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/draft.ts",
+          "id": "asserted-draft",
+          "installedDependencies": [
+            {
+              "module": "zod",
+              "version": "4.6.7"
+            }
+          ],
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A record check does not prove the fields"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/queue.ts",
+              "source": "import { z } from \"zod\";\n\ninterface Message {\n  readonly body: string;\n}\n\nexport const MessagesSchema = z.custom<readonly Message[]>((value) =>\n  Array.isArray(value),\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/queue.ts",
+          "id": "asserted-messages",
+          "installedDependencies": [
+            {
+              "module": "zod",
+              "version": "4.6.7"
+            }
+          ],
+          "outcome": "reject",
+          "scenarioId": "queue",
+          "title": "An array check does not prove the messages"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/draft.ts",
+              "source": "import { z } from \"zod\";\n\nexport const DraftSchema = z.object({ amount: z.number(), payee: z.string() });\nexport type Draft = z.infer<typeof DraftSchema>;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/draft.ts",
+          "id": "described-draft",
+          "installedDependencies": [
+            {
+              "module": "zod",
+              "version": "4.6.7"
+            }
+          ],
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Describe the fields and infer the type"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/queue.ts",
+              "source": "import { z } from \"zod\";\n\ninterface Queue {\n  send(message: string): Promise<void>;\n}\n\nexport const QueueSchema = z.custom<Queue>(\n  (value) => typeof value === \"object\" && value !== null && \"send\" in value,\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/queue.ts",
+          "id": "opaque-binding",
+          "installedDependencies": [
+            {
+              "module": "zod",
+              "version": "4.6.7"
+            }
+          ],
+          "outcome": "accept",
+          "scenarioId": "queue",
+          "title": "A binding with methods has no object schema"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-unreleased-object-url-state": {
       "sourceSha256": "a7d480f38fe9b82d8fdba751d74c814bc84103f8aa1615d67169662780b0b803",
       "examples": [
@@ -16130,6 +16506,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not put use client in page.tsx"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-utc-date-as-today": {
+      "sourceSha256": "c066297f5216215fa416f21c934170ae186601ab8239b615b22e82b920baa40d",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/prompt.ts",
+              "source": "const RIYADH_DATE = new Intl.DateTimeFormat(\"en-CA\", {\n  timeZone: \"Asia/Riyadh\",\n  year: \"numeric\",\n  month: \"2-digit\",\n  day: \"2-digit\",\n});\n\nexport function systemPrompt(): string {\n  return `Today is ${RIYADH_DATE.format(new Date())}.`;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/prompt.ts",
+          "id": "riyadh-date",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Name the time zone of the date"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/prompt.ts",
+              "source": "export function systemPrompt(): string {\n  const today = new Date().toISOString().slice(0, 10);\n  return `Today is ${today}.`;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/prompt.ts",
+          "id": "utc-date",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Until 03:00 in Riyadh this is yesterday"
         }
       ],
       "optionsSchemaSource": null
@@ -19165,6 +19577,82 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:prefer-safe-parse-data": {
+      "sourceSha256": "01deda988cd277cf87e191dcae43db990bf96e655243217c12719eca492f1a7f",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/read-order.ts",
+              "source": "import { z } from \"zod\";\n\nconst OrderSchema = z.object({ id: z.string() });\n\nexport function readOrder(value: unknown) {\n  const parsed = OrderSchema.safeParse(value);\n  return parsed.success ? parsed.data : undefined;\n}\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "src/read-order.ts",
+              "source": "import { z } from \"zod\";\n\nconst OrderSchema = z.object({ id: z.string() });\n\nexport function readOrder(value: unknown) {\n  return OrderSchema.safeParse(value).data;\n}\n"
+            }
+          ],
+          "focusPath": "src/read-order.ts",
+          "id": "checks-success",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not check `success` to get `undefined`"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/read-note.ts",
+              "source": "import { z } from \"zod\";\n\nconst NoteSchema = z.string().nullable();\n\nexport function readNote(value: unknown) {\n  const parsed = NoteSchema.safeParse(value);\n  return parsed.success ? parsed.data : \"unreadable\";\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/read-note.ts",
+          "id": "nullable-data",
+          "outcome": "accept",
+          "scenarioId": "fallback",
+          "title": "A valid `null` is not a failure"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/read-order.ts",
+              "source": "import { z } from \"zod\";\n\nconst OrderSchema = z.object({ id: z.string() });\n\nexport function readOrder(value: unknown) {\n  return OrderSchema.safeParse(value).data;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/read-order.ts",
+          "id": "reads-data",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Read `data`"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/read-tags.ts",
+              "source": "import { z } from \"zod\";\n\nconst TagsSchema = z.array(z.string());\n\nexport function readTags(value: unknown) {\n  const parsed = TagsSchema.safeParse(value);\n  if (!parsed.success) return [];\n  return parsed.data;\n}\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "src/read-tags.ts",
+              "source": "import { z } from \"zod\";\n\nconst TagsSchema = z.array(z.string());\n\nexport function readTags(value: unknown) {\n  return TagsSchema.safeParse(value).data ?? [];\n}\n"
+            }
+          ],
+          "focusPath": "src/read-tags.ts",
+          "id": "returns-fallback",
+          "outcome": "reject",
+          "scenarioId": "fallback",
+          "title": "Do not return a fallback from a separate branch"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:prefer-schema-for-api-payload": {
       "sourceSha256": "e6bb2d2897306b6da999a646b270a61bb0f11738c0c477e89bec002a38419440",
       "examples": [
@@ -21161,7 +21649,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"components\": {\n      \"items\": {\n        \"additionalProperties\": false,\n        \"properties\": {\n          \"export\": { \"minLength\": 1, \"type\": \"string\" },\n          \"module\": { \"minLength\": 1, \"type\": \"string\" }\n        },\n        \"required\": [\"module\", \"export\"],\n        \"type\": \"object\"\n      },\n      \"type\": \"array\"\n    },\n    \"iconModules\": {\n      \"description\": \"Module names whose imported components count as icons.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:require-camelcase-properties": {
-      "sourceSha256": "6daf4751dded4605944cbb8b318453feacf35bb16eacde246bb66aa6bef3c39a",
+      "sourceSha256": "e465cb585ffd6d84501cfbd9779028d176c48e8acc33e2c2fcc2a6fe1990aa84",
       "examples": [
         {
           "expectedCount": 0,
@@ -21481,7 +21969,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:require-fetch-timeout": {
-      "sourceSha256": "1904365719767e918f074044cf35202654488e409d2d929ac65159de9df8323a",
+      "sourceSha256": "3aac37a68c8178357bea30475076fc7ebae3105887eb5a39604355f36eabcf97",
       "examples": [
         {
           "expectedCount": 0,
@@ -21497,6 +21985,36 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Bound the request"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/client.ts",
+              "source": "const response = await fetch(url, { signal: AbortSignal.timeout(5000) });\nconst items = await response.json();\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/client.ts",
+          "id": "deadline-with-body",
+          "outcome": "accept",
+          "scenarioId": "cleared-deadline",
+          "title": "Cover the body with the deadline"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/client.ts",
+              "source": "const controller = new AbortController();\nconst timer = setTimeout(() => controller.abort(), 5000);\nconst response = await fetch(url, { signal: controller.signal });\nclearTimeout(timer);\nconst items = await response.json();\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/client.ts",
+          "id": "deadline-without-body",
+          "outcome": "reject",
+          "scenarioId": "cleared-deadline",
+          "title": "Keep the deadline until the body is read"
         },
         {
           "expectedCount": 1,
@@ -21515,6 +22033,72 @@
         }
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"allowIn\": {\n      \"description\": \"Glob patterns for wrapper modules exempt from the rule. Matched against the ABSOLUTE file path, so anchor with a `**/` prefix (e.g. `**/http-client.ts`).\",\n      \"items\": { \"type\": \"string\" },\n      \"type\": \"array\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
+    },
+    "oxlint:require-field-accessible-name": {
+      "sourceSha256": "c2897402b559409ee18bef0db73fc64b3faae146a59af646a47d0660c412b478",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/years.tsx",
+              "source": "export function Years({ value, onChange }) {\n  return (\n    <label>\n      Years\n      <input type=\"range\" value={value} onChange={onChange} />\n    </label>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/years.tsx",
+          "id": "label-around-slider",
+          "outcome": "accept",
+          "scenarioId": "slider",
+          "title": "The label holds the text and the slider"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/phone.tsx",
+              "source": "import { useId } from \"react\";\n\nexport function Phone({ value, onChange }) {\n  const id = useId();\n  return (\n    <div>\n      <label htmlFor={id}>Phone</label>\n      <input id={id} value={value} onChange={onChange} />\n    </div>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/phone.tsx",
+          "id": "linked-label",
+          "outcome": "accept",
+          "scenarioId": "label",
+          "title": "The label and the field share an id"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/years.tsx",
+              "source": "export function Years({ value, onChange }) {\n  return (\n    <div>\n      <span>Years</span>\n      <input type=\"range\" value={value} onChange={onChange} />\n    </div>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/years.tsx",
+          "id": "text-beside-slider",
+          "outcome": "reject",
+          "scenarioId": "slider",
+          "title": "A slider beside plain text"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/phone.tsx",
+              "source": "export function Phone({ value, onChange }) {\n  return (\n    <div>\n      <label>Phone</label>\n      <input value={value} onChange={onChange} />\n    </div>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/phone.tsx",
+          "id": "unlinked-label",
+          "outcome": "reject",
+          "scenarioId": "label",
+          "title": "A label beside the field that nothing links to it"
+        }
+      ],
+      "optionsSchemaSource": null
     },
     "oxlint:require-hook-memo-justification": {
       "sourceSha256": "ccaeae5d2a2dd2f6070d3865f65df3f8019f0790d273a4604c428b5ce540721f",
@@ -36336,6 +36920,72 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-unknown-error-text-in-log": {
+      "sourceSha256": "05b0e613226cd4f1c40b51b23d678769e68d752a2540f6c1de9b3adff0dd6fc8",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "rooms/closing.py",
+              "source": "from loguru import logger\n\n\nasync def close_room(rooms, room_id: str) -> None:\n    try:\n        await rooms.delete(room_id)\n    except Exception as error:\n        logger.warning(\"Could not close the room\", room_id=room_id, error=str(error))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "rooms/closing.py",
+          "id": "logs-any-error-text",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The text of any failure reaches the log"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "rooms/closing.py",
+              "source": "from loguru import logger\n\n\nasync def close_room(rooms, room_id: str) -> None:\n    try:\n        await rooms.delete(room_id)\n    except Exception as error:\n        logger.warning(\n            \"Could not close the room\", room_id=room_id, error_type=type(error).__name__\n        )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "rooms/closing.py",
+          "id": "logs-any-error-type",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The log keeps the type of the failure"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "notes/saving.py",
+              "source": "import asyncio\n\nfrom loguru import logger\n\n\ndef report(task: asyncio.Task[None]) -> None:\n    if not task.cancelled() and (error := task.exception()) is not None:\n        logger.error(f\"Saving the note failed: {error}\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "notes/saving.py",
+          "id": "logs-task-error-text",
+          "outcome": "reject",
+          "scenarioId": "task-callback",
+          "title": "A task callback logs the text of the failure"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "notes/saving.py",
+              "source": "import asyncio\n\nfrom loguru import logger\n\n\ndef report(task: asyncio.Task[None]) -> None:\n    if not task.cancelled() and (error := task.exception()) is not None:\n        logger.error(f\"Saving the note failed: {type(error).__name__}\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "notes/saving.py",
+          "id": "logs-task-error-type",
+          "outcome": "accept",
+          "scenarioId": "task-callback",
+          "title": "A task callback logs the type of the failure"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-unknown-pydantic-validator-field": {
       "sourceSha256": "2053bd15c7439e015871fbba1e368e5afce967204dbfe3c90297513eb1548e1b",
       "examples": [
@@ -45109,7 +45759,7 @@
       "optionsSchemaSource": null
     },
     "python:pytest-large-table-as-cases": {
-      "sourceSha256": "182ed7d2c3dea80962767f78583a90c0f6dc697fd15f0cfcd82482e386d5e421",
+      "sourceSha256": "05b3fec6a7e6ad1b8a4ef528410acd236219ff9fe7fe8288cc87f2920b563e8a",
       "examples": [
         {
           "expectedCount": 1,
@@ -47520,6 +48170,72 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "The factory creates an independent list"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:sip-create-sent-once": {
+      "sourceSha256": "b768d2cbf786d01563ebfb9402f84e398cffe1916edac242b805b1f65df66ca4",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/ring.py",
+              "source": "from livekit import api\n\n\nasync def ring(\n    url: str, key: str, secret: str, request: api.CreateSIPParticipantRequest\n) -> None:\n    async with api.LiveKitAPI(url, key, secret, failover=False) as client:\n        await client.sip.create_sip_participant(request)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/ring.py",
+          "id": "client-sending-once",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The client sends each request once"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/ring.py",
+              "source": "from livekit import api\nfrom livekit.agents import JobContext\n\n\nasync def ring(ctx: JobContext, request: api.CreateSIPParticipantRequest) -> None:\n    await ctx.api.sip.create_sip_participant(request)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/ring.py",
+          "id": "job-context-client",
+          "outcome": "reject",
+          "scenarioId": "job-context",
+          "title": "The client of a job context repeats"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/ring.py",
+              "source": "from livekit import api\n\n\nasync def ring(\n    url: str, key: str, secret: str, request: api.CreateSIPParticipantRequest\n) -> None:\n    async with api.LiveKitAPI(url, key, secret) as client:\n        await client.sip.create_sip_participant(request)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/ring.py",
+          "id": "repeating-client",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The client may dial again when the reply is lost"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/ring.py",
+              "source": "from livekit import api\nfrom livekit.api.sip_service import SipService\n\n\nasync def ring(\n    sip_sending_once: SipService, request: api.CreateSIPParticipantRequest\n) -> None:\n    await sip_sending_once.create_sip_participant(request)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/ring.py",
+          "id": "service-of-a-second-client",
+          "outcome": "accept",
+          "scenarioId": "job-context",
+          "title": "The caller passes the SIP service of a client that sends once"
         }
       ],
       "optionsSchemaSource": null

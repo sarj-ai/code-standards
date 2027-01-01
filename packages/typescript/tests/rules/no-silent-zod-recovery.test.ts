@@ -19,8 +19,16 @@ ruleTester().run("no-silent-zod-recovery", rule, {
     { filename: "src/worker.ts", code: "import { z } from 'zod'; const Reply = z.object({ text: z.string().catch('') }); const Env = z.object({ KEY: z.string() }); Env.parse(process.env); Reply.parse(body);" },
     { filename: "src/lib/settings.ts", code: "import { z } from 'zod'; const Saved = z.object({ theme: z.enum(['dark', 'light']).catch('light') }); export const load = () => Saved.parse(JSON.parse(readSaved()));" },
     { filename: "src/worker.ts", code: "import { z } from 'zod'; const Mode = z.object({ next: z.lazy(() => Mode).catch(null) }); export const home = process.env.HOME;" },
+    "import { z } from 'zod'; const Rows = z.array(z.unknown()).transform((rows) => rows.flatMap((row) => { Row.safeParse(row); return row.data ?? []; }));",
+    "import { z } from 'zod'; const Rows = z.array(z.unknown()).transform((rows) => rows.flatMap((row) => Row.safeParse(row).data ?? [row]));",
+    "import { z } from 'zod'; const Rows = z.array(z.unknown()).transform((rows) => rows.flatMap((row) => Row.safeParse(row).tags ?? []));",
+    "import { z } from 'zod'; const Rows = z.array(z.unknown()).transform((rows) => rows.flatMap((row) => Row.safeParse(row).data || []));",
   ],
   invalid: [
+    ...["Row.safeParse(row).data ?? []", "{ const p = Row.safeParse(row); return p.data ?? []; }"].map((body) => ({
+      code: `import { z } from 'zod'; const Rows = z.array(z.unknown()).transform((rows) => rows.flatMap((row) => ${body}));`,
+      errors: [{ messageId: "droppedRows" }],
+    })),
     { code: droppedRows.files[0].source, errors: [{ messageId: "droppedRows" }] },
     { filename: "src/settings.ts", code: configCatch.files[0].source, errors: [{ messageId: "configCatch" }] },
     {

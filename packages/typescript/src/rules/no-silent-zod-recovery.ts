@@ -10,6 +10,7 @@ import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js
 import { forEachOwnAstChild, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
+import { stableConstInitializer } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
 import { ZOD_PARSE_METHODS, ZOD_STANDALONE_PARSE_FUNCTIONS, zodFactory, zodSchemaChain } from "./_zod-schema.js";
 
@@ -36,7 +37,7 @@ function filtersFailedRows(callback: Node, source: Readonly<SourceCode>): boolea
   return findNode(body, (node) => isRowSafeParseCall(node, param.name, source)) !== null;
 }
 
-/** `(row) => { const p = S.safeParse(row); … return []; }` or `… ? [p.data] : []` or `!p.success ? [] : [p.data]`. */
+/** `(row) => { const p = S.safeParse(row); … return []; }`, `… ? [p.data] : []`, `!p.success ? [] : [p.data]` or `S.safeParse(row).data ?? []`. */
 function dropsFailedRows(callback: Node, source: Readonly<SourceCode>): boolean {
   if (callback.type !== "ArrowFunctionExpression" && callback.type !== "FunctionExpression") return false;
   const [param] = callback.params;
@@ -46,7 +47,15 @@ function dropsFailedRows(callback: Node, source: Readonly<SourceCode>): boolean 
   return parses && findNode(body, (node) =>
     (node.type === "ReturnStatement" && isEmptyArray(node.argument)) ||
     (node.type === "ConditionalExpression" && (isEmptyArray(node.consequent) || isEmptyArray(node.alternate))) ||
+    (node.type === "LogicalExpression" && node.operator === "??" && isEmptyArray(node.right) && readsRowData(node.left, param.name, source)) ||
     (node === body && isEmptyArray(node))) !== null;
+}
+
+/** `S.safeParse(row).data`, directly or through a constant. */
+function readsRowData(node: Node, paramName: string, source: Readonly<SourceCode>): boolean {
+  if (node.type !== "MemberExpression" || getPropertyName(node) !== "data") return false;
+  const result = node.object.type === "Identifier" ? stableConstInitializer(source, node.object)?.value : node.object;
+  return result !== undefined && isRowSafeParseCall(result, paramName, source);
 }
 
 function isRowSafeParseCall(node: Node, paramName: string, source: Readonly<SourceCode>): boolean {
