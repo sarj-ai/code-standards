@@ -48,18 +48,16 @@ _DESTRUCTIVE_TEARDOWN_CASES = tuple(
     "case", _DESTRUCTIVE_TEARDOWN_CASES, ids=tuple(case.case_id for case in _DESTRUCTIVE_TEARDOWN_CASES)
 )
 def test_fixture_teardown_does_not_prove_process_state_restoration(case: EvaluationCase) -> None:
-    diagnostics = _check(case.source, case.path)
-    assert len(diagnostics) == 1
-    assert diagnostics[0].code == "SARJ446"
-    assert diagnostics[0].severity.value == "error"
-    assert diagnostics[0].line == 7
+    [diagnostic] = _check(case.source, case.path)
+    assert diagnostic.code == "SARJ446"
+    assert diagnostic.severity.value == "error"
+    assert diagnostic.line == 7
 
 
 def test_diagnostic_establishes_restoration_before_mutation() -> None:
-    diagnostics = _check("import sys\n\ndef helper():\n    del sys.modules['optional']\n")
-    assert len(diagnostics) == 1
-    assert "before the setup mutation" in diagnostics[0].message
-    assert "original state" in diagnostics[0].message
+    [diagnostic] = _check("import sys\n\ndef helper():\n    del sys.modules['optional']\n")
+    assert "before the setup mutation" in diagnostic.message
+    assert "original state" in diagnostic.message
 
 
 def test_teardown_monkeypatch_can_reinstall_a_temporary_entry(request: pytest.FixtureRequest) -> None:
@@ -107,17 +105,16 @@ def test_public_documentation_examples_are_executable(example: RuleExample) -> N
     ],
 )
 def test_reports_supported_direct_process_state_mutations(statement: str, message_part: str) -> None:
-    diagnostics = _check(f"""
+    [diagnostic] = _check(f"""
         import os
         import sys
 
         def helper():
             {statement}
     """)
-    assert len(diagnostics) == 1
-    assert diagnostics[0].code == "SARJ446"
-    assert diagnostics[0].severity.value == "error"
-    assert message_part in diagnostics[0].message
+    assert diagnostic.code == "SARJ446"
+    assert diagnostic.severity.value == "error"
+    assert message_part in diagnostic.message
 
 
 def test_reports_multiple_mutations_in_source_order() -> None:

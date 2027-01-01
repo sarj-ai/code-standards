@@ -55,16 +55,14 @@ def test_documented_examples() -> None:
     ],
 )
 def test_flags_nullable_multi_column_unique_without_nulls_not_distinct(ddl: str) -> None:
-    findings = RequireExplicitNullsInUnique().check(_PATH, ddl)
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ145"
-    assert findings[0].severity is DefaultLevel.ERROR
-    assert "channel_id" in findings[0].message
+    [finding] = RequireExplicitNullsInUnique().check(_PATH, ddl)
+    assert finding.code == "SARJ145"
+    assert finding.severity is DefaultLevel.ERROR
+    assert "channel_id" in finding.message
 
 
-@pytest.mark.parametrize(
-    "ddl",
-    [
+def test_accepts_explicit_non_null_or_pk_superkey_uniques(subtests: pytest.Subtests) -> None:
+    for ddl in [
         (
             "CREATE TABLE integration (\n"
             "  id UUID PRIMARY KEY,\n"
@@ -115,10 +113,9 @@ def test_flags_nullable_multi_column_unique_without_nulls_not_distinct(ddl: str)
             "ALTER TABLE integration ALTER COLUMN channel_id SET NOT NULL;"
         ),
         "ALTER TABLE existing_table ADD CONSTRAINT uq_ext UNIQUE (a, b);",
-    ],
-)
-def test_accepts_explicit_non_null_or_pk_superkey_uniques(ddl: str) -> None:
-    assert RequireExplicitNullsInUnique().check(_PATH, ddl) == []
+    ]:
+        with subtests.test(ddl=ddl):
+            assert RequireExplicitNullsInUnique().check(_PATH, ddl) == []
 
 
 def test_excludes_clickhouse_and_down_migrations() -> None:

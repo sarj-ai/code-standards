@@ -12,7 +12,7 @@ const TYPES = `
 `;
 const inFunction = (body: string) => `${TYPES}\nexport async function run(flag: boolean, shared: { database: Database }) {\n${body}\n}`;
 
-const awaited = (resource: string, closer = "close") => [{ messageId: "preferUsing" as const, data: { closer, keyword: "await using", resource } }];
+const awaited = (resource: string) => [{ messageId: "preferUsing" as const, data: { closer: "close", keyword: "await using", resource } }];
 
 TESTER.run("prefer-await-using", rule, typed({
   valid: [

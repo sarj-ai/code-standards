@@ -400,11 +400,10 @@ def test_contract_failures_block_empty_partial_and_full_selection(
 def test_unlisted_guard_remains_error_and_nonbaselineable(tmp_path: Path) -> None:
     path = tmp_path / "new.tf"
     path.write_text(_ORIGINAL)
-    diagnostics = analyze(["no-terraform-guard-blocks"], [path], guard_contracts=GuardContracts(tmp_path, _entries()))
-    assert len(diagnostics) == 1
-    assert diagnostics[0].code == "SARJ222"
-    assert not diagnostics[0].baselineable
-    assert not diagnostics[0].suppressible
+    [diagnostic] = analyze(["no-terraform-guard-blocks"], [path], guard_contracts=GuardContracts(tmp_path, _entries()))
+    assert diagnostic.code == "SARJ222"
+    assert not diagnostic.baselineable
+    assert not diagnostic.suppressible
 
 
 def test_guard_contract_keeps_terraform_fail_closed_and_resource_address(tmp_path: Path) -> None:
@@ -429,11 +428,9 @@ def test_guard_contract_keeps_terraform_fail_closed_and_resource_address(tmp_pat
     shown = terraform("show", "-json", "valid.plan")
     assert shown.returncode == 0
     document = as_table(parse_json(shown.stdout))
-    assert is_object_mapping(document)
     changes = document["resource_changes"]
     assert is_object_list(changes)
-    assert len(changes) == 1
-    resource = changes[0]
+    [resource] = changes
     assert is_object_mapping(resource)
     assert resource["address"] == "terraform_data.protected"
     change = resource["change"]

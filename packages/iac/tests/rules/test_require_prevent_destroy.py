@@ -51,10 +51,9 @@ resource "google_secret_manager_secret" "openai_api_key" {
   }
 }
 """
-    diags = _check(src)
-    assert len(diags) == 1
-    assert "no lifecycle block" in diags[0].message
-    assert (diags[0].line, diags[0].col) == (2, 1)
+    [diag] = _check(src)
+    assert "no lifecycle block" in diag.message
+    assert (diag.line, diag.col) == (2, 1)
 
 
 def test_allows_prevent_destroy():
@@ -316,10 +315,9 @@ resource "google_storage_bucket" "c" {
 @pytest.mark.parametrize("resource_type", sorted(IRREPLACEABLE_TYPES))
 def test_every_irreplaceable_type_is_wired_in(resource_type: str):
     src = f'resource "{resource_type}" "example" {{\n  name = "example"\n}}\n'
-    diags = _check(src)
-    assert len(diags) == 1
-    assert diags[0].code == "SARJ203"
-    assert resource_type in diags[0].message
+    [diag] = _check(src)
+    assert diag.code == "SARJ203"
+    assert resource_type in diag.message
 
 
 @pytest.mark.parametrize("resource_type", sorted(IRREPLACEABLE_TYPES))

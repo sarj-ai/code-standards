@@ -3,14 +3,17 @@ import { PREFER_SAFE_PARSE_DATA_DOCUMENTATION as DOCS } from "../../src/docs/pre
 import rule from "../../src/rules/prefer-safe-parse-data.js";
 import { ruleTester } from "./_tester.js";
 
-const [checksSuccess, readsData, returnsFallback, nullableData] = DOCS.examples;
+const [checksSuccess, readsData, returnsFallback, nullableData, returnsField, nullableField] = DOCS.examples;
 
 const read = (schema: string, choice: string, declaration = "const p = S.safeParse(v);"): string =>
   `import { z } from "zod"; const S = ${schema}; export function read(v: unknown) { ${declaration} ${choice} }`;
 const inlined = (schema: string, choice: string): string =>
   `import { z } from "zod"; const S = ${schema}; export function read(v: unknown) { ${choice} }`;
 const ternary = (schema: string, fallback: string): string => read(schema, `return p.success ? p.data : ${fallback};`);
-const imported = (choice: string, path = "./schemas"): string => `import { OrderSchema } from "${path}"; export function read(v: unknown) { ${choice} }`;
+const fieldChoice = (schema: string, fallback: string): string =>
+  read(schema, `return p.success ? p.data.value : ${fallback};`);
+const numberField = "z.object({ value: z.number() })";
+const imported = (choice: string): string => `import { OrderSchema } from "./schemas"; export function read(v: unknown) { ${choice} }`;
 
 const silent = (schema: string, fallback: string) => ({ name: `${schema} may give what ${fallback} replaces`, code: ternary(schema, fallback) });
 const fixed = (schema: string, fallback: string) => ({
@@ -25,6 +28,65 @@ ruleTester().run("prefer-safe-parse-data", rule, {
   valid: [
     readsData.files[0].source,
     nullableData.files[0].source,
+    returnsField.fixedFiles[0].source,
+    nullableField.files[0].source,
+    ...[
+      "z.object({ value: z.string().nullable() })",
+      "z.object({ value: z.string().optional() })",
+      "z.object({ value: z.literal(null) })",
+      "z.object({ value: z.enum({ Ready: 'ready', Empty: null }) })",
+      "z.object({ value: z.nativeEnum({ Ready: 'ready', Empty: undefined }) })",
+      "z.object({ value: z.enum(['ready', null]) })",
+      "z.object({ value: z.enum(['ready', ...others]) })",
+      "z.object({ value: z.enum(['ready'], { entries: { Empty: null } }) })",
+      "z.object({ value: z.enum([]) })",
+      "z.object({ value: z.literal('ready', { values: [null] }) })",
+      "z.object({ value: z.string({ checks: [z.overwrite(() => undefined)] }) })",
+      "z.object({ value: z.string().min(1, { when(payload) { Object.assign(payload, { value: undefined }); return false; } }) })",
+      "z.object({ value: z.string() }, { shape: { value: z.string().optional() } })",
+      "z.object({ value: z.any() })",
+      "z.object({ value: FieldSchema })",
+      "z.object({ value: z.string().check(({ value }) => use(value)) })",
+      "z.object({ value: z.string().overwrite(() => undefined) })",
+      "z.object({ value: z.string() }).refine((row) => Reflect.deleteProperty(row, 'value'))",
+      "z.object({ value: z.string() }).partial()",
+      "z.object({ value: z.string() }).transform(() => ({ value: undefined }))",
+      "z.object({ get sibling() { Object.assign(this, { value: z.string().optional() }); return z.string(); }, value: z.string() })",
+      "z.object({ sibling() { return z.string(); }, value: z.string() })",
+      "z.object({ ['sibling']: z.string(), value: z.string() })",
+      "z.object({ ...knownFields, value: z.string() })",
+      "z.object({ __proto__: prototype, value: z.string() })",
+      "z.object({ value: z.string(), ...unknownFields })",
+      "z.object({ value: z.string(), [unknownKey]: z.string().optional() })",
+      "z.object({ value: z.string(), ...{ value: z.string().optional() } })",
+      "z.object(shape)",
+    ].map((schema) => fieldChoice(schema, "''")),
+    fieldChoice(numberField, "[]"),
+    fieldChoice(numberField, "load()"),
+    fieldChoice(numberField, "void 0"),
+    read(numberField, "if (!p.success) return; return p.data.value;"),
+    read(numberField, "const undefined = 7; return p.success ? p.data.value : undefined;"),
+    read(numberField, "return p.success ? p.data.value : null;", "const p: Result = S.safeParse(v);"),
+    read(numberField, "return p.success ? p.data.value : null;", "const p = S.safeParse?.(v);"),
+    read(numberField, "return p.success ? p.data.value : null;", "const p = S[(record(), 'safeParse')](v);"),
+    read(numberField, "return p.success ? p.data.value : null;", "const p = S.safeParse(...args);"),
+    read(numberField, "return p.success ? p.data.value : null;",
+      "const p = z.object({ value: z.number() }).safeParse(v, { error(issue) { change(issue.inst); } });"),
+    read(numberField, "S.safeParse(v, { error(issue) { change(issue.inst); } }); return p.success ? p.data.value : null;"),
+    read(numberField, "z.parse(S, v, options); return p.success ? p.data.value : null;"),
+    read(numberField, "const extra = p.success; return p.success ? p.data.value : null;"),
+    read(numberField, "log(p.error); return p.success ? q.data.value : null;"),
+    read(numberField, "tweak(S, v); return p.success ? p.data.value : null;"),
+    read(numberField, "return p.success && valid ? p.data.value : null;"),
+    read(numberField, "return p.success ? p.data['value'] : null;"),
+    read(numberField, "return p.success ? p['data'].value : null;"),
+    read(numberField, "return p.success ? p[(record(), 'data')].value : null;"),
+    read(numberField, "const other = unrelated.success; return p[(record(), 'success')] ? p.data.value : null;"),
+    read(numberField, "return show(p.success ? p.data.value : null);"),
+    read("z.object({ value: z.instanceof(Function) })", "return (p.success ? p.data.value : undefined)?.();"),
+    read(numberField, "return p.success ? p.data.value : null;").replace("const S", "export const S"),
+    read(numberField, "return p.success ? p.data.value : null;").replace("export function", "const alias = S; Reflect.set(alias, 'safeParse', mock); export function"),
+    imported("const p = OrderSchema.safeParse(v); return p.success ? p.data.value : null;"),
     silent("z.unknown()", "null"),
     silent("z.any()", "null"),
     silent("z.custom<string>()", "null"),
@@ -103,6 +165,47 @@ ruleTester().run("prefer-safe-parse-data", rule, {
   invalid: [
     { code: checksSuccess.files[0].source, errors: [{ messageId: "readData" }], output: checksSuccess.fixedFiles[0].source },
     { code: returnsFallback.files[0].source, errors: [{ messageId: "useFallback" }], output: returnsFallback.fixedFiles[0].source },
+    { code: returnsField.files[0].source, errors: [{ messageId: "useFieldFallback" }], output: returnsField.fixedFiles[0].source },
+    {
+      code: fieldChoice("z.looseObject({ value: z.string().min(1) })", "'missing'"),
+      errors: [{ messageId: "useFieldFallback" }],
+      output: read("z.looseObject({ value: z.string().min(1) })", "return p.data?.value ?? 'missing';"),
+    },
+    {
+      name: "accepts ordinary quoted field names and siblings",
+      code: fieldChoice("z.object({ 'sibling': z.boolean(), 'value': z.number() })", "0"),
+      errors: [{ messageId: "useFieldFallback" }],
+      output: read("z.object({ 'sibling': z.boolean(), 'value': z.number() })", "return p.data?.value ?? 0;"),
+    },
+    {
+      code: fieldChoice("z.strictObject({ value: z.enum(['ready', 'busy']) })", "undefined"),
+      errors: [{ messageId: "readField" }],
+      output: read("z.strictObject({ value: z.enum(['ready', 'busy']) })", "return p.data?.value;"),
+    },
+    {
+      name: "reads a field after an explicit undefined fallback return",
+      code: read(numberField, "if (!p.success) return undefined; return p.data.value;"),
+      errors: [{ messageId: "readField" }],
+      output: read(numberField, "return p.data?.value;"),
+    },
+    {
+      name: "reads a field of an inline schema in a variable initializer",
+      code: inlined(numberField, "const p = z.object({ value: z.number() }).safeParse(v); const n = p.success ? p.data.value : null; return n;"),
+      errors: [{ messageId: "useFieldFallback" }],
+      output: inlined(numberField, "const p = z.object({ value: z.number() }).safeParse(v); const n = p.data?.value ?? null; return n;"),
+    },
+    {
+      name: "keeps comments in the selected branch",
+      code: read(numberField, "return p.success ? /* known count */ p.data.value : 0;"),
+      errors: [{ messageId: "useFieldFallback" }],
+      output: null,
+    },
+    {
+      name: "reports an awaited field parse without a fix",
+      code: read(numberField, "return p.success ? p.data.value : null;", "const p = await S.safeParseAsync(v);").replace("export function", "export async function"),
+      errors: [{ messageId: "useFieldFallback" }],
+      output: null,
+    },
     fixed("z.string()", "null"),
     fixed("z.string().trim().min(1)", "''"),
     fixed("z.string().nullable()", "null"),

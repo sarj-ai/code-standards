@@ -699,11 +699,10 @@ def test_doctor_reports_a_legacy_bootstrap_launcher(tmp_path: Path) -> None:
         "--from sarj-standards-bootstrap==2.0.0 code-standards check\n",
     )
 
-    findings = [finding for finding in doctor.diagnose(tmp_path) if finding.id == "doctor.launcher.legacy"]
+    [launcher] = [finding for finding in doctor.diagnose(tmp_path) if finding.id == "doctor.launcher.legacy"]
 
-    assert len(findings) == 1
-    assert findings[0].level is doctor.Level.DRIFT
-    assert findings[0].where == ".github/workflows/standards.yml"
+    assert launcher.level is doctor.Level.DRIFT
+    assert launcher.where == ".github/workflows/standards.yml"
 
 
 def test_doctor_ignores_malformed_unrelated_nested_package_json(tmp_path: Path) -> None:

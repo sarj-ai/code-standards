@@ -30,16 +30,14 @@ def test_documented_examples() -> None:
     ],
 )
 def test_flags_non_null_default_without_not_null(ddl: str, expected_col: str) -> None:
-    findings = RequireNotNullWithDefault().check(_PATH, ddl)
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ143"
-    assert findings[0].severity is DefaultLevel.WARNING
-    assert f"`{expected_col}`" in findings[0].message
+    [finding] = RequireNotNullWithDefault().check(_PATH, ddl)
+    assert finding.code == "SARJ143"
+    assert finding.severity is DefaultLevel.WARNING
+    assert f"`{expected_col}`" in finding.message
 
 
-@pytest.mark.parametrize(
-    "ddl",
-    [
+def test_accepts_non_null_or_null_default_columns(subtests: pytest.Subtests) -> None:
+    for ddl in [
         "CREATE TABLE item (id UUID PRIMARY KEY, is_active BOOLEAN NOT NULL DEFAULT TRUE);",
         "CREATE TABLE item (id UUID PRIMARY KEY DEFAULT uuidv7());",
         "CREATE TABLE item (tenant_id UUID DEFAULT uuidv7(), id UUID, PRIMARY KEY (tenant_id, id));",
@@ -60,10 +58,9 @@ def test_flags_non_null_default_without_not_null(ddl: str, expected_col: str) ->
             "CREATE TABLE item (id UUID PRIMARY KEY, is_active BOOLEAN DEFAULT TRUE);\n"
             "ALTER TABLE public.item ALTER COLUMN is_active SET NOT NULL;"
         ),
-    ],
-)
-def test_accepts_non_null_or_null_default_columns(ddl: str) -> None:
-    assert RequireNotNullWithDefault().check(_PATH, ddl) == []
+    ]:
+        with subtests.test(ddl=ddl):
+            assert RequireNotNullWithDefault().check(_PATH, ddl) == []
 
 
 def test_respects_dbmate_down_and_non_postgres_dialects() -> None:

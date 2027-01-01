@@ -171,10 +171,9 @@ def test_project_rule_guard_blocks_single_file_fix(module: Path) -> None:
         "def first(values: dict[str, int]) -> int | None:\n"
         '    return values.get("a")  # sarj-noqa: SARJ488 -- project rule\n'
     )
-    single_file_diags = check_source([DuplicateAdjacentExceptionHandler(), NoUnusedSuppression()], module, source)
-    assert len(single_file_diags) == 1
-    assert single_file_diags[0].code == "SARJ709"
-    assert single_file_diags[0].fixes == ()
+    [single_file_diag] = check_source([DuplicateAdjacentExceptionHandler(), NoUnusedSuppression()], module, source)
+    assert single_file_diag.code == "SARJ709"
+    assert single_file_diag.fixes == ()
     assert fix_source(module, source, rule_ids=[_RULE]) == source
     assert "# sarj-noqa: SARJ488 -- project rule\n" in fix_source(module, source)
 
@@ -195,12 +194,11 @@ def test_project_rule_suppression_is_fixable_under_project_analysis(module: Path
         '    return values.get("a")  # sarj-noqa: SARJ488 -- project rule\n'
     )
     module.write_text(source, encoding="utf-8")
-    project_diags = analyze([_RULE], [module])
-    assert len(project_diags) == 1
-    assert len(project_diags[0].fixes) == 1
-    assert project_diags[0].fixes[0].safety is AutofixPolicy.SAFE
+    [project_diag] = analyze([_RULE], [module])
+    assert len(project_diag.fixes) == 1
+    assert project_diag.fixes[0].safety is AutofixPolicy.SAFE
     assert (
-        apply_fixes(source, project_diags[0].fixes)
+        apply_fixes(source, project_diag.fixes)
         == 'def first(values: dict[str, int]) -> int | None:\n    return values.get("a")\n'
     )
 
@@ -225,10 +223,9 @@ def test_project_rule_suppression_is_fixable_under_project_analysis(module: Path
 def test_bails_out_on_other_directives_and_leading_prose(module: Path, comment: str) -> None:
     source = f'def first(values: dict[str, int]) -> int | None:\n    return values.get("a")  {comment}\n'
     module.write_text(source, encoding="utf-8")
-    findings = analyze([_RULE], [module])
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ709"
-    assert findings[0].fixes == ()
+    [finding] = analyze([_RULE], [module])
+    assert finding.code == "SARJ709"
+    assert finding.fixes == ()
     assert fix_source(module, source, rule_ids=[_RULE]) == source
 
 

@@ -1694,10 +1694,9 @@ def test_hook_runner_accepts_exact_declared_dependency_pin(monkeypatch: pytest.M
     requirements = tuple(Requirement(value) for value in dependencies)
     lefthook = [requirement for requirement in requirements if requirement.name == "lefthook"]
     assert len(lefthook) == 1
-    pins = tuple(lefthook[0].specifier)
-    assert len(pins) == 1
-    assert pins[0].operator == "=="
-    assert version("lefthook") == pins[0].version
+    [pin] = tuple(lefthook[0].specifier)
+    assert pin.operator == "=="
+    assert version("lefthook") == pin.version
     _git(tmp_path, "init")
     monkeypatch.chdir(tmp_path)
     assert hooks.run(["version"]) == 0

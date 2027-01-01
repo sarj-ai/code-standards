@@ -11,7 +11,7 @@ import { docsUrl } from "../utils/docs-url.js";
 import { nativeFetchReference } from "../utils/native-fetch-reference.js";
 import { hasNodeRuntimeProof, isScriptFile, isTestFile, matchesAnyPattern } from "../utils/paths.js";
 import { isConstDeclaration, stableConstInitializer } from "../utils/stable-value-binding.js";
-import { findVariable, getPropertyName, staticPropertyName, staticString } from "../utils/static-string.js";
+import { findVariable, getPropertyName, leadingText, staticPropertyName } from "../utils/static-string.js";
 import { deadlineEndsBeforeBody } from "./_deadline-ends-before-body.js";
 import { privateCalls } from "./_type-shapes-closed-callers.js";
 
@@ -162,11 +162,6 @@ function returnsUrl(
 function isUrlBuilder({ callee }: ESTree.CallExpression): boolean {
   const name = callee.type === "Identifier" ? callee.name : getPropertyName(callee);
   return URL_BUILDER.test(splitIdentifier(name ?? "").join(" "));
-}
-
-function leadingText(node: Node): string {
-  const value = unwrapExpression(node);
-  return value.type === "TemplateLiteral" ? (value.quasis[0]?.value.cooked ?? "") : (staticString(value) ?? "");
 }
 
 function localFunction(callee: Node, sourceCode: SourceCode): FunctionNode | null {

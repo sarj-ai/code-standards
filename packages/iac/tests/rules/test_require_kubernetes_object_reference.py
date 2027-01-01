@@ -479,3 +479,66 @@ def test_issuer_solver_with_a_computed_spec_key_keeps_the_gateway_name() -> None
     solver = 'acme = { solvers = [{ http01 = { gatewayHTTPRoute = { parentRefs = [{ name = "edge", namespace = "voice" }] } } }] }'
     issuer = _manifest("ClusterIssuer", "acme", spec=solver).replace("    spec", '    "${var.key}"')
     assert _messages(_gateway("Gateway", "edge") + issuer) == []
+
+
+def test_compares_an_input_namespace_with_its_local_alias() -> None:
+    owner = _typed("kubernetes_secret_v1", "keys", namespace="local.space")
+    reader = _deployment(_KEY_REF).replace('namespace = "voice"', "namespace = var.namespace")
+    aliases = "locals {\n  space = local.primary\n  primary = var.namespace\n}\n"
+    files = {Path("main.tf"): reader, Path("secrets.tf"): owner, Path("locals.tf"): aliases}
+    (message,) = _messages(reader, session=TerraformSession(files))
+    assert "use kubernetes_secret_v1.keys.metadata[0].name" in message
+    assert _messages(aliases + owner + reader.replace("var.namespace", "var.other")) == []
+
+
+def test_skips_an_indirect_reverse_dependency_across_files() -> None:
+    reader = _deployment(_KEY_REF)
+    owner = _typed("kubernetes_secret_v1", "keys", extra="  data = { id = local.client_id }\n")
+    aliases = (
+        'locals {\n  client_id = "app-${local.client}"\n  client = kubernetes_deployment_v1.api.metadata[0].name\n}\n'
+    )
+    files = {Path("main.tf"): reader, Path("secrets.tf"): owner, Path("locals.tf"): aliases}
+    assert _messages(reader, session=TerraformSession(files)) == []
+    other = reader.replace('"api"', '"worker"')
+    both = files | {Path("main.tf"): reader + other}
+    (message,) = _messages(reader + other, session=TerraformSession(both))
+    assert "use kubernetes_secret_v1.keys.metadata[0].name" in message
+
+
+def test_skips_reverse_dependencies_through_resources_and_data() -> None:
+    owner = _typed("kubernetes_secret_v1", "keys", extra="  depends_on = [terraform_data.ready]\n")
+    bridge = (
+        'resource "terraform_data" "ready" { input = data.kubernetes_service_v1.peer.id }\n'
+        'data "kubernetes_service_v1" "peer" { depends_on = [kubernetes_deployment_v1.api] }\n'
+    )
+    assert _messages(bridge + owner + _deployment(_KEY_REF)) == []
+
+
+def test_skips_a_reverse_dependency_through_an_ephemeral_resource() -> None:
+    owner = _typed("kubernetes_secret_v1", "keys", extra="  data_wo = { id = ephemeral.random_password.key.result }\n")
+    password = 'ephemeral "random_password" "key" { depends_on = [kubernetes_deployment_v1.api] }\n'
+    assert _messages(password + owner + _deployment(_KEY_REF)) == []
+    (message,) = _messages(password.replace(".api", ".worker") + owner + _deployment(_KEY_REF))
+    assert "use kubernetes_secret_v1.keys.metadata[0].name" in message
+
+
+def test_skips_an_identity_binding_read_through_a_local() -> None:
+    account = _typed(
+        "kubernetes_service_account_v1", "runner", extra="  automount_service_account_token = local.ready\n"
+    )
+    alias = 'locals { ready = google_service_account_iam_member.bind.id != "" }\n'
+    assert _messages(alias + account + _binding("voice/runner")) == []
+
+
+def test_only_follows_reachable_traversals(subtests: pytest.Subtests) -> None:
+    owner = _typed("kubernetes_secret_v1", "keys", extra="  data = { id = local.client_id }\n")
+    for value in (
+        '"$${kubernetes_deployment_v1.api.id}"',
+        "local.client_id",
+        "var.settings[0].local.other",
+        "data.kubernetes_deployment_v1.api.id",
+        "kubernetes_deployment_v1.api_v2.id",
+    ):
+        with subtests.test(value):
+            aliases = f"locals {{\n  client_id = {value}\n  other = kubernetes_deployment_v1.api.id\n}}\n"
+            assert len(_messages(aliases + owner + _deployment(_KEY_REF))) == 1

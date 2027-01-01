@@ -27,10 +27,9 @@ def _check(source: str) -> list[Diagnostic]:
 
 
 def test_flags_redundant_plain_field_assignment() -> None:
-    findings = _check(_source("UPDATE users SET name = %s WHERE id = %s"))
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ517"
-    assert "missing-row" in findings[0].message
+    [finding] = _check(_source("UPDATE users SET name = %s WHERE id = %s"))
+    assert finding.code == "SARJ517"
+    assert "missing-row" in finding.message
 
 
 @pytest.mark.parametrize(

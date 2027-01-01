@@ -88,12 +88,11 @@ def test_original_error_fix_still_converges_beside_preserved_technical_prose() -
             source, str(_BUDGETED_PATH), "exec", dont_inherit=True
         )
     )
-    remaining = REGISTRY[_RULE]().check(_BUDGETED_PATH, fixed)
-    assert len(remaining) == 1
-    assert remaining[0].code == "SARJ434"
-    assert remaining[0].severity is Severity.ERROR
-    assert "two comment lines" in remaining[0].message
-    assert CommentFixes(PythonFileContext(_BUDGETED_PATH, fixed)).fixes(remaining[0]) == []
+    [remaining] = REGISTRY[_RULE]().check(_BUDGETED_PATH, fixed)
+    assert remaining.code == "SARJ434"
+    assert remaining.severity is Severity.ERROR
+    assert "two comment lines" in remaining.message
+    assert CommentFixes(PythonFileContext(_BUDGETED_PATH, fixed)).fixes(remaining) == []
     assert fix_source(_BUDGETED_PATH, fixed, rule_ids=[_RULE]) == fixed
 
 

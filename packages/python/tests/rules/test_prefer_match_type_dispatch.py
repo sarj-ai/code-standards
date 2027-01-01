@@ -302,11 +302,10 @@ def test_match_preserves_nested_guard_fallthrough(value: object, enabled: bool) 
 def test_invalid_tail_preserves_existing_prefix_diagnostic() -> None:
     source = "from vendor import First, Second\ndef check(value):\n    if isinstance(value, str):\n        return 'text'\n    if isinstance(value, bytes):\n        return 'bytes'\n    if isinstance(value, int):\n        return 'int'\n    if isinstance(value, First):\n        consume(value)\n    elif isinstance(value, Second):\n        consume(value)\n"
 
-    diagnostics = _check(source)
+    [diagnostic] = _check(source)
 
-    assert len(diagnostics) == 1
-    assert diagnostics[0].line == 3
-    assert "3-branch terminating isinstance sequence" in diagnostics[0].message
+    assert diagnostic.line == 3
+    assert "3-branch terminating isinstance sequence" in diagnostic.message
 
 
 def test_mixed_dispatch_respects_exact_suppression() -> None:
@@ -388,12 +387,11 @@ def test_public_documentation_examples_are_executable(example: RuleExample) -> N
 
 
 def test_flags_three_branch_isinstance_ladder_as_error() -> None:
-    diagnostics = _check(_three_arm_parse())
+    [diagnostic] = _check(_three_arm_parse())
 
-    assert len(diagnostics) == 1
-    assert diagnostics[0].code == "SARJ080"
-    assert diagnostics[0].severity.value == "error"
-    assert "3-branch isinstance ladder" in diagnostics[0].message
+    assert diagnostic.code == "SARJ080"
+    assert diagnostic.severity.value == "error"
+    assert "3-branch isinstance ladder" in diagnostic.message
 
 
 def test_two_branch_ladder_requires_match() -> None:
@@ -426,11 +424,10 @@ def test_flags_two_arm_ast_name_or_attribute_projection(
         first=(f"ast.{first_type}", f"node.{first_field}"), second=(f"ast.{second_type}", f"node.{second_field}")
     )
 
-    diagnostics = _check(source)
+    [diagnostic] = _check(source)
 
-    assert len(diagnostics) == 1
-    assert diagnostics[0].severity.value == "error"
-    assert "two-arm ast.Name/ast.Attribute projection" in diagnostics[0].message
+    assert diagnostic.severity.value == "error"
+    assert "two-arm ast.Name/ast.Attribute projection" in diagnostic.message
 
 
 def test_flags_two_arm_ast_projection_with_direct_imports() -> None:
@@ -1906,10 +1903,9 @@ def test_normalization_native_entry_rejects_invalid_source() -> None:
 )
 def test_guarded_ast_dispatch_requires_manual_match_conversion(guard: str) -> None:
     source = f"import ast\ndef inspect(node, ready):\n    if isinstance(node, ast.Name) and {guard}:\n        return 1\n    elif isinstance(node, ast.Attribute) and node.attr == 'x':\n        return 2\n    return None\n"
-    findings = _check(source)
-    assert len(findings) == 1
-    assert findings[0].severity is Severity.ERROR
-    assert "guards" in findings[0].message
+    [finding] = _check(source)
+    assert finding.severity is Severity.ERROR
+    assert "guards" in finding.message
     assert fix_source(Path("app/parser.py"), source, rule_ids=["prefer-match-type-dispatch"]) == source
 
 

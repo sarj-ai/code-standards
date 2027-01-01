@@ -47,11 +47,10 @@ def test_public_documentation_examples_are_executable(example: RuleExample) -> N
     ],
 )
 def test_flags_swappable_ids_in_private_decorated_and_test_boundaries(source: str, path: str) -> None:
-    findings = _check(source, path)
+    [finding] = _check(source, path)
 
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ093"
-    assert findings[0].severity is Severity.ERROR
+    assert finding.code == "SARJ093"
+    assert finding.severity is Severity.ERROR
 
 
 @pytest.mark.parametrize(
@@ -109,15 +108,14 @@ def test_skips_generated_migrations_and_external_adapters(path: str) -> None:
 
 
 def test_checks_swappable_ids_in_first_party_integration_models() -> None:
-    findings = _check(
+    [finding] = _check(
         "from dataclasses import dataclass\nfrom uuid import UUID\n"
         "@dataclass\nclass Task:\n    canary_request_id: UUID\n    suite_run_id: UUID\n",
         "python/integration/example/service/integration/models/task.py",
     )
-    assert len(findings) == 1
-    assert findings[0].severity is Severity.ERROR
-    assert "canary_request_id" in findings[0].message
-    assert "suite_run_id" in findings[0].message
+    assert finding.severity is Severity.ERROR
+    assert "canary_request_id" in finding.message
+    assert "suite_run_id" in finding.message
 
 
 @pytest.mark.parametrize(
@@ -186,12 +184,11 @@ def test_checks_swappable_ids_in_first_party_integration_models() -> None:
     ],
 )
 def test_advises_on_new_identifier_boundaries(source: str, boundary: str, roles: tuple[str, str]) -> None:
-    findings = _check(source)
+    [finding] = _check(source)
 
-    assert len(findings) == 1
-    assert findings[0].severity is Severity.ERROR
-    assert boundary in findings[0].message
-    assert all(f"`{role}`" in findings[0].message for role in roles)
+    assert finding.severity is Severity.ERROR
+    assert boundary in finding.message
+    assert all(f"`{role}`" in finding.message for role in roles)
 
 
 def test_keeps_covered_fields_as_errors_without_repeating_them() -> None:
@@ -611,11 +608,10 @@ def test_checks_established_id_in_first_party_integration(tmp_path: Path) -> Non
     source = "from dataclasses import dataclass\n@dataclass\nclass Conversation:\n    run_id: str | None\n"
     path.write_text(source)
 
-    findings = PreferNominalIdTypes().check(path, source)
+    [finding] = PreferNominalIdTypes().check(path, source)
 
-    assert len(findings) == 1
-    assert findings[0].severity is Severity.ERROR
-    assert "`run_id` uses a raw carrier despite an established matching nominal identifier" in findings[0].message
+    assert finding.severity is Severity.ERROR
+    assert "`run_id` uses a raw carrier despite an established matching nominal identifier" in finding.message
 
 
 @pytest.mark.parametrize(
@@ -632,10 +628,9 @@ def test_checks_established_id_in_first_party_integration(tmp_path: Path) -> Non
     ],
 )
 def test_single_id_reuses_an_established_nominal_type_as_an_error(tmp_path: Path, source: str) -> None:
-    findings = _project_check(tmp_path, source, "from typing import NewType\nFileId = NewType('FileId', str)\n")
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ093"
-    assert findings[0].severity is Severity.ERROR
+    [finding] = _project_check(tmp_path, source, "from typing import NewType\nFileId = NewType('FileId', str)\n")
+    assert finding.code == "SARJ093"
+    assert finding.severity is Severity.ERROR
 
 
 @pytest.mark.parametrize(
@@ -853,14 +848,13 @@ def test_test_only_brand_does_not_prescribe_production_type(tmp_path: Path) -> N
 
 
 def test_expanded_class_does_not_hide_existing_constructor_error(tmp_path: Path) -> None:
-    findings = _project_check(
+    [finding] = _project_check(
         tmp_path,
         "from example.types import FolderId\nclass Move:\n    file_id: str\n    folder_id: FolderId\n    def __init__(self, file_id: str, folder_id: str) -> None: ...\n",
         "from typing import NewType\nFolderId = NewType('FolderId', str)\n",
     )
-    assert len(findings) == 1
-    assert findings[0].severity is Severity.ERROR
-    assert findings[0].line == 5
+    assert finding.severity is Severity.ERROR
+    assert finding.line == 5
 
 
 @pytest.mark.parametrize(("carrier", "exit_code"), [("FolderId", 1), ("str", 1)])
@@ -1092,11 +1086,10 @@ def test_nominal_carriers_resolve_proven_alias_chains(definitions: str) -> None:
 
 def test_multiple_shapes_produce_one_stable_boundary_diagnostic() -> None:
     source = "def move(file_id: str, folder_id: str, user_id: int, team_id: int) -> None: ...\n"
-    diagnostics = _check(source)
-    assert len(diagnostics) == 1
-    assert diagnostics[0].line == 1
-    assert diagnostics[0].col == source.index("str") + 1
-    assert diagnostics[0].message == (
+    [diagnostic] = _check(source)
+    assert diagnostic.line == 1
+    assert diagnostic.col == source.index("str") + 1
+    assert diagnostic.message == (
         "`file_id`, `folder_id`, `user_id`, `team_id` are swappable ID-shaped roles with the same carrier; "
         "introduce or reuse `typing.NewType` or nominal value-object identifiers and propagate them through this boundary."
     )
@@ -1336,21 +1329,19 @@ def test_repeated_declarations_do_not_create_a_second_role(source: str) -> None:
     ],
 )
 def test_distinct_roles_survive_repeated_class_or_single_constructor_declarations(source: str, line: int) -> None:
-    diagnostics = _check(source)
-    assert len(diagnostics) == 1
-    assert diagnostics[0].line == line
-    assert diagnostics[0].message.count("`file_id`") == 1
-    assert "`folder_id`" in diagnostics[0].message
+    [diagnostic] = _check(source)
+    assert diagnostic.line == line
+    assert diagnostic.message.count("`file_id`") == 1
+    assert "`folder_id`" in diagnostic.message
 
 
 def test_duplicate_nominal_then_raw_role_keeps_the_raw_annotation() -> None:
-    diagnostics = _check(
+    [diagnostic] = _check(
         "from typing import NewType\nFileId = NewType('FileId', str)\nFolderId = NewType('FolderId', str)\n"
         "class Pair:\n    file_id: FileId\n    file_id: str\n    folder_id: FolderId\n"
     )
-    assert len(diagnostics) == 1
-    assert diagnostics[0].line == 6
-    assert diagnostics[0].message.count("`file_id`") == 1
+    assert diagnostic.line == 6
+    assert diagnostic.message.count("`file_id`") == 1
 
 
 @pytest.mark.parametrize(
@@ -1485,10 +1476,9 @@ def test_inherited_names_from_imported_ancestors_preserve_contracts(tmp_path: Pa
     ],
 )
 def test_marker_bases_do_not_hide_owned_nominal_boundaries(imports: str, base: str, body: str) -> None:
-    findings = _check(f"{imports}class Files({base}):\n{body}")
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ093"
-    assert findings[0].severity is Severity.ERROR
+    [finding] = _check(f"{imports}class Files({base}):\n{body}")
+    assert finding.code == "SARJ093"
+    assert finding.severity is Severity.ERROR
 
 
 def test_unproven_or_mutated_bases_preserve_inherited_contracts(subtests: pytest.Subtests) -> None:
@@ -1987,10 +1977,9 @@ def test_validating_alias_is_reported_without_a_fix(tmp_path: Path) -> None:
         "PhoneNumber = Annotated[str, AfterValidator(normalize)]\n"
     )
     model = "from pydantic import BaseModel, Field\nclass BatchTestRow(BaseModel):\n    phone_number: str = Field(min_length=1)\n"
-    findings = _indexed_check(tmp_path, {"app/phone.py": phone, "app/message.py": model})
-    assert len(findings) == 1
-    assert "changes the input" in findings[0].message
-    assert findings[0].fixes == ()
+    [finding] = _indexed_check(tmp_path, {"app/phone.py": phone, "app/message.py": model})
+    assert "changes the input" in finding.message
+    assert finding.fixes == ()
 
 
 def test_reports_a_label_once_its_nominal_type_exists(tmp_path: Path) -> None:

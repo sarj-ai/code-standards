@@ -29,10 +29,9 @@ def test_model_fields_declare_numeric_and_string_domains(
         "from pydantic import BaseModel, Field\nfrom pydantic_settings import BaseSettings\n"
         f"class Config({base}):\n    {field}\n"
     )
-    findings = PreferTypedSettingsField().check(Path("app/models.py"), source)
-    assert len(findings) == 1
-    assert expected in findings[0].message
-    assert findings[0].severity is severity
+    [finding] = PreferTypedSettingsField().check(Path("app/models.py"), source)
+    assert expected in finding.message
+    assert finding.severity is severity
 
 
 @pytest.mark.parametrize(
@@ -65,10 +64,9 @@ def test_a_single_pattern_validated_identifier_retains_nominal_identity(pattern:
         "class StreamItem(BaseModel):\n"
         f"    result_id: str = Field(pattern={pattern})\n"
     )
-    findings = PreferNominalIdTypes().check(Path("app/models.py"), source)
-    assert len(findings) == 1
-    assert findings[0].severity is Severity.ERROR
-    assert "nominal ID" in findings[0].message
+    [finding] = PreferNominalIdTypes().check(Path("app/models.py"), source)
+    assert finding.severity is Severity.ERROR
+    assert "nominal ID" in finding.message
 
 
 @pytest.mark.parametrize(

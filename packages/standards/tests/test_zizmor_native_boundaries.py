@@ -48,13 +48,12 @@ def test_native_paths_stay_inside_project_with_an_enclosing_git_marker(tmp_path:
     _workflow(path, "issue_comment")
     original = path.read_bytes()
 
-    findings = [item for item in _analyze(path) if item.rule_id == "dangerous-triggers"]
+    [finding] = [item for item in _analyze(path) if item.rule_id == "dangerous-triggers"]
 
-    assert len(findings) == 1
-    assert findings[0].severity is Severity.WARNING
-    assert findings[0].location.path == ".github/workflows/workflow.yml"
-    assert findings[0].location.position is not None
-    assert findings[0].location.position.line == 1
+    assert finding.severity is Severity.WARNING
+    assert finding.location.path == ".github/workflows/workflow.yml"
+    assert finding.location.position is not None
+    assert finding.location.position.line == 1
     assert path.read_bytes() == original
 
 

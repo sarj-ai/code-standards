@@ -98,11 +98,10 @@ def _parse(payload: dict) -> dict:
 def handle_request(payload: dict) -> str:
     return str(_parse(payload))
 """
-    diags = _check(src)
-    assert len(diags) == 1
-    assert diags[0].line == 2
-    assert "_parse" in diags[0].message
-    assert "handle_request" in diags[0].message
+    [diag] = _check(src)
+    assert diag.line == 2
+    assert "_parse" in diag.message
+    assert "handle_request" in diag.message
 
 
 def test_cli_entrypoint_keeps_conventional_main_last() -> None:
@@ -186,10 +185,9 @@ class Handler:
     def handle(self) -> dict:
         return self._load()
 """
-    diags = _check(src)
-    assert len(diags) == 1
-    assert "_load" in diags[0].message
-    assert "handle" in diags[0].message
+    [diag] = _check(src)
+    assert "_load" in diag.message
+    assert "handle" in diag.message
 
 
 def test_class_clean_ordering():
@@ -495,10 +493,9 @@ async def _fetch() -> int:
 async def run() -> int:
     return await _fetch()
 """
-    diags = _check(src)
-    assert len(diags) == 1
-    assert "_fetch" in diags[0].message
-    assert "run" in diags[0].message
+    [diag] = _check(src)
+    assert "_fetch" in diag.message
+    assert "run" in diag.message
 
 
 def test_call_from_nested_function_counts_as_caller():
@@ -511,10 +508,9 @@ def caller() -> int:
         return _h()
     return inner()
 """
-    diags = _check(src)
-    assert len(diags) == 1
-    assert "_h" in diags[0].message
-    assert "caller" in diags[0].message
+    [diag] = _check(src)
+    assert "_h" in diag.message
+    assert "caller" in diag.message
 
 
 def test_call_inside_comprehension_fires():
@@ -672,10 +668,9 @@ def caller() -> None:
 def other() -> int:
     return _t()
 """
-    diags = _check(src)
-    assert len(diags) == 1
-    assert "_t" in diags[0].message
-    assert "other" in diags[0].message
+    [diag] = _check(src)
+    assert "_t" in diag.message
+    assert "other" in diag.message
 
 
 def test_walk_matches_ast_walk_multiset():
@@ -741,10 +736,9 @@ def unrelated() -> int:
 def other() -> int:
     return _item()
 """
-    diags = _check(src)
-    assert len(diags) == 1
-    assert "_item" in diags[0].message
-    assert "other" in diags[0].message
+    [diag] = _check(src)
+    assert "_item" in diag.message
+    assert "other" in diag.message
 
 
 def test_module_lambda_reference_pins_helper():
@@ -988,12 +982,11 @@ def run(xs: list[int]) -> list[int]:
     total = 0
     return [_worker(x) for x in xs]
 """
-    diags = _check(src)
-    assert len(diags) == 1
-    assert "_worker" in diags[0].message
-    assert "run" in diags[0].message
+    [diag] = _check(src)
+    assert "_worker" in diag.message
+    assert "run" in diag.message
     # Line 7 is the reference; `run` itself is defined on line 5.
-    assert "referenced at line 7" in diags[0].message
+    assert "referenced at line 7" in diag.message
 
 
 # FP-hardening (famous-repo sweep): a class is never the stepdown target.      #

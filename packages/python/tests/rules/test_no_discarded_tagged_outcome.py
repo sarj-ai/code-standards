@@ -44,10 +44,9 @@ def _check(source: str) -> list[Diagnostic]:
     ],
 )
 def test_discarded_closed_outcome(call: str) -> None:
-    findings = _check(_BASE + call + "\n")
-    assert len(findings) == 1
-    assert findings[0].severity is Severity.ERROR
-    assert findings[0].code == "SARJ548"
+    [finding] = _check(_BASE + call + "\n")
+    assert finding.severity is Severity.ERROR
+    assert finding.code == "SARJ548"
 
 
 @pytest.mark.parametrize(

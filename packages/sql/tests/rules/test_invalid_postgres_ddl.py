@@ -15,10 +15,9 @@ P = Path("supabase/migrations/001_index.sql")
 @pytest.mark.parametrize("method", ["hash", "gist", "spgist", "gin", "brin", '"hash"'])
 def test_known_builtin_methods_cannot_create_unique_indexes(method: str) -> None:
     source = f"CREATE UNIQUE INDEX item_key ON item USING {method} (id);"
-    findings = InvalidPostgresDdl().check(P, source)
-    assert len(findings) == 1
-    assert "UNIQUE" in findings[0].message
-    assert findings[0].severity is DefaultLevel.ERROR
+    [finding] = InvalidPostgresDdl().check(P, source)
+    assert "UNIQUE" in finding.message
+    assert finding.severity is DefaultLevel.ERROR
 
 
 @pytest.mark.parametrize("method", ["btree", "bloom", "custom_hash", '"HASH"'])
@@ -186,10 +185,9 @@ def test_exact_suppression_through_public_analyzer(tmp_path: Path) -> None:
 @pytest.mark.parametrize("method", ["hash", "gin", "brin", '"hash"'])
 def test_known_builtin_methods_cannot_include_columns(method: str) -> None:
     source = f"CREATE INDEX item_key ON item USING {method} (id) INCLUDE (label);"
-    findings = InvalidPostgresDdl().check(P, source)
-    assert len(findings) == 1
-    assert "does not support INCLUDE" in findings[0].message
-    assert findings[0].severity is DefaultLevel.ERROR
+    [finding] = InvalidPostgresDdl().check(P, source)
+    assert "does not support INCLUDE" in finding.message
+    assert finding.severity is DefaultLevel.ERROR
 
 
 @pytest.mark.parametrize("method", ["btree", "gist", "spgist", "custom_method", '"HASH"'])
@@ -213,10 +211,9 @@ def test_template_include_entry_does_not_hide_a_separate_invalid_expression() ->
 
 def test_template_include_entry_preserves_proven_access_method_error() -> None:
     source = "CREATE INDEX item_key ON item USING hash (id) INCLUDE ({{ column }});"
-    findings = InvalidPostgresDdl().check(P, source)
-    assert len(findings) == 1
-    assert "does not support INCLUDE" in findings[0].message
-    assert "column names only" not in findings[0].message
+    [finding] = InvalidPostgresDdl().check(P, source)
+    assert "does not support INCLUDE" in finding.message
+    assert "column names only" not in finding.message
 
 
 @pytest.mark.parametrize(

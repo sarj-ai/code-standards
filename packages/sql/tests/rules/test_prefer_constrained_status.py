@@ -45,11 +45,10 @@ def test_documented_examples(example: RuleExample) -> None:
 )
 def test_flags_proven_restrictions_between_required_flags(check: str) -> None:
     source = f"CREATE TABLE job (requested BOOLEAN NOT NULL, confirmed BOOLEAN NOT NULL, CHECK ({check}));"
-    findings = _check(source)
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ129"
-    assert findings[0].severity is DefaultLevel.WARNING
-    assert "confirmed, requested" in findings[0].message
+    [finding] = _check(source)
+    assert finding.code == "SARJ129"
+    assert finding.severity is DefaultLevel.WARNING
+    assert "confirmed, requested" in finding.message
 
 
 @pytest.mark.parametrize(
@@ -435,18 +434,18 @@ def test_duplicate_columns_do_not_establish_a_state_contract() -> None:
     )
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
-        'CREATE TABLE job ("" BOOLEAN NOT NULL, b BOOLEAN NOT NULL, CHECK (NOT b OR ""));',
-        'CREATE TABLE "" (a BOOLEAN NOT NULL, b BOOLEAN NOT NULL, CHECK (NOT b OR a));',
-        'CREATE TABLE "".job (a BOOLEAN NOT NULL, b BOOLEAN NOT NULL, CHECK (NOT b OR a));',
-        'CREATE TABLE job (a BOOLEAN NOT NULL, b BOOLEAN NOT NULL, CONSTRAINT "" CHECK (NOT b OR a));',
-    ],
-    ids=["empty-column", "empty-table", "empty-schema", "empty-constraint"],
-)
-def test_empty_delimited_identifiers_do_not_establish_a_postgres_contract(source: str) -> None:
-    assert _check(source) == []
+def test_empty_delimited_identifiers_do_not_establish_a_postgres_contract(subtests: pytest.Subtests) -> None:
+    for case, source in [
+        ("empty-column", 'CREATE TABLE job ("" BOOLEAN NOT NULL, b BOOLEAN NOT NULL, CHECK (NOT b OR ""));'),
+        ("empty-table", 'CREATE TABLE "" (a BOOLEAN NOT NULL, b BOOLEAN NOT NULL, CHECK (NOT b OR a));'),
+        ("empty-schema", 'CREATE TABLE "".job (a BOOLEAN NOT NULL, b BOOLEAN NOT NULL, CHECK (NOT b OR a));'),
+        (
+            "empty-constraint",
+            'CREATE TABLE job (a BOOLEAN NOT NULL, b BOOLEAN NOT NULL, CONSTRAINT "" CHECK (NOT b OR a));',
+        ),
+    ]:
+        with subtests.test(case):
+            assert _check(source) == []
 
 
 def test_nonempty_quoted_space_identifiers_are_preserved() -> None:
@@ -569,17 +568,15 @@ def test_every_small_boolean_relation_matches_an_independent_partition_oracle(wi
         assert len(findings) == len({_fields(finding) for finding in findings}), mask
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
+def test_comments_literals_routines_and_malformed_input_are_inert(subtests: pytest.Subtests) -> None:
+    for source in [
         "-- CREATE TABLE t (a BOOLEAN NOT NULL, b BOOLEAN NOT NULL, CHECK (NOT a OR b));",
         "SELECT $$CREATE TABLE t (a BOOLEAN NOT NULL, b BOOLEAN NOT NULL, CHECK (NOT a OR b));$$;",
         "DO $$ BEGIN CREATE TABLE t (a BOOLEAN NOT NULL, b BOOLEAN NOT NULL, CHECK (NOT a OR b)); END $$;",
         "CREATE TABLE t (a BOOLEAN NOT NULL, b BOOLEAN NOT NULL, CHECK (NOT a OR b);",
-    ],
-)
-def test_comments_literals_routines_and_malformed_input_are_inert(source: str) -> None:
-    assert _check(source) == []
+    ]:
+        with subtests.test(source=source):
+            assert _check(source) == []
 
 
 @pytest.mark.parametrize(

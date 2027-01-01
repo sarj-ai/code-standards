@@ -85,10 +85,9 @@ def test_annotation_members_handle_long_alias_chain() -> None:
     aliases = [f"type Alias{index} = Alias{index + 1}" for index in range(1500)]
     source = "\n".join([*aliases, "type Alias1500 = int"])
     semantics = AnnotationSemantics.from_tree(ast.parse(source))
-    members = semantics.transparent_members(ast.parse("Alias0", mode="eval").body)
-    assert len(members) == 1
-    assert isinstance(members[0], ast.Name)
-    assert members[0].id == "int"
+    [member] = semantics.transparent_members(ast.parse("Alias0", mode="eval").body)
+    assert isinstance(member, ast.Name)
+    assert member.id == "int"
 
 
 def test_annotation_alias_visits_are_local_to_each_branch() -> None:
