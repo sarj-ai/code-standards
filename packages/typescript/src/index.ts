@@ -203,6 +203,7 @@ import noTautologicalExpect from "./rules/no-tautological-expect.js";
 import noTestComments from "./rules/no-test-comments.js";
 import noTestMethodGrafting from "./rules/no-test-method-grafting.js";
 import noThreeDeepConditional from "./rules/no-three-deep-conditional.js";
+import noThrowingParseInHonoHandler from "./rules/no-throwing-parse-in-hono-handler.js";
 import noTimeDerivedListKey from "./rules/no-time-derived-list-key.js";
 import noTrailingValueNarration from "./rules/no-trailing-value-narration.js";
 import noTransitionAll from "./rules/no-transition-all.js";
@@ -556,6 +557,7 @@ const RULES = {
   "no-test-comments": noTestComments,
   "no-test-method-grafting": noTestMethodGrafting,
   "no-three-deep-conditional": noThreeDeepConditional,
+  "no-throwing-parse-in-hono-handler": noThrowingParseInHonoHandler,
   "no-time-derived-list-key": noTimeDerivedListKey,
   "no-trailing-value-narration": noTrailingValueNarration,
   "no-transition-all": noTransitionAll,

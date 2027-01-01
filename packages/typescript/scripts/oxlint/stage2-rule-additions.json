@@ -1099,6 +1099,9 @@
     "@sarj/no-unchecked-error-status-in-response": {
       "level": "warn"
     },
+    "@sarj/no-throwing-parse-in-hono-handler": {
+      "level": "warn"
+    },
     "@sarj/require-openapi-body-required": {
       "level": "warn"
     },

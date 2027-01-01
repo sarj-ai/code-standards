@@ -1105,6 +1105,7 @@ const RULES = {
   "@sarj/no-tautological-expect": "error",
   "@sarj/no-test-comments": ["error", {}],
   "@sarj/no-three-deep-conditional": "warn",
+  "@sarj/no-throwing-parse-in-hono-handler": "warn",
   "@sarj/no-time-derived-list-key": "error",
   "@sarj/no-trailing-value-narration": "error",
   "@sarj/no-transition-all": "error",
