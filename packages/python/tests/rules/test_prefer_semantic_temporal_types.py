@@ -786,3 +786,66 @@ def test_seconds_attribute_abstains_without_a_hidden_unit(source: str) -> None:
 @pytest.mark.parametrize("path", ["tests/client.py", "app/testing/client.py"])
 def test_seconds_attribute_skips_test_code(path: str) -> None:
     assert _constant_lines("class Cache:\n    def __init__(self, age): self._age = age.total_seconds()\n", path) == []
+
+
+def test_result_in_seconds_needs_a_unit_in_the_name(subtests: pytest.Subtests) -> None:
+    for source, lines in [
+        ("def age():\n    return (now() - START).total_seconds()", [1]),
+        ("def age() -> int | None:\n    return int(AGE.total_seconds()) if AGE else None", [1]),
+        ("def age():\n    if late:\n        return LATE.total_seconds()\n    return SOON.total_seconds()", [1]),
+        ("class Cache(Base):\n    @staticmethod\n    def _age(): return AGE.total_seconds()", [3]),
+        ("class Cache:\n    @property\n    def age(self): return self._age.total_seconds()", [3]),
+        ("class Base: ...\nclass Cache(Base):\n    def age(self): return self._age.total_seconds()", [3]),
+        ("def age_seconds():\n    return AGE.total_seconds()", []),
+        ("def age() -> Seconds:\n    return AGE.total_seconds()", []),
+        ("def age() -> DurationSeconds:\n    return AGE.total_seconds()", []),
+        ("def age():\n    return AGE.total_seconds() / 60", []),
+        ("def to_number(age):\n    return age.total_seconds()", []),
+        ("def age():\n    return lambda: AGE.total_seconds()", []),
+        ("def outer():\n    def age_seconds(): return AGE.total_seconds()\n    return age_seconds", []),
+        ("@gauge('age')\ndef age():\n    return AGE.total_seconds()", []),
+        ("class Cache(Library):\n    def age(self): return self._age.total_seconds()", []),
+        ("class Cache(library.Base):\n    def age(self): return self._age.total_seconds()", []),
+        ("class Base(Library): ...\nclass Cache(Base):\n    def age(self): return self._age.total_seconds()", []),
+        ("class Cache:\n    def __float__(self): return self._age.total_seconds()", []),
+        ("class Base:\n    def age(self): ...\nclass Cache(Base):\n    def age(self): return AGE.total_seconds()", []),
+        ("def age():  # sarj-noqa: SARJ573 -- the library calls it by name\n    return AGE.total_seconds()", []),
+    ]:
+        with subtests.test(source=source):
+            assert _constant_lines(f"{source}\n") == lines
+
+
+def test_parameter_that_becomes_a_timedelta_should_be_one(subtests: pytest.Subtests) -> None:
+    imports = "from datetime import timedelta\nimport typer\nfrom pydantic import NonNegativeInt\n"
+    for definition, call, warns in [
+        ("def expiry(timeout: int)", "now() + timedelta(seconds=timeout)", True),
+        ("def expiry(*, call_duration: float | None = None)", "run(timedelta(minutes=call_duration))", True),
+        ("def expiry(timeout: NonNegativeInt)", "now() + timedelta(seconds=timeout)", True),
+        ("def expiry(timeout: int)", "[timedelta(seconds=timeout) for _ in range(3)]", True),
+        ("def expiry(timeout_seconds: str)", "now() + timedelta(seconds=timeout_seconds)", False),
+        ("def expiry(timeout)", "now() + timedelta(seconds=timeout)", False),
+        ("def expiry(timeout: Seconds)", "now() + timedelta(seconds=timeout)", False),
+        ("def expiry(value: int)", "now() + timedelta(seconds=value)", False),
+        ("def expiry(timeout: int | None)", "timedelta(seconds=timeout) if timeout else None", False),
+        ("def expiry(timeout: int)", "now() + timedelta(seconds=timeout * 2)", False),
+        ("def expiry(timeout: int)", "now() + other.timedelta(seconds=timeout)", False),
+        ("def expiry(timeout: int = typer.Option(5))", "now() + timedelta(seconds=timeout)", False),
+        ("@router.get('/')\ndef expiry(timeout: int)", "now() + timedelta(seconds=timeout)", False),
+        ("@app.command()\ndef expiry(timeout: int)", "now() + timedelta(seconds=timeout)", False),
+    ]:
+        with subtests.test(definition=definition, call=call):
+            findings = PreferSemanticTemporalTypes().check(
+                Path("app/client.py"), f"{imports}{definition}:\n    return {call}\n"
+            )
+            assert [finding.severity for finding in findings] == ([Severity.WARNING] if warns else [])
+
+
+def test_rebound_parameter_is_not_reported() -> None:
+    source = "from datetime import timedelta\ndef expiry(timeout: int):\n    timeout = clamp(timeout)\n    return now() + timedelta(seconds=timeout)\n"
+    assert _constant_lines(source) == []
+
+
+@pytest.mark.parametrize("path", ["tests/client.py", "app/testing/client.py"])
+def test_duration_boundaries_skip_test_code(path: str) -> None:
+    source = "from datetime import timedelta\ndef age(delay: int):\n    timedelta(seconds=delay)\n    return AGE.total_seconds()\n"
+    assert _constant_lines(source, path) == []
