@@ -480,7 +480,7 @@ def _eligible_fix(group: _FunctionFinding, env: _FixEnvironment) -> _EligibleFix
         or not _allowed_decorators(group.function, env.origins)
         or not _allows_autofix_owner(group.function, env)
         or _comment_inside_head(group.returns, env.comments)
-        or _is_relied_on(group.function.name, env.context)
+        or _is_relied_on(group.function, env.context)
     ):
         return None
     carrier_node = _carrier_node(group.returns, group.returns, group.carrier, env.origins)
@@ -500,11 +500,16 @@ def _eligible_fix(group: _FunctionFinding, env: _FixEnvironment) -> _EligibleFix
     return _EligibleFix(group, carrier_node, brand.declaration.id, carrier_import)
 
 
-def _is_relied_on(name: str, context: PythonFileContext) -> bool:
-    return is_used_elsewhere(name, context) or any(
+def _is_relied_on(function: _Function, context: PythonFileContext) -> bool:
+    fields_read = {
+        id(node)
+        for node in walk_ast(function)
+        if isinstance(node, ast.Attribute) and terminal_name(node.value) not in {"self", "cls"}
+    }
+    return is_used_elsewhere(function.name, context) or any(
         _is_collected_or_passed_on(node, context)
         for node in context.nodes(ast.Name, ast.Attribute)
-        if terminal_name(node) == name
+        if terminal_name(node) == function.name and id(node) not in fields_read
     )
 
 
