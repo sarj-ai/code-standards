@@ -1371,6 +1371,14 @@
       "outcome": "Introduce at WARNING with a suggested edit. Keep the decision with the reader because custom tools can inspect field declarations."
     },
     {
+      "task": "rule-audit/python/no-default-server-poll-in-test",
+      "family": "python",
+      "ruleId": "no-default-server-poll-in-test",
+      "state": "pending",
+      "evidence": "Run on the 20 Python files of three consumer repositories that name `serve_forever`: 8 findings in two of them, all read, all real waits. A ninth server is kept in a class attribute and stays silent. Ten servers that already set the interval, production servers and a WebSocket server with the same method names stay silent. 31 files of published packages, most of them production servers read as if they were tests: 21 findings in the tests of three packages, all real waits. 11 files of CPython 3.14 and 3.15: no finding.",
+      "outcome": "Introduce at WARNING without autofix. Servers kept in attributes, returned by helpers or started through an executor remain open."
+    },
+    {
       "task": "rule-audit/python/no-defaulted-environment-setting",
       "family": "python",
       "ruleId": "no-defaulted-environment-setting",
@@ -4710,9 +4718,9 @@
       "task": "rule-audit/text/docker-uv-sync-cache",
       "family": "text",
       "ruleId": "docker-uv-sync-cache",
-      "state": "pending",
-      "evidence": "In 57 Dockerfiles from three adopters and 100 distinct public Dockerfiles selected for uv sync, the checker found nine and 59 direct installs respectively. All 68 matched manual review of the command and stage. A locked dependency install in copy mode retained 24.1 MB of cache files. With --no-cache the same 23 packages installed without that directory.",
-      "outcome": "Ship SARJ342 at warning. Limit it to simple final-stage commands. Base image settings and project configuration are outside this check. Review build compatibility before enabling a cache mount or disabling the cache."
+      "state": "complete",
+      "evidence": "In 57 Dockerfiles from three adopters and 100 distinct public Dockerfiles selected for uv sync, the checker found nine and 59 direct installs respectively. All 68 matched manual review of the command and stage. A locked dependency install in copy mode retained 24.1 MB of cache files. With --no-cache the same 23 packages installed without that directory. After the warning shipped in 9.1033.0 and the nine adopter installs were fixed, 71 Dockerfiles in eight repositories had no SARJ342 findings.",
+      "outcome": "Promoted SARJ342 to ERROR. A plain final-stage uv sync now fails the text check. Disabling the cache or mounting it with BuildKit passes. Detection stays limited to simple final-stage commands, so base image settings and project configuration remain outside this check. There is no autofix because the right choice depends on how the image is built."
     },
     {
       "task": "rule-audit/text/ephemeral-execution-artifact",
@@ -5525,7 +5533,7 @@
       "family": "typescript",
       "ruleId": "no-identical-conditional-branches",
       "state": "pending",
-      "evidence": "41 findings in 146 demo applications and none in three product repositories. All 41 were read and are right: copied text or colors, null on both sides, and leftover conditions. Focused cases cover narrowing for overloads through a constant, a destructured union, an object argument and a spread.",
+      "evidence": "41 findings of equal branches in 146 demo applications and none in three product repositories. All 41 were read and are right: copied text or colors, null on both sides, and leftover conditions. The two later forms, `x === \"a\" ? \"a\" : x` and `if (c) return v; return v;`, gave 13 and 6 findings there and none in the product repositories; all 19 were read, 18 are right and one is a harmless leftover in a test double. Focused cases cover narrowing for overloads through a constant, a destructured union, an object argument and a spread.",
       "outcome": "Introduce at WARNING without a fixer, because only the author knows whether a branch is wrong. A branch that passes a tested value, or one declared with it, to a call is accepted, which hides three known repeats."
     },
     {

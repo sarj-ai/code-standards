@@ -54,6 +54,7 @@ from sarj_python_lint.rules.no_cors_wildcard_with_credentials import (
 )
 from sarj_python_lint.rules.no_credential_delete_on_any_error_status import NoCredentialDeleteOnAnyErrorStatus
 from sarj_python_lint.rules.no_database_programmability import NoDatabaseProgrammability
+from sarj_python_lint.rules.no_default_server_poll_in_test import NoDefaultServerPollInTest
 from sarj_python_lint.rules.no_delete_statement import NoDeleteStatement
 from sarj_python_lint.rules.no_discarded_validation_result import NoDiscardedValidationResult
 from sarj_python_lint.rules.no_dual_shape_model_field_reader import NoDualShapeModelFieldReader
@@ -527,6 +528,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoDefaultServerPollInTest.id: NoDefaultServerPollInTest,
         SipCreateSentOnce.id: SipCreateSentOnce,
         NoUnknownErrorTextInLog.id: NoUnknownErrorTextInLog,
         NoGuessedEventLoopTurns.id: NoGuessedEventLoopTurns,

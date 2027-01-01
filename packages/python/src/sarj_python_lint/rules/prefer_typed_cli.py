@@ -25,6 +25,7 @@ from sarj_python_lint.rules._annotation_semantics import union_members
 from sarj_python_lint.rules._ast_index import children as child_nodes, object_list, walk as walk_ast
 from sarj_python_lint.rules._first_party import distribution_root
 from sarj_python_lint.rules._test_composition import Function, call_arguments
+from sarj_python_lint.rules._typer_cli import is_typer_app, registered_typer_commands
 
 
 if TYPE_CHECKING:
@@ -173,7 +174,7 @@ class PreferTypedCli(Rule):
         reads = _argv_reads(facts)
         raw = _raw_cli_inputs(facts, reads)
         nodes: set[ast.expr | ast.arg] = set(raw)
-        commands: set[Function] = _registered_commands(facts) if "typer" in source else set()
+        commands: set[Function] = registered_typer_commands(facts) if "typer" in source else set()
         parses = _hand_parsed_vectors(facts, reads, raw, self.code, commands=commands)
         for function in commands:
             for argument in child_nodes(function.args):
@@ -676,49 +677,6 @@ def _forwarded_whole(nodes: Sequence[ast.AST], names: Collection[str]) -> bool:
     )
 
 
-def _registered_commands(facts: AnnotationOrigins) -> set[ast.FunctionDef | ast.AsyncFunctionDef]:
-    commands: set[ast.FunctionDef | ast.AsyncFunctionDef] = set()
-    for call in facts.context.nodes(ast.Call):
-        if facts.qualified(call.func, call) != "typer.run":
-            continue
-        arguments = call_arguments(call, ("function",))
-        if arguments is None:
-            continue
-        callback = arguments.get("function")
-        if not isinstance(callback, ast.Name):
-            continue
-        function = facts.provenance.binding(callback.id, call)
-        if isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef):
-            commands.add(function)
-    for function in facts.context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):
-        if any(_command_decorator(decorator, facts) for decorator in function.decorator_list):
-            commands.add(function)
-    return commands
-
-
-def _typer_app(node: ast.expr, facts: AnnotationOrigins, *, seen: frozenset[ast.AST] = frozenset()) -> bool:
-    if len(seen) >= _MAX_DEPTH:
-        return False
-    if isinstance(node, ast.Call):
-        return facts.qualified(node.func, node) == "typer.Typer"
-    if not isinstance(node, ast.Name) or node.id in facts.provenance.mutated | facts.provenance.external_bindings:
-        return False
-    binding = facts.provenance.binding(node.id, node)
-    if not isinstance(binding, ast.Name) or binding in seen:
-        return False
-    value = facts.provenance.assignment_value(binding, node)
-    return value is not None and _typer_app(value, facts, seen=seen | {binding})
-
-
-def _command_decorator(node: ast.expr, facts: AnnotationOrigins) -> bool:
-    return (
-        isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Attribute)
-        and node.func.attr in {"command", "callback"}
-        and _typer_app(node.func.value, facts)
-    )
-
-
 def _retained_argv(node: ast.expr, facts: AnnotationOrigins) -> bool:
     parent = facts.context.parents.get(node)
     if isinstance(parent, ast.Subscript) and parent.value is node:
@@ -743,7 +701,7 @@ def _retained_argv(node: ast.expr, facts: AnnotationOrigins) -> bool:
             pass
     if isinstance(parent, ast.keyword) and parent.arg == "args":
         call = facts.context.parents.get(parent)
-        if isinstance(call, ast.Call) and _typer_app(call.func, facts):
+        if isinstance(call, ast.Call) and is_typer_app(call.func, facts):
             return True
     return _isolated_path_transport(node, facts)
 

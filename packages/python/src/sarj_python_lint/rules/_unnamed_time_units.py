@@ -122,6 +122,10 @@ def unnamed_time_units(context: PythonFileContext) -> Iterator[UnitlessConstant]
             yield from targets
 
 
+def name_has_time_unit(name: str) -> bool:
+    return not _SCHEDULE_UNITS.isdisjoint(name.lower().split("_"))
+
+
 def _unitless_targets(owner: ast.Module | ast.ClassDef, context: PythonFileContext) -> Iterator[UnitlessConstant]:
     in_class = isinstance(owner, ast.ClassDef)
     statements = [statement for statement in owner.body if _docstring(statement) is None]
