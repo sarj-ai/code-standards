@@ -1371,6 +1371,14 @@
       "outcome": "Introduce at WARNING with a suggested edit. Keep the decision with the reader because custom tools can inspect field declarations."
     },
     {
+      "task": "rule-audit/python/no-default-server-poll-in-test",
+      "family": "python",
+      "ruleId": "no-default-server-poll-in-test",
+      "state": "pending",
+      "evidence": "Run on the 20 Python files of three consumer repositories that name `serve_forever`: 8 findings in two of them, all read, all real waits. A ninth server is kept in a class attribute and stays silent. Ten servers that already set the interval, production servers and a WebSocket server with the same method names stay silent. 31 files of published packages, most of them production servers read as if they were tests: 21 findings in the tests of three packages, all real waits. 11 files of CPython 3.14 and 3.15: no finding.",
+      "outcome": "Introduce at WARNING without autofix. Servers kept in attributes, returned by helpers or started through an executor remain open."
+    },
+    {
       "task": "rule-audit/python/no-defaulted-environment-setting",
       "family": "python",
       "ruleId": "no-defaulted-environment-setting",
