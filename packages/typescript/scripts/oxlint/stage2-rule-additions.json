@@ -1216,6 +1216,9 @@
     "@sarj/no-static-motion-click-handler": {
       "level": "warn"
     },
+    "@sarj/no-zod-state-dependent-nullable": {
+      "level": "warn"
+    },
     "@sarj/prefer-buffer-encoding": {
       "level": "warn"
     },

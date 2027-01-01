@@ -263,6 +263,7 @@ import noZodEmptyStringDefault from "./rules/no-zod-empty-string-default.js";
 import noZodNativeEnum from "./rules/no-zod-native-enum.js";
 import noZodParseTypedObject from "./rules/no-zod-parse-typed-object.js";
 import noZodPresenceRefinement from "./rules/no-zod-presence-refinement.js";
+import noZodStateDependentNullable from "./rules/no-zod-state-dependent-nullable.js";
 import noZustandUnselectedStore from "./rules/no-zustand-unselected-store.js";
 import preferAbortSignalAny from "./rules/prefer-abort-signal-any.js";
 import preferAwaitInAsyncReturn from "./rules/prefer-await-in-async-return.js";
@@ -651,6 +652,7 @@ const RULES = {
   "no-zod-native-enum": noZodNativeEnum,
   "no-zod-parse-typed-object": noZodParseTypedObject,
   "no-zod-presence-refinement": noZodPresenceRefinement,
+  "no-zod-state-dependent-nullable": noZodStateDependentNullable,
   "no-zustand-unselected-store": noZustandUnselectedStore,
   "prefer-abort-signal-any": preferAbortSignalAny,
   "prefer-await-in-async-return": preferAwaitInAsyncReturn,

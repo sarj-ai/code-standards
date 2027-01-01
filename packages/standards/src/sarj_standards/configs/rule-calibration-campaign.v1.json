@@ -7229,6 +7229,14 @@
       "outcome": "Promoted no-zod-presence-refinement from warning to error."
     },
     {
+      "task": "rule-audit/typescript/no-zod-state-dependent-nullable",
+      "family": "typescript",
+      "ruleId": "no-zod-state-dependent-nullable",
+      "state": "pending",
+      "evidence": "Measured across four consumer repositories without tests (26,593 TypeScript files, ~17 s warm / ~38 s cold): 11 findings (2 + 0 + 7 + 2), all 11 inspected and confirmed true positives where a Zod object refinement ties an optional or nullable field's presence to a tag field value; 0 false positives. Forty-seven focused rule tests and executable documentation examples cover ternary, biconditional, implication, open-string, boolean-tag, superRefine local aliases, array `.some`/`.every`, chained same-file schemas and near misses.",
+      "outcome": "Publish as a warning without autofix, because splitting a flat schema into a discriminated union changes inferred types and error paths. Keep options of same-file discriminated unions and helper-backed checks excluded."
+    },
+    {
       "task": "rule-audit/typescript/no-zustand-unselected-store",
       "family": "typescript",
       "ruleId": "no-zustand-unselected-store",

@@ -896,6 +896,7 @@
       "no-zod-native-enum",
       "no-zod-parse-typed-object",
       "no-zod-presence-refinement",
+      "no-zod-state-dependent-nullable",
       "no-zustand-unselected-store",
       "prefer-abort-signal-any",
       "prefer-await-in-async-return",

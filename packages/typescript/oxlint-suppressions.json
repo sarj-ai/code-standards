@@ -976,7 +976,7 @@
   },
   "src/rules/no-zod-presence-refinement.ts": {
     "@sarj/no-frontend-comments": {
-      "count": 10
+      "count": 8
     }
   },
   "src/rules/prefer-abort-signal-any.ts": {
