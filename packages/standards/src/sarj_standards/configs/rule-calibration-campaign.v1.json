@@ -3392,7 +3392,7 @@
       "family": "python",
       "ruleId": "prefer-isdecimal-before-int",
       "state": "pending",
-      "evidence": "Thirty-three findings in four first-party repositories were all read and are correct. In 17 open source applications 270 checks are reported; 22 random ones were read and are correct. Checks that also require isascii, conversions whose error is caught and bytes stay accepted. Checks made for each character with all or join, and checks on a changed copy, are not reported.",
+      "evidence": "Thirty-three findings in four first-party repositories were all read and are correct. In 17 open source applications 270 checks are reported; 22 random ones were read and are correct. Checks that also require isascii, conversions whose error is caught and values shown to be bytes stay accepted. Checks made for each character with all or join, and checks on a changed copy, are not reported.",
       "outcome": "Introduce at WARNING without autofix. A review showed that replacing the check can change which earlier error is raised, and that a value may be of a type without isdecimal, so the author makes the change."
     },
     {
@@ -3942,6 +3942,14 @@
       "state": "complete",
       "evidence": "Three independent reviews ran the original 12 focused cases and scanned 8,248 tracked local Python files plus a normalized 443-file Pygments, packaging, and pytest corpus. The original error rule produced 26 broad-fleet findings, all plausible style opportunities, and zero popular-corpus findings, but adversarial probes found behavior-changing None-sentinel guidance, invalid empty-body rewrites, guard-else loss, arbitrary non-call and yield producers, type-comment loss, generated and test noise, and unreadable multiline or overlong rewrites. Post-change validation ran 28 focused cases. The broad fleet retained 22 of 22 valid findings across 17 files with zero scan errors, while the popular corpus remained clean; the scan fell from 31.499 to 3.886 seconds. One focused repository retained one compact fetchmany finding and intentionally dropped one multiline batch-fetch suggestion. Follow-up 2026-10-12: Thirty substantive promotion passes plus one convergence admission; five independent judge rounds approve the final bounded source scope. 989 expanded Python cases and 35 nominal TypeScript cases pass, with strict types and native lint. The judge independently verified 459 Python cases and four fresh-source typed TypeScript projects. Across the campaign, 128 inspected corpus findings support their policy predicates and manual remedies; API compatibility intent remains unclassified and no semantic TP/FN estimate is claimed. Final corpus, performance, repository and exact-head CI gate state is recorded in packages/python/benchmarks/error-promotion-30-passes.json.",
       "outcome": "Retained the compatible prefer-walrus-stream-loop selector because Python aliases do not resolve at runtime, but rewrote the UI around the accurate compact producer-and-sentinel shape and staged SARJ077 as a style warning. The matcher now requires a call or awaited call, a nonempty rewritten body, no loop or guard else, physical single-line adjacency, no attached or intervening comments, and a rewrite within 100 columns; tests, generated files, type comments, multiline producers, and non-call expressions are excluded. None and reversed-None guards receive exact is-not-None guidance so falsy non-None values remain valid. A lexical candidate gate reduced broad-scan time by 87.7 percent. Ruff has no owner; Pylint R6103 is adjacent but does not own while-sentinel loops. Promotion follow-up 2026-10-12: Enable the supported default at ERROR in Python 1.32.0 / TypeScript 16.7.0 / Standards 8.51.0. The supported read/termination loop has one binding and preserved termination semantics; legacy targets are excluded. No unsafe autofix; preserve intentional contracts with the documented alternative or exact reasoned exception."
+    },
+    {
+      "task": "rule-audit/python/prefer-whole-model-comparison",
+      "family": "python",
+      "ruleId": "prefer-whole-model-comparison",
+      "state": "pending",
+      "evidence": "On four Sarj repositories the rule reports 16 assertion groups: 13, 3, 0 and 0. All were read, by the author and by an independent reviewer. Each compares two or three fields of a stored or returned record with the same fields of another record of the same model, where one comparison of the records checks more. Some tests check further fields against literals, others none: a refused save was checked on two fields only. One compares two separate captures, where the advice also works but is a matter of taste. The reviewer also found reports next to a whole comparison, after an attribute assignment and on models with their own __eq__; those are silent now. A syntactic probe finds 81 pairs of values compared on two or more equal field names; the rest stay silent, because the values have different models, are dataclasses, are nested attributes or come from an inherited method or a generic helper.",
+      "outcome": "Introduce at WARNING without an edit, because the fields that are meant to change can't be derived. Promote after consumers upgrade."
     },
     {
       "task": "rule-audit/python/prefer-whole-outcome-assertion",
@@ -4843,6 +4851,14 @@
       "outcome": "Kept the canonical config-comment-wall name and staged SARJ300 as a warning. Restricted analysis to valid YAML, TOML, and JSONC; excluded literal payloads, explicitly generated do-not-edit files, and shell or ambiguous config dialects; split clusters at blank lines, YAML document markers, TOML table headers, and owner dedentation; required substantive action verbs to occur in the adjacent entry; and honored exact local suppressions in each supported comment syntax. The UI now contrasts repeated narration with a four-entry cluster containing real operational rationale. No autofix, SARJ301 semantic change, or SARJ420 change was introduced."
     },
     {
+      "task": "rule-audit/text/cronjob-deadline",
+      "family": "text",
+      "ruleId": "cronjob-deadline",
+      "state": "pending",
+      "evidence": "32,947 YAML files of 154 public repositories give 26 findings in 16 repositories, and a second public set of 5,888 files gives one. All 27 were read: each CronJob lacks a deadline, and some are test fixtures and tutorials. Silent files that name a CronJob were read by class: a deadline is set, Kustomize patches, suspended jobs, Helm templates, and other kinds that refer to a CronJob. Three adopter snapshots hold three CronJobs, all with a deadline, and give no finding.",
+      "outcome": "Ship SARJ352 as a warning. Report only complete batch CronJobs. A deadline in the pod's own spec passes although it does not cover a pod that no node accepts. No autofix because only the owner knows the longest normal run."
+    },
+    {
       "task": "rule-audit/text/curl-without-fail",
       "family": "text",
       "ruleId": "curl-without-fail",
@@ -5103,6 +5119,14 @@
       "state": "complete",
       "evidence": "Over 105 workflows in three consumer repositories and this one the rule reports 13 that run on pull requests without a concurrency group, so every push leaves the run for the previous commit going until it ends. All 13 were read and all are true; 38 other pull-request workflows there already declare a group. Workflow-level groups, a group on every runner job, triggers whose types leave out synchronize and reusable workflow calls abstain. The pinned zizmor reports the same workflows only under its pedantic persona, which the bundle does not run, and it also asks deploy workflows to cancel a running write. Read again on 2026-12-25 over 188 workflows at the heads of seven repositories after the fixes: 3 findings, all in one repository that was not in the first sample, all read and true; the six other repositories report none.",
       "outcome": "Promoted SARJ334 to ERROR without autofix, because the group expression depends on the workflow's other triggers. The three workflows left in the seventh repository need a group before that repository adopts the bundle."
+    },
+    {
+      "task": "rule-audit/text/workflow-runner-image-version",
+      "family": "text",
+      "ruleId": "workflow-runner-image-version",
+      "state": "pending",
+      "evidence": "Read over 187 workflows of this repository and five others: 63 findings, all in this repository, none in the five adopters. A code search gave 538 public workflows; 451 of them have 1,614 findings. All 30 randomly sampled ones without a plain runs-on label name a GitHub-hosted image that GitHub moves. The text matches it leaves out are step conditions, reusable workflow inputs, unused matrix keys and larger runners with their own names; self-hosted runners and runner groups are skipped for the same reason. A reviewer's own snippets found a self-reference crash, self-hosted labels in a matrix and labels that an expression only compares; all three are fixed and the sample's count did not change. GitHub moved ubuntu-latest from 24.04 to 26.04 between 19 October and 19 November 2026 (actions/runner-images#14748), where projects report jobs that failed without a change of their own. Neither actionlint nor zizmor reports the label.",
+      "outcome": "Ship SARJ354 at warning, without autofix, because the right version is the one the job runs on today. Promote to error after a warning release."
     },
     {
       "task": "rule-audit/text/workflow-setup-terraform-wrapper",
@@ -6574,7 +6598,7 @@
       "family": "typescript",
       "ruleId": "no-sleep-in-test-body",
       "state": "complete",
-      "evidence": "Three independent reviews accepted the bounded repair; 38 focused tests pass within the 412-case integrated batch. The pinned corpus has zero findings; focused regressions cover local helpers and rejection guards. Calibration covers 2,963 parsed files in eight pinned local sources with no rule crashes.",
+      "evidence": "Three independent reviews accepted the bounded repair; 38 focused tests pass within the 412-case integrated batch. The pinned corpus has zero findings; focused regressions cover local helpers and rejection guards. Calibration covers 2,963 parsed files in eight pinned local sources with no rule crashes. Sleeps inside an awaited `act` and `setTimeout` from `node:timers/promises` added 5 findings in one of seven repositories (29,270 files) and none in the others; all were read and none is wrong.",
       "outcome": "Recognize bounded native timer sleeps, preserve local helper meanings and deadline/rejection behavior, and restore fake timers in the public example."
     },
     {

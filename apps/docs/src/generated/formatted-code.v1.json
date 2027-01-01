@@ -4268,7 +4268,7 @@
       "optionsSchemaSource": null
     },
     "iac:require-config-checksum": {
-      "sourceSha256": "5ca0be539e759575a486c3d0819939d98bba728ac37b4ddca8c3d202a8437ff0",
+      "sourceSha256": "ddaa8305b1b588f4c56a225a453bc1c35f9b814fe2a5343ea628d821684652cf",
       "examples": [
         {
           "expectedCount": 1,
@@ -4610,7 +4610,7 @@
       "optionsSchemaSource": null
     },
     "iac:require-kubernetes-object-reference": {
-      "sourceSha256": "857ec7bbc4d5c454d575af4c1ef2786c68af0c1c66f9903a04d4ac99d8bdf54e",
+      "sourceSha256": "208472eada0ec1e22395b0d092b6e2e0b01915b9bd3fd33f95d37ca434e3281f",
       "examples": [
         {
           "expectedCount": 0,
@@ -9451,7 +9451,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-frontend-comments": {
-      "sourceSha256": "b2272b652e514070e6691aaaa3f1211faaa84e5548572fb83a5947348a00b184",
+      "sourceSha256": "540e51d5b7927626e4013e67f08db02c5c843bb80315d4f2296831f217f59ce4",
       "examples": [
         {
           "expectedCount": 0,
@@ -9555,9 +9555,49 @@
           "outcome": "accept",
           "scenarioId": "package",
           "title": "The helper expresses its behavior in code"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/worker.ts",
+              "source": "/** Turn the count into a label. */\nfunction countLabel(count: number) {\n  return `${count} jobs`;\n}\nexport const label = countLabel(2);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/worker.ts",
+          "id": "private-jsdoc",
+          "outcome": "reject",
+          "ruleOptions": [
+            {
+              "privateJsDoc": true
+            }
+          ],
+          "scenarioId": "private-jsdoc",
+          "title": "A private helper documents no public contract"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/worker.ts",
+              "source": "function countLabel(count: number) {\n  return `${count} jobs`;\n}\nexport const label = countLabel(2);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/worker.ts",
+          "id": "private-jsdoc-removed",
+          "outcome": "accept",
+          "ruleOptions": [
+            {
+              "privateJsDoc": true
+            }
+          ],
+          "scenarioId": "private-jsdoc",
+          "title": "The helper's name says what it returns"
         }
       ],
-      "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"allFiles\": {\n      \"description\": \"Check comments without requiring frontend framework ownership.\",\n      \"type\": \"boolean\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
+      "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"allFiles\": {\n      \"description\": \"Check comments without requiring frontend framework ownership.\",\n      \"type\": \"boolean\"\n    },\n    \"privateJsDoc\": {\n      \"description\": \"Check JSDoc on functions the file does not export, without requiring frontend framework ownership.\",\n      \"type\": \"boolean\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:no-generic-json-parser": {
       "sourceSha256": "836a20dfef28a4ff59b9955c0facc2d6131722652ff72d0abe269e5bd40f308f",
@@ -15537,8 +15577,23 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-sleep-in-test-body": {
-      "sourceSha256": "914c4248986232f40d3cf4cbf77274f9267d8caef6fc5d7e3e93f490b42e8aac",
+      "sourceSha256": "960213714fdcd73b8b53e0982197373b8a442b12a1018bce455614bf9da58576",
       "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/search.test.tsx",
+              "source": "import { act } from \"react\";\nit(\"sends nothing\", async () => {\n  await act(() => vi.advanceTimersByTimeAsync(450));\n  expect(sent()).toEqual([]);\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/search.test.tsx",
+          "id": "fake-time-in-act",
+          "outcome": "accept",
+          "scenarioId": "act",
+          "title": "Advance fake time inside act"
+        },
         {
           "expectedCount": 0,
           "files": [
@@ -15598,6 +15653,21 @@
           "outcome": "accept",
           "scenarioId": "fixture-runner",
           "title": "Await the signal while reusing fixture setup"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/search.test.tsx",
+              "source": "import { setTimeout } from \"node:timers/promises\";\nimport { act } from \"react\";\nit(\"sends nothing\", async () => {\n  await act(() => setTimeout(450));\n  expect(sent()).toEqual([]);\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/search.test.tsx",
+          "id": "sleep-in-act",
+          "outcome": "reject",
+          "scenarioId": "act",
+          "title": "Waiting inside act is still a fixed sleep"
         }
       ],
       "optionsSchemaSource": null
@@ -26190,7 +26260,7 @@
       "optionsSchemaSource": null
     },
     "python:fastapi-route-declares-security": {
-      "sourceSha256": "0b4992a1df686db7a4cbc94ef3369faf4b1b199db3ba24c69b1f69e6cf6f1f7c",
+      "sourceSha256": "352da736b2c1b9d8ae88ecee64cb79513aba33e961b5080e19930e74064706af",
       "examples": [
         {
           "expectedCount": 0,
@@ -29979,7 +30049,7 @@
       "optionsSchemaSource": null
     },
     "python:no-discarded-validation-result": {
-      "sourceSha256": "2f124e03a771acfc16f15925348189e445b33e7daf928d7ba5c3323912242db9",
+      "sourceSha256": "a3ab0f107348d933343d3e2e67149f8931a7885b212dbda02308afd6630c9318",
       "examples": [
         {
           "expectedCount": 0,
@@ -43167,7 +43237,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-isdecimal-before-int": {
-      "sourceSha256": "36f14223d266b1cef03e8e063495057e37e846658ed7efe7f20fe227384bf603",
+      "sourceSha256": "9acf29377882c2693e4e939ab700f44609437cc272572b2f250f54580b8a156c",
       "examples": [
         {
           "expectedCount": 0,
@@ -48243,6 +48313,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Stream loop assigns and then breaks"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:prefer-whole-model-comparison": {
+      "sourceSha256": "62750031f1aaf0a766234eb85db89e7dcabc0eb7e2695d032ea510aec2dd24c5",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "tests/test_users.py",
+              "source": "from pydantic import BaseModel\n\nfrom app.users import UserStore\n\n\nclass User(BaseModel):\n    id: int\n    name: str\n    email: str\n\n\ndef rename(user: User, name: str) -> User: ...\n\n\ndef test_a_new_name_keeps_the_rest(created: User) -> None:\n    renamed = rename(created, \"Sara\")\n\n    assert renamed.name == \"Sara\"\n    assert renamed.id == created.id\n    assert renamed.email == created.email\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_users.py",
+          "id": "field-by-field",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Two fields are compared, the third can change unnoticed"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "tests/test_users.py",
+              "source": "from pydantic import BaseModel\n\nfrom app.users import UserStore\n\n\nclass User(BaseModel):\n    id: int\n    name: str\n    email: str\n\n\ndef rename(user: User, name: str) -> User: ...\n\n\ndef test_a_new_name_keeps_the_rest(created: User) -> None:\n    renamed = rename(created, \"Sara\")\n\n    assert renamed == created.model_copy(update={\"name\": \"Sara\"})\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_users.py",
+          "id": "whole-record",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "One comparison names the only change"
         }
       ],
       "optionsSchemaSource": null
@@ -54867,6 +54973,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "text:cronjob-deadline": {
+      "sourceSha256": "5f9c647880447a86ea42e954667d87ed5681d2de0af4e0067fe7d00861833212",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "backup.yaml",
+              "source": "apiVersion: batch/v1\nkind: CronJob\nmetadata:\n  name: backup\nspec:\n  schedule: \"0 2 * * *\"\n  concurrencyPolicy: Forbid\n  jobTemplate:\n    spec:\n      activeDeadlineSeconds: 3600\n      template:\n        spec:\n          restartPolicy: Never\n          containers:\n            - name: dump\n              image: example/backup\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "backup.yaml",
+          "id": "deadline",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Each run ends after an hour at the latest"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "backup.yaml",
+              "source": "apiVersion: batch/v1\nkind: CronJob\nmetadata:\n  name: backup\nspec:\n  schedule: \"0 2 * * *\"\n  concurrencyPolicy: Forbid\n  jobTemplate:\n    spec:\n      template:\n        spec:\n          restartPolicy: Never\n          containers:\n            - name: dump\n              image: example/backup\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "backup.yaml",
+          "id": "no-deadline",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A nightly backup can hang and block every later run"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "text:curl-without-fail": {
       "sourceSha256": "62aac1635539c9357d57ad257d68902533b8be5399c201e2dc71f765c0944da0",
       "examples": [
@@ -55424,14 +55566,14 @@
       "optionsSchemaSource": null
     },
     "text:no-bare-python-script-launch": {
-      "sourceSha256": "b5e6a893675fe9c9df41c42aa0b96ec12c9f977fb708a0eb0fdcac537fb9889a",
+      "sourceSha256": "16a63769e4c789a0dad655c06593ceeefa3728b1798d6035e7eda35acc474809",
       "examples": [
         {
           "expectedCount": 1,
           "files": [
             {
               "path": ".github/workflows/release.yml",
-              "source": "jobs:\n  resolve:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n      - run: python3 scripts/resolve_environment.py --stack dev --ref main\n"
+              "source": "jobs:\n  resolve:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 5\n    steps:\n      - run: python3 scripts/resolve_environment.py --stack dev --ref main\n"
             },
             {
               "path": ".sarj-standards.toml",
@@ -55454,7 +55596,7 @@
           "files": [
             {
               "path": ".github/workflows/release.yml",
-              "source": "jobs:\n  resolve:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n      - run: uv run --script scripts/resolve_environment.py --stack dev --ref main\n"
+              "source": "jobs:\n  resolve:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 5\n    steps:\n      - run: uv run --script scripts/resolve_environment.py --stack dev --ref main\n"
             },
             {
               "path": ".sarj-standards.toml",
@@ -55948,14 +56090,14 @@
       "optionsSchemaSource": null
     },
     "text:slack-event-text-in-mrkdwn": {
-      "sourceSha256": "0df39ab87b41e6f3ab9163f98462ea7dbc2fe562f07eec67633bdba51d921df5",
+      "sourceSha256": "fceb1b2a5606eb7eecf94b8ea9218bbf8e9d6d4b7b00ca1225ffb3d529651f2c",
       "examples": [
         {
           "expectedCount": 0,
           "files": [
             {
               "path": ".github/workflows/notify.yml",
-              "source": "name: Notify\non: pull_request\nconcurrency:\n  group: notify-${{ github.ref }}\n  cancel-in-progress: true\njobs:\n  notify:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n      - id: payload\n        env:\n          TITLE: ${{ github.event.pull_request.title }}\n        run: bash scripts/slack_payload.sh\n      - uses: slackapi/slack-github-action@v4\n        with:\n          webhook-type: incoming-webhook\n          webhook: ${{ secrets.SLACK_WEBHOOK }}\n          payload: ${{ steps.payload.outputs.payload }}\n"
+              "source": "name: Notify\non: pull_request\nconcurrency:\n  group: notify-${{ github.ref }}\n  cancel-in-progress: true\njobs:\n  notify:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 5\n    steps:\n      - id: payload\n        env:\n          TITLE: ${{ github.event.pull_request.title }}\n        run: bash scripts/slack_payload.sh\n      - uses: slackapi/slack-github-action@v4\n        with:\n          webhook-type: incoming-webhook\n          webhook: ${{ secrets.SLACK_WEBHOOK }}\n          payload: ${{ steps.payload.outputs.payload }}\n"
             },
             {
               "path": "scripts/slack_payload.sh",
@@ -55974,7 +56116,7 @@
           "files": [
             {
               "path": ".github/workflows/notify.yml",
-              "source": "name: Notify\non: pull_request\nconcurrency:\n  group: notify-${{ github.ref }}\n  cancel-in-progress: true\njobs:\n  notify:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n      - id: payload\n        env:\n          TITLE: ${{ github.event.pull_request.title }}\n        run: bash scripts/slack_payload.sh\n      - uses: slackapi/slack-github-action@v4\n        with:\n          webhook-type: incoming-webhook\n          webhook: ${{ secrets.SLACK_WEBHOOK }}\n          payload: ${{ steps.payload.outputs.payload }}\n"
+              "source": "name: Notify\non: pull_request\nconcurrency:\n  group: notify-${{ github.ref }}\n  cancel-in-progress: true\njobs:\n  notify:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 5\n    steps:\n      - id: payload\n        env:\n          TITLE: ${{ github.event.pull_request.title }}\n        run: bash scripts/slack_payload.sh\n      - uses: slackapi/slack-github-action@v4\n        with:\n          webhook-type: incoming-webhook\n          webhook: ${{ secrets.SLACK_WEBHOOK }}\n          payload: ${{ steps.payload.outputs.payload }}\n"
             },
             {
               "path": "scripts/slack_payload.sh",
@@ -56080,14 +56222,14 @@
       "optionsSchemaSource": null
     },
     "text:workflow-artifact-missing-files": {
-      "sourceSha256": "a131d5a66f72319e8fd9f70749b8e1304e6fe17d5021f9e167cad8c1c8e1d712",
+      "sourceSha256": "be830a723471f0c6e39b90aea4998ac17c6a9ba5014ba832b6738a162232bf86",
       "examples": [
         {
           "expectedCount": 0,
           "files": [
             {
               "path": ".github/workflows/ci.yml",
-              "source": "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    timeout-minutes: 15\n    steps:\n      - uses: actions/upload-artifact@v4\n        with:\n          name: build-dist\n          path: dist/\n          retention-days: 7\n          if-no-files-found: error\n"
+              "source": "on: push\njobs:\n  build:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 15\n    steps:\n      - uses: actions/upload-artifact@v4\n        with:\n          name: build-dist\n          path: dist/\n          retention-days: 7\n          if-no-files-found: error\n"
             }
           ],
           "fixedFiles": [],
@@ -56102,7 +56244,7 @@
           "files": [
             {
               "path": ".github/workflows/ci.yml",
-              "source": "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    timeout-minutes: 15\n    steps:\n      - uses: actions/upload-artifact@v4\n        with:\n          name: build-dist\n          path: dist/\n          retention-days: 7\n"
+              "source": "on: push\njobs:\n  build:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 15\n    steps:\n      - uses: actions/upload-artifact@v4\n        with:\n          name: build-dist\n          path: dist/\n          retention-days: 7\n"
             }
           ],
           "fixedFiles": [],
@@ -56116,14 +56258,14 @@
       "optionsSchemaSource": null
     },
     "text:workflow-artifact-retention": {
-      "sourceSha256": "7d89c9b06ce2ee62cf80cd5ea8b5f0311b25f837020f3e58d091eb4bb28f0413",
+      "sourceSha256": "067f7f74afb42a9295ea92b946000500f6cd8f82d48d8ac5421aaa9e1711437c",
       "examples": [
         {
           "expectedCount": 0,
           "files": [
             {
               "path": ".github/workflows/ci.yml",
-              "source": "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    timeout-minutes: 15\n    steps:\n      - uses: actions/upload-artifact@v4\n        with:\n          name: build-dist\n          path: dist/\n          if-no-files-found: error\n          retention-days: 7\n"
+              "source": "on: push\njobs:\n  build:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 15\n    steps:\n      - uses: actions/upload-artifact@v4\n        with:\n          name: build-dist\n          path: dist/\n          if-no-files-found: error\n          retention-days: 7\n"
             }
           ],
           "fixedFiles": [],
@@ -56138,7 +56280,7 @@
           "files": [
             {
               "path": ".github/workflows/ci.yml",
-              "source": "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    timeout-minutes: 15\n    steps:\n      - uses: actions/upload-artifact@v4\n        with:\n          name: build-dist\n          path: dist/\n          if-no-files-found: error\n"
+              "source": "on: push\njobs:\n  build:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 15\n    steps:\n      - uses: actions/upload-artifact@v4\n        with:\n          name: build-dist\n          path: dist/\n          if-no-files-found: error\n"
             }
           ],
           "fixedFiles": [],
@@ -56338,14 +56480,14 @@
       "optionsSchemaSource": null
     },
     "text:workflow-job-timeout": {
-      "sourceSha256": "a2f945a2f83e628a94250eb68f3f79625ca445d907bec94fc8c611322b132c69",
+      "sourceSha256": "c92121bb0dbe1c14b8127e858ae08ade59900e58c8ad81909dba689fe47b7476",
       "examples": [
         {
           "expectedCount": 0,
           "files": [
             {
               "path": ".github/workflows/ci.yml",
-              "source": "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    timeout-minutes: 15\n    steps:\n      - run: make test\n  deploy:\n    uses: ./.github/workflows/deploy.yml\n"
+              "source": "on: push\njobs:\n  test:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 15\n    steps:\n      - run: make test\n  deploy:\n    uses: ./.github/workflows/deploy.yml\n"
             }
           ],
           "fixedFiles": [],
@@ -56360,7 +56502,7 @@
           "files": [
             {
               "path": ".github/workflows/ci.yml",
-              "source": "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make test\n"
+              "source": "on: push\njobs:\n  test:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: make test\n"
             }
           ],
           "fixedFiles": [],
@@ -56410,14 +56552,14 @@
       "optionsSchemaSource": null
     },
     "text:workflow-pull-request-concurrency": {
-      "sourceSha256": "e63d3f98c1b74a2deb7de32d1506bd5319cf4da5ca43422fa30a865fb3e33118",
+      "sourceSha256": "aa38b27e7c10e4fa3a26614834be1cc6d43a4c054ef947a33650da74f6ef0cf8",
       "examples": [
         {
           "expectedCount": 0,
           "files": [
             {
               "path": ".github/workflows/ci.yml",
-              "source": "on:\n  pull_request:\n  push:\n    branches: [main]\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}\n  cancel-in-progress: true\njobs:\n  test:\n    runs-on: ubuntu-latest\n    timeout-minutes: 15\n    steps:\n      - run: make test\n"
+              "source": "on:\n  pull_request:\n  push:\n    branches: [main]\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}\n  cancel-in-progress: true\njobs:\n  test:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 15\n    steps:\n      - run: make test\n"
             }
           ],
           "fixedFiles": [],
@@ -56432,7 +56574,7 @@
           "files": [
             {
               "path": ".github/workflows/ci.yml",
-              "source": "on:\n  pull_request:\n  push:\n    branches: [main]\njobs:\n  test:\n    runs-on: ubuntu-latest\n    timeout-minutes: 15\n    steps:\n      - run: make test\n"
+              "source": "on:\n  pull_request:\n  push:\n    branches: [main]\njobs:\n  test:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 15\n    steps:\n      - run: make test\n"
             }
           ],
           "fixedFiles": [],
@@ -56441,6 +56583,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Each push starts another run beside the superseded one"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "text:workflow-runner-image-version": {
+      "sourceSha256": "61403c330e518c6b6db2439d930e8a5ab92fc2240eba671178b1655e92eccb80",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": ".github/workflows/ci.yml",
+              "source": "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    timeout-minutes: 15\n    steps:\n      - run: make test\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": ".github/workflows/ci.yml",
+          "id": "floating-label",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "GitHub decides when this job changes its operating system"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": ".github/workflows/ci.yml",
+              "source": "on: push\njobs:\n  test:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 15\n    steps:\n      - run: make test\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": ".github/workflows/ci.yml",
+          "id": "named-version",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The operating system changes in a reviewed commit"
         }
       ],
       "optionsSchemaSource": null
@@ -56482,14 +56660,14 @@
       "optionsSchemaSource": null
     },
     "text:workflow-tool-version-matches-mise": {
-      "sourceSha256": "f5603acf4de37e40f3155dc16d4635115101680e699a07fdae8ab4360e9bf5e3",
+      "sourceSha256": "8215f908046c13448a2415d1cf5ad94a5e383f4fcfb311543c86349e0a07ca26",
       "examples": [
         {
           "expectedCount": 1,
           "files": [
             {
               "path": ".github/workflows/apply.yml",
-              "source": "jobs:\n  apply:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n      - uses: hashicorp/setup-terraform@v4\n        with:\n          terraform_version: 1.17.0\n          terraform_wrapper: false\n"
+              "source": "jobs:\n  apply:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 5\n    steps:\n      - uses: hashicorp/setup-terraform@v4\n        with:\n          terraform_version: 1.17.0\n          terraform_wrapper: false\n"
             },
             {
               "path": ".sarj-standards.toml",
@@ -56512,7 +56690,7 @@
           "files": [
             {
               "path": ".github/workflows/apply.yml",
-              "source": "jobs:\n  apply:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n      - uses: hashicorp/setup-terraform@v4\n        with:\n          terraform_version: 1.17.2\n          terraform_wrapper: false\n"
+              "source": "jobs:\n  apply:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 5\n    steps:\n      - uses: hashicorp/setup-terraform@v4\n        with:\n          terraform_version: 1.17.2\n          terraform_wrapper: false\n"
             },
             {
               "path": ".sarj-standards.toml",

@@ -208,6 +208,8 @@ _ACCEPTED: Final = {
     "broad-error-handled": "try:\n    return int(raw) if raw.isdigit() else None\nexcept Exception:\n    return None",
     "every-error-handled": "try:\n    return int(raw) if raw.isdigit() else None\nexcept:\n    return None",
     "named-errors-handled": "errors = (KeyError, ValueError)\ntry:\n    return int(raw) if raw.isdigit() else None\nexcept errors:\n    return None",
+    "constant-errors-handled": "errors: Final = (KeyError, ValueError)\ntry:\n    return int(raw) if raw.isdigit() else None\nexcept errors:\n    return None",
+    "error-expected-by-unittest": "with self.assertRaises(ValueError):\n    return int(raw) if raw.isdigit() else None",
     "error-group-handled": "try:\n    size = int(raw) if raw.isdigit() else None\nexcept* ValueError:\n    size = None\nreturn size",
     "error-expected": "with pytest.raises(ValueError):\n    return int(raw) if raw.isdigit() else None",
     "deleted-part": "if parts[0].isdigit():\n    del parts[0]\n    return int(parts[0])",

@@ -427,6 +427,7 @@
       "prefer-walrus-comprehension-filter",
       "prefer-walrus-regex-match",
       "prefer-walrus-stream-loop",
+      "prefer-whole-model-comparison",
       "prefer-whole-outcome-assertion",
       "prefer-zoneinfo-type",
       "preserve-json-merge-patch-nulls",
@@ -1009,6 +1010,7 @@
       "commented-out-config",
       "compose-port-address",
       "config-comment-wall",
+      "cronjob-deadline",
       "curl-without-fail",
       "declarative-deployment-boundary",
       "docker-uv-sync-cache",
@@ -1042,6 +1044,7 @@
       "workflow-job-timeout",
       "workflow-job-wide-secret",
       "workflow-pull-request-concurrency",
+      "workflow-runner-image-version",
       "workflow-setup-terraform-wrapper",
       "workflow-tool-version-matches-mise"
     ]
@@ -1513,6 +1516,7 @@
       "SARJ868",
       "SARJ870",
       "SARJ872",
+      "SARJ873",
       "SARJ874"
     ],
     "sql": [
@@ -1700,7 +1704,9 @@
       "SARJ346",
       "SARJ347",
       "SARJ348",
-      "SARJ349"
+      "SARJ349",
+      "SARJ352",
+      "SARJ354"
     ]
   },
   "retired": [

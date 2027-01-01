@@ -490,6 +490,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "prefer-walrus-stream-loop": RulePrefilter(
             "prod", ((False, ("while",)), (False, ("True",)), (False, ("break",)))
         ),
+        "prefer-whole-model-comparison": RulePrefilter("test", ((False, ("assert",)),)),
         "prefer-whole-outcome-assertion": RulePrefilter("test", ((False, ("isinstance",)),)),
         "prefer-zoneinfo-type": RulePrefilter(None, ((False, ("ZoneInfoNotFoundError",)), (False, ("try",)))),
         "preserve-json-merge-patch-nulls": RulePrefilter("prod", ((False, ("def", "async")),)),

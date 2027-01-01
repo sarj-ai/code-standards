@@ -36,7 +36,7 @@ _TEXT_OPTIONS: Final = frozenset({"encoding", "errors", "text", "universal_newli
 _CONVERSION_ERRORS: Final = frozenset(
     {"ArithmeticError", "BaseException", "DecimalException", "Exception", "InvalidOperation", "ValueError"}
 )
-_ERROR_CONTEXTS: Final = frozenset({"raises", "suppress"})
+_ERROR_CONTEXTS: Final = frozenset({"RaisesGroup", "assertRaises", "raises", "suppress"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,7 +63,7 @@ class PreferIsdecimalBeforeInt(Rule):
         category=RuleCategory.CORRECTNESS,
         limitations=(
             "The check must decide whether the conversion of the same text, or of a slice of it, runs: in an if, while, conditional expression, comprehension, match guard or `and`/`or` chain, or in a guard that leaves the block. Checks stored in a variable, hidden in a helper, asserted, or made for each character with all or `filter(str.isdigit, text)`, and checks on a changed copy such as `text.lstrip('-').isdigit()` are not reported.",
-            "Not reported when isascii or isdecimal also guards the conversion, or when its error is caught in the same function. Text known to be ASCII for another reason, such as a [0-9] pattern, decode('ascii'), or an isascii check that is asserted or stored in a variable, is still reported; isdecimal changes nothing there.",
+            "Not reported when isascii or isdecimal also guards the conversion, or when its error is caught in the same function. Errors named through an import, a parameter or an attribute are not followed. Text known to be ASCII for another reason, such as a [0-9] pattern, decode('ascii'), or an isascii check that is asserted or stored in a variable, is still reported; isdecimal changes nothing there.",
             "bytes has no isdecimal, and its isdigit accepts only ASCII digits. Values are not reported when an annotation, a bytes literal, encode, read_bytes or a subprocess without text=True shows that they are bytes. Other bytes, for example from a file opened with 'rb' or after an isinstance test, are reported; keep isdigit for them.",
             "Like int, isdecimal accepts decimal digits of every script, for example Arabic-Indic digits. Add isascii when only 0 to 9 are allowed.",
             "Generated files are not checked.",
@@ -220,8 +220,10 @@ class _Conversions:
         while isinstance(parent, ast.Tuple):
             parent = self.context.parents.get(parent)
         match parent:
-            case ast.Assign(value=source) | ast.NamedExpr(value=source) | ast.AnnAssign(annotation=source):
+            case ast.Assign(value=source) | ast.NamedExpr(value=source):
                 return source
+            case ast.AnnAssign(annotation=annotation, value=value):
+                return value if terminal_name(annotation) == "Final" else annotation
             case ast.For(iter=source) | ast.comprehension(iter=source):
                 return source
             case _:
