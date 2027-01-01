@@ -207,25 +207,37 @@ function hoistedOrderFix(
   const order = callerFirstOrder(blocks.length, helpersByCaller, moved);
   const first = order.findIndex((index, place) => index !== place);
   const last = order.findLastIndex((index, place) => index !== place);
-  const start = blocks[first]?.range[0];
+  const firstBlock = blocks[first];
+  const start = firstBlock === undefined ? undefined : first === 0 ? firstBlock.range[0] : firstBlock.range[0] - firstBlock.gap.length;
   const end = blocks[last]?.range[1];
   if (start === undefined || end === undefined ||
     order.some((index, place) => joinsPreviousStatement(sourceCode, blocks, { index, previous: order[place - 1] }))) return null;
-  // A run of moved helpers trades its first gap for the one below it; the other gaps stay with their helper.
-  const gaps = blocks.map((block) => block.gap);
-  let runStart = 0;
-  for (const [index, block] of blocks.entries()) {
-    if (moved.has(index)) continue;
-    gaps[index] = blocks[runStart]?.gap ?? "";
-    gaps[runStart] = block.gap;
-    runStart = index + 1;
-  }
+  const gaps = reorderedGaps(blocks, moved);
   const replacement = order.slice(first, last + 1).map((index, offset) =>
-    (offset === 0 ? "" : gaps[index] ?? "") + sourceCode.text.slice(...blocks[index]?.range ?? [0, 0])).join("");
+    (offset === 0 && first === 0 ? "" : gaps[index] ?? "") + sourceCode.text.slice(...blocks[index]?.range ?? [0, 0])).join("");
   return {
     moved: new Set([...indexes].flatMap(([helper, index]) => moved.has(index) ? [helper] : [])),
     fix: (fixer) => fixer.replaceTextRange([start, end], replacement),
   };
+}
+
+// A run of moved helpers trades its first gap for the one below it, keeping the taller gap on both sides.
+function reorderedGaps(blocks: readonly StatementBlock[], moved: ReadonlySet<number>): string[] {
+  const gaps = blocks.map((block) => block.gap);
+  let runStart = 0;
+  for (const [index, block] of blocks.entries()) {
+    if (moved.has(index)) continue;
+    const runGap = blocks[runStart]?.gap ?? "";
+    const taller = lineBreaks(runGap) > lineBreaks(block.gap) ? runGap : block.gap;
+    gaps[index] = taller;
+    gaps[runStart] = taller;
+    runStart = index + 1;
+  }
+  return gaps;
+}
+
+function lineBreaks(text: string): number {
+  return text.split("\n").length - 1;
 }
 
 // The helpers that are above the place of their caller, which may move itself.
