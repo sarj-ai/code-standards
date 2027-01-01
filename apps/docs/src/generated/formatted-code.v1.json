@@ -24647,7 +24647,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:route-declares-access": {
-      "sourceSha256": "bbfa1f96e72948db0154c25b065f800e08d7de0211e9575a4eeacb4610566901",
+      "sourceSha256": "ec230906258c9345737ab7d6c0d1d02246028d1d67386f187afefa6cb0609df3",
       "examples": [
         {
           "expectedCount": 1,
