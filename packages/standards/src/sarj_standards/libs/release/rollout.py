@@ -49,12 +49,15 @@ from sarj_standards.libs.adoption import (
     transaction as adoption_transaction,
     typescript_migration,
     typescript_tooling,
+    upgrade as adoption_upgrade,
     uvtool as adoption_uvtool,
 )
 from sarj_standards.libs.adoption.configs import (
     BIOME_CONFIG_NAMES,
+    CONFIG_SPECS,
     LEGACY_ESLINT_CONFIG_NAMES,
     LEGACY_ESLINT_SUPPRESSIONS,
+    MOBILE_COMPANION_CONFIGS,
     OXFMT_ENTRYPOINT,
     OXLINT_ENTRYPOINT,
     OXLINT_PRESET,
@@ -75,6 +78,10 @@ from sarj_standards.libs.yaml_boundary import compose_yaml, mapping_items, parse
 __run_by__ = ".github/scripts/rollout-apply.sh"
 
 _FAILURE_PREVIEW_CHARS = 4_000
+_ADVISORY_DIAGNOSTIC = re.compile(
+    r"^(?:(?:[^\s:]+:\d+:\d+|[^\s:]+/[^\s:]+): (?:warning|info) \S+ .*\[[\w.-]+\]|::(?:warning|notice) .*)(?:\n|\Z)",
+    re.MULTILINE,
+)
 _PORCELAIN_PATH_OFFSET = 3
 _BINARY_PROBE_BYTES = 8_192
 
@@ -2171,6 +2178,7 @@ def managed_rollout_paths(repo: Path, workflow_paths: frozenset[str]) -> frozens
             (repo / adopted.typescript_dest / name).relative_to(repo).as_posix()
             for name in TYPESCRIPT_ROOT_ROLLOUT_NAMES
         )
+        allowed.update(_adopted_preset_paths(repo, adopted))
         if adopted.hook_manager == "lefthook" and (lefthook := adoption_hooks.lefthook_config(repo)) is not None:
             allowed.add(lefthook.relative_to(repo).as_posix())
     for root in roots:
@@ -2178,6 +2186,23 @@ def managed_rollout_paths(repo: Path, workflow_paths: frozenset[str]) -> frozens
     allowed.update({path.as_posix() for path in MISE_CONFIG_PATHS})
     allowed.add("Makefile")
     return frozenset(allowed)
+
+
+def _adopted_preset_paths(repo: Path, adopted: adoption_manifest.Manifest) -> frozenset[str]:
+    root = repo.resolve()
+    destinations = adoption_upgrade.config_destinations(root, adopted)
+    targets = {
+        destinations[spec.destination_kind] / spec.destination_name
+        for name, spec in CONFIG_SPECS.items()
+        if name in adopted.configs
+    }
+    if not {
+        *adoption_manifest.SWIFT_CONFIGS,
+        *adoption_manifest.KOTLIN_CONFIGS,
+        *adoption_manifest.MOBILE_CONFIGS,
+    }.isdisjoint(adopted.configs):
+        targets.update(root / name for _source, name in MOBILE_COMPANION_CONFIGS.values())
+    return frozenset(target.relative_to(root).as_posix() for target in targets if target.is_relative_to(root))
 
 
 def declared_workflow_tools(repo: Path) -> tuple[str, ...]:
@@ -2377,11 +2402,17 @@ def process_failure_detail(error: subprocess.CalledProcessError) -> str:
 
 def _both_stream_tails(stdout: str, stderr: str) -> str:
     stdout, stderr = (stdout or "").strip(), (stderr or "").strip()
+    if len(stdout) + len(stderr) >= _FAILURE_PREVIEW_CHARS:
+        stdout, stderr = _without_advisories(stdout), _without_advisories(stderr)
     if not stdout or not stderr:
         return (stdout or stderr)[-_FAILURE_PREVIEW_CHARS:]
     room = _FAILURE_PREVIEW_CHARS - 1
     stdout_tail = stdout[-max(_FAILURE_PREVIEW_CHARS // 2, room - len(stderr)) :]
     return f"{stdout_tail}\n{stderr[-(room - len(stdout_tail)) :]}"
+
+
+def _without_advisories(output: str) -> str:
+    return _ADVISORY_DIAGNOSTIC.sub("", output).strip() or output
 
 
 def prepare_branch(

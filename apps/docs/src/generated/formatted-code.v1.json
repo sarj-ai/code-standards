@@ -2397,7 +2397,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-reserved-serverless-env-name": {
-      "sourceSha256": "109b0ebada3a2e207d8a9d3f13570e1ea8ab6dd1d874aafc37b703599e583600",
+      "sourceSha256": "4ff28e1f3e692114686fb09e3d62aa2da166c1e8e6bba135fa4cccc84bc790f6",
       "examples": [
         {
           "expectedCount": 0,
@@ -2434,6 +2434,21 @@
           "files": [
             {
               "path": "main.tf",
+              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  name     = \"api\"\n  location = var.region\n\n  template {\n    max_instance_request_concurrency = var.concurrency\n    timeout                          = var.timeout\n\n    containers {\n      image = var.image\n      ports {\n        container_port = 8080\n      }\n\n      env {\n        name  = \"PORT\"\n        value = \"8080\"\n      }\n    }\n\n    containers {\n      image = var.sidecar_image\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "ingress-port-beside-sidecar",
+          "outcome": "reject",
+          "scenarioId": "sidecar",
+          "title": "The container that receives the requests sets the reserved port variable"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
               "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  name     = \"api\"\n  location = var.region\n\n  template {\n    max_instance_request_concurrency = var.concurrency\n    timeout                          = var.timeout\n\n    containers {\n      image = var.image\n\n      env {\n        name  = \"PORT\"\n        value = \"8080\"\n      }\n    }\n  }\n}\n"
             }
           ],
@@ -2458,6 +2473,21 @@
           "outcome": "reject",
           "scenarioId": "env-map",
           "title": "A map of settings contains the reserved port variable"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  name     = \"api\"\n  location = var.region\n\n  template {\n    max_instance_request_concurrency = var.concurrency\n    timeout                          = var.timeout\n\n    containers {\n      image = var.image\n      ports {\n        container_port = 8080\n      }\n    }\n\n    containers {\n      image = var.sidecar_image\n\n      env {\n        name  = \"PORT\"\n        value = \"8081\"\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "sidecar-port",
+          "outcome": "accept",
+          "scenarioId": "sidecar",
+          "title": "A sidecar listens on its own port"
         }
       ],
       "optionsSchemaSource": null
@@ -6037,6 +6067,50 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:next-component-names-its-role": {
+      "sourceSha256": "010f2029c0d0c2a7d02d185ca8b8c439923923753a8b4c219cf5c3d441b1a90b",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{ \"dependencies\": { \"next\": \"16.0.0\" } }\n"
+            },
+            {
+              "path": "src/app/orders/page.tsx",
+              "source": "export default function OrdersPage() {\n  return <h1>Orders</h1>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app/orders/page.tsx",
+          "id": "page-with-role",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The name says that it is the page"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{ \"dependencies\": { \"next\": \"16.0.0\" } }\n"
+            },
+            {
+              "path": "src/app/orders/page.tsx",
+              "source": "export default function Orders() {\n  return <h1>Orders</h1>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app/orders/page.tsx",
+          "id": "page-without-role",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The page has the name of a list"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-adjacent-boolean-parameters": {
       "sourceSha256": "5774e30595389c4097a35c31c440dc821e4cda95bdaa8f40921abe6a757b5e0b",
       "examples": [
@@ -6074,7 +6148,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-ambient-locale-format": {
-      "sourceSha256": "cd3cabf06736131c06bfb2a7c0014e83521be13c6efb35db87575b6b35e01311",
+      "sourceSha256": "504b615834841dfa19df3a1443adbdb8cfb9fac16f107984c803ffc3da70797b",
       "examples": [
         {
           "expectedCount": 2,
@@ -6105,6 +6179,36 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Every viewer sees the interface's locale"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/due-date.tsx",
+              "source": "export function DueDate({ at }: { at: Date }) {\n  return (\n    <p>\n      {at.toLocaleDateString(\"ar-SA\", {\n        calendar: \"gregory\",\n        day: \"numeric\",\n        month: \"long\",\n      })}\n    </p>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/due-date.tsx",
+          "id": "saudi-date-with-calendar",
+          "outcome": "accept",
+          "scenarioId": "saudi-calendar",
+          "title": "The date names its calendar"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/due-date.tsx",
+              "source": "export function DueDate({ at }: { at: Date }) {\n  return <p>{at.toLocaleDateString(\"ar-SA\", { day: \"numeric\", month: \"long\" })}</p>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/due-date.tsx",
+          "id": "saudi-date-without-calendar",
+          "outcome": "reject",
+          "scenarioId": "saudi-calendar",
+          "title": "The browser's version picks Hijri or Gregorian"
         }
       ],
       "optionsSchemaSource": null
@@ -6493,7 +6597,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-bool-or-state-coupled-nullable": {
-      "sourceSha256": "28d5be9fef50724d922b912117d3edfc1430bcac5b955fc38f122ca5e649b339",
+      "sourceSha256": "30d54395c1efc91b7689744c1b44f133402ef6e517dbd6e9b08b67d734becd33",
       "examples": [
         {
           "expectedCount": 0,
@@ -6559,6 +6663,21 @@
           "expectedCount": 1,
           "files": [
             {
+              "path": "src/send-report.ts",
+              "source": "import { z } from \"zod\";\nexport const SendResponseSchema = z.object({\n  ok: z.boolean(),\n  ts: z.string().optional(),\n  error: z.string().optional(),\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/send-report.ts",
+          "id": "flat-wire-response-schema",
+          "outcome": "reject",
+          "scenarioId": "wire-response",
+          "title": "Flat response schema lets an accepted message carry an error"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
               "path": "src/credential.ts",
               "source": "import { z } from \"zod\";\nconst CredentialStatus = z.enum([\"pending\", \"active\", \"revoked\"]);\nexport const Credential = z.object({\n  status: CredentialStatus,\n  activatedAt: z.string().nullable(),\n  revokedAt: z.string().nullable(),\n});\n"
             }
@@ -6569,6 +6688,21 @@
           "outcome": "reject",
           "scenarioId": "zod-lifecycle",
           "title": "Flat Zod schema lets a pending credential carry a revocation time"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/send-report.ts",
+              "source": "import { z } from \"zod\";\nexport const SendResponseSchema = z.discriminatedUnion(\"ok\", [\n  z.object({ ok: z.literal(true), ts: z.string().optional() }),\n  z.object({ ok: z.literal(false), error: z.string().optional() }),\n]);\nexport type Delivery =\n  | { readonly kind: \"sent\"; readonly ts: string }\n  | { readonly kind: \"unconfirmed\" }\n  | { readonly kind: \"rejected\"; readonly error: string | undefined };\nexport function toDelivery(response: z.infer<typeof SendResponseSchema>): Delivery {\n  if (!response.ok) return { kind: \"rejected\", error: response.error };\n  return response.ts ? { kind: \"sent\", ts: response.ts } : { kind: \"unconfirmed\" };\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/send-report.ts",
+          "id": "normalized-wire-response",
+          "outcome": "accept",
+          "scenarioId": "wire-response",
+          "title": "The schema still accepts a rejection without details, and the code names each outcome"
         },
         {
           "expectedCount": 0,
@@ -7673,8 +7807,23 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-discarded-tagged-outcome": {
-      "sourceSha256": "4cdf81bf9dbefc3f53af2e64b5822a7bdbe1973c7fcb85be5b4382ff919aaec5",
+      "sourceSha256": "08673fd82b17401a86f0bce520c9efc611ca16ad3d36ca1ae3403f975a7e0aa7",
       "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/delete-order.ts",
+              "source": "export async function deleteOrder(id: string, reload: () => void) {\n  const response = await fetch(`/api/orders/${id}`, { method: \"DELETE\" });\n  if (!response.ok) throw new Error(`Could not delete the order (${response.status})`);\n  reload();\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/delete-order.ts",
+          "id": "checked-delete",
+          "outcome": "accept",
+          "scenarioId": "delete-request",
+          "title": "The caller hears that the delete was refused"
+        },
         {
           "expectedCount": 0,
           "files": [
@@ -7704,6 +7853,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Detect the demonstrated gap"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/delete-order.ts",
+              "source": "export async function deleteOrder(id: string, reload: () => void) {\n  await fetch(`/api/orders/${id}`, { method: \"DELETE\" });\n  reload();\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/delete-order.ts",
+          "id": "refused-delete",
+          "outcome": "reject",
+          "scenarioId": "delete-request",
+          "title": "A refused delete still clears the row"
         }
       ],
       "optionsSchemaSource": null
@@ -8278,6 +8442,42 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Branch on a typed error subclass instead of message prose"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-every-assertion-on-possibly-empty": {
+      "sourceSha256": "530df8821d01e21e268bcf151d208c9df18dc215f447072353bb8b855011bb07",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/orders.test.ts",
+              "source": "import { expect, test } from \"vitest\";\nimport { cancelAll } from \"./orders.js\";\n\ntest(\"cancels every order\", async () => {\n  const orders = await cancelAll();\n  expect(orders.every((order) => order.status === \"cancelled\")).toBe(true);\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/orders.test.ts",
+          "id": "possibly-empty",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "An empty result passes"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/orders.test.ts",
+              "source": "import { expect, test } from \"vitest\";\nimport { cancelAll } from \"./orders.js\";\n\ntest(\"cancels every order\", async () => {\n  const orders = await cancelAll();\n  expect(orders.map((order) => order.status)).toEqual([\"cancelled\", \"cancelled\"]);\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/orders.test.ts",
+          "id": "values-compared",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The values are compared"
         }
       ],
       "optionsSchemaSource": null
@@ -13669,6 +13869,59 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-redundant-route-runtime": {
+      "sourceSha256": "275058b17cd47cdf139b6d3144925ff9796a38b3e70490d11a03701e5d5c8905",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/api/orders/route.ts",
+              "source": "export const runtime = \"nodejs\";\n\nexport async function GET() {\n  return Response.json({ orders: [] });\n}\n"
+            },
+            {
+              "path": "package.json",
+              "source": "{ \"dependencies\": { \"next\": \"16.0.0\" } }\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "app/api/orders/route.ts",
+              "source": "export async function GET() {\n  return Response.json({ orders: [] });\n}\n"
+            },
+            {
+              "path": "package.json",
+              "source": "{ \"dependencies\": { \"next\": \"16.0.0\" } }\n"
+            }
+          ],
+          "focusPath": "app/api/orders/route.ts",
+          "id": "default-runtime",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not repeat the default runtime"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/api/orders/route.ts",
+              "source": "export async function GET() {\n  return Response.json({ orders: [] });\n}\n"
+            },
+            {
+              "path": "package.json",
+              "source": "{ \"dependencies\": { \"next\": \"16.0.0\" } }\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/api/orders/route.ts",
+          "id": "no-runtime",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Export only the handlers"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-renamed-default-import": {
       "sourceSha256": "c159b1ee50a1fb5c27947d105c8d7a4c24bb5eef1639faa7f6291ce9fc34dd65",
       "examples": [
@@ -16045,6 +16298,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-throwing-parse-in-hono-handler": {
+      "sourceSha256": "20011a2652ff06c9cd3be3eda4a1169330e430fb0116ffefead4651de211487a",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/routes.ts",
+              "source": "import { Hono } from \"hono\";\nimport { z } from \"zod\";\n\nconst QuerySchema = z.object({ name: z.string().max(100).optional() });\nconst app = new Hono();\n\napp.get(\"/events\", async (c) => {\n  const query = QuerySchema.safeParse(c.req.query());\n  if (!query.success) return c.json({ error: \"Invalid query\" }, 400);\n  return c.json(await listEvents(query.data));\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/routes.ts",
+          "id": "safe-query",
+          "outcome": "accept",
+          "scenarioId": "query",
+          "title": "An invalid query gets status 400"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/routes.ts",
+              "source": "import { Hono } from \"hono\";\nimport { z } from \"zod\";\n\nconst QuerySchema = z.object({ name: z.string().max(100).optional() });\nconst app = new Hono();\n\napp.get(\"/events\", async (c) => {\n  const query = QuerySchema.parse(c.req.query());\n  return c.json(await listEvents(query));\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/routes.ts",
+          "id": "throwing-query",
+          "outcome": "reject",
+          "scenarioId": "query",
+          "title": "An invalid query gets status 500"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-time-derived-list-key": {
       "sourceSha256": "3b2516e6482f4607e877edee8fe291b02ab8a93910ca1bf74e3a0ec27bd0a767",
       "examples": [
@@ -16262,7 +16551,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-unchecked-error-status-in-response": {
-      "sourceSha256": "bc652a8d87d65f824e8f9405cf316a7abf2cf2d0c3bf5867f07049bb55780de7",
+      "sourceSha256": "f2c6312156a56c9f82ed4e5102a347fdb2fcb02738dc7d5566fb7097150ffc5a",
       "examples": [
         {
           "expectedCount": 0,
@@ -16278,6 +16567,36 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Answer 500 when the error does not carry a failure status"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/rates/route.ts",
+              "source": "export async function GET() {\n  const upstream = await fetch(\"https://api.example.com/rates\", {\n    headers: { Authorization: `Bearer ${process.env.RATES_API_KEY}` },\n  });\n  if (!upstream.ok) {\n    return Response.json(\n      { error: \"Could not load rates\" },\n      { status: upstream.status === 404 ? 404 : 502 },\n    );\n  }\n  return Response.json(await upstream.json());\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/rates/route.ts",
+          "id": "provider-refusal-mapped",
+          "outcome": "accept",
+          "scenarioId": "provider-refusal",
+          "title": "Answer 502 when the provider refuses this server's key"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/rates/route.ts",
+              "source": "export async function GET() {\n  const upstream = await fetch(\"https://api.example.com/rates\", {\n    headers: { Authorization: `Bearer ${process.env.RATES_API_KEY}` },\n  });\n  if (!upstream.ok) {\n    return Response.json(\n      { error: \"Could not load rates\" },\n      { status: upstream.status },\n    );\n  }\n  return Response.json(await upstream.json());\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/rates/route.ts",
+          "id": "provider-refusal-repeated",
+          "outcome": "reject",
+          "scenarioId": "provider-refusal",
+          "title": "A revoked server key reaches the caller as their own 401"
         },
         {
           "expectedCount": 1,
@@ -16334,7 +16653,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-unchecked-user-media-ref": {
-      "sourceSha256": "3e8e18dc646d6263949b1b385233308b3409be6e61f293615c6a0752f047662e",
+      "sourceSha256": "616e2e858ae42c87dc7b8305f3ef9a519c17a9d78d09f645e314dc1c6a45d6ec",
       "examples": [
         {
           "expectedCount": 0,
@@ -16352,6 +16671,21 @@
           "title": "Compare an attempt token before storing the stream"
         },
         {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "use-call.ts",
+              "source": "import { createLocalAudioTrack, type LocalAudioTrack, Room } from \"livekit-client\";\nimport { useEffect, useRef } from \"react\";\n\nexport function useCall(\n  requestCall: () => Promise<{ ok: boolean; token: string; url: string }>,\n) {\n  const roomRef = useRef<Room | null>(null);\n  const micRef = useRef<LocalAudioTrack | null>(null);\n  const attempt = useRef(0);\n  useEffect(\n    () => () => {\n      attempt.current += 1;\n      micRef.current?.stop();\n      void roomRef.current?.disconnect();\n    },\n    [],\n  );\n  return async function start() {\n    attempt.current += 1;\n    const mine = attempt.current;\n    const call = await requestCall();\n    if (!call.ok || attempt.current !== mine) return;\n    const room = new Room();\n    roomRef.current = room;\n    await room.connect(call.url, call.token);\n    const track = await createLocalAudioTrack();\n    if (attempt.current !== mine) {\n      track.stop();\n      return;\n    }\n    micRef.current = track;\n    await room.localParticipant.publishTrack(track);\n  };\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "use-call.ts",
+          "id": "accepts-token-before-room",
+          "outcome": "accept",
+          "scenarioId": "livekit-call",
+          "title": "Compare the token before creating the room, and again before storing the track"
+        },
+        {
           "expectedCount": 1,
           "files": [
             {
@@ -16365,6 +16699,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Store a late stream after unmount cleanup has run"
+        },
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "use-call.ts",
+              "source": "import { createLocalAudioTrack, type LocalAudioTrack, Room } from \"livekit-client\";\nimport { useEffect, useRef } from \"react\";\n\nexport function useCall(\n  requestCall: () => Promise<{ ok: boolean; token: string; url: string }>,\n) {\n  const roomRef = useRef<Room | null>(null);\n  const micRef = useRef<LocalAudioTrack | null>(null);\n  useEffect(\n    () => () => {\n      micRef.current?.stop();\n      void roomRef.current?.disconnect();\n    },\n    [],\n  );\n  return async function start() {\n    const call = await requestCall();\n    if (!call.ok) return;\n    const room = new Room();\n    roomRef.current = room;\n    await room.connect(call.url, call.token);\n    const track = await createLocalAudioTrack();\n    micRef.current = track;\n    await room.localParticipant.publishTrack(track);\n  };\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "use-call.ts",
+          "id": "rejects-unchecked-room-and-track",
+          "outcome": "reject",
+          "scenarioId": "livekit-call",
+          "title": "Test only the awaited reply, then store the room and the microphone track"
         }
       ],
       "optionsSchemaSource": null
@@ -17473,6 +17822,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:prefer-abort-signal-any": {
+      "sourceSha256": "d70c1a75a21e46bc645cee7b2d9d334d4d1631c9e4a58dd7eb1ad1e6ac8a3f82",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/answer.ts",
+              "source": "export async function answer(request: Request) {\n  const body = await request.text();\n  const stop = new AbortController();\n  const signal = AbortSignal.any([stop.signal, request.signal]);\n  return fetch(\"https://model.example.com\", { method: \"POST\", body, signal });\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/answer.ts",
+          "id": "combined-signals",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Combine the signals"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/answer.ts",
+              "source": "export async function answer(request: Request) {\n  const body = await request.text();\n  const stop = new AbortController();\n  request.signal.addEventListener(\"abort\", () => stop.abort(), { once: true });\n  return fetch(\"https://model.example.com\", {\n    method: \"POST\",\n    body,\n    signal: stop.signal,\n  });\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/answer.ts",
+          "id": "forwarded-by-hand",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "An abort while the body is read is missed"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:prefer-await-in-async-return": {
       "sourceSha256": "a4d07f6f897b2fc07872f58e5d325993f16839ff7050b910bc250626f7f35e97",
       "examples": [
@@ -18164,7 +18549,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-constant-time-secret-compare": {
-      "sourceSha256": "6eecf3ae4f73ae05ac486e19b38c34f35468dd0452c5fc287ad5bb95f204cb42",
+      "sourceSha256": "7a517ed89afb62c785adbba0d7f5d85e32669fa1b2b6a1607a15f2c1ff191654",
       "examples": [
         {
           "expectedCount": 0,
@@ -20253,7 +20638,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-safe-parse-data": {
-      "sourceSha256": "76c4a0fd13f18d872d55fa7ee05be3982a03591ee7f0db8d562a0051b22856f9",
+      "sourceSha256": "6285ac199d0867330760a19f47680c678bbc1624ff0a07a7836c9d3ace84c7a5",
       "examples": [
         {
           "expectedCount": 1,
@@ -20294,6 +20679,21 @@
           "expectedCount": 0,
           "files": [
             {
+              "path": "src/read-balance.ts",
+              "source": "import { z } from \"zod\";\n\nconst AccountSchema = z.object({ balance: z.number() });\n\nexport function readBalance(value: unknown) {\n  const parsed = AccountSchema.safeParse(value);\n  return parsed.success ? parsed.data.balance : 0;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/read-balance.ts",
+          "id": "money-or-zero",
+          "outcome": "accept",
+          "scenarioId": "nested-field",
+          "title": "Money that failed to parse is not zero"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
               "path": "src/read-note.ts",
               "source": "import { z } from \"zod\";\n\nconst NoteSchema = z.string().nullable();\n\nexport function readNote(value: unknown) {\n  const parsed = NoteSchema.safeParse(value);\n  return parsed.success ? parsed.data : \"unreadable\";\n}\n"
             }
@@ -20319,6 +20719,26 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Read `data`"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/show-changes.ts",
+              "source": "import { z } from \"zod\";\n\nconst ResultSchema = z.object({ meta: z.object({ changes: z.number() }) }).loose();\n\nexport function showChanges(value: unknown) {\n  const parsed = ResultSchema.safeParse(value);\n  return String(parsed.success ? parsed.data.meta.changes : 0);\n}\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "src/show-changes.ts",
+              "source": "import { z } from \"zod\";\n\nconst ResultSchema = z.object({ meta: z.object({ changes: z.number() }) }).loose();\n\nexport function showChanges(value: unknown) {\n  const parsed = ResultSchema.safeParse(value);\n  return String(parsed.data?.meta.changes ?? 0);\n}\n"
+            }
+          ],
+          "focusPath": "src/show-changes.ts",
+          "id": "reads-nested-field-in-argument",
+          "outcome": "reject",
+          "scenarioId": "nested-field",
+          "title": "Read a nested field where the value is used"
         },
         {
           "expectedCount": 1,
@@ -21492,7 +21912,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-url-search-params-for-view-state": {
-      "sourceSha256": "3c40a030a2cd50c96c0f746ab5e10f85582e6d1377be719a2ba401a5930357a3",
+      "sourceSha256": "00fe98cfffd29fe18727fd418ffda51e7e79e4d3fa1a4ed75328cb33a581c389",
       "examples": [
         {
           "expectedCount": 1,
@@ -22967,7 +23387,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:require-fetch-timeout": {
-      "sourceSha256": "3aac37a68c8178357bea30475076fc7ebae3105887eb5a39604355f36eabcf97",
+      "sourceSha256": "b147aa0bd21e2f9fb2a91b549bf4971f7015d83dbe0e41b9d4d71166bda2b6f1",
       "examples": [
         {
           "expectedCount": 0,
@@ -23030,7 +23450,7 @@
           "title": "Do not leave fetch unbounded"
         }
       ],
-      "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"allowIn\": {\n      \"description\": \"Glob patterns for wrapper modules exempt from the rule. Matched against the ABSOLUTE file path, so anchor with a `**/` prefix (e.g. `**/http-client.ts`).\",\n      \"items\": { \"type\": \"string\" },\n      \"type\": \"array\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
+      "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"allowIn\": {\n      \"description\": \"Glob patterns for wrapper modules exempt from the rule. Matched against the ABSOLUTE file path, so anchor with a `**/` prefix (e.g. `**/http-client.ts`).\",\n      \"items\": { \"type\": \"string\" },\n      \"type\": \"array\"\n    },\n    \"fetchImports\": {\n      \"description\": \"Exact imports of fetch-compatible clients that rely on the caller's signal.\",\n      \"items\": {\n        \"additionalProperties\": false,\n        \"properties\": {\n          \"export\": { \"minLength\": 1, \"type\": \"string\" },\n          \"module\": { \"minLength\": 1, \"type\": \"string\" }\n        },\n        \"required\": [\"module\", \"export\"],\n        \"type\": \"object\"\n      },\n      \"type\": \"array\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:require-field-accessible-name": {
       "sourceSha256": "c2897402b559409ee18bef0db73fc64b3faae146a59af646a47d0660c412b478",
@@ -23206,6 +23626,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:require-openapi-body-required": {
+      "sourceSha256": "9111332a83f885ecbaf3a386a33572bde6ca8b3a02af3d5217646c3472a6a4c5",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/routes.ts",
+              "source": "import { createRoute, z } from \"@hono/zod-openapi\";\n\nconst ImportSchema = z.object({ cursor: z.string().max(200) });\n\nexport const ImportRoute = createRoute({\n  method: \"post\",\n  path: \"/imports\",\n  request: {\n    body: { content: { \"application/json\": { schema: ImportSchema } }, required: true },\n  },\n  responses: { 202: { description: \"The import was queued.\" } },\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/routes.ts",
+          "id": "required-body",
+          "outcome": "accept",
+          "scenarioId": "json-body",
+          "title": "A request without a body gets status 400"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/routes.ts",
+              "source": "import { createRoute, z } from \"@hono/zod-openapi\";\n\nconst ImportSchema = z.object({ cursor: z.string().max(200) });\n\nexport const ImportRoute = createRoute({\n  method: \"post\",\n  path: \"/imports\",\n  request: {\n    body: { content: { \"application/json\": { schema: ImportSchema } } },\n  },\n  responses: { 202: { description: \"The import was queued.\" } },\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/routes.ts",
+          "id": "unstated-body",
+          "outcome": "reject",
+          "scenarioId": "json-body",
+          "title": "A request without a body skips the schema"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:require-pascal-case-zod-schema-name": {
       "sourceSha256": "1cb5ede31f7ab2f031c0c7bb2e69869782a2dc3ed0eaaa0391d3c32cae9b6c50",
       "examples": [
@@ -23238,6 +23694,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not name a schema like a scalar constant"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:require-pg-client-error-listener": {
+      "sourceSha256": "2d93556afea88c740f4e3fee7ffa963818097e757ea9ab99c102ec1365d1831e",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/database.ts",
+              "source": "import { Pool } from \"pg\";\n\nconst logError = (error: Error) => console.error(error.message);\nconst pool = new Pool();\npool.on(\"error\", logError);\npool.on(\"acquire\", (client) => client.on(\"error\", logError));\npool.on(\"release\", (_error, client) => client.off(\"error\", logError));\n\nexport async function readInTransaction() {\n  const client = await pool.connect();\n  try {\n    await client.query(\"BEGIN READ ONLY\");\n  } finally {\n    client.release(true);\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/database.ts",
+          "id": "checked-out-clients",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Listen on each client while it is checked out"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/database.ts",
+              "source": "import { Pool } from \"pg\";\n\nconst pool = new Pool();\npool.on(\"error\", (error) => console.error(error.message));\n\nexport async function readInTransaction() {\n  const client = await pool.connect();\n  try {\n    await client.query(\"BEGIN READ ONLY\");\n  } finally {\n    client.release(true);\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/database.ts",
+          "id": "idle-clients-only",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not rely on the pool's own error event"
         }
       ],
       "optionsSchemaSource": null
@@ -24322,6 +24814,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:async-undo-skips-cancellation": {
+      "sourceSha256": "cd436fe32d5f70e35de03e3dfb412daf7e7ec692835dd957d7864abe32289569",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/publish.py",
+              "source": "async def publish(storage, catalog, path, data):\n    await storage.upload(path, data)\n    try:\n        await catalog.add(path)\n    except BaseException:\n        await storage.delete(path)\n        raise\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/publish.py",
+          "id": "undo-on-every-failure",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Cancellation also deletes the uploaded file"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/publish.py",
+              "source": "async def publish(storage, catalog, path, data):\n    await storage.upload(path, data)\n    try:\n        await catalog.add(path)\n    except Exception:\n        await storage.delete(path)\n        raise\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/publish.py",
+          "id": "undo-only-on-exception",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Cancellation leaves the uploaded file behind"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:cancel-owned-task-without-join": {
       "sourceSha256": "91b65be992364227ad746e23b07d92a51eb480136895ab8c98e20060531e8903",
       "examples": [
@@ -25276,7 +25804,7 @@
       "optionsSchemaSource": null
     },
     "python:fastapi-route-declares-security": {
-      "sourceSha256": "65a0dae2d59efac50e8b6694cc7a13bfa66955f403e19cd15fc3d6b72187e5ea",
+      "sourceSha256": "0b4992a1df686db7a4cbc94ef3369faf4b1b199db3ba24c69b1f69e6cf6f1f7c",
       "examples": [
         {
           "expectedCount": 0,
@@ -25322,6 +25850,36 @@
           "outcome": "accept",
           "scenarioId": "inherited-router-access",
           "title": "An included router inherits the application's Security declaration"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/routes.py",
+              "source": "from fastapi import APIRouter, FastAPI\n\n\nclass Items:\n    def build(self) -> APIRouter:\n        router = APIRouter()\n        router.add_api_route(\"/items\", self.create, methods=[\"POST\"])\n        return router\n\n    def create(self) -> Item: ...\n\n\napp = FastAPI()\napp.include_router(Items().build())\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/routes.py",
+          "id": "registered-method",
+          "outcome": "reject",
+          "scenarioId": "registered-route",
+          "title": "`add_api_route` registers a method that no check reaches"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/routes.py",
+              "source": "from fastapi import APIRouter, FastAPI, Security\n\n\nclass Items:\n    def build(self) -> APIRouter:\n        router = APIRouter()\n        router.add_api_route(\n            \"/items\",\n            self.create,\n            methods=[\"POST\"],\n            dependencies=[Security(require_user)],\n        )\n        return router\n\n    def create(self) -> Item: ...\n\n\napp = FastAPI()\napp.include_router(Items().build())\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/routes.py",
+          "id": "registered-method-security",
+          "outcome": "accept",
+          "scenarioId": "registered-route",
+          "title": "The `add_api_route` call declares a `Security` dependency"
         },
         {
           "expectedCount": 1,
@@ -31311,14 +31869,14 @@
       "optionsSchemaSource": null
     },
     "python:no-gather-first-exception-reraise": {
-      "sourceSha256": "2172e872ed735f5c01800ffc32b20e4df49a16295161e917e6dbbeb452147eee",
+      "sourceSha256": "d4cd882d6719bb1f76ca5c06220b88bf5a06825aa49a7e47d37af4d1aa91133f",
       "examples": [
         {
           "expectedCount": 0,
           "files": [
             {
               "path": "storage/cleanup.py",
-              "source": "import asyncio\n\n\nasync def delete_all(paths: list[str]) -> None:\n    results = await asyncio.gather(\n        *(delete(path) for path in paths), return_exceptions=True\n    )\n    failures = [result for result in results if isinstance(result, Exception)]\n    if failures:\n        raise ExceptionGroup(\"cleanup failed\", failures)\n"
+              "source": "import asyncio\n\n\nasync def delete_all(paths: list[str]) -> None:\n    results = await asyncio.gather(\n        *(delete(path) for path in paths), return_exceptions=True\n    )\n    failures = [result for result in results if isinstance(result, BaseException)]\n    if failures:\n        raise BaseExceptionGroup(\"cleanup failed\", failures)\n"
             }
           ],
           "fixedFiles": [],
@@ -31342,6 +31900,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Only the first cleanup failure is raised"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-gathered-cancellation-as-success": {
+      "sourceSha256": "2bf36bb34d05655abf7924c934270e1d0411b530fae9ed799af8a1be9567d3bb",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/sweep.py",
+              "source": "import asyncio\n\n\nasync def sweep(accounts: list[str]) -> None:\n    results = await asyncio.gather(\n        *(refresh(account) for account in accounts), return_exceptions=True\n    )\n    for account, result in zip(accounts, results, strict=True):\n        if isinstance(result, Exception):\n            logger.warning(\n                \"refresh failed\", account=account, error_type=type(result).__name__\n            )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/sweep.py",
+          "id": "cancelled-refresh-is-not-reported",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A cancelled refresh is counted as done"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/sweep.py",
+              "source": "import asyncio\n\n\nasync def sweep(accounts: list[str]) -> None:\n    results = await asyncio.gather(\n        *(refresh(account) for account in accounts), return_exceptions=True\n    )\n    for account, result in zip(accounts, results, strict=True):\n        if isinstance(result, BaseException):\n            logger.warning(\n                \"refresh failed\", account=account, error_type=type(result).__name__\n            )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/sweep.py",
+          "id": "every-failure-is-reported",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A cancelled refresh is reported like any other failure"
         }
       ],
       "optionsSchemaSource": null
@@ -33566,6 +34160,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-non-finite-json-log-line": {
+      "sourceSha256": "6ed30da236910fd4bb022a7099854ae8797e30dc97654d32625eb4222cd21a61",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/logs.py",
+              "source": "import json\nimport logging\n\n\nclass JsonFormatter(logging.Formatter):\n    def format(self, record: logging.LogRecord) -> str:\n        entry = {**vars(record), \"severity\": record.levelname}\n        try:\n            return json.dumps(entry, default=str, allow_nan=False)\n        except ValueError:\n            without_bare_nan = json.loads(\n                json.dumps(entry, default=str), parse_constant=str\n            )\n            return json.dumps(without_bare_nan, allow_nan=False)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/logs.py",
+          "id": "formatter-replaces-nan",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The record is still written, with the number as text"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/logs.py",
+              "source": "import json\nimport logging\n\n\nclass JsonFormatter(logging.Formatter):\n    def format(self, record: logging.LogRecord) -> str:\n        return json.dumps({**vars(record), \"severity\": record.levelname}, default=str)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/logs.py",
+          "id": "formatter-writes-nan",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A formatter writes whatever number a field holds"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-none-passthrough-parameter": {
       "sourceSha256": "cfaa984d5b81b3fc743e2a38abef82c0e4fa9d9692dbd488077acd0cbdd3264b",
       "examples": [
@@ -34502,7 +35132,7 @@
       "optionsSchemaSource": null
     },
     "python:no-presence-mirror-flag": {
-      "sourceSha256": "632de31f12a7ce223290bf711d91309cf4ca531085eb206a6a231cd671089ec4",
+      "sourceSha256": "9ea59f0c3d124784472d69e52f0a6cecd0f3613cbd7caf5d8f8ecdff1a25361f",
       "examples": [
         {
           "expectedCount": 0,
@@ -34675,6 +35305,50 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Execute through an injected persistence owner"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-pydantic-populate-by-name": {
+      "sourceSha256": "215791a2d5cc2da2400da1a64cdd1b92e3519f0139087a2abff1608f91fbf60a",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "models.py",
+              "source": "from pydantic import BaseModel, ConfigDict, Field\n\n\nclass Order(BaseModel):\n    model_config = ConfigDict(frozen=True, populate_by_name=True)\n\n    order_id: str = Field(alias=\"orderId\")\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\nversion = \"0.1\"\ndependencies = [\"pydantic>=2.11\"]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "models.py",
+          "id": "old-option",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "One option switches two behaviors"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "models.py",
+              "source": "from pydantic import BaseModel, ConfigDict, Field\n\n\nclass Order(BaseModel):\n    model_config = ConfigDict(\n        frozen=True, validate_by_name=True, validate_by_alias=True\n    )\n\n    order_id: str = Field(alias=\"orderId\")\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\nversion = \"0.1\"\ndependencies = [\"pydantic>=2.11\"]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "models.py",
+          "id": "split-options",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Each accepted input has its own option"
         }
       ],
       "optionsSchemaSource": null
@@ -37980,6 +38654,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A model field uses a name imported only for type checking"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-ungrouped-currency": {
+      "sourceSha256": "e404156ae130508356cb60281a9e6289423be0dd8276a776b7e1f13813cafa85",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/receipts.py",
+              "source": "def receipt(amount: float) -> str:\n    return f\"Paid SAR {amount:,.2f}\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/receipts.py",
+          "id": "grouped",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The format sets the decimals and the separators"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/receipts.py",
+              "source": "def receipt(amount: float) -> str:\n    return f\"Paid SAR {amount}\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/receipts.py",
+          "id": "raw-float",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A receipt for fifty riyals says SAR 50.0"
         }
       ],
       "optionsSchemaSource": null
@@ -42855,7 +43565,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-model-validate-json": {
-      "sourceSha256": "3279a32a1741639afeefa25f4a267843de7f35c2490ef216ec1cced91aa541bb",
+      "sourceSha256": "a7168c71452fc5c7c303086c3e2107ef9464fa95b857eb3456ce0c82eb07b9fb",
       "examples": [
         {
           "expectedCount": 1,
@@ -42916,6 +43626,36 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "model_validate wraps json.loads directly"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/events.py",
+              "source": "from fastapi import HTTPException, Request\nfrom pydantic import BaseModel, ValidationError\n\n\nclass EventPayload(BaseModel):\n    event_id: str\n\n\nasync def read_event(request: Request) -> EventPayload:\n    try:\n        return EventPayload.model_validate_json(await request.body())\n    except ValidationError as error:\n        raise HTTPException(status_code=422, detail=\"Invalid event\") from error\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/events.py",
+          "id": "request-body-validate-json",
+          "outcome": "accept",
+          "scenarioId": "request-json",
+          "title": "One handler covers broken JSON and invalid fields"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/events.py",
+              "source": "from fastapi import HTTPException, Request\nfrom pydantic import BaseModel, ValidationError\n\n\nclass EventPayload(BaseModel):\n    event_id: str\n\n\nasync def read_event(request: Request) -> EventPayload:\n    try:\n        return EventPayload.model_validate(await request.json())\n    except ValidationError as error:\n        raise HTTPException(status_code=422, detail=\"Invalid event\") from error\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/events.py",
+          "id": "request-json-uncaught-decode-error",
+          "outcome": "reject",
+          "scenarioId": "request-json",
+          "title": "Broken JSON escapes the handler for invalid bodies"
         }
       ],
       "optionsSchemaSource": null
@@ -43201,7 +43941,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-named-state-transition": {
-      "sourceSha256": "d6f87829705b24ea3eb3a9b1cd8ea5e6beac139beb62576c407a909a23dcd43d",
+      "sourceSha256": "64f3bb42d3013966b195a49554a87b2136e2a3c11402e9924e4cced9439d50b9",
       "examples": [
         {
           "expectedCount": 0,
@@ -45934,14 +46674,14 @@
       "optionsSchemaSource": null
     },
     "python:prefer-str-enum": {
-      "sourceSha256": "8a7bfafdfeb125825b111ac217981ba527bfbdb5a0905f7d11ce369464957570",
+      "sourceSha256": "c10c4664ab67b9591d0a9be23a77d25ac35a408b23007239f1df99664b532537",
       "examples": [
         {
           "expectedCount": 1,
           "files": [
             {
               "path": "app/render.py",
-              "source": "class Frame:\n    interpolation: str\n\n\ndef holds(frame: Frame) -> bool:\n    return frame.interpolation == \"hold\"\n\n\ndef eases(frame: Frame) -> bool:\n    return frame.interpolation == \"cubic\"\n"
+              "source": "class Frame:\n    interpolation: str\n\n\ndef holds(frame: Frame) -> bool:\n    return frame.interpolation == \"hold\"\n\n\ndef eases(frame: Frame) -> bool:\n    return frame.interpolation == \"cubic\"\n\n\nFRAMES = (Frame(\"hold\"), Frame(\"cubic\"))\n"
             }
           ],
           "fixedFiles": [],
@@ -46016,7 +46756,7 @@
           "files": [
             {
               "path": "app/render.py",
-              "source": "from typing import Literal\n\ntype Interpolation = Literal[\"hold\", \"cubic\"]\n\n\nclass Frame:\n    interpolation: Interpolation\n\n\ndef holds(frame: Frame) -> bool:\n    return frame.interpolation == \"hold\"\n\n\ndef eases(frame: Frame) -> bool:\n    return frame.interpolation == \"cubic\"\n"
+              "source": "from typing import Literal\n\ntype Interpolation = Literal[\"hold\", \"cubic\"]\n\n\nclass Frame:\n    interpolation: Interpolation\n\n\ndef holds(frame: Frame) -> bool:\n    return frame.interpolation == \"hold\"\n\n\ndef eases(frame: Frame) -> bool:\n    return frame.interpolation == \"cubic\"\n\n\nFRAMES = (Frame(\"hold\"), Frame(\"cubic\"))\n"
             }
           ],
           "fixedFiles": [],
@@ -49415,6 +50155,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:require-server-shutdown-timeout": {
+      "sourceSha256": "3810f307c6354c36cd1dc1c23fc6142d40247f80c2d07c845d5cd71b2c166db4",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/main.py",
+              "source": "import uvicorn\n\nuvicorn.run(\"app.web:app\", host=\"0.0.0.0\", port=8080, timeout_graceful_shutdown=5)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/main.py",
+          "id": "bounded-shutdown",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Open requests get five seconds"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/main.py",
+              "source": "import uvicorn\n\nuvicorn.run(\"app.web:app\", host=\"0.0.0.0\", port=8080)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/main.py",
+          "id": "unbounded-shutdown",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "One open stream blocks the cleanup"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:require-total-enum-mapping": {
       "sourceSha256": "7e84daabed9a9a876b4c6d611ec5a08f86fad577b8a7cf2311d9b64abb36f534",
       "examples": [
@@ -52714,7 +53490,7 @@
       "optionsSchemaSource": null
     },
     "sql:require-check-on-defaulted-status-text": {
-      "sourceSha256": "8dd519ba309d3e776b765afdbf5911c04dc581a72c5f77509d0e020de8f8f276",
+      "sourceSha256": "1f8db8bb7889f60a2b2e001419bca2d5c97c8421c3ab090eba6dfd495896b8ab",
       "examples": [
         {
           "expectedCount": 0,
@@ -53001,6 +53777,80 @@
       ],
       "optionsSchemaSource": null
     },
+    "sql:set-not-null-requires-validated-constraint": {
+      "sourceSha256": "30195c12a667dfb6c8a830ed143f423d9e7e3e5d2cb55e74cf015ab9c031ee5a",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "supabase/migrations/002_retries.sql",
+              "source": "ALTER TABLE job\nADD COLUMN retries INTEGER DEFAULT 0;\n\nALTER TABLE job\nALTER COLUMN retries\nSET NOT NULL;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/002_retries.sql",
+          "id": "default-added-then-required",
+          "outcome": "reject",
+          "scenarioId": "column-added-with-default",
+          "title": "A column added with a DEFAULT is made required by a second, scanning statement"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "supabase/migrations/002_retries.sql",
+              "source": "ALTER TABLE job\nADD COLUMN retries INTEGER NOT NULL DEFAULT 0;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/002_retries.sql",
+          "id": "default-and-required-together",
+          "outcome": "accept",
+          "scenarioId": "column-added-with-default",
+          "title": "ADD COLUMN with NOT NULL and a constant DEFAULT needs no scan"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "supabase/migrations/002_email.sql",
+              "source": "UPDATE account\nSET\n  email = ''\nWHERE\n  email IS NULL;\n\nALTER TABLE account\nALTER COLUMN email\nSET NOT NULL;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/002_email.sql",
+          "id": "scan-under-exclusive-lock",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "SET NOT NULL scans an existing table while nobody can use it"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "supabase/migrations/002_check.sql",
+              "source": "ALTER TABLE account\nADD CONSTRAINT email_present CHECK (email IS NOT NULL) NOT VALID;\n"
+            },
+            {
+              "path": "supabase/migrations/003_validate.sql",
+              "source": "ALTER TABLE account VALIDATE CONSTRAINT email_present;\n"
+            },
+            {
+              "path": "supabase/migrations/004_require.sql",
+              "source": "ALTER TABLE account\nALTER COLUMN email\nSET NOT NULL;\n\nALTER TABLE account\nDROP CONSTRAINT IF EXISTS email_present;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/004_require.sql",
+          "id": "validated-check-proves-presence",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A validated CHECK lets SET NOT NULL skip the scan"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "text:agent-instruction-budget": {
       "sourceSha256": "a1d8ec8ecaa242c0537a01a930b80cda4b6d93d27241b7a109cc6c0df9eb60d3",
       "examples": [
@@ -53074,14 +53924,14 @@
       "optionsSchemaSource": null
     },
     "text:build-image-digest": {
-      "sourceSha256": "66c9045afb6b53490e752ab8666f858b99411a92a0598a08590de2c3989a1af3",
+      "sourceSha256": "7745a3254c1230bc735e13252837ca8431d85799f3101ce3e171093917eecfc3",
       "examples": [
         {
           "expectedCount": 0,
           "files": [
             {
               "path": "Dockerfile",
-              "source": "ARG BASE_IMAGE\nFROM gcr.io/cloud-builders/docker@sha256:0000000000000000000000000000000000000000000000000000000000000000 AS build\nFROM ${BASE_IMAGE}\nFROM build\n"
+              "source": "ARG BASE_IMAGE\nFROM gcr.io/google.com/cloudsdktool/google-cloud-cli@sha256:0000000000000000000000000000000000000000000000000000000000000000 AS build\nFROM ${BASE_IMAGE}\nFROM build\n"
             }
           ],
           "fixedFiles": [],
@@ -53096,7 +53946,7 @@
           "files": [
             {
               "path": "cloudbuild.yaml",
-              "source": "steps:\n  - name: gcr.io/cloud-builders/docker@sha256:0000000000000000000000000000000000000000000000000000000000000000\n  - name: $_BUILDER\noptions:\n  logging: CLOUD_LOGGING_ONLY\n"
+              "source": "steps:\n  - name: gcr.io/google.com/cloudsdktool/google-cloud-cli@sha256:0000000000000000000000000000000000000000000000000000000000000000\n  - name: gcr.io/cloud-builders/docker\n  - name: $_BUILDER\noptions:\n  logging: CLOUD_LOGGING_ONLY\n"
             }
           ],
           "fixedFiles": [],
@@ -53104,7 +53954,7 @@
           "id": "pinned-step",
           "outcome": "accept",
           "scenarioId": "cloudbuild",
-          "title": "Digest-pinned and substituted step images pass"
+          "title": "Digest-pinned, preloaded and substituted step images pass"
         },
         {
           "expectedCount": 1,
@@ -53126,7 +53976,7 @@
           "files": [
             {
               "path": "cloudbuild.yaml",
-              "source": "steps:\n  - name: gcr.io/cloud-builders/gcloud\n    args: [version]\noptions:\n  logging: CLOUD_LOGGING_ONLY\n"
+              "source": "steps:\n  - name: gcr.io/google.com/cloudsdktool/google-cloud-cli:slim\n    args: [version]\noptions:\n  logging: CLOUD_LOGGING_ONLY\n"
             }
           ],
           "fixedFiles": [],
@@ -53843,6 +54693,72 @@
       ],
       "optionsSchemaSource": null
     },
+    "text:install-signature-check-disabled": {
+      "sourceSha256": "d80e6262866a74b998cae65466ff1368ecc98a7e5cacb8b866a73767599c32f5",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "install-tool.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\nwget --no-check-certificate -O /usr/local/bin/tool https://example.com/tool-1.2.5\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "install-tool.sh",
+          "id": "certificate-check-off",
+          "outcome": "reject",
+          "scenarioId": "certificate",
+          "title": "The tool is installed from whichever server answers"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "install-tool.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\nwget -O /usr/local/bin/tool https://example.com/tool-1.2.5\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "install-tool.sh",
+          "id": "certificate-check-on",
+          "outcome": "accept",
+          "scenarioId": "certificate",
+          "title": "wget rejects a server without a valid certificate"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "install-tool.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\napk add --allow-untrusted --repository https://packages.example.com/alpine example-agent\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "install-tool.sh",
+          "id": "package-signature-off",
+          "outcome": "reject",
+          "scenarioId": "package",
+          "title": "apk accepts an unsigned package from the repository"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "install-tool.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\ncp example.rsa.pub /etc/apk/keys/\napk add --repository https://packages.example.com/alpine example-agent\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "install-tool.sh",
+          "id": "package-signature-on",
+          "outcome": "accept",
+          "scenarioId": "package",
+          "title": "The publisher's key is installed before the package"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "text:large-shell-program": {
       "sourceSha256": "10b95afa891a0d99e08758856f53a8fecd578c292c04ae318235051b763bc443",
       "examples": [
@@ -54219,6 +55135,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A commit that is on the branch is reported as missing"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "text:poll-read-ends-wait": {
+      "sourceSha256": "82d256dd394c005904fb0f04cfc24222eae08b31b690297d8433e42aa8de2e5a",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "wait-for-release.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\nfor _ in $(seq 1 60); do\n  state=$(gh run view \"$RUN_ID\" --json status --jq .status)\n  [ \"$state\" != completed ] || exit 0\n  sleep 10\ndone\necho \"the release did not finish\" >&2\nexit 1\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "wait-for-release.sh",
+          "id": "failed-read-stops-the-wait",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "One failed read stops a wait of ten minutes"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "wait-for-release.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\nfor _ in $(seq 1 60); do\n  state=$(gh run view \"$RUN_ID\" --json status --jq .status) || state=pending\n  [ \"$state\" != completed ] || exit 0\n  sleep 10\ndone\necho \"the release did not finish\" >&2\nexit 1\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "wait-for-release.sh",
+          "id": "failed-read-waits-again",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A failed read counts as one more attempt"
         }
       ],
       "optionsSchemaSource": null
@@ -54758,7 +55710,7 @@
       "optionsSchemaSource": null
     },
     "text:workflow-job-timeout": {
-      "sourceSha256": "8576362e14ffa215247b68bf0f43ef29278cc86af2bdc42baa12c9ca3c35c56c",
+      "sourceSha256": "a2f945a2f83e628a94250eb68f3f79625ca445d907bec94fc8c611322b132c69",
       "examples": [
         {
           "expectedCount": 0,

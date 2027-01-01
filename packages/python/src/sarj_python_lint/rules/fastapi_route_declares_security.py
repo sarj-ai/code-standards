@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import ast
-from typing import TYPE_CHECKING, ClassVar, final, override
+from typing import TYPE_CHECKING, ClassVar, NamedTuple, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
@@ -17,8 +17,6 @@ from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
-
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._fastapi import Route
     from sarj_python_lint.rules._fastapi_access import FastapiAccessGraph
@@ -26,6 +24,16 @@ if TYPE_CHECKING:
 
 _FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 _STATE_CHANGING_METHODS = frozenset({"delete", "patch", "post", "put"})
+
+
+class _Registration(NamedTuple):
+    node: ast.FunctionDef | ast.AsyncFunctionDef | ast.Call
+    route: Route
+    methods: tuple[str, ...]
+
+    @property
+    def call(self) -> ast.Call:
+        return self.route.decorator
 
 
 def _example(
@@ -82,8 +90,10 @@ class FastapiRouteDeclaresSecurity(ProjectRule):
                 "An include on an application passed in as a function parameter is not followed, so its router "
                 "counts as unprotected unless the include declares `Security`. In a prepared project, a router "
                 "that no resolvable include_router call mounts is treated as unserved and not reported. "
-                "ASGI sub-application mounts, add_api_route, websockets, and command-line or container server "
-                "binds are not modeled. A route path without a leading slash on a router without a prefix is "
+                "An `add_api_route` call is judged when its endpoint resolves to a function or to a method of the "
+                "same class; otherwise it is silent. "
+                "ASGI sub-application mounts, websockets, and command-line or container server binds "
+                "are not modeled. A route path without a leading slash on a router without a prefix is "
                 "treated as unserved. "
                 "Router ancestry is bounded to eight hops and 4096 visited receivers per route. "
                 "Route-copy timing and arbitrary runtime mutation are not modeled. "
@@ -193,6 +203,40 @@ class FastapiRouteDeclaresSecurity(ProjectRule):
                 public=True,
                 scenario="inherited-router-access",
             ),
+            "registered-method": _example(
+                title="`add_api_route` registers a method that no check reaches",
+                source=(
+                    "from fastapi import APIRouter, FastAPI\n"
+                    "class Items:\n"
+                    "    def build(self) -> APIRouter:\n"
+                    "        router = APIRouter()\n"
+                    "        router.add_api_route('/items', self.create, methods=['POST'])\n"
+                    "        return router\n"
+                    "    def create(self) -> Item: ...\n"
+                    "app = FastAPI()\napp.include_router(Items().build())\n"
+                ),
+                outcome=ExampleOutcome.MATCH,
+                public=True,
+                scenario="registered-route",
+            ),
+            "registered-method-security": _example(
+                title="The `add_api_route` call declares a `Security` dependency",
+                source=(
+                    "from fastapi import APIRouter, FastAPI, Security\n"
+                    "class Items:\n"
+                    "    def build(self) -> APIRouter:\n"
+                    "        router = APIRouter()\n"
+                    "        router.add_api_route(\n"
+                    "            '/items', self.create, methods=['POST'], dependencies=[Security(require_user)]\n"
+                    "        )\n"
+                    "        return router\n"
+                    "    def create(self) -> Item: ...\n"
+                    "app = FastAPI()\napp.include_router(Items().build())\n"
+                ),
+                outcome=ExampleOutcome.NO_MATCH,
+                public=True,
+                scenario="registered-route",
+            ),
             "explicit-public-route": _example(
                 title="A public route says so with an explicit marker",
                 source=(
@@ -216,63 +260,74 @@ class FastapiRouteDeclaresSecurity(ProjectRule):
             or context.tree is None
         ):
             return []
-        functions = context.nodes(*_FUNCTIONS)
-        if not any(
-            not route.has_unpack
-            and not route.inherited_has_unpack
-            and _served(route)
-            and route.method in _STATE_CHANGING_METHODS
-            for function in functions
-            for route in context.fastapi.routes(function)
-        ):
+        registrations = [
+            registration
+            for node in context.nodes(*_FUNCTIONS, ast.Call)
+            for registration in _state_changing_registrations(context, node)
+        ]
+        if not registrations:
             return []
         graph = context.session.fastapi_access.for_context(context, defer_topology=context.session.single_file_analysis)
-        findings: list[Diagnostic] = []
-        for function in functions:
-            for routes in _routes_without_security(context, function, graph):
-                decorator = routes[0].decorator
-                findings.append(
-                    Diagnostic(
-                        context.path,
-                        decorator.lineno,
-                        decorator.col_offset + 1,
-                        self.code,
-                        f"{_label(routes)} declares no `Security()` dependency; wrap the dependency that admits callers "
-                        "in `Security(...)`, or declare the route public with an explicit `Security(...)` marker",
-                        severity=Severity.ERROR,
-                    )
-                )
+        findings = [
+            Diagnostic(
+                context.path,
+                registration.call.lineno,
+                registration.call.col_offset + 1,
+                self.code,
+                f"{_label(registration)} declares no `Security()` dependency; wrap the dependency that admits callers "
+                "in `Security(...)`, or declare the route public with an explicit `Security(...)` marker",
+                severity=Severity.ERROR,
+            )
+            for registration in registrations
+            if _unprotected(context, registration, graph)
+        ]
         return sorted(findings, key=lambda finding: (finding.line, finding.col))
 
 
-def _routes_without_security(
-    context: PythonFileContext, function: ast.FunctionDef | ast.AsyncFunctionDef, graph: FastapiAccessGraph
-) -> list[list[Route]]:
-    index = context.fastapi
-    by_decorator: dict[int, list[Route]] = {}
-    for route in index.routes(function):
-        if not route.has_unpack and not route.inherited_has_unpack and _served(route):
-            by_decorator.setdefault(id(route.decorator), []).append(route)
-    if not any(route.method in _STATE_CHANGING_METHODS for routes in by_decorator.values() for route in routes):
-        return []
-    resolver = graph.resolver(context)
-    if resolver.parameters_declare_security(function) or resolver.rejects(function):
-        return []
-    return [
-        routes
-        for routes in by_decorator.values()
-        if any(route.method in _STATE_CHANGING_METHODS for route in routes)
-        and not any(resolver.route_declares_security(route) for route in routes)
-        and (routes[0].receiver_kind == "FastAPI" or graph.mounted(context.path, routes[0].receiver))
-        and graph.protected(context.path, routes[0].receiver) is False
-    ]
+def _state_changing_registrations(
+    context: PythonFileContext, node: ast.FunctionDef | ast.AsyncFunctionDef | ast.Call
+) -> list[_Registration]:
+    by_call: dict[int, _Registration] = {}
+    for route in context.fastapi.routes(node):
+        known = by_call.get(id(route.decorator))
+        methods = (route.method,) if known is None else (*known.methods, route.method)
+        by_call[id(route.decorator)] = _Registration(node, route, methods)
+    return [registration for registration in by_call.values() if _changes_state(registration)]
+
+
+def _unprotected(context: PythonFileContext, registration: _Registration, graph: FastapiAccessGraph) -> bool:
+    route = registration.route
+    if (
+        graph.resolver(context).route_declares_security(route)
+        or (route.receiver_kind != "FastAPI" and not graph.mounted(context.path, route.receiver))
+        or graph.protected(context.path, route.receiver) is not False
+    ):
+        return False
+    match registration.node:
+        case ast.Call() as call:
+            if (endpoint := graph.endpoint(context, call)) is None:
+                return False
+            resolver, handler = graph.resolver(endpoint.context), endpoint.node
+        case handler:
+            resolver = graph.resolver(context)
+    return not resolver.parameters_declare_security(handler) and not resolver.rejects(handler)
+
+
+def _changes_state(registration: _Registration) -> bool:
+    route = registration.route
+    return (
+        not route.has_unpack
+        and not route.inherited_has_unpack
+        and _served(route)
+        and not _STATE_CHANGING_METHODS.isdisjoint(registration.methods)
+    )
 
 
 def _served(route: Route) -> bool:
     return route.path is None or route.path.startswith("/") or route.inherited_prefix is not None
 
 
-def _label(routes: Sequence[Route]) -> str:
-    methods = "/".join(route.method.upper() for route in routes)
-    path = routes[0].path
+def _label(registration: _Registration) -> str:
+    methods = "/".join(method.upper() for method in registration.methods)
+    path = registration.route.path
     return f"`{methods} {path}`" if path is not None else f"`{methods}` route"

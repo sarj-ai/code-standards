@@ -4,7 +4,7 @@ import type { ESTree, Node, SourceCode } from "../../src/types.js";
 import { unwrapExpression } from "../../src/utils/ast.js";
 import { importSpecifierName } from "../../src/utils/import-specifier-name.js";
 import { reactHook } from "../../src/utils/react-prop-bindings.js";
-import { findVariable } from "../../src/utils/static-string.js";
+import { findVariable, getPropertyName } from "../../src/utils/static-string.js";
 
 interface Descriptor {
   readonly node: Node;
@@ -13,6 +13,7 @@ interface Descriptor {
 }
 
 const LOCAL_STATE_HOOKS = ["useActionState", "useOptimistic", "useReducer", "useTransition"] as const;
+const CALLBACK_METHOD = /^(?:(?:on|set|handle)[A-Z]|(?:apply|call|current)$)/u;
 
 /**
  * Upstream treats every hook value except `useState` and `useReducer` as data the parent can fetch, so it asks to
@@ -23,7 +24,7 @@ export function localParentData(data: CreateRule): CreateRule {
   return {
     ...data,
     create: (context) =>
-      data.create(intercept(context, (descriptor) => {
+      data.create(interceptCallbacks(context, (descriptor) => {
         const { local, external } = passedNames(context.sourceCode, descriptor);
         if (local.length === 0) context.report(descriptor);
         else if (external.length > 0) context.report(withNames(descriptor, "data", external));
@@ -37,11 +38,11 @@ export function localParentLiveState(live: CreateRule, data: CreateRule): Create
     ...live,
     create(context) {
       const reported = new Set<Node>();
-      const checkLive = live.create(intercept(context, (descriptor) => {
+      const checkLive = live.create(interceptCallbacks(context, (descriptor) => {
         reported.add(descriptor.node);
         context.report(descriptor);
       })).CallExpression;
-      const checkData = data.create(intercept(context, (descriptor) => {
+      const checkData = data.create(interceptCallbacks(context, (descriptor) => {
         const { local } = passedNames(context.sourceCode, descriptor);
         if (local.length === 0 || reported.has(descriptor.node)) return;
         context.report({
@@ -66,6 +67,26 @@ export function intercept(context: Context, report: (descriptor: Descriptor) => 
   return new Proxy({}, {
     get: (_, key) => key === "report" ? report : Reflect.get(context, key, context) as unknown,
   }) as Context;
+}
+
+/**
+ * Upstream also reports methods of a prop value, such as `rows.indexOf(id)` or `map.extend(ids)`. Skip them unless the
+ * name marks a callback. This misses callbacks with other names, such as `actions.save(row)`.
+ */
+function interceptCallbacks(context: Context, report: (descriptor: Descriptor) => void): Context {
+  return intercept(context, (descriptor) => {
+    if (callsCallback(descriptor.node)) report(descriptor);
+  });
+}
+
+function callsCallback(node: Node): boolean {
+  if (node.type !== "CallExpression") return true;
+  const callee = unwrapExpression(node.callee);
+  if (callee.type !== "MemberExpression") return true;
+  const receiver = unwrapExpression(callee.object);
+  if (receiver.type === "Identifier" && receiver.name === "props") return true;
+  const method = getPropertyName(callee);
+  return method === null || CALLBACK_METHOD.test(method);
 }
 
 function withNames(descriptor: Descriptor, key: string, names: readonly string[]): Descriptor {

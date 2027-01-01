@@ -13,6 +13,7 @@ if TYPE_CHECKING:
 
 RULES: Final[Mapping[str, str]] = MappingProxyType(
     {
+        "@sarj/no-dead-vendor-property": "Delete vendor properties that no supported browser reads, such as -ms-overflow-style.",
         "@sarj/no-literal-color-outside-token": "Use theme tokens instead of literal colors outside custom-property definitions.",
         "@sarj/no-modern-shorthand-reset": "Declare animation timelines/ranges and discrete transition behavior after resetting shorthands.",
         "@sarj/no-unsafe-outline-none": "Avoid removing focus outlines without providing a visible focus-visible indicator.",
@@ -72,6 +73,7 @@ RULES: Final[Mapping[str, str]] = MappingProxyType(
         "property-disallowed-list": "Prefer logical CSS properties (inline-start/inline-end) over physical left/right properties.",
         "property-no-deprecated": "Avoid deprecated properties.",
         "property-no-unknown": "Use only known CSS properties.",
+        "property-no-vendor-prefix": "Use the standard property where every supported browser has dropped the -webkit- prefix.",
         "selector-anb-no-unmatchable": "Avoid An+B selectors that can never match.",
         "selector-max-id": "Use class selectors or supported data attributes to keep CSS overrides low-specificity.",
         "selector-no-deprecated": "Avoid deprecated selectors.",
