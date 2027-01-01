@@ -6,6 +6,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-impossible-retry-end"),
+        module="sarj_python_lint.rules.no_impossible_retry_end",
+        class_name="NoImpossibleRetryEnd",
+        code="SARJ875",
+        description="Do not end a retry loop with code that cannot run.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-ungrouped-currency"),
         module="sarj_python_lint.rules.no_ungrouped_currency",
         class_name="NoUngroupedCurrency",
@@ -927,7 +936,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         rule_id=RuleId("no-super-linear-regex"),
         module="sarj_python_lint.rules.no_super_linear_regex",
         class_name="NoSuperLinearRegex",
-        code="SARJ875",
+        code="SARJ879",
         description="Do not write a regular expression that retries the same characters in many ways.",
         aliases=(),
         enabled_by_default=True,

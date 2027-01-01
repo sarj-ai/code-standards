@@ -620,5 +620,6 @@
   "SARJ870": "require-explicit-session-recording",
   "SARJ872": "no-escaped-json-for-model",
   "SARJ873": "prefer-whole-model-comparison",
-  "SARJ875": "no-super-linear-regex"
+  "SARJ875": "no-impossible-retry-end",
+  "SARJ879": "no-super-linear-regex"
 }

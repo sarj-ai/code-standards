@@ -55,6 +55,12 @@ export function isErasedExpression(node: Node) {
     node.type === "TSNonNullExpression" || node.type === "TSTypeAssertion";
 }
 
+/** `value as const` or `<const>value`. */
+export function isConstAssertion(node: Node): boolean {
+  return (node.type === "TSAsExpression" || node.type === "TSTypeAssertion") && node.typeAnnotation.type === "TSTypeReference" &&
+    node.typeAnnotation.typeName.type === "Identifier" && node.typeAnnotation.typeName.name === "const";
+}
+
 /** Remove TypeScript expression wrappers that have no runtime effect. */
 export function unwrapExpression(node: Node): Node {
   while (isErasedExpression(node)) node = node.expression;

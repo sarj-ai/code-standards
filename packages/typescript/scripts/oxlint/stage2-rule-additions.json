@@ -19,6 +19,9 @@
     }
   ],
   "rules": {
+    "@sarj/no-content-length-only-body-limit": {
+      "level": "warn"
+    },
     "@sarj/no-layout-copy-in-loading": {
       "level": "error"
     },
@@ -1159,6 +1162,9 @@
     "@sarj/no-redundant-route-runtime": {
       "level": "warn"
     },
+    "@sarj/no-error-boundary-reset": {
+      "level": "warn"
+    },
     "@sarj/no-ignored-max-duration": {
       "level": "warn"
     },
@@ -1169,6 +1175,9 @@
       "level": "warn"
     },
     "@sarj/prefer-abort-signal-any": {
+      "level": "warn"
+    },
+    "@sarj/no-inherited-table-handler": {
       "level": "warn"
     },
     "@sarj/prefer-union-from-list": {

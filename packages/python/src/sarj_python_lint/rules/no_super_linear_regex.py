@@ -57,7 +57,7 @@ def is_slug(text: str) -> bool:
 @final
 class NoSuperLinearRegex(Rule):
     id = "no-super-linear-regex"
-    code = "SARJ875"
+    code = "SARJ879"
     documentation = RuleDocumentation(
         default_level=Severity.WARNING,
         summary="Do not write a regular expression that retries the same characters in many ways.",
