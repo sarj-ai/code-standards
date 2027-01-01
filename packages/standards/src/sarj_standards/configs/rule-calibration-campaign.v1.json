@@ -3276,6 +3276,14 @@
       "outcome": "Stage SARJ532 at WARNING without autofix. At least two directly owned public BaseSettings fields must share a complete Python namespace token; environment aliases alone do not qualify. Forty-four matching groups in the private sample remain API/environment review advisories. Preserve existing loading, aliases, defaults and source precedence when grouping manually."
     },
     {
+      "task": "rule-audit/python/prefer-hashlib-file-digest",
+      "family": "python",
+      "ruleId": "prefer-hashlib-file-digest",
+      "state": "pending",
+      "evidence": "The 297 Python files that mention hashlib in three consumers hold 14 loops that only hash a whole file. Six are reported, all correct. The other eight are in a project that still allows Python 3.10; without its version declaration they are reported too. Loops that also copy, count or frame the chunks, and hashes over several files, give no findings. The fix rewrites 11 of the 14 and a second pass changes nothing; the others have an unproven path or sit inside another with statement. Original and fixed code give the same SHA-256 for five sizes around the chunk size. An independent review found that the first fix could leave the hash undefined when a handler ignores a failed open, and that a later del of the chunk broke; both now withhold the fix.",
+      "outcome": "Introduce at WARNING with a safe fix for the builtin open and proven pathlib paths. Hashing path.read_bytes() stays accepted, because most of those files are small."
+    },
+    {
       "task": "rule-audit/python/prefer-immutable-module-constant",
       "family": "python",
       "ruleId": "prefer-immutable-module-constant",
@@ -5228,6 +5236,14 @@
       "outcome": "Introduce at WARNING with no autofix because dialog close timing and error handling belong to the component. Evaluate error promotion after consumers are clean."
     },
     {
+      "task": "rule-audit/typescript/no-check-then-update",
+      "family": "typescript",
+      "ruleId": "no-check-then-update",
+      "state": "pending",
+      "evidence": "Run on every TypeScript file of four private repositories: 31 findings in 17 applications of one repository, none in the other three. All 31 were read. In each, a column that the code has just read decides whether an UPDATE of that column runs, and the WHERE does not repeat that condition; five are copies of another finding. Focused cases cover states named in the WHERE or in a CASE, versions, claims, locks, guarded earlier updates, joins, request bodies, imported readers, computed verdicts, overrides, values that only have to exist and last steps that a second caller only repeats.",
+      "outcome": "Introduce at WARNING without a fixer, because the caller must also handle the case where no row changed. Rows from imported functions, checks inside helpers, upserts, query builders and reads that already filter by the state remain known false negatives."
+    },
+    {
       "task": "rule-audit/typescript/no-client-server-action-error-inspection",
       "family": "typescript",
       "ruleId": "no-client-server-action-error-inspection",
@@ -6761,6 +6777,14 @@
       "state": "complete",
       "evidence": "Initial audit across three consumer TypeScript repositories found six test-file sites (four in one repository, two in another, zero in the third), all true positives and converted to await using. Follow-up verification across all three consumer TypeScript repositories and this repository (1,258 files across packages/typescript, packages/standards, .github/scripts, and apps/docs) found zero live warnings, zero errors, and zero inline suppressions. Unit tests (30/30) and executable documentation examples pass.",
       "outcome": "Promote @sarj/prefer-await-using from WARNING to ERROR without autofix, because unwrapping the try block moves its declarations into the outer scope. Types without a disposer, a try with a catch, cleanup of several statements, and resources closed before later statements remain known false negatives; a closer that differs from the disposer remains a known false positive."
+    },
+    {
+      "task": "rule-audit/typescript/prefer-buffer-encoding",
+      "family": "typescript",
+      "ruleId": "prefer-buffer-encoding",
+      "state": "pending",
+      "evidence": "172 findings in a repository of 140 demo applications and 2 in three product repositories. A random 30 were read and none was wrong; the callers behind all 55 text findings pass only JSON. Focused cases cover browser code, Workers without Buffer, changed or skipped bytes, strings that hold bytes and lists that are used again.",
+      "outcome": "Introduce at WARNING without a fixer, because Buffer encodes text as UTF-8 where btoa refuses it, and a reader may have to change too. Files without proof of a server runtime are not reported."
     },
     {
       "task": "rule-audit/typescript/prefer-cn-class-composition",

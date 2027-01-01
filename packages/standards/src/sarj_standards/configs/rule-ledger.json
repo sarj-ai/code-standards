@@ -344,6 +344,7 @@
       "prefer-frozen-dataclass",
       "prefer-fstring-over-concat",
       "prefer-grouped-settings",
+      "prefer-hashlib-file-digest",
       "prefer-immutable-module-constant",
       "prefer-injected-dependency-over-monkeypatch",
       "prefer-injected-service",
@@ -651,6 +652,7 @@
       "no-broad-return-type",
       "no-browser-blocking-dialogs",
       "no-busy-label-in-closing-action",
+      "no-check-then-update",
       "no-client-server-action-error-inspection",
       "no-client-side-data-fetching",
       "no-comment-cruft",
@@ -846,6 +848,7 @@
       "no-zustand-unselected-store",
       "prefer-await-in-async-return",
       "prefer-await-using",
+      "prefer-buffer-encoding",
       "prefer-cn-class-composition",
       "prefer-coded-error-result",
       "prefer-collection-projection",
@@ -1461,6 +1464,7 @@
       "SARJ854",
       "SARJ855",
       "SARJ856",
+      "SARJ857",
       "SARJ859"
     ],
     "sql": [

@@ -1099,6 +1099,9 @@
     "@sarj/require-time-unit-in-name": {
       "level": "warn"
     },
+    "@sarj/no-check-then-update": {
+      "level": "warn"
+    },
     "@sarj/no-unproven-zod-custom": {
       "level": "warn"
     },
@@ -1109,6 +1112,9 @@
       "level": "warn"
     },
     "@sarj/no-utc-date-as-today": {
+      "level": "warn"
+    },
+    "@sarj/prefer-buffer-encoding": {
       "level": "warn"
     },
     "@sarj/prefer-link-for-navigation": {

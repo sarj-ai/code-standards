@@ -184,6 +184,61 @@ def test_cli_fix_names_the_module_it_leaves_alone(tmp_path: Path, capsys: pytest
     assert capsys.readouterr().err.startswith(f"error: {observed} was not fixed: ")
 
 
+def test_cli_fix_continues_after_a_refused_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    source = '# ==== Network ====\nlocals { digest = filesha256("main.tf") }\n'
+    observed, plain, link = (tmp_path / folder / "main.tf" for folder in "abc")
+    for path in (observed, plain, link):
+        path.parent.mkdir()
+    observed.write_text(source, encoding="utf-8")
+    plain.write_text("# ==== Network ====\n", encoding="utf-8")
+    link.symlink_to(observed)
+
+    assert main(["check", "--rule", "no-comment-cruft", "--fix", str(tmp_path), str(observed)]) == 2
+
+    captured = capsys.readouterr()
+    refused, linked = captured.err.splitlines()
+    assert refused.startswith(f"error: {observed} was not fixed: ")
+    assert linked == f"error: refusing to fix a symlink path: {link}"
+    assert f"{observed}:1:" in captured.out
+    assert "Network" not in plain.read_text(encoding="utf-8")
+    assert observed.read_text(encoding="utf-8") == source
+
+
+def test_cli_fix_reports_refusals_in_path_order(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    target = tmp_path / "target.hcl"
+    target.write_text("", encoding="utf-8")
+    links = [tmp_path / f"{name}.tf" for name in "hcfagdbe"]
+    for link in links:
+        link.symlink_to(target)
+
+    assert main(["check", "--rule", "no-comment-cruft", "--fix", str(tmp_path)]) == 2
+
+    refusals = capsys.readouterr().err.splitlines()
+    assert refusals == [f"error: refusing to fix a symlink path: {link}" for link in sorted(links)]
+
+
+def test_cli_fix_writes_no_baseline_after_a_refusal(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    path = tmp_path / "main.tf"
+    path.write_text('# ==== Network ====\nlocals { digest = filesha256("main.tf") }\n', encoding="utf-8")
+    baseline = tmp_path / "baseline.json"
+    command = ["check", "--rule", "no-comment-cruft", "--fix", "--exit-zero", str(path)]
+
+    assert main([*command, "--update-baseline", str(baseline)]) == 2
+
+    assert not baseline.exists()
+    capsys.readouterr()
+
+
+def test_cli_fix_names_an_undecodable_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    path = tmp_path / "main.tf"
+    path.write_bytes(b'locals { owner = "Jos\xe9" }\n')
+
+    assert main(["check", "--rule", "no-comment-cruft", "--fix", str(path)]) == 2
+
+    assert capsys.readouterr().err.startswith(f"error: {path} was not fixed: 'utf-8' codec")
+    assert path.read_bytes() == b'locals { owner = "Jos\xe9" }\n'
+
+
 def test_fix_source_keeps_a_banner_that_states_a_reason() -> None:
     for heading in (
         "Never rename",
