@@ -23,6 +23,7 @@ import { JSX_NO_FORBIDDEN_NESTING_DOCUMENTATION } from "./jsx-no-forbidden-nesti
 import { MERGE_CONVERGING_ADJACENT_GUARDS_DOCUMENTATION } from "./merge-converging-adjacent-guards.js";
 import { MERGE_IDENTICAL_ADJACENT_CASES_DOCUMENTATION } from "./merge-identical-adjacent-cases.js";
 import { NAMED_CHILD_SCHEMA_TYPE_DOCUMENTATION } from "./named-child-schema-type.js";
+import { NEXT_COMPONENT_NAMES_ITS_ROLE_DOCUMENTATION } from "./next-component-names-its-role.js";
 import { NO_ADJACENT_BOOLEAN_PARAMETERS_DOCUMENTATION } from "./no-adjacent-boolean-parameters.js";
 import { NO_AMBIENT_LOCALE_FORMAT_DOCUMENTATION } from "./no-ambient-locale-format.js";
 import { NO_ARBITRARY_TAILWIND_VALUES_DOCUMENTATION } from "./no-arbitrary-tailwind-values.js";
@@ -68,6 +69,7 @@ import { NO_ENUM_DOCUMENTATION } from "./no-enum.js";
 import { NO_ERASED_ZOD_LITERAL_UNION_DOCUMENTATION } from "./no-erased-zod-literal-union.js";
 import { NO_ERASED_ZOD_NUMBER_DOMAIN_DOCUMENTATION } from "./no-erased-zod-number-domain.js";
 import { NO_ERROR_MESSAGE_DISPATCH_DOCUMENTATION } from "./no-error-message-dispatch.js";
+import { NO_EVERY_ASSERTION_ON_POSSIBLY_EMPTY_DOCUMENTATION } from "./no-every-assertion-on-possibly-empty.js";
 import { NO_EXCEPTION_TEXT_IN_5XX_RESPONSE_DOCUMENTATION } from "./no-exception-text-in-5xx-response.js";
 import { NO_EXCESS_JSX_PROPS_DOCUMENTATION } from "./no-excess-jsx-props.js";
 import { NO_EXCESSIVE_COGNITIVE_COMPLEXITY_DOCUMENTATION } from "./no-excessive-cognitive-complexity.js";
@@ -158,8 +160,10 @@ import { NO_REDUNDANT_LOCAL_ALIAS_DOCUMENTATION } from "./no-redundant-local-ali
 import { NO_REDUNDANT_MOCK_CLEAR_HOOK_DOCUMENTATION } from "./no-redundant-mock-clear-hook.js";
 import { NO_REDUNDANT_OPTIONAL_ARRAY_DEFAULT_DOCUMENTATION } from "./no-redundant-optional-array-default.js";
 import { NO_REDUNDANT_OR_CONFLICTING_TAILWIND_DOCUMENTATION } from "./no-redundant-or-conflicting-tailwind.js";
+import { NO_REDUNDANT_ROUTE_RUNTIME_DOCUMENTATION } from "./no-redundant-route-runtime.js";
 import { NO_RENAMED_DEFAULT_IMPORT_DOCUMENTATION } from "./no-renamed-default-import.js";
 import { NO_RENAMED_ZOD_BRAND_DOCUMENTATION } from "./no-renamed-zod-brand.js";
+import { NO_REPEATED_SEARCH_DOCUMENTATION } from "./no-repeated-search.js";
 import { NO_REPEATED_STRING_LITERAL_DOCUMENTATION } from "./no-repeated-string-literal.js";
 import { NO_RESTATED_COMMENT_DOCUMENTATION } from "./no-restated-comment.js";
 import { NO_RESTATED_EXTENDED_SCHEMA_TYPE_DOCUMENTATION } from "./no-restated-extended-schema-type.js";
@@ -201,10 +205,12 @@ import { NO_TAUTOLOGICAL_EXPECT_DOCUMENTATION } from "./no-tautological-expect.j
 import { NO_TEST_COMMENTS_DOCUMENTATION } from "./no-test-comments.js";
 import { NO_TEST_METHOD_GRAFTING_DOCUMENTATION } from "./no-test-method-grafting.js";
 import { NO_THREE_DEEP_CONDITIONAL_DOCUMENTATION } from "./no-three-deep-conditional.js";
+import { NO_THROWING_PARSE_IN_HONO_HANDLER_DOCUMENTATION } from "./no-throwing-parse-in-hono-handler.js";
 import { NO_TIME_DERIVED_LIST_KEY_DOCUMENTATION } from "./no-time-derived-list-key.js";
 import { NO_TRAILING_VALUE_NARRATION_DOCUMENTATION } from "./no-trailing-value-narration.js";
 import { NO_TRANSITION_ALL_DOCUMENTATION } from "./no-transition-all.js";
 import { NO_TRIVIAL_REEXPORT_MODULE_DOCUMENTATION } from "./no-trivial-reexport-module.js";
+import { NO_TYPE_STATED_TWICE_DOCUMENTATION } from "./no-type-stated-twice.js";
 import { NO_TYPED_DOC_SECTIONS_DOCUMENTATION } from "./no-typed-doc-sections.js";
 import { NO_UNBOUNDED_PROMISE_ALL_FANOUT_DOCUMENTATION } from "./no-unbounded-promise-all-fanout.js";
 import { NO_UNCHECKED_ERROR_STATUS_IN_RESPONSE_DOCUMENTATION } from "./no-unchecked-error-status-in-response.js";
@@ -234,6 +240,7 @@ import { NO_ZOD_NATIVE_ENUM_DOCUMENTATION } from "./no-zod-native-enum.js";
 import { NO_ZOD_PARSE_TYPED_OBJECT_DOCUMENTATION } from "./no-zod-parse-typed-object.js";
 import { NO_ZOD_PRESENCE_REFINEMENT_DOCUMENTATION } from "./no-zod-presence-refinement.js";
 import { NO_ZUSTAND_UNSELECTED_STORE_DOCUMENTATION } from "./no-zustand-unselected-store.js";
+import { PREFER_ABORT_SIGNAL_ANY_DOCUMENTATION } from "./prefer-abort-signal-any.js";
 import { PREFER_AWAIT_IN_ASYNC_RETURN_DOCUMENTATION } from "./prefer-await-in-async-return.js";
 import { PREFER_AWAIT_USING_DOCUMENTATION } from "./prefer-await-using.js";
 import { PREFER_BUFFER_ENCODING_DOCUMENTATION } from "./prefer-buffer-encoding.js";
@@ -335,7 +342,9 @@ import { REQUIRE_FIELD_ACCESSIBLE_NAME_DOCUMENTATION } from "./require-field-acc
 import { REQUIRE_HOOK_MEMO_JUSTIFICATION_DOCUMENTATION } from "./require-hook-memo-justification.js";
 import { REQUIRE_IME_SAFE_ENTER_HANDLER_DOCUMENTATION } from "./require-ime-safe-enter-handler.js";
 import { REQUIRE_JWT_LIFETIME_DOCUMENTATION } from "./require-jwt-lifetime.js";
+import { REQUIRE_OPENAPI_BODY_REQUIRED_DOCUMENTATION } from "./require-openapi-body-required.js";
 import { REQUIRE_PASCAL_CASE_ZOD_SCHEMA_NAME_DOCUMENTATION } from "./require-pascal-case-zod-schema-name.js";
+import { REQUIRE_PG_CLIENT_ERROR_LISTENER_DOCUMENTATION } from "./require-pg-client-error-listener.js";
 import { REQUIRE_PORT_FOR_SERVICE_DOCUMENTATION } from "./require-port-for-service.js";
 import { REQUIRE_REQUEST_SCHEMA_LENGTH_BOUNDS_DOCUMENTATION } from "./require-request-schema-length-bounds.js";
 import { REQUIRE_SCHEMA_FOR_SERVER_ACTION_INPUT_DOCUMENTATION } from "./require-schema-for-server-action-input.js";
@@ -374,6 +383,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "merge-converging-adjacent-guards": MERGE_CONVERGING_ADJACENT_GUARDS_DOCUMENTATION,
   "merge-identical-adjacent-cases": MERGE_IDENTICAL_ADJACENT_CASES_DOCUMENTATION,
   "named-child-schema-type": NAMED_CHILD_SCHEMA_TYPE_DOCUMENTATION,
+  "next-component-names-its-role": NEXT_COMPONENT_NAMES_ITS_ROLE_DOCUMENTATION,
   "no-adjacent-boolean-parameters": NO_ADJACENT_BOOLEAN_PARAMETERS_DOCUMENTATION,
   "no-ambient-locale-format": NO_AMBIENT_LOCALE_FORMAT_DOCUMENTATION,
   "no-arbitrary-tailwind-values": NO_ARBITRARY_TAILWIND_VALUES_DOCUMENTATION,
@@ -419,6 +429,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-erased-zod-literal-union": NO_ERASED_ZOD_LITERAL_UNION_DOCUMENTATION,
   "no-erased-zod-number-domain": NO_ERASED_ZOD_NUMBER_DOMAIN_DOCUMENTATION,
   "no-error-message-dispatch": NO_ERROR_MESSAGE_DISPATCH_DOCUMENTATION,
+  "no-every-assertion-on-possibly-empty": NO_EVERY_ASSERTION_ON_POSSIBLY_EMPTY_DOCUMENTATION,
   "no-exception-text-in-5xx-response": NO_EXCEPTION_TEXT_IN_5XX_RESPONSE_DOCUMENTATION,
   "no-excess-jsx-props": NO_EXCESS_JSX_PROPS_DOCUMENTATION,
   "no-excessive-cognitive-complexity": NO_EXCESSIVE_COGNITIVE_COMPLEXITY_DOCUMENTATION,
@@ -509,8 +520,10 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-redundant-mock-clear-hook": NO_REDUNDANT_MOCK_CLEAR_HOOK_DOCUMENTATION,
   "no-redundant-optional-array-default": NO_REDUNDANT_OPTIONAL_ARRAY_DEFAULT_DOCUMENTATION,
   "no-redundant-or-conflicting-tailwind": NO_REDUNDANT_OR_CONFLICTING_TAILWIND_DOCUMENTATION,
+  "no-redundant-route-runtime": NO_REDUNDANT_ROUTE_RUNTIME_DOCUMENTATION,
   "no-renamed-default-import": NO_RENAMED_DEFAULT_IMPORT_DOCUMENTATION,
   "no-renamed-zod-brand": NO_RENAMED_ZOD_BRAND_DOCUMENTATION,
+  "no-repeated-search": NO_REPEATED_SEARCH_DOCUMENTATION,
   "no-repeated-string-literal": NO_REPEATED_STRING_LITERAL_DOCUMENTATION,
   "no-restated-comment": NO_RESTATED_COMMENT_DOCUMENTATION,
   "no-restated-extended-schema-type": NO_RESTATED_EXTENDED_SCHEMA_TYPE_DOCUMENTATION,
@@ -552,10 +565,12 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-test-comments": NO_TEST_COMMENTS_DOCUMENTATION,
   "no-test-method-grafting": NO_TEST_METHOD_GRAFTING_DOCUMENTATION,
   "no-three-deep-conditional": NO_THREE_DEEP_CONDITIONAL_DOCUMENTATION,
+  "no-throwing-parse-in-hono-handler": NO_THROWING_PARSE_IN_HONO_HANDLER_DOCUMENTATION,
   "no-time-derived-list-key": NO_TIME_DERIVED_LIST_KEY_DOCUMENTATION,
   "no-trailing-value-narration": NO_TRAILING_VALUE_NARRATION_DOCUMENTATION,
   "no-transition-all": NO_TRANSITION_ALL_DOCUMENTATION,
   "no-trivial-reexport-module": NO_TRIVIAL_REEXPORT_MODULE_DOCUMENTATION,
+  "no-type-stated-twice": NO_TYPE_STATED_TWICE_DOCUMENTATION,
   "no-typed-doc-sections": NO_TYPED_DOC_SECTIONS_DOCUMENTATION,
   "no-unbounded-promise-all-fanout": NO_UNBOUNDED_PROMISE_ALL_FANOUT_DOCUMENTATION,
   "no-unchecked-error-status-in-response": NO_UNCHECKED_ERROR_STATUS_IN_RESPONSE_DOCUMENTATION,
@@ -585,6 +600,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-zod-parse-typed-object": NO_ZOD_PARSE_TYPED_OBJECT_DOCUMENTATION,
   "no-zod-presence-refinement": NO_ZOD_PRESENCE_REFINEMENT_DOCUMENTATION,
   "no-zustand-unselected-store": NO_ZUSTAND_UNSELECTED_STORE_DOCUMENTATION,
+  "prefer-abort-signal-any": PREFER_ABORT_SIGNAL_ANY_DOCUMENTATION,
   "prefer-await-in-async-return": PREFER_AWAIT_IN_ASYNC_RETURN_DOCUMENTATION,
   "prefer-await-using": PREFER_AWAIT_USING_DOCUMENTATION,
   "prefer-buffer-encoding": PREFER_BUFFER_ENCODING_DOCUMENTATION,
@@ -686,7 +702,9 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "require-hook-memo-justification": REQUIRE_HOOK_MEMO_JUSTIFICATION_DOCUMENTATION,
   "require-ime-safe-enter-handler": REQUIRE_IME_SAFE_ENTER_HANDLER_DOCUMENTATION,
   "require-jwt-lifetime": REQUIRE_JWT_LIFETIME_DOCUMENTATION,
+  "require-openapi-body-required": REQUIRE_OPENAPI_BODY_REQUIRED_DOCUMENTATION,
   "require-pascal-case-zod-schema-name": REQUIRE_PASCAL_CASE_ZOD_SCHEMA_NAME_DOCUMENTATION,
+  "require-pg-client-error-listener": REQUIRE_PG_CLIENT_ERROR_LISTENER_DOCUMENTATION,
   "require-port-for-service": REQUIRE_PORT_FOR_SERVICE_DOCUMENTATION,
   "require-request-schema-length-bounds": REQUIRE_REQUEST_SCHEMA_LENGTH_BOUNDS_DOCUMENTATION,
   "require-schema-for-server-action-input": REQUIRE_SCHEMA_FOR_SERVER_ACTION_INPUT_DOCUMENTATION,

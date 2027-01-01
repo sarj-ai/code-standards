@@ -318,6 +318,54 @@ def test_the_project_has_to_support_match(tmp_path: Path, project: str | None, *
 
 
 @pytest.mark.parametrize(
+    ("head", "fixed"),
+    [
+        ("def label(value):", True),
+        ("def label(value: object):", True),
+        ("def label(value: str | int | None):", True),
+        ("def label(value: 'str | int'):", False),
+        ("def label(value: 'str | bytes | int'):", True),
+        ("def label(value: Union[str, int]):", False),
+        ("def label(value: Alias):", False),
+        ("def label(value: str | bool | int):", False),
+        ("def label(other: str):\n    value = pick(other)", False),
+        ("def label(values: list[str | int]):\n  for value in values:", False),
+    ],
+)
+def test_a_type_ladder_without_an_else_needs_a_type_left_over(head: str, *, fixed: bool) -> None:
+    source = (
+        "from typing import Union\nfrom elsewhere import pick\ntype Alias = str | int\n"
+        f"{head}\n    if isinstance(value, str):\n        print(1)\n    elif isinstance(value, int):\n        print(2)\n"
+    )
+    assert ("        case _:\n            pass\n" in _fix(source, _TYPE)) is fixed
+    assert (_fix(source, _TYPE) != source) is fixed
+    assert _fix(f"{source}    else:\n        print(3)\n", _TYPE).count("case") == (0 if "pick(" in head else 3)
+
+
+@pytest.mark.parametrize(
+    ("annotation", "fixed"),
+    [
+        ("Text | str | None", False),
+        ("dict[str, int] | str | None", True),
+        ("JsonValue", True),
+        ("object", True),
+    ],
+)
+def test_a_dict_case_needs_a_subject_that_cannot_be_a_typed_dict(annotation: str, *, fixed: bool) -> None:
+    source = dedent(f"""\
+        from pydantic import JsonValue
+        from elsewhere import Text
+        def label(value: {annotation}):
+            if isinstance(value, str):
+                return 1
+            if isinstance(value, dict):
+                return 2
+            return 3
+        """)
+    assert (_fix(source, _TYPE) != source) is fixed
+
+
+@pytest.mark.parametrize(
     ("test", "pattern"),
     [
         ("isinstance(value, (list, tuple))", "list() | tuple()"),

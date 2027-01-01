@@ -24,6 +24,7 @@ import jsxNoForbiddenNesting from "./rules/jsx-no-forbidden-nesting.js";
 import mergeConvergingAdjacentGuards from "./rules/merge-converging-adjacent-guards.js";
 import mergeIdenticalAdjacentCases from "./rules/merge-identical-adjacent-cases.js";
 import namedChildSchemaType from "./rules/named-child-schema-type.js";
+import nextComponentNamesItsRole from "./rules/next-component-names-its-role.js";
 import noAdjacentBooleanParameters from "./rules/no-adjacent-boolean-parameters.js";
 import noAmbientLocaleFormat from "./rules/no-ambient-locale-format.js";
 import noArbitraryTailwindValues from "./rules/no-arbitrary-tailwind-values.js";
@@ -69,6 +70,7 @@ import noEnum from "./rules/no-enum.js";
 import noErasedZodLiteralUnion from "./rules/no-erased-zod-literal-union.js";
 import noErasedZodNumberDomain from "./rules/no-erased-zod-number-domain.js";
 import noErrorMessageDispatch from "./rules/no-error-message-dispatch.js";
+import noEveryAssertionOnPossiblyEmpty from "./rules/no-every-assertion-on-possibly-empty.js";
 import noExceptionTextIn5xxResponse from "./rules/no-exception-text-in-5xx-response.js";
 import noExcessJsxProps from "./rules/no-excess-jsx-props.js";
 import noExcessiveCognitiveComplexity from "./rules/no-excessive-cognitive-complexity.js";
@@ -159,8 +161,10 @@ import noRedundantLocalAlias from "./rules/no-redundant-local-alias.js";
 import noRedundantMockClearHook from "./rules/no-redundant-mock-clear-hook.js";
 import noRedundantOptionalArrayDefault from "./rules/no-redundant-optional-array-default.js";
 import noRedundantOrConflictingTailwind from "./rules/no-redundant-or-conflicting-tailwind.js";
+import noRedundantRouteRuntime from "./rules/no-redundant-route-runtime.js";
 import noRenamedDefaultImport from "./rules/no-renamed-default-import.js";
 import noRenamedZodBrand from "./rules/no-renamed-zod-brand.js";
+import noRepeatedSearch from "./rules/no-repeated-search.js";
 import noRepeatedStringLiteral from "./rules/no-repeated-string-literal.js";
 import noRestatedComment from "./rules/no-restated-comment.js";
 import noRestatedExtendedSchemaType from "./rules/no-restated-extended-schema-type.js";
@@ -202,10 +206,12 @@ import noTautologicalExpect from "./rules/no-tautological-expect.js";
 import noTestComments from "./rules/no-test-comments.js";
 import noTestMethodGrafting from "./rules/no-test-method-grafting.js";
 import noThreeDeepConditional from "./rules/no-three-deep-conditional.js";
+import noThrowingParseInHonoHandler from "./rules/no-throwing-parse-in-hono-handler.js";
 import noTimeDerivedListKey from "./rules/no-time-derived-list-key.js";
 import noTrailingValueNarration from "./rules/no-trailing-value-narration.js";
 import noTransitionAll from "./rules/no-transition-all.js";
 import noTrivialReexportModule from "./rules/no-trivial-reexport-module.js";
+import noTypeStatedTwice from "./rules/no-type-stated-twice.js";
 import noTypedDocSections from "./rules/no-typed-doc-sections.js";
 import noUnboundedPromiseAllFanout from "./rules/no-unbounded-promise-all-fanout.js";
 import noUncheckedErrorStatusInResponse from "./rules/no-unchecked-error-status-in-response.js";
@@ -235,6 +241,7 @@ import noZodNativeEnum from "./rules/no-zod-native-enum.js";
 import noZodParseTypedObject from "./rules/no-zod-parse-typed-object.js";
 import noZodPresenceRefinement from "./rules/no-zod-presence-refinement.js";
 import noZustandUnselectedStore from "./rules/no-zustand-unselected-store.js";
+import preferAbortSignalAny from "./rules/prefer-abort-signal-any.js";
 import preferAwaitInAsyncReturn from "./rules/prefer-await-in-async-return.js";
 import preferAwaitUsing from "./rules/prefer-await-using.js";
 import preferBufferEncoding from "./rules/prefer-buffer-encoding.js";
@@ -336,7 +343,9 @@ import requireFieldAccessibleName from "./rules/require-field-accessible-name.js
 import requireHookMemoJustification from "./rules/require-hook-memo-justification.js";
 import requireImeSafeEnterHandler from "./rules/require-ime-safe-enter-handler.js";
 import requireJwtLifetime from "./rules/require-jwt-lifetime.js";
+import requireOpenapiBodyRequired from "./rules/require-openapi-body-required.js";
 import requirePascalCaseZodSchemaName from "./rules/require-pascal-case-zod-schema-name.js";
+import requirePgClientErrorListener from "./rules/require-pg-client-error-listener.js";
 import requirePortForService from "./rules/require-port-for-service.js";
 import requireRequestSchemaLengthBounds from "./rules/require-request-schema-length-bounds.js";
 import requireSchemaForServerActionInput from "./rules/require-schema-for-server-action-input.js";
@@ -375,6 +384,7 @@ const RULES = {
   "merge-converging-adjacent-guards": mergeConvergingAdjacentGuards,
   "merge-identical-adjacent-cases": mergeIdenticalAdjacentCases,
   "named-child-schema-type": namedChildSchemaType,
+  "next-component-names-its-role": nextComponentNamesItsRole,
   "no-adjacent-boolean-parameters": noAdjacentBooleanParameters,
   "no-ambient-locale-format": noAmbientLocaleFormat,
   "no-arbitrary-tailwind-values": noArbitraryTailwindValues,
@@ -420,6 +430,7 @@ const RULES = {
   "no-erased-zod-literal-union": noErasedZodLiteralUnion,
   "no-erased-zod-number-domain": noErasedZodNumberDomain,
   "no-error-message-dispatch": noErrorMessageDispatch,
+  "no-every-assertion-on-possibly-empty": noEveryAssertionOnPossiblyEmpty,
   "no-exception-text-in-5xx-response": noExceptionTextIn5xxResponse,
   "no-excess-jsx-props": noExcessJsxProps,
   "no-excessive-cognitive-complexity": noExcessiveCognitiveComplexity,
@@ -510,8 +521,10 @@ const RULES = {
   "no-redundant-mock-clear-hook": noRedundantMockClearHook,
   "no-redundant-optional-array-default": noRedundantOptionalArrayDefault,
   "no-redundant-or-conflicting-tailwind": noRedundantOrConflictingTailwind,
+  "no-redundant-route-runtime": noRedundantRouteRuntime,
   "no-renamed-default-import": noRenamedDefaultImport,
   "no-renamed-zod-brand": noRenamedZodBrand,
+  "no-repeated-search": noRepeatedSearch,
   "no-repeated-string-literal": noRepeatedStringLiteral,
   "no-restated-comment": noRestatedComment,
   "no-restated-extended-schema-type": noRestatedExtendedSchemaType,
@@ -553,10 +566,12 @@ const RULES = {
   "no-test-comments": noTestComments,
   "no-test-method-grafting": noTestMethodGrafting,
   "no-three-deep-conditional": noThreeDeepConditional,
+  "no-throwing-parse-in-hono-handler": noThrowingParseInHonoHandler,
   "no-time-derived-list-key": noTimeDerivedListKey,
   "no-trailing-value-narration": noTrailingValueNarration,
   "no-transition-all": noTransitionAll,
   "no-trivial-reexport-module": noTrivialReexportModule,
+  "no-type-stated-twice": noTypeStatedTwice,
   "no-typed-doc-sections": noTypedDocSections,
   "no-unbounded-promise-all-fanout": noUnboundedPromiseAllFanout,
   "no-unchecked-error-status-in-response": noUncheckedErrorStatusInResponse,
@@ -586,6 +601,7 @@ const RULES = {
   "no-zod-parse-typed-object": noZodParseTypedObject,
   "no-zod-presence-refinement": noZodPresenceRefinement,
   "no-zustand-unselected-store": noZustandUnselectedStore,
+  "prefer-abort-signal-any": preferAbortSignalAny,
   "prefer-await-in-async-return": preferAwaitInAsyncReturn,
   "prefer-await-using": preferAwaitUsing,
   "prefer-buffer-encoding": preferBufferEncoding,
@@ -687,7 +703,9 @@ const RULES = {
   "require-hook-memo-justification": requireHookMemoJustification,
   "require-ime-safe-enter-handler": requireImeSafeEnterHandler,
   "require-jwt-lifetime": requireJwtLifetime,
+  "require-openapi-body-required": requireOpenapiBodyRequired,
   "require-pascal-case-zod-schema-name": requirePascalCaseZodSchemaName,
+  "require-pg-client-error-listener": requirePgClientErrorListener,
   "require-port-for-service": requirePortForService,
   "require-request-schema-length-bounds": requireRequestSchemaLengthBounds,
   "require-schema-for-server-action-input": requireSchemaForServerActionInput,

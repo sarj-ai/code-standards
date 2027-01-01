@@ -488,7 +488,9 @@ class FastapiIndex:
             return "APIRouter"
         return None
 
-    def routes(self, function: ast.FunctionDef | ast.AsyncFunctionDef) -> tuple[Route, ...]:
+    def routes(self, function: ast.FunctionDef | ast.AsyncFunctionDef | ast.Call) -> tuple[Route, ...]:
+        if isinstance(function, ast.Call):
+            return self._registered_routes(function)
         routes: list[Route] = []
         scope = self._route_scopes.get(id(function), 0)
         for decorator in function.decorator_list:
@@ -522,13 +524,29 @@ class FastapiIndex:
             receiver_key = self._receiver_key(scope, receiver)
         if method not in HTTP_METHODS or receiver_key is None:
             return ()
-        path = route_path(decorator)
-        route_methods = self._route_methods(decorator) if method == "api_route" else (method,)
+        return self._receiver_routes(
+            receiver_key, decorator, self._route_methods(decorator) if method == "api_route" else (method,)
+        )
+
+    def _registered_routes(self, call: ast.Call) -> tuple[Route, ...]:
+        if not isinstance(call.func, ast.Attribute) or call.func.attr != "add_api_route":
+            return ()
+        receiver = _binding_name(call.func.value)
+        scope = self._node_scopes.get(id(call), 0)
+        if receiver.startswith("self."):
+            scope = self._node_classes.get(id(call)) or scope
+        receiver_key = self._receiver_key(scope, receiver)
+        return () if receiver_key is None else self._receiver_routes(receiver_key, call, self._route_methods(call))
+
+    def _receiver_routes(
+        self, receiver_key: _ReceiverKey, registration: ast.Call, route_methods: tuple[str, ...]
+    ) -> tuple[Route, ...]:
+        path = route_path(registration)
         origin = self.receiver_origins[receiver_key]
         defaults = self.receiver_defaults.get(origin, {})
         return tuple(
             Route(
-                decorator=decorator,
+                decorator=registration,
                 receiver=f"{origin.scope}:{origin.name}",
                 method=route_method,
                 path=path,

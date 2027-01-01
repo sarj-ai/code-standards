@@ -98,7 +98,7 @@ function parameterFields(parameter: ESTree.BindingIdentifier): readonly string[]
   const annotation = parameter.typeAnnotation?.typeAnnotation;
   if (parameter.optional || annotation?.type !== "TSTypeLiteral")
     return null;
-  const fields: string[] = [];
+  const fields = new Set<string>();
   for (const member of annotation.members) {
     if (
       member.type !== "TSPropertySignature" ||
@@ -108,11 +108,11 @@ function parameterFields(parameter: ESTree.BindingIdentifier): readonly string[]
     )
       return null;
     const name = fieldName(member.key);
-    if (name === null || UNSAFE_FIELDS.has(name) || fields.includes(name))
+    if (name === null || UNSAFE_FIELDS.has(name) || fields.has(name))
       return null;
-    fields.push(name);
+    fields.add(name);
   }
-  return fields.includes("toJSON") && fields.length > 1 ? fields : null;
+  return fields.has("toJSON") && fields.size > 1 ? [...fields] : null;
 }
 
 function fieldName(node: Node): string | null {
