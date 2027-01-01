@@ -13759,6 +13759,59 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-redundant-route-runtime": {
+      "sourceSha256": "275058b17cd47cdf139b6d3144925ff9796a38b3e70490d11a03701e5d5c8905",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/api/orders/route.ts",
+              "source": "export const runtime = \"nodejs\";\n\nexport async function GET() {\n  return Response.json({ orders: [] });\n}\n"
+            },
+            {
+              "path": "package.json",
+              "source": "{ \"dependencies\": { \"next\": \"16.0.0\" } }\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "app/api/orders/route.ts",
+              "source": "export async function GET() {\n  return Response.json({ orders: [] });\n}\n"
+            },
+            {
+              "path": "package.json",
+              "source": "{ \"dependencies\": { \"next\": \"16.0.0\" } }\n"
+            }
+          ],
+          "focusPath": "app/api/orders/route.ts",
+          "id": "default-runtime",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not repeat the default runtime"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/api/orders/route.ts",
+              "source": "export async function GET() {\n  return Response.json({ orders: [] });\n}\n"
+            },
+            {
+              "path": "package.json",
+              "source": "{ \"dependencies\": { \"next\": \"16.0.0\" } }\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/api/orders/route.ts",
+          "id": "no-runtime",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Export only the handlers"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-renamed-default-import": {
       "sourceSha256": "c159b1ee50a1fb5c27947d105c8d7a4c24bb5eef1639faa7f6291ce9fc34dd65",
       "examples": [

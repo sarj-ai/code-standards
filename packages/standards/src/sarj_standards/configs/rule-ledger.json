@@ -777,6 +777,7 @@
       "no-redundant-mock-clear-hook",
       "no-redundant-optional-array-default",
       "no-redundant-or-conflicting-tailwind",
+      "no-redundant-route-runtime",
       "no-renamed-default-import",
       "no-renamed-zod-brand",
       "no-repeated-string-literal",

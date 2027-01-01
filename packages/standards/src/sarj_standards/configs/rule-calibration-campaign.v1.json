@@ -6229,6 +6229,14 @@
       "outcome": "Promoted no-redundant-or-conflicting-tailwind from warning to error."
     },
     {
+      "task": "rule-audit/typescript/no-redundant-route-runtime",
+      "family": "typescript",
+      "ruleId": "no-redundant-route-runtime",
+      "state": "pending",
+      "evidence": "1,230 findings in 1,708 route handlers of a repository of demo applications, and none in 48 route handlers of three product repositories. The count matches an independent text search. The Next.js 15 and 16 sources show that a route handler takes no runtime from a layout.",
+      "outcome": "Introduce at WARNING with an autofix. It removed 1,229 of the 1,230 exports, one line each, and a second run changed nothing. The last one has a comment."
+    },
+    {
       "task": "rule-audit/typescript/no-renamed-default-import",
       "family": "typescript",
       "ruleId": "no-renamed-default-import",
