@@ -42,7 +42,7 @@ function unwrapSentinelExpression(
 }
 
 /** The sentinel "kind" of a returned expression, or null if not a sentinel. */
-function sentinelKind(arg: Node | null): SentinelKind | null {
+function sentinelKind(arg: Node): SentinelKind | null {
   const value = unwrapSentinelExpression(arg);
   if (value === null) {
     return null;

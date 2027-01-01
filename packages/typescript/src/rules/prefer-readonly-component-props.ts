@@ -877,8 +877,7 @@ function isBaseUiElement(source: SourceCode, expression: Node): boolean {
   return value.type === "CallExpression" && isImportedCall(source, value, RENDER_HOOKS, RENDER_MODULES);
 }
 
-function containsJsx(node: Node | null | undefined, visitorKeys: VisitorKeys): boolean {
-  if (node == null) return false;
+function containsJsx(node: Node, visitorKeys: VisitorKeys): boolean {
   if (node.type === "JSXElement" || node.type === "JSXFragment") return true;
   return forEachAstChild(node, visitorKeys, (child) => containsJsx(child, visitorKeys));
 }
