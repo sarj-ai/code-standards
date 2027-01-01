@@ -35746,7 +35746,7 @@
       "optionsSchemaSource": null
     },
     "python:no-repeated-route-dependency-annotation": {
-      "sourceSha256": "ad74ce302b06097e9a23e17311da04f869f9b7761d85bc1e0cd73348cb5045c4",
+      "sourceSha256": "c25c5330b7899a4dc8c1008a511fcfd885ed1f4a295e9b236ea8452cc5b11e5c",
       "examples": [
         {
           "expectedCount": 2,

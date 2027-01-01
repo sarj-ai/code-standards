@@ -16,7 +16,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._annotation_semantics import module_rebindings, scope_bound_names
 from sarj_python_lint.rules._ast_index import nodes
-from sarj_python_lint.rules._ast_names import parameters_with_defaults, root_name
+from sarj_python_lint.rules._ast_names import parameters_with_defaults, root_name, terminal_name
 from sarj_python_lint.rules._binding_inventory import BindingInventory
 from sarj_python_lint.rules._fastapi import FastapiIndex, path_parameters, route_path
 from sarj_python_lint.rules._first_party import distribution_root
@@ -38,6 +38,7 @@ _FUNCTIONS: Final = (ast.FunctionDef, ast.AsyncFunctionDef)
 _TOKENS: Final = ("fastapi", "Annotated", "Depends")
 _ANNOTATED: Final = frozenset(f"{source}.Annotated" for source in TYPING_SOURCES)
 _DEPENDS: Final = frozenset({"fastapi.Depends", "fastapi.param_functions.Depends", "fastapi.params.Depends"})
+_MARKERS: Final = frozenset({"Body", "Cookie", "Depends", "File", "Form", "Header", "Path", "Query", "Security"})
 _MIN_HANDLERS: Final = 3
 _MESSAGE: Final = "This dependency annotation repeats across routes. Define and import one shared annotation."
 _BASE: Final[Mapping[str, str]] = {
@@ -68,9 +69,20 @@ _SHARED: Final = _ROUTER.replace("router = APIRouter()", f"ItemKeyParam = {_INLI
 )
 
 
+class _Argument(NamedTuple):
+    keyword: str | None
+    value: str
+    attribute_owner: str | None
+
+
+class _Provider(NamedTuple):
+    name: str
+    factory_arguments: tuple[_Argument, ...] | None
+
+
 class _Contract(NamedTuple):
     value_type: str
-    provider: str
+    provider: _Provider
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,13 +120,14 @@ class NoRepeatedRouteDependencyAnnotation(ProjectRule):
         default_level=Severity.WARNING,
         summary="Give an identical FastAPI dependency annotation used by several routes one shared definition.",
         rationale="Copies can drift independently. Changing whether a dependency uses the request cache, for example, can cause one route to call the provider twice while the others reuse its result.",
-        remediation="Define a named Annotated contract in an API module the routes can import, and use it in the matching parameters. Keep the provider and metadata the same.",
+        remediation="Define a named Annotated contract beside the provider, or in an API module the routes can import, and use it in the matching parameters. Keep the provider and metadata the same.",
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Compares three or more distinct handlers within a Python distribution. Recognizes FastAPI decorators on directly constructed routers and direct add_api_route registrations of methods on the same instance.",
             "Requires static paths and router constructor prefixes with every placeholder declared as a direct handler parameter. Moving an annotation that supplies a path parameter itself can hide the parameter from source-based checks.",
-            "Only compares inline annotations with one Depends call whose sole positional argument is an imported function defined in the source tree. The annotated type must also be imported from the source tree. Named aliases, parameter defaults, other metadata and dependency options are left alone.",
+            "Compares a called provider factory only when it is undecorated and its body only defines and returns one function without nonlocal variables or calls in its defaults, and with only FastAPI markers called in its annotations. Routes that share another factory result could start to share its state.",
+            "Only compares inline annotations with one Depends call whose sole positional argument is a module-level function defined in the source tree, or a call to one whose arguments are constants, module-level names, or attributes of a class or module, such as an enum member. The annotated type must also be defined in the source tree. Named aliases, parameter defaults, other metadata and dependency options are left alone.",
         ),
         examples={
             "repeated-annotation": RuleExample(
@@ -165,7 +178,7 @@ def _occurrences(project: ProjectIndexSet, facts: FirstPartyFacts) -> Mapping[Pa
             and (root := distribution_root(unit.path, facts=facts)) is not None
             and (tree := unit.tree_without_keeping_it()) is not None
         ):
-            for annotation in _RouteAnnotations(tree).read():
+            for annotation in _RouteAnnotations(tree, unit.module).read():
                 expression = annotation.expression
                 groups[root][annotation.contract].append(
                     _Location(unit.path, expression.lineno, expression.col_offset + 1)
@@ -193,17 +206,38 @@ def _candidate_unit(project: ProjectIndexSet, unit: SourceUnit) -> bool:
 
 
 def _declared_in_project(project: ProjectIndexSet, contract: _Contract) -> bool:
-    provider = _definition_module(project, contract.provider)
     value_type = _definition_module(project, contract.value_type)
-    if (
-        provider is None
-        or value_type is None
-        or provider.name in module_rebindings(provider.tree)
-        or not any(isinstance(item, _FUNCTIONS) and item.name == provider.name for item in provider.tree.body)
-    ):
+    return (
+        value_type is not None
+        and value_type.name in scope_bound_names(value_type.tree.body)
+        and value_type.name not in module_rebindings(value_type.tree)
+        and _provider_is_shareable(project, contract.provider)
+    )
+
+
+def _provider_is_shareable(project: ProjectIndexSet, provider: _Provider) -> bool:
+    definition = _definition_module(project, provider.name)
+    if definition is None or definition.name in module_rebindings(definition.tree):
         return False
-    return value_type.name in scope_bound_names(value_type.tree.body) and value_type.name not in module_rebindings(
-        value_type.tree
+    function = _module_function(definition)
+    return function is not None and (
+        provider.factory_arguments is None
+        or (
+            _only_returns_a_function(function)
+            and all(
+                argument.attribute_owner is None or _is_module_or_class(project, argument.attribute_owner)
+                for argument in provider.factory_arguments
+            )
+        )
+    )
+
+
+def _is_module_or_class(project: ProjectIndexSet, qualified: str) -> bool:
+    if project.source_unit(qualified) is not None:
+        return True
+    definition = _definition_module(project, qualified)
+    return definition is not None and any(
+        isinstance(item, ast.ClassDef) and item.name == definition.name for item in definition.tree.body
     )
 
 
@@ -215,9 +249,43 @@ def _definition_module(project: ProjectIndexSet, qualified: str) -> _SymbolDefin
     return _SymbolDefinition(tree, name)
 
 
+def _module_function(definition: _SymbolDefinition) -> Function | None:
+    return next(
+        (item for item in definition.tree.body if isinstance(item, _FUNCTIONS) and item.name == definition.name), None
+    )
+
+
+def _only_returns_a_function(factory: Function) -> bool:
+    if isinstance(factory, ast.AsyncFunctionDef) or factory.decorator_list:
+        return False
+    body = factory.body[1:] if ast.get_docstring(factory, clean=False) is not None else factory.body
+    match body:
+        case [
+            (ast.FunctionDef() | ast.AsyncFunctionDef()) as inner,
+            ast.Return(value=ast.Name(id=returned)),
+        ]:
+            return (
+                returned == inner.name
+                and not inner.decorator_list
+                and all(
+                    (default is None or isinstance(default, (ast.Constant, ast.Name, ast.Attribute)))
+                    and (parameter.annotation is None or _only_calls_markers(parameter.annotation))
+                    for parameter, default in parameters_with_defaults(inner.args)
+                )
+                and not any(True for _ in nodes(inner, ast.Nonlocal))
+            )
+        case _:
+            return False
+
+
+def _only_calls_markers(annotation: ast.expr) -> bool:
+    return all(terminal_name(call.func) in _MARKERS for call in nodes(annotation, ast.Call))
+
+
 class _RouteAnnotations:
-    def __init__(self, tree: ast.Module) -> None:
+    def __init__(self, tree: ast.Module, module: str | None) -> None:
         self.tree = tree
+        self.module = module
         self.fastapi = FastapiIndex(tree)
         self.bindings = BindingInventory.from_tree(tree)
 
@@ -273,6 +341,20 @@ class _RouteAnnotations:
                 return self.fastapi.imports.resolved_qualified_name(expression)
         return None
 
+    def _qualified_name(self, expression: ast.expr, scope: ast.AST | None) -> str | None:
+        if (imported := self._imported_name(expression, scope)) is not None:
+            return imported
+        name = root_name(expression)
+        binding = self._binding(name, scope) if name is not None else None
+        if (
+            self.module is None
+            or binding is None
+            or binding.scope is not self.tree
+            or isinstance(binding.node, ast.alias)
+        ):
+            return None
+        return f"{self.module}.{ast.unparse(expression)}"
+
     def _contract(self, annotation: ast.expr, scope: ast.AST | None) -> _Contract | None:
         if not isinstance(annotation, ast.Subscript) or self._imported_name(annotation.value, scope) not in _ANNOTATED:
             return None
@@ -287,9 +369,34 @@ class _RouteAnnotations:
             or len(marker.call.args) != 1
         ):
             return None
-        value_type = self._imported_name(parts.value, scope)
-        provider = self._imported_name(marker.call.args[0], scope)
+        value_type = self._qualified_name(parts.value, scope)
+        provider = self._provider(marker.call.args[0], scope)
         return _Contract(value_type, provider) if value_type is not None and provider is not None else None
+
+    def _provider(self, expression: ast.expr, scope: ast.AST | None) -> _Provider | None:
+        if not isinstance(expression, ast.Call):
+            name = self._qualified_name(expression, scope)
+            return _Provider(name, None) if name is not None else None
+        if (factory := self._qualified_name(expression.func, scope)) is None:
+            return None
+        arguments: list[_Argument] = []
+        for keyword in [*(ast.keyword(None, item) for item in expression.args), *expression.keywords]:
+            if (argument := self._argument(keyword, scope)) is None:
+                return None
+            arguments.append(argument)
+        return _Provider(factory, tuple(arguments))
+
+    def _argument(self, keyword: ast.keyword, scope: ast.AST | None) -> _Argument | None:
+        value = keyword.value
+        if isinstance(value, ast.Constant):
+            return _Argument(keyword.arg, repr(value.value), None)
+        name = self._qualified_name(value, scope)
+        if name is None and isinstance(value, ast.Attribute):
+            owner = self._qualified_name(value.value, scope)
+            name = f"{owner}.{value.attr}" if owner is not None else None
+        if name is None:
+            return None
+        return _Argument(keyword.arg, name, name.rpartition(".")[0] if isinstance(value, ast.Attribute) else None)
 
     def _exposes_route_path(self, route: ast.Call, names: set[str]) -> bool:
         if (
