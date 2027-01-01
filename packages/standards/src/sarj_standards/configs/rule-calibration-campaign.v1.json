@@ -4910,9 +4910,9 @@
       "task": "rule-audit/text/gcloud-secret-out-file",
       "family": "text",
       "ruleId": "gcloud-secret-out-file",
-      "state": "pending",
-      "evidence": "Read over 712 shell scripts and Makefiles of this repository and nine others: three findings in one adopter, all read and right, and the scripts that download to a mktemp file or set umask 077 stay silent. A code search for gcloud secrets versions access gave 518 public scripts and Makefiles with 179 findings, 82 of them distinct. Of 45 distinct ones read, two were harmless: a public key, and a helper that writes to a path it receives as a parameter, which the rule now skips. Against a local stand-in for Secret Manager, a refused read empties the old file with a redirect and keeps it with --out-file, the text is the same, and the mode is 600 instead of 644. No existing rule covers this.",
-      "outcome": "Ship SARJ345 at warning, without autofix, because a file that another user or a container reads then needs a chmod. The three sites are fixed in their own repository. Promote to error after a warning release."
+      "state": "complete",
+      "evidence": "Read over 712 shell scripts and Makefiles of this repository and nine others: three findings in one adopter, all read and right, and the scripts that download to a mktemp file or set umask 077 stay silent. A code search for gcloud secrets versions access gave 518 public scripts and Makefiles with 179 findings, 82 of them distinct. Of 45 distinct ones read, two were harmless: a public key, and a helper that writes to a path it receives as a parameter, which the rule now skips. Against a local stand-in for Secret Manager, a refused read empties the old file with a redirect and keeps it with --out-file, the text is the same, and the mode is 600 instead of 644. No existing rule covers this. On nine repository snapshots of 2027-01-01 the rule reads 1,005 scripts, Makefiles and workflows and reports none.",
+      "outcome": "Promote SARJ345 to error after the warning release. Detection is unchanged. No autofix: a file that another user or a container reads then needs a chmod."
     },
     {
       "task": "rule-audit/text/gh-list-filter-without-limit",
