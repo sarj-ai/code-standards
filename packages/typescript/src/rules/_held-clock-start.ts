@@ -145,7 +145,7 @@ function isCallee(member: Node): boolean {
 
 function discardsResult(call: Node): boolean {
   const owner = parentOf(outerExpression(call));
-  return owner?.type === "ExpressionStatement" || owner?.type === "ArrowFunctionExpression" && owner.body === call ||
+  return owner?.type === "ExpressionStatement" ||
     (owner?.type === "AwaitExpression" || owner?.type === "UnaryExpression" && owner.operator === "void") &&
       parentOf(owner)?.type === "ExpressionStatement";
 }

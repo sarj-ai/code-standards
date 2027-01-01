@@ -164,6 +164,7 @@ ruleTester().run("prefer-monotonic-for-elapsed-time held starts", rule, {
     heldInRef(`${sent} const age = Number(Date.now() - sentAt.current); if (age > 30) stop();`),
     heldInRef(`${sent} if (+(Date.now() - sentAt.current).toFixed(0) > 30) stop();`),
     heldInRef(`${sent} if (expired(Date.now() - sentAt.current)) stop();`),
+    heldInRef(`${sent} const isStale = () => expired(Date.now() - sentAt.current); if (isStale()) stop();`),
     heldInRef(`${sent} const unused = Date.now() - sentAt.current;`),
     heldInRef(`${sent} return () => Date.now() - sentAt.current;`),
     heldInField("get age() { return Date.now() - this.#sentAt; }"),
