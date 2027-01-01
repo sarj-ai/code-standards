@@ -10195,6 +10195,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-inherited-table-handler": {
+      "sourceSha256": "094c92c9989d189f528de19aed2d4481a7f7eddce7367808211434926a5f9132",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/dispatch.ts",
+              "source": "type Handler = (input: string) => string;\n\nconst HANDLERS: Readonly<Record<string, Handler | undefined>> = {\n  greet: (input) => `Hello ${input}`,\n};\n\nexport function dispatch(action: string, input: string): string {\n  const handler = HANDLERS[action];\n  return handler === undefined ? \"Unknown action\" : handler(input);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/dispatch.ts",
+          "id": "inherited-handler",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The action \"constructor\" runs Object(input)"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/dispatch.ts",
+              "source": "type Handler = (input: string) => string;\n\nconst HANDLERS: Readonly<Record<string, Handler | undefined>> = {\n  greet: (input) => `Hello ${input}`,\n};\n\nexport function dispatch(action: string, input: string): string {\n  const handler = Object.hasOwn(HANDLERS, action) ? HANDLERS[action] : undefined;\n  return handler === undefined ? \"Unknown action\" : handler(input);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/dispatch.ts",
+          "id": "own-handler",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Only own keys are read"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-inline-zod-refinement": {
       "sourceSha256": "b71e3e4dbba36f1e9a00265be87213a17c5ce73947498062413dd436f3aef675",
       "examples": [
