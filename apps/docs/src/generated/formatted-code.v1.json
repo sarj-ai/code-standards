@@ -52406,7 +52406,7 @@
       "optionsSchemaSource": null
     },
     "text:docker-uv-sync-cache": {
-      "sourceSha256": "b121e5a0e449824086b6234a3d672ba0276f518754c3e0058d16a18502c9250d",
+      "sourceSha256": "17424e43319f91a9ac145e3b483b4c488357561be123b4c344b3aafdb4dfaae0",
       "examples": [
         {
           "expectedCount": 0,
