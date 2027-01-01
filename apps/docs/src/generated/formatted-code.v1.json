@@ -42698,7 +42698,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-optional-composite": {
-      "sourceSha256": "95fab99db892cf0fbddcaac8239863dd2cbaedb93e19daf9635e63aa7a90457c",
+      "sourceSha256": "4e368d569d5498e05805c2472d75c7f840732d26fe874cc28409b9147ce644c5",
       "examples": [
         {
           "expectedCount": 0,
