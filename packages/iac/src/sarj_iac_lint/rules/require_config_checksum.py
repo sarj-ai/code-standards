@@ -299,7 +299,7 @@ class RequireConfigChecksum(Rule):
                 "Objects are skipped when they are immutable, when their content is ignored, when their name holds a hash, a "
                 "random value or a reference to a version, and when they are TLS or service account token Secrets."
             ),
-            "A volume is skipped when it is mounted only at or below /docker-entrypoint-initdb.d: database images run those scripts once, on an empty data directory, so a restart does not apply an edit.",
+            "A volume is skipped when it is mounted only at or below /docker-entrypoint-initdb.d: database images run those scripts once, on an empty data directory, so a restart does not apply an edit while the data is kept. A database without persistent storage is skipped too, although each new Pod runs them again.",
             "A program that rereads its mounted file, such as a dashboard server, is reported although it needs no restart.",
             "Modules with an override file are skipped. .tf.json files are not reported.",
         ),
