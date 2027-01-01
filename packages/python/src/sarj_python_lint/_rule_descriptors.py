@@ -15,6 +15,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("no-pydantic-populate-by-name"),
+        module="sarj_python_lint.rules.no_pydantic_populate_by_name",
+        class_name="NoPydanticPopulateByName",
+        code="SARJ863",
+        description="Use validate_by_name and validate_by_alias instead of Pydantic's populate_by_name.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-loguru-rendered-template"),
         module="sarj_python_lint.rules.no_loguru_rendered_template",
         class_name="NoLoguruRenderedTemplate",

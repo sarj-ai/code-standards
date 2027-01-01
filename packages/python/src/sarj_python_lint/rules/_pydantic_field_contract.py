@@ -201,13 +201,13 @@ def _inert_config_ref(
             return _inert_config_dict_spread(context, value, provenance, module_configs, seen)
         case ast.Call(args=[], func=func, keywords=keywords) if any(
             keyword.arg is None for keyword in keywords
-        ) and _is_config_dict_constructor(func, context):
+        ) and is_config_dict_constructor(func, context):
             return _inert_config_call_spread(context, value, provenance, module_configs, seen)
         case _:
             return allow_direct and inert_class_value(context, value, provenance, pydantic_fields=True)
 
 
-def _is_config_dict_constructor(func: ast.expr, context: PythonFileContext) -> bool:
+def is_config_dict_constructor(func: ast.expr, context: PythonFileContext) -> bool:
     return context.module_imports.resolves(
         func, sources=frozenset({"pydantic", "pydantic.config"}), symbol="ConfigDict"
     ) or context.module_imports.resolves(func, sources=SETTINGS_CONFIG_SOURCES, symbol="SettingsConfigDict")

@@ -3,6 +3,7 @@ from __future__ import annotations
 import csv
 from importlib import metadata
 from pathlib import Path
+import re
 import tomllib
 from typing import TypeGuard, final
 
@@ -29,6 +30,7 @@ class PythonTargetFacts:
         self._witnesses: dict[tuple[str, tuple[int, int]], bool] = {}
         self._minimums: dict[tuple[str, tuple[int, int]], bool] = {}
         self._requirements: dict[Path, tuple[Requirement, ...]] = {}
+        self._locks: dict[Path, str] = {}
 
     def has_declared_support_before(self, path: Path, minimum: tuple[int, int]) -> bool:
         return self._supports_before(self._declared_target(path), *minimum)
@@ -57,22 +59,29 @@ class PythonTargetFacts:
         return self._minimums[key]
 
     def requires_minimum(self, path: Path, package: str, minimum: tuple[int, int]) -> bool:
-        project = next(
-            (
-                parent
-                for parent in list(path.absolute().parents)[:_MAX_ANCESTORS]
-                if (parent / "pyproject.toml").is_file()
-            ),
-            None,
-        )
-        if project is None:
-            return False
-        if project not in self._requirements:
-            self._requirements[project] = _project_requirements(project / "pyproject.toml")
         return any(
-            requirement.name == package and _proves_minimum(str(requirement.specifier), minimum)
-            for requirement in self._requirements[project]
+            _proves_minimum(str(requirement.specifier), minimum)
+            for requirement in self._nearest_requirements(path, package)
         )
+
+    def installs_minimum(self, path: Path, package: str, minimum: tuple[int, int]) -> bool:
+        if requirements := self._nearest_requirements(path, package):
+            return all(_proves_minimum(str(requirement.specifier), minimum) for requirement in requirements)
+        if (lock := _nearest_file(path, "uv.lock")) is None:
+            return False
+        if lock not in self._locks:
+            self._locks[lock] = _read_text(lock)
+        versions: list[str] = re.findall(
+            rf'^name = "{re.escape(package)}"\nversion = "([^"]+)"$', self._locks[lock], re.MULTILINE
+        )
+        return bool(versions) and all(_proves_minimum(f"=={version}", minimum) for version in versions)
+
+    def _nearest_requirements(self, path: Path, package: str) -> tuple[Requirement, ...]:
+        if (project := _nearest_file(path, "pyproject.toml")) is None:
+            return ()
+        if project not in self._requirements:
+            self._requirements[project] = _project_requirements(project)
+        return tuple(requirement for requirement in self._requirements[project] if requirement.name == package)
 
     def _declared_target(self, path: Path) -> str | None:
         try:
@@ -111,6 +120,20 @@ class PythonTargetFacts:
             except OSError:
                 return None
         return None
+
+
+def _nearest_file(path: Path, name: str) -> Path | None:
+    for parent in list(path.absolute().parents)[:_MAX_ANCESTORS]:
+        if (parent / name).is_file():
+            return parent / name
+    return None
+
+
+def _read_text(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8")
+    except OSError, UnicodeError:
+        return ""
 
 
 def _project_declaration(path: Path) -> str | None:

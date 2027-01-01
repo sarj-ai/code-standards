@@ -227,6 +227,7 @@
       "no-provably-dead-mock-configuration",
       "no-psycopg-execution-in-loop",
       "no-psycopg-execution-outside-injected-owner",
+      "no-pydantic-populate-by-name",
       "no-pydantic-validation-opt-out",
       "no-pydantic-validator-decorator",
       "no-quadratic-lookup-in-loop",
@@ -1477,7 +1478,8 @@
       "SARJ858",
       "SARJ859",
       "SARJ860",
-      "SARJ862"
+      "SARJ862",
+      "SARJ863"
     ],
     "sql": [
       "SARJ101",
