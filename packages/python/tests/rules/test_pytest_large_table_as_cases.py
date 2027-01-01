@@ -582,7 +582,7 @@ def test_named_nonliteral_table_stays_quiet_when_rows_need_separate_items(
         ("fixture override", "pytest.toml", '[pytest]\naddopts = ["-o", "usefixtures=reset"]\n'),
         ("long fixture override", "pytest.ini", "[pytest]\naddopts = --override-ini=usefixtures=reset\n"),
         ("plugin argument", "pytest.ini", "[pytest]\naddopts = -p reset_plugin\n"),
-        ("required plugin", "pytest.ini", "[pytest]\nrequired_plugins = reset-plugin\n"),
+        ("required plugin", "pytest.toml", '[pytest]\nrequired_plugins = ["reset-plugin"]\n'),
         ("declared plugin", "conftest.py", 'pytest_plugins = ["reset_plugin"]\n'),
         (
             "registered plugin",
@@ -601,7 +601,7 @@ def test_named_nonliteral_table_stays_quiet_with_a_conftest_above_pytest_config(
     project = tmp_path / "nested"
     project.mkdir()
     (tmp_path / "conftest.py").write_text("def pytest_runtest_teardown(item):\n    reset()\n", encoding="utf-8")
-    (project / "pytest.ini").write_text("[pytest]\ntestpaths = tests\n", encoding="utf-8")
+    (project / "pytest.toml").write_text('[pytest]\ntestpaths = ["tests"]\n', encoding="utf-8")
     source = "import pytest\n@pytest.mark.parametrize('value', [0, 1, 2, build()], ids=['a', 'b', 'c', 'd'])\n" + _CHECK
 
     assert _diagnostics(project, source) == []
@@ -611,12 +611,16 @@ def test_named_nonliteral_table_stays_quiet_when_another_pytest_config_requires_
     tmp_path: Path, subtests: pytest.Subtests
 ) -> None:
     source = "import pytest\n@pytest.mark.parametrize('value', [0, 1, 2, build()], ids=['a', 'b', 'c', 'd'])\n" + _CHECK
-    for name, config_path in [("root invocation", "../pytest.ini"), ("explicit config", "tox.ini")]:
+    for name, config_path, options in [
+        ("root invocation", "../pyproject.toml", '[tool.pytest]\nusefixtures = ["reset"]\n'),
+        ("explicit config", "tox.ini", "[pytest]\nusefixtures = reset\n"),
+        ("commented ini section", "tox.ini", "[pytest] # see [fixtures]\nusefixtures = reset\n"),
+    ]:
         with subtests.test(name):
             project = tmp_path / name / "nested"
             project.mkdir(parents=True)
-            (project / "pytest.ini").write_text("[pytest]\ntestpaths = tests\n", encoding="utf-8")
-            (project / config_path).write_text("[pytest]\nusefixtures = reset\n", encoding="utf-8")
+            (project / "pytest.toml").write_text('[pytest]\ntestpaths = ["tests"]\n', encoding="utf-8")
+            (project / config_path).write_text(options, encoding="utf-8")
             assert _diagnostics(project, source) == []
 
 

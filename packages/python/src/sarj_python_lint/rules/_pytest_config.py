@@ -41,6 +41,8 @@ _LONG_STR_ID_STRATEGY_OPTION: Final = "parametrize_long_str_id_strategy"
 _FIXTURE_QUALIFIED_NAMES: Final = frozenset({"pytest.fixture", "pytest_asyncio.fixture"})
 _DEDICATED_FILES: Final = ("pytest.toml", ".pytest.toml", "pytest.ini", ".pytest.ini")
 _FILES_IN_PYTEST_ORDER: Final = (*_DEDICATED_FILES, "pyproject.toml", "tox.ini", "setup.cfg")
+_TOML_CONFIG_FILES: Final = ("pytest.toml", ".pytest.toml", "pyproject.toml")
+_INI_CONFIG_FILES: Final = ("pytest.ini", ".pytest.ini", "tox.ini", "setup.cfg")
 _COLLECTION_ONLY_OPTIONS: Final = frozenset(
     {"minversion", "testpaths", "python_files", "python_classes", "python_functions", "norecursedirs", "markers"}
 )
@@ -255,17 +257,17 @@ def _directory_config(directory: Path) -> PytestConfig | None:
 
 
 def _directory_has_collection_only_config(directory: Path) -> bool:
-    if (directory / "conftest.py").exists():
+    if any((directory / name).exists() for name in ("conftest.py", *_INI_CONFIG_FILES)):
         return False
-    for name in _FILES_IN_PYTEST_ORDER:
+    for name in _TOML_CONFIG_FILES:
         path = directory / name
         if not path.is_file():
             continue
         try:
             options = _options(path)
-        except OSError, UnicodeError, tomllib.TOMLDecodeError, ConfigParserError:
+        except OSError, UnicodeError, tomllib.TOMLDecodeError:
             return False
-        if options is None and name not in _DEDICATED_FILES:
+        if options is None:
             continue
         if not is_object_mapping(options) or not options.keys() <= _COLLECTION_ONLY_OPTIONS:
             return False
