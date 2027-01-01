@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 
 _EXAMPLE_PATH: Final = "openapi.json"
 _MODULE_QUALIFIED_RE: Final = re.compile(
-    r"(?P<module>[a-z_]\w*?)__(?P<class_name>[A-Z]\w*)(?:-(?:Input|Output))?", re.ASCII
+    r"(?P<module>[a-z_]\w*?)__(?P<class_name>_*[A-Z]\w*)(?:-(?:Input|Output))?", re.ASCII
 )
 _SHARED_NAME = """\
 {

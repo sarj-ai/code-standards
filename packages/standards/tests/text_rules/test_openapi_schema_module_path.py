@@ -7,6 +7,7 @@ import pytest
 from sarj_rule_contracts.examples import verify_examples
 
 from sarj_standards.libs.linting import textlint
+from sarj_standards.libs.linting.analysis import analyze
 from sarj_standards.libs.linting.text_rules.openapi_schema_module_path import OpenapiSchemaModulePath
 from sarj_standards.libs.repository.rule_examples import selected
 from sarj_standards.libs.rules import RuleSelector
@@ -107,9 +108,25 @@ def test_ignores_other_json_files(rule: OpenapiSchemaModulePath) -> None:
     assert rule.check(path, _document("shop__a__Status", "shop__b__Status")) == []
 
 
-def test_reads_a_document_larger_than_the_execution_block_budget(tmp_path: Path) -> None:
-    path = tmp_path / "openapi.json"
-    orders = (f"Order{number}" for number in range(30_000))
-    path.write_text(_document(*orders, "shop__a__Status", "shop__b__Status"), encoding="utf-8")
+def test_reads_private_class_names(rule: OpenapiSchemaModulePath) -> None:
+    [finding] = rule.check(_PATH, _document("shop__orders___Status", "shop__refunds___Status"))
 
-    assert [finding.code for finding in textlint.check_paths([str(path)], root=tmp_path)] == ["SARJ350"]
+    assert "`_Status` in `shop.orders` and `shop.refunds`" in finding.message
+
+
+def test_analysis_reads_a_document_over_the_source_size_limit(tmp_path: Path) -> None:
+    path = tmp_path / "openapi.json"
+    orders = (f"Order{number}" for number in range(50_000))
+    path.write_text(_document(*orders, "shop__a__Status", "shop__b__Status"), encoding="utf-8")
+    assert path.stat().st_size > 2 * 1024 * 1024
+
+    [report] = [tool for tool in analyze([str(path)], root=tmp_path).tools if tool.name == "sarj-text-lint"]
+
+    assert [diagnostic.rule_id for diagnostic in report.diagnostics] == ["openapi-schema-module-path"]
+
+
+def test_text_rules_accept_a_repeated_key(tmp_path: Path) -> None:
+    path = tmp_path / "openapi.json"
+    path.write_text('{"openapi": "3.1.0", "openapi": "3.1.0"}', encoding="utf-8")
+
+    assert textlint.check_paths([str(path)], root=tmp_path) == []
