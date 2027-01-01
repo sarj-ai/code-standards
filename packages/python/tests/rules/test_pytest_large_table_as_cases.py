@@ -569,6 +569,24 @@ def test_warning_only_table_preserves_an_annotation_import_for_a_sibling_fix(tmp
     assert not remaining.fixes
 
 
+def test_named_nonliteral_table_stays_quiet_when_rows_need_separate_items(
+    tmp_path: Path, subtests: pytest.Subtests
+) -> None:
+    source = "import pytest\n@pytest.mark.parametrize('value', [0, 1, 2, build()], ids=['a', 'b', 'c', 'd'])\n" + _CHECK
+    for name, filename, config in [
+        ("teardown", "conftest.py", "def pytest_runtest_teardown(item):\n    reset()\n"),
+        ("timeout setting", "pytest.ini", "[pytest]\ntimeout = 30\n"),
+        ("timeout argument", "pytest.ini", "[pytest]\naddopts = --timeout=30\n"),
+        ("timeout override", "pytest.ini", "[pytest]\naddopts = -o timeout=30\n"),
+        ("required fixture", "pytest.ini", "[pytest]\nusefixtures = reset\n"),
+    ]:
+        with subtests.test(name):
+            project = tmp_path / name
+            project.mkdir()
+            (project / filename).write_text(config, encoding="utf-8")
+            assert _diagnostics(project, source) == []
+
+
 def test_a_class_fixture_only_exempts_its_own_table(tmp_path: Path) -> None:
     source = (
         "import pytest\n\n"

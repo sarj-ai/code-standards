@@ -143,7 +143,7 @@ class PytestLargeTableAsCases(Rule):
         limitations=(
             f"Reports synchronous default-collected tests whose only decorator is one parametrize with a literal table, whose only parameters are the table's columns, and whose body is at most {_MAX_STATEMENTS} straight-line statements.",
             f"The limit is {_MIN_LITERAL_OR_NAMED_ROWS} rows for literal data or distinct literal string IDs on every row, {_MIN_NAMED_LITERAL_ROWS} when both apply, and {_MIN_ROWS} otherwise. Literal data includes constants, signed numbers and nested tuples, lists, sets or dicts of literals, including rows named with pytest.param.",
-            f"Below {_MIN_ROWS} rows, only literal data gets a fix. For named rows built by calls, check that moving construction from collection into the test is safe.",
+            f"Below {_MIN_ROWS} rows, nonliteral tables are reported only when the pytest configuration and visible conftests allow rows to share a test item, including its timeout. These findings require a manual rewrite to preserve collection-time behavior.",
             "The nearest pyproject.toml must require pytest 9.1 or later. Pytest 9.0 added the subtests fixture but fails under pytest-xdist when a row value, such as an enum member, cannot be serialized.",
             "Tests with loops, branches, nested functions, attribute or item assignment, returns or awaits are not reported. Neither are decorated classes. An autouse fixture, setup or teardown function, or pytestmark exempts its whole module when declared at module level and only its own class when declared inside a class. Either way, the fix is withheld throughout the file.",
             "The fix is withheld when a conftest.py up to the pytest configuration holds an autouse fixture or a per-test hook, or when that configuration sets `usefixtures`: these would run once for the whole table. A pytest-timeout limit then covers the whole table. Autouse fixtures and hooks of plugins or imported from another module are not visible to the rule. Suppress the finding when a row needs state they reset.",
@@ -356,9 +356,12 @@ def _large_table(table: _Table, context: PythonFileContext) -> bool:
     if len(table.rows) >= _MIN_ROWS:
         return True
     enough_rows = len(table.rows) >= _MIN_LITERAL_OR_NAMED_ROWS
-    if enough_rows and _literal_table(table, context):
-        return True
-    return bool(_row_names(table, context)) and (enough_rows or _literal_table(table, context))
+    if _literal_table(table, context):
+        return enough_rows or bool(_row_names(table, context))
+    if not enough_rows or not _row_names(table, context):
+        return False
+    config = context.session.pytest_config.nearest(context.path)
+    return (config is None or not config.uses_item_timeout) and _runs_each_case_alone(context)
 
 
 def _literal_table(table: _Table, context: PythonFileContext) -> bool:

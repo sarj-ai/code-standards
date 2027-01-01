@@ -97,6 +97,7 @@ class PytestConfig(NamedTuple):
     parametrize_long_str_id_strategy: str | None = None
     hypothesis_profile_overridden: bool = False
     workspace_dirs: tuple[Path, ...] = ()
+    uses_item_timeout: bool = False
 
 
 @final
@@ -220,6 +221,7 @@ def _directory_config(directory: Path) -> PytestConfig | None:
                 asyncio_auto=False,
                 parametrize_long_str_id_strategy="unknown",
                 hypothesis_profile_overridden=True,
+                uses_item_timeout=True,
             )
         if is_object_mapping(options):
             raw_addopts = options.get("addopts")
@@ -236,10 +238,21 @@ def _directory_config(directory: Path) -> PytestConfig | None:
                 parsed_addopts.has_unparsed,
                 _parse_long_str_id_strategy(options, raw_addopts, parsed_addopts),
                 parsed_addopts.overrides_hypothesis_profile or _env_overrides_hypothesis_profile(options),
+                uses_item_timeout=_uses_item_timeout(options, raw_addopts, parsed_addopts),
             )
         if name in _DEDICATED_FILES:
             return PytestConfig(directory, asyncio_auto=False)
     return None
+
+
+def _uses_item_timeout(options: Mapping[object, object], raw_addopts: object, parsed: _ParsedAddopts) -> bool:
+    if (
+        "timeout" in options
+        or parsed.has_unparsed
+        or any(item.partition("=")[0].strip() == "timeout" for item in parsed.ini_overrides)
+    ):
+        return True
+    return any(arg == "--timeout" or arg.startswith("--timeout=") for arg in (_tokenize_addopts(raw_addopts) or ()))
 
 
 @dataclass(frozen=True, slots=True)
