@@ -148,6 +148,9 @@
     "@sarj/no-server-local-time": {
       "level": "warn"
     },
+    "@sarj/no-month-shift-overflow": {
+      "level": "warn"
+    },
     "@sarj/no-fixed-point-currency": {
       "level": "warn"
     },
@@ -1163,6 +1166,9 @@
       "level": "warn"
     },
     "@sarj/no-redundant-route-runtime": {
+      "level": "warn"
+    },
+    "@sarj/no-error-boundary-reset": {
       "level": "warn"
     },
     "@sarj/no-ignored-max-duration": {

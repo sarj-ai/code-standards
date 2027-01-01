@@ -72,6 +72,7 @@ import { NO_DYNAMIC_SQL_DOCUMENTATION } from "./no-dynamic-sql.js";
 import { NO_ENUM_DOCUMENTATION } from "./no-enum.js";
 import { NO_ERASED_ZOD_LITERAL_UNION_DOCUMENTATION } from "./no-erased-zod-literal-union.js";
 import { NO_ERASED_ZOD_NUMBER_DOMAIN_DOCUMENTATION } from "./no-erased-zod-number-domain.js";
+import { NO_ERROR_BOUNDARY_RESET_DOCUMENTATION } from "./no-error-boundary-reset.js";
 import { NO_ERROR_MESSAGE_DISPATCH_DOCUMENTATION } from "./no-error-message-dispatch.js";
 import { NO_EVERY_ASSERTION_ON_POSSIBLY_EMPTY_DOCUMENTATION } from "./no-every-assertion-on-possibly-empty.js";
 import { NO_EXCEPTION_TEXT_IN_5XX_RESPONSE_DOCUMENTATION } from "./no-exception-text-in-5xx-response.js";
@@ -123,6 +124,7 @@ import { NO_MAP_HAS_THEN_GET_DOCUMENTATION } from "./no-map-has-then-get.js";
 import { NO_MESSAGE_ORIGIN_STRING_MATCHING_DOCUMENTATION } from "./no-message-origin-string-matching.js";
 import { NO_MIRRORING_QUERY_DATA_IN_STATE_DOCUMENTATION } from "./no-mirroring-query-data-in-state.js";
 import { NO_MISSING_MONEY_AS_ZERO_DOCUMENTATION } from "./no-missing-money-as-zero.js";
+import { NO_MONTH_SHIFT_OVERFLOW_DOCUMENTATION } from "./no-month-shift-overflow.js";
 import { NO_MUTATING_CONTAINER_TRANSFORM_DOCUMENTATION } from "./no-mutating-container-transform.js";
 import { NO_MUTATING_INPUT_WITH_RESULT_DOCUMENTATION } from "./no-mutating-input-with-result.js";
 import { NO_NEGATIVE_ONLY_HTTP_STATUS_ASSERTION_DOCUMENTATION } from "./no-negative-only-http-status-assertion.js";
@@ -442,6 +444,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-enum": NO_ENUM_DOCUMENTATION,
   "no-erased-zod-literal-union": NO_ERASED_ZOD_LITERAL_UNION_DOCUMENTATION,
   "no-erased-zod-number-domain": NO_ERASED_ZOD_NUMBER_DOMAIN_DOCUMENTATION,
+  "no-error-boundary-reset": NO_ERROR_BOUNDARY_RESET_DOCUMENTATION,
   "no-error-message-dispatch": NO_ERROR_MESSAGE_DISPATCH_DOCUMENTATION,
   "no-every-assertion-on-possibly-empty": NO_EVERY_ASSERTION_ON_POSSIBLY_EMPTY_DOCUMENTATION,
   "no-exception-text-in-5xx-response": NO_EXCEPTION_TEXT_IN_5XX_RESPONSE_DOCUMENTATION,
@@ -493,6 +496,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-message-origin-string-matching": NO_MESSAGE_ORIGIN_STRING_MATCHING_DOCUMENTATION,
   "no-mirroring-query-data-in-state": NO_MIRRORING_QUERY_DATA_IN_STATE_DOCUMENTATION,
   "no-missing-money-as-zero": NO_MISSING_MONEY_AS_ZERO_DOCUMENTATION,
+  "no-month-shift-overflow": NO_MONTH_SHIFT_OVERFLOW_DOCUMENTATION,
   "no-mutating-container-transform": NO_MUTATING_CONTAINER_TRANSFORM_DOCUMENTATION,
   "no-mutating-input-with-result": NO_MUTATING_INPUT_WITH_RESULT_DOCUMENTATION,
   "no-negative-only-http-status-assertion": NO_NEGATIVE_ONLY_HTTP_STATUS_ASSERTION_DOCUMENTATION,

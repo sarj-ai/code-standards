@@ -5523,7 +5523,7 @@
       "ruleId": "no-default-before-comparison",
       "state": "pending",
       "evidence": "53 findings in a repository of demo applications, 13 in one of three product repositories and none in the other two: 50 null checks and 16 empty defaults before another fixed value. Every line was read, the 13 and a random part of the others with their surroundings, and the default decides nothing in any of them. Of 25,392 generated comparisons the fix changed 568, and none gave another result for 30 different values. The fix changes 49 of the 66 places. A second run changes nothing, and no other syntax rule reports more on the fixed files. Named defaults such as GET or open were reported at first and are now left alone, because they say what a missing value means.",
-      "outcome": "Introduce at WARNING with a safe autofix. There is no fix where the same function uses the value or its owner again in a way that the narrower type could turn into an error, or where TypeScript could infer a type predicate."
+      "outcome": "Introduce at WARNING with a safe autofix. There is no fix where the same function contains the same expression again or uses its owner in a way that the narrower type could turn into an error, or where TypeScript could infer a type predicate."
     },
     {
       "task": "rule-audit/typescript/no-default-on-nullable-override",
@@ -5651,6 +5651,14 @@
       "state": "complete",
       "evidence": "Campaign lane labels on internal consumer repositories: 55/55 true (hand-written Zod number fields dropping the int or bound that the generated schema for the same object declares); 24 fixed in consumer code, the rest baselined true positives; the other consumers have no generated Zod modules (0). code-standards dogfood re-run 2026-12-14 on main over 1112 TypeScript files: 0 findings.",
       "outcome": "Promoted no-erased-zod-number-domain from warning to error."
+    },
+    {
+      "task": "rule-audit/typescript/no-error-boundary-reset",
+      "family": "typescript",
+      "ruleId": "no-error-boundary-reset",
+      "state": "pending",
+      "evidence": "4 findings in the 4 error pages of a repository of demo applications, none in the 67 error pages of a product application, and 2 in that application before it fixed the same fault by hand. All 6 were inspected, and the count matches an independent text search.",
+      "outcome": "Introduce at WARNING without an autofix, because the replacement depends on the Next.js version."
     },
     {
       "task": "rule-audit/typescript/no-error-message-dispatch",
@@ -6054,6 +6062,14 @@
       "state": "complete",
       "evidence": "Consumer snapshot calibration (0 findings, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
       "outcome": "Promoted no-missing-money-as-zero from warning to error."
+    },
+    {
+      "task": "rule-audit/typescript/no-month-shift-overflow",
+      "family": "typescript",
+      "ruleId": "no-month-shift-overflow",
+      "state": "pending",
+      "evidence": "A scan of four consumer repositories covered every TypeScript file, without tests. Eight places outside a fixed day count a month from getMonth() and keep the day. The rule reported seven, all read: the start of an account statement, a case history or a price chart is set some months before today or before the last entry, and falls on the wrong day at the end of a long month. Six can go wrong today. The seventh is a shared function whose only caller outside tests asks for whole years. The eighth starts from text that ends in the first of the month and is rightly not reported. Calendar views that pass day 1 or day 0 are not reported either.",
+      "outcome": "Publish as a warning without autofix, because only the author knows whether the day or only the month matters. Trust a date whose day is chosen with a setter in time, that visibly starts on a day every month has, or that is named after a month. Whole years stay outside the matcher."
     },
     {
       "task": "rule-audit/typescript/no-mutating-container-transform",

@@ -277,6 +277,40 @@ def test_one_paragraph_over_the_limit_is_cut_between_words() -> None:
     assert message.endswith("word word\n\n(Shortened: the pull request has the rest.)\n")
 
 
+@pytest.mark.parametrize(
+    ("sections", "named"),
+    [
+        pytest.param(f"## Risk\nLow.\n\n## Tests\n{'word ' * 500}", ", including Tests", id="only-what-is-cut"),
+        pytest.param(
+            f"## Tests\nPassed.\n\n{'word ' * 500}\n\n## Risk\nLow.", ", including Tests; Risk", id="part-and-whole"
+        ),
+        pytest.param(f"## Tests\n{'word ' * 500}\n\n## Tests\nPassed.", ", including Tests", id="same-title-twice"),
+        pytest.param(f"## Checklist\n- [x] read\n\n{'word ' * 500}", "", id="section-nobody-gets"),
+        pytest.param(f"## Summary\n{'word ' * 500}", "", id="lead-has-no-title"),
+        pytest.param(
+            f"## Tests\n{'word ' * 500}\n\n## {'Long ' * 30}\nText.\n\n## Risk\nLow.",
+            ", including Tests; Risk",
+            id="title-too-long",
+        ),
+    ],
+)
+def test_a_shortened_message_names_the_sections_it_cut(sections: str, named: str) -> None:
+    message = _message(f"{'Reason. ' * 200}\n\n{sections}\n\n## Summary\n{'word ' * 500}", (_CLAUDE,))
+
+    assert message.endswith(f"\n\n(Shortened: the pull request has the rest{named}.)\n\n{_CLAUDE}\n")
+    assert _message(message) == message
+
+
+def test_the_notice_fits_inside_the_limit() -> None:
+    sections = "\n\n".join(f"## Section {number}\n{'x' * 80}" for number in range(100))
+
+    message = _message(sections)
+
+    assert ", including Section " in message
+    assert len(message.removesuffix("\n").encode()) <= MAXIMUM_MESSAGE_BYTES
+    assert _message(message) == message
+
+
 def test_hostile_text_takes_linear_time() -> None:
     body = (
         "Reason.\n"

@@ -1486,7 +1486,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-ignored-rendered-file": {
-      "sourceSha256": "e088e72d98dc3e81519806cc2e0fe9518fbdc57b5c1a82017a0181e8cba34f56",
+      "sourceSha256": "4584471f4f854fe36ee3253e5c7b5ee7242f6affc6bf3d8f0159e72b962870ab",
       "examples": [
         {
           "expectedCount": 1,
@@ -1558,7 +1558,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-literal-identity-in-allowlist": {
-      "sourceSha256": "1af2f7b8763b68a3bfa32b74067a1aed4e51d1d87e33fc9fc542aa956a3d937a",
+      "sourceSha256": "4a082e63ae04783216a40f5d164b00132ae3fce378aaa7c88ddb87ba401a6187",
       "examples": [
         {
           "expectedCount": 1,
@@ -2732,7 +2732,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-string-absence-sentinel": {
-      "sourceSha256": "2a3ba6d3fb18c0a689f4e4316ccabd6748cdfa4b4ba2ec2bce2c1a9e3f8b0c15",
+      "sourceSha256": "12a0b2662758e0f9400769ae8aea7a3c8b20c3ea816897bba220fe07fd230747",
       "examples": [
         {
           "expectedCount": 1,
@@ -7689,7 +7689,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"maxNovelWords\": {\n      \"description\": \"Most content words a comment may add beyond its member's own source and still count as a restatement.\",\n      \"minimum\": 0,\n      \"type\": \"integer\"\n    },\n    \"minCommentedMembers\": {\n      \"description\": \"Fewest commented members that can count as a wall.\",\n      \"minimum\": 2,\n      \"type\": \"integer\"\n    },\n    \"minCommentedRatio\": {\n      \"description\": \"Least share of the members that must be commented; below it the comments are group labels.\",\n      \"maximum\": 1,\n      \"minimum\": 0,\n      \"type\": \"number\"\n    },\n    \"minRestatedRatio\": {\n      \"description\": \"Least share of the member comments that must be restatements.\",\n      \"maximum\": 1,\n      \"minimum\": 0,\n      \"type\": \"number\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:no-default-before-comparison": {
-      "sourceSha256": "aa2bf1a4a0f2f3c4e731164b6a214e8da0434d4f8eab926d1b4f98bc3422e298",
+      "sourceSha256": "597879a3c72256dc6a1fbf23147db28e722c4615f923778cbba577e202f5aaee",
       "examples": [
         {
           "expectedCount": 1,
@@ -8590,6 +8590,50 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Restate the generated numeric domain"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-error-boundary-reset": {
+      "sourceSha256": "3ca8da920e72c038f9381bcbad3905da2844ab98a2d1413e7d6403a31942feb7",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/orders/error.tsx",
+              "source": "\"use client\";\n\nexport default function OrdersError({ reset }: { readonly reset: () => void }) {\n  return (\n    <button onClick={reset} type=\"button\">\n      Try again\n    </button>\n  );\n}\n"
+            },
+            {
+              "path": "package.json",
+              "source": "{ \"dependencies\": { \"next\": \"16.5.3\" } }\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/orders/error.tsx",
+          "id": "reset-only",
+          "outcome": "reject",
+          "scenarioId": "retry-button",
+          "title": "The button shows the same failure again"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/orders/error.tsx",
+              "source": "\"use client\";\n\nexport default function OrdersError({ retry }: { readonly retry: () => void }) {\n  return (\n    <button onClick={retry} type=\"button\">\n      Try again\n    </button>\n  );\n}\n"
+            },
+            {
+              "path": "package.json",
+              "source": "{ \"dependencies\": { \"next\": \"16.5.3\" } }\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/orders/error.tsx",
+          "id": "retry",
+          "outcome": "accept",
+          "scenarioId": "retry-button",
+          "title": "The button fetches the page again"
         }
       ],
       "optionsSchemaSource": null
@@ -11689,6 +11733,42 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Handle missing cost explicitly instead of substituting zero"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-month-shift-overflow": {
+      "sourceSha256": "6316f9a3c177f1c86ef144991983b32f6dff89167cf3f2dc82f9d4ef04aa327b",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/statement.ts",
+              "source": "export function monthsBefore(now: Date, months: number): Date {\n  const start = new Date(now);\n  start.setMonth(start.getMonth() - months);\n  return start;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/statement.ts",
+          "id": "window-start",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "On 31 March the statement starts on 3 March"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/statement.ts",
+              "source": "export function monthsBefore(now: Date, months: number): Date {\n  const start = new Date(now);\n  start.setMonth(start.getMonth() - months);\n  if (start.getDate() !== now.getDate()) start.setDate(0);\n  return start;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/statement.ts",
+          "id": "window-start-clamped",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "On 31 March the statement starts on the last day of February"
         }
       ],
       "optionsSchemaSource": null
@@ -19585,8 +19665,23 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-immutable-module-constant": {
-      "sourceSha256": "3857f87fdb6af17315b104c6e6ffde36c289ef9972fbbbdf5ffb828884e31818",
+      "sourceSha256": "bca34bfd42fef6a7ad1c9aaf2924b296708b09b87715b14de06feeddb7512ee7",
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/constants.ts",
+              "source": "export const CITIES: string[] = [\"Riyadh\", \"Jeddah\"] as const;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/constants.ts",
+          "id": "mutable-annotation-as-const",
+          "outcome": "reject",
+          "scenarioId": "as-const-type",
+          "title": "A mutable annotation undoes as const"
+        },
         {
           "expectedCount": 1,
           "files": [
@@ -19601,6 +19696,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A module constant exposes a mutable array"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/constants.ts",
+              "source": "export const CITIES: readonly string[] = [\"Riyadh\", \"Jeddah\"] as const;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/constants.ts",
+          "id": "readonly-annotation-as-const",
+          "outcome": "accept",
+          "scenarioId": "as-const-type",
+          "title": "A readonly annotation keeps the list readonly"
         },
         {
           "expectedCount": 0,
@@ -22480,7 +22590,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-union-from-list": {
-      "sourceSha256": "6f8bdb77720926ee14be470e6141e2bb54588fed16cafa717ffaaeb39e08420c",
+      "sourceSha256": "fba4512f9ac3e06bf18fdb53ad8438a5046e2b8b558984cfb17b6dd50601e299",
       "examples": [
         {
           "expectedCount": 0,
@@ -22496,6 +22606,44 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Write the members once"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/tabs.ts",
+              "source": "import { VIEWS } from \"./types\";\n\nexport const tabAt = (index: number) => VIEWS[index];\n"
+            },
+            {
+              "path": "src/types.ts",
+              "source": "export const VIEWS = [\"overview\", \"agent\", \"claims\"] as const;\n\nexport type View = (typeof VIEWS)[number];\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/tabs.ts",
+          "id": "imported-list",
+          "outcome": "accept",
+          "scenarioId": "imported-union",
+          "title": "Import the list from the file of its union"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/tabs.ts",
+              "source": "import type { View } from \"./types\";\n\nconst TABS: readonly View[] = [\"overview\", \"agent\", \"claims\"];\n\nexport const tabAt = (index: number) => TABS[index];\n"
+            },
+            {
+              "path": "src/types.ts",
+              "source": "export type View = \"agent\" | \"claims\" | \"overview\";\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/tabs.ts",
+          "id": "imported-union",
+          "outcome": "reject",
+          "scenarioId": "imported-union",
+          "title": "The union is in another file"
         },
         {
           "expectedCount": 1,
@@ -24795,7 +24943,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:route-declares-access": {
-      "sourceSha256": "bbfa1f96e72948db0154c25b065f800e08d7de0211e9575a4eeacb4610566901",
+      "sourceSha256": "ec230906258c9345737ab7d6c0d1d02246028d1d67386f187afefa6cb0609df3",
       "examples": [
         {
           "expectedCount": 1,
@@ -26408,7 +26556,7 @@
       "optionsSchemaSource": null
     },
     "python:fastapi-route-declares-security": {
-      "sourceSha256": "352da736b2c1b9d8ae88ecee64cb79513aba33e961b5080e19930e74064706af",
+      "sourceSha256": "f14bd10afe43973d0c002ff0e8b8f05331ffdf7af16779fb149c71b197b914f5",
       "examples": [
         {
           "expectedCount": 0,
@@ -35994,7 +36142,7 @@
       "optionsSchemaSource": null
     },
     "python:no-psycopg-execution-outside-injected-owner": {
-      "sourceSha256": "fda4732826af8196775680281d49e6149065b8720ff4acebf4f9d2b67c1d5aa3",
+      "sourceSha256": "3a26c766dfbb6187a4529824ce99d0429d574b62bf4772eaf5eccabc59caca96",
       "examples": [
         {
           "expectedCount": 1,
@@ -39797,7 +39945,7 @@
       "optionsSchemaSource": null
     },
     "python:no-unnecessary-docstring": {
-      "sourceSha256": "d09c9135a507c17bd0f5b57663b732578a82a729ad6e3a644426e440a5fce8c8",
+      "sourceSha256": "3163659bfb0730ceb34d17b8a49e958c1eb5d56fbaa8dc311a98c1dd294b7c09",
       "examples": [
         {
           "expectedCount": 0,
@@ -39938,6 +40086,36 @@
           "outcome": "accept",
           "scenarioId": "concise-help",
           "title": "Required concise framework help remains observable"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/refunds.py",
+              "source": "from typing import TypedDict\n\nfrom fastapi import APIRouter\n\nrouter = APIRouter()\n\n\nclass RefundBody(TypedDict):\n    \"\"\"Amounts are in cents and include tax.\"\"\"\n\n    amount: int\n\n\n@router.post(\"/refunds\")\nasync def refund(body: RefundBody) -> None:\n    await send(body)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/refunds.py",
+          "id": "typed-dict-in-route",
+          "outcome": "accept",
+          "scenarioId": "published-type",
+          "title": "A route publishes the docstring of its body type in the API schema"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/refunds.py",
+              "source": "from typing import TypedDict\n\nfrom fastapi import APIRouter\n\nrouter = APIRouter()\n\n\nclass RefundBody(TypedDict):\n    \"\"\"Amounts are in cents and include tax.\"\"\"\n\n    amount: int\n\n\n@router.post(\"/refunds\")\nasync def refund(body: int) -> None:\n    await send(body)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/refunds.py",
+          "id": "typed-dict-outside-schema",
+          "outcome": "reject",
+          "scenarioId": "published-type",
+          "title": "No schema contains the type, so nothing reads its docstring"
         },
         {
           "expectedCount": 1,
@@ -49405,14 +49583,44 @@
       "optionsSchemaSource": null
     },
     "python:require-constrained-api-integer": {
-      "sourceSha256": "4f1b1bc1b8b184dcde342716341093dc997bf1c86f9dd73f178a18cbded541a7",
+      "sourceSha256": "1d7a02063486e596bee2c982df6ed6c079cfce96530805d9bd26b08f49aac8d7",
       "examples": [
         {
           "expectedCount": 0,
           "files": [
             {
               "path": "api.py",
+              "source": "from typing import Annotated\nfrom fastapi import APIRouter, Query\nfrom pydantic import PositiveInt\n\nrouter = APIRouter()\n\n\n@router.get(\"/versions\")\ndef versions(limit: Annotated[PositiveInt, Query(le=100)] = 25):\n    return limit\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "api.py",
+          "id": "history-limit-with-maximum",
+          "outcome": "accept",
+          "scenarioId": "page-size-maximum",
+          "title": "One request reads at most 100 versions"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "api.py",
               "source": "from fastapi import APIRouter\nfrom pydantic import PositiveInt\n\nrouter = APIRouter()\n\n\n@router.get(\"/versions\")\ndef versions(limit: PositiveInt = 25):\n    return limit\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "api.py",
+          "id": "history-limit-without-maximum",
+          "outcome": "reject",
+          "scenarioId": "page-size-maximum",
+          "title": "The history API has no largest page"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "api.py",
+              "source": "from typing import Annotated\nfrom fastapi import APIRouter, Query\n\nrouter = APIRouter()\n\n\n@router.get(\"/versions\")\ndef versions(limit: Annotated[int, Query(ge=1, le=100)] = 25):\n    return limit\n"
             }
           ],
           "fixedFiles": [],
@@ -52545,8 +52753,23 @@
       "optionsSchemaSource": null
     },
     "sql:idempotent-ddl": {
-      "sourceSha256": "d6db422a901121fd4029e4e5e70ade45e6360ad290ba0d83d59a57252b177d7b",
+      "sourceSha256": "47f06ad0928f2ca37b291f812b00f1c136ce2f058265a64204ae235da91869c8",
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "migrations/001_orders.sql",
+              "source": "-- migrate:up transaction:false\nCREATE INDEX CONCURRENTLY IF NOT EXISTS orders_total ON orders (total);\n\n-- migrate:down transaction:false\nDROP INDEX CONCURRENTLY IF EXISTS orders_total;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "migrations/001_orders.sql",
+          "id": "guard-hides-failed-concurrent-build",
+          "outcome": "reject",
+          "scenarioId": "concurrent-index-retry",
+          "title": "A retry that accepts the invalid index of a failed build"
+        },
         {
           "expectedCount": 0,
           "files": [
@@ -52576,6 +52799,21 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Replay-safe table creation"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "migrations/001_orders.sql",
+              "source": "-- migrate:up transaction:false\nDROP INDEX CONCURRENTLY IF EXISTS orders_total;\n\n-- migrate:down transaction:false\nDROP INDEX CONCURRENTLY IF EXISTS orders_total;\n\n-- migrate:up transaction:false\nCREATE INDEX CONCURRENTLY IF NOT EXISTS orders_total ON orders (total);\n\n-- migrate:down transaction:false\nDROP INDEX CONCURRENTLY IF EXISTS orders_total;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "migrations/001_orders.sql",
+          "id": "retry-rebuilds-concurrent-index",
+          "outcome": "accept",
+          "scenarioId": "concurrent-index-retry",
+          "title": "A retry that removes what a failed build left behind"
         },
         {
           "expectedCount": 1,

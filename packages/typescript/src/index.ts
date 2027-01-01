@@ -73,6 +73,7 @@ import noDynamicSql from "./rules/no-dynamic-sql.js";
 import noEnum from "./rules/no-enum.js";
 import noErasedZodLiteralUnion from "./rules/no-erased-zod-literal-union.js";
 import noErasedZodNumberDomain from "./rules/no-erased-zod-number-domain.js";
+import noErrorBoundaryReset from "./rules/no-error-boundary-reset.js";
 import noErrorMessageDispatch from "./rules/no-error-message-dispatch.js";
 import noEveryAssertionOnPossiblyEmpty from "./rules/no-every-assertion-on-possibly-empty.js";
 import noExceptionTextIn5xxResponse from "./rules/no-exception-text-in-5xx-response.js";
@@ -124,6 +125,7 @@ import noMapHasThenGet from "./rules/no-map-has-then-get.js";
 import noMessageOriginStringMatching from "./rules/no-message-origin-string-matching.js";
 import noMirroringQueryDataInState from "./rules/no-mirroring-query-data-in-state.js";
 import noMissingMoneyAsZero from "./rules/no-missing-money-as-zero.js";
+import noMonthShiftOverflow from "./rules/no-month-shift-overflow.js";
 import noMutatingContainerTransform from "./rules/no-mutating-container-transform.js";
 import noMutatingInputWithResult from "./rules/no-mutating-input-with-result.js";
 import noNegativeOnlyHttpStatusAssertion from "./rules/no-negative-only-http-status-assertion.js";
@@ -443,6 +445,7 @@ const RULES = {
   "no-enum": noEnum,
   "no-erased-zod-literal-union": noErasedZodLiteralUnion,
   "no-erased-zod-number-domain": noErasedZodNumberDomain,
+  "no-error-boundary-reset": noErrorBoundaryReset,
   "no-error-message-dispatch": noErrorMessageDispatch,
   "no-every-assertion-on-possibly-empty": noEveryAssertionOnPossiblyEmpty,
   "no-exception-text-in-5xx-response": noExceptionTextIn5xxResponse,
@@ -494,6 +497,7 @@ const RULES = {
   "no-message-origin-string-matching": noMessageOriginStringMatching,
   "no-mirroring-query-data-in-state": noMirroringQueryDataInState,
   "no-missing-money-as-zero": noMissingMoneyAsZero,
+  "no-month-shift-overflow": noMonthShiftOverflow,
   "no-mutating-container-transform": noMutatingContainerTransform,
   "no-mutating-input-with-result": noMutatingInputWithResult,
   "no-negative-only-http-status-assertion": noNegativeOnlyHttpStatusAssertion,
