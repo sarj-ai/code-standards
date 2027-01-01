@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from math import inf
 from typing import TYPE_CHECKING, Literal, final, override
 
 from sarj_python_lint.rule_base import (
@@ -19,9 +20,11 @@ from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics, bi
 from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._declared_contracts import DeclaredClass, DeclaredContracts
 from sarj_python_lint.rules._imports import TYPING_SOURCES, ImportIndex
-from sarj_python_lint.rules._paths import is_test_path
+from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 from sarj_python_lint.rules._scalar_aliases import scalar_members
-from sarj_python_lint.rules._unnamed_time_units import unnamed_time_units
+from sarj_python_lint.rules._test_composition import call_arguments
+from sarj_python_lint.rules._typer_cli import registered_typer_commands
+from sarj_python_lint.rules._unnamed_time_units import name_has_time_unit, unnamed_time_units
 from sarj_python_lint.rules._value_models import value_model
 
 
@@ -46,6 +49,8 @@ _PYDANTIC_NUMBERS = frozenset(
 _PYDANTIC_SOURCES = frozenset({"pydantic", "pydantic.types"})
 _TIMEDELTA_SOURCES = frozenset({"datetime"})
 _CLI_PROVIDERS = ("typer.", "click.")
+_CLICK_DECORATORS = frozenset({"click.argument", "click.command", "click.group", "click.option"})
+_CLI_REGISTRATIONS = frozenset({"callback", "command"})
 _STRING_TYPE = frozenset({"str"})
 _STRING_INSTANT_SUFFIXES = ("_at", "_timestamp")
 _HEADER = "from pydantic import BaseModel\nclass CacheEntry(BaseModel):\n"
@@ -66,7 +71,8 @@ class PreferSemanticTemporalTypes(ProjectRule):
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Numeric annotations require both a temporal role token and an explicit unit suffix; nanosecond units are excluded because timedelta and datetime hold only microseconds. Named aliases over int or float (type statements, TypeAlias, plain Annotated assignments, local or imported) are resolved, so a DurationSeconds alias is still a number. A timedelta field in a Pydantic model serializes as an ISO 8601 duration by default, which changes a published JSON schema: keep the wire format with a PlainSerializer or a separate wire model when consumers expect seconds. The rule checks parameters, return annotations using the function name, and annotated fields of import-proven dataclasses, Pydantic models and settings, and NamedTuples. TypedDict fields are skipped: nothing converts a typed dictionary on its way to JSON, SQL or logs, so its numbers are already the serialized form.",
+            "Name-based numeric annotation checks require both a temporal role token and an explicit unit suffix; nanosecond units are excluded because timedelta and datetime hold only microseconds. Named aliases over int or float (type statements, TypeAlias, plain Annotated assignments, local or imported) are resolved, so a DurationSeconds alias is still a number. A timedelta field in a Pydantic model serializes as an ISO 8601 duration by default, which changes a published JSON schema: keep the wire format with a PlainSerializer or a separate wire model when consumers expect seconds. The rule checks parameters, return annotations using the function name, and annotated fields of import-proven dataclasses, Pydantic models and settings, and NamedTuples. TypedDict fields are skipped: nothing converts a typed dictionary on its way to JSON, SQL or logs, so its numbers are already the serialized form.",
+            "The rule also warns once at a bare int or float parameter named interval or ending in _interval when it has a positive literal default, its name has no unit token, and its original value goes directly to time.sleep or awaited asyncio.sleep. The call must resolve to the standard library import. Computed defaults, argument conversions, Click and Typer commands, test support files and rebound names are outside this check. A function decorated with any .command or .callback attribute counts as a command, but one registered by a plain call such as app.command()(main) does not. The check stays silent when the file also uses sleep, or asyncio.CancelledError for the asyncio form, as a value, because the function called can then no longer be proven. For an internal parameter, use timedelta and call total_seconds at the sleep boundary.",
             "A function that takes a timedelta and returns a number in its named unit is the conversion this rule asks for, so its return type is skipped. Names such as sent_seconds count an amount of time that was sent or received rather than an instant. Pydantic numbers such as NonNegativeInt and PositiveFloat are reported as warnings.",
             "String fields ending in _at or _timestamp receive ISO datetime advice only on import-proven Pydantic models and settings. Names identify candidates for review. The rule supports transparent Optional and Annotated forms and excludes class metadata, generated files, tests, and signed numeric defaults.",
             "Parameters declared as Typer or Click options or arguments are skipped because those parsers read numbers, not timedelta. Numeric durations are errors; numeric instants and ISO string instants are warnings, because their names are weaker evidence. A numeric timestamp in milliseconds is not reported: in practice it counts from the start of a call or recording, not from an epoch. Convert numeric or ISO datetime values at external boundaries or use an explained local exception where the primitive is required. The rule has no autofix because a change can affect accepted values, timezone semantics, or JSON representation.",
@@ -118,6 +124,30 @@ class PreferSemanticTemporalTypes(ProjectRule):
                     "app/client.py": "from datetime import timedelta\n\nCACHE_TTL = timedelta(minutes=5)\nREQUEST_TIMEOUT_SECONDS = 5.0\n"
                 },
                 focus_path="app/client.py",
+                expected_count=0,
+                public=True,
+            ),
+            "sleep-parameter-hides-unit": RuleExample(
+                scenario="sleep-interval",
+                title="A sleep call reads an interval whose unit is implicit",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "app/poll.py": "import time\n\ndef poll(interval: float = 5.0) -> None:\n    time.sleep(interval)\n"
+                },
+                focus_path="app/poll.py",
+                expected_count=1,
+                public=True,
+            ),
+            "sleep-parameter-is-timedelta": RuleExample(
+                scenario="sleep-interval",
+                title="A sleep call converts an explicit duration to seconds",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "app/poll.py": "from datetime import timedelta\nimport time\n\n"
+                    "def poll(interval: timedelta = timedelta(seconds=5)) -> None:\n"
+                    "    time.sleep(interval.total_seconds())\n"
+                },
+                focus_path="app/poll.py",
                 expected_count=0,
                 public=True,
             ),
@@ -192,7 +222,11 @@ class PreferSemanticTemporalTypes(ProjectRule):
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         if context.tree is None or context.generated or is_test_path(context.path):
             return []
-        return [*self._constant_findings(context), *self._annotation_findings(context)]
+        return [
+            *self._constant_findings(context),
+            *self._annotation_findings(context),
+            *_sleep_interval_findings(context, self.code),
+        ]
 
     def _constant_findings(self, context: PythonFileContext) -> list[Diagnostic]:
         return [
@@ -284,6 +318,93 @@ def _parameter_defaults(arguments: ast.arguments) -> dict[ast.arg, ast.expr | No
     if arguments.kwarg is not None:
         defaults_by_parameter[arguments.kwarg] = None
     return defaults_by_parameter
+
+
+def _sleep_interval_findings(context: PythonFileContext, code: str) -> Iterator[Diagnostic]:
+    if "sleep" not in context.source or "interval" not in context.source or is_test_support_path(context.path):
+        return
+    parameters = _sleep_interval_parameters(context, code)
+    if not parameters:
+        return
+    facts = AnnotationOrigins(context)
+    provenance = facts.provenance
+    if "mock" in context.source and provenance.mock_namespace_patching:
+        return
+    names = frozenset(parameter.arg for parameter in parameters)
+    for call in context.nodes(ast.Call):
+        if (delay := _sleep_delay(call, names, context)) is None:
+            continue
+        binding = provenance.runtime_binding(delay.id, delay)
+        if not isinstance(binding, ast.arg) or (function := parameters.pop(binding, None)) is None:
+            continue
+        annotation = binding.annotation
+        if (
+            not isinstance(annotation, ast.Name)
+            or not facts.builtin(annotation, annotation.id, annotation)
+            or _is_cli_command(function, facts)
+        ):
+            continue
+        yield Diagnostic(
+            context.path,
+            binding.lineno,
+            binding.col_offset + 1,
+            code,
+            f"`{binding.arg}` is passed to sleep in seconds. Use timedelta and convert with total_seconds() at the sleep call.",
+            severity=Severity.WARNING,
+        )
+
+
+def _sleep_interval_parameters(
+    context: PythonFileContext, code: str
+) -> dict[ast.arg, ast.FunctionDef | ast.AsyncFunctionDef]:
+    return {
+        parameter: function
+        for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef)
+        for parameter, default in _parameter_defaults(function.args).items()
+        if _is_unitless_interval(parameter, default) and not context.suppressions.is_suppressed(parameter.lineno, code)
+    }
+
+
+def _is_unitless_interval(parameter: ast.arg, default: ast.expr | None) -> bool:
+    name, annotation = parameter.arg, parameter.annotation
+    if (
+        name.rsplit("_", 1)[-1] != "interval"
+        or name_has_time_unit(name)
+        or not isinstance(annotation, ast.Name)
+        or annotation.id not in _NUMERIC_TYPES
+    ):
+        return False
+    match default:
+        case ast.Constant(value=int() | float() as seconds):
+            return not isinstance(seconds, bool) and 0 < seconds < inf
+        case _:
+            return False
+
+
+def _is_cli_command(function: ast.FunctionDef | ast.AsyncFunctionDef, facts: AnnotationOrigins) -> bool:
+    for decorator in function.decorator_list:
+        callee = decorator.func if isinstance(decorator, ast.Call) else decorator
+        registers = isinstance(callee, ast.Attribute) and callee.attr in _CLI_REGISTRATIONS
+        if registers or facts.qualified(callee, callee) in _CLICK_DECORATORS:
+            return True
+    return "typer" in facts.context.source and function in registered_typer_commands(facts)
+
+
+def _sleep_delay(call: ast.Call, names: frozenset[str], context: PythonFileContext) -> ast.Name | None:
+    delay = (
+        call.args[0]
+        if call.args
+        else next((keyword.value for keyword in call.keywords if keyword.arg == "delay"), None)
+    )
+    if not isinstance(delay, ast.Name) or delay.id not in names:
+        return None
+    name = context.static_resource_provenance.runtime_import_name(call.func)
+    if name == "time.sleep":
+        return delay if len(call.args) == 1 and not call.keywords else None
+    if name != "asyncio.sleep" or not isinstance(context.parents.get(call), ast.Await):
+        return None
+    arguments = call_arguments(call, ("delay", "result"))
+    return delay if arguments is not None and arguments.keys() <= {"delay", "result"} else None
 
 
 def _field_findings(
