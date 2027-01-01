@@ -23302,6 +23302,72 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:prefer-tailwind-shorthand": {
+      "sourceSha256": "6e9f47581e5768c83d10d18ef35d2e711684a1e1c8c211478661331e9650a11a",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/banner.tsx",
+              "source": "export function Banner() {\n  return <div className=\"absolute start-0 end-0 top-0 px-4 py-4 sm:px-6\" />;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/banner.tsx",
+          "id": "redundant-padding-and-inset-pairs",
+          "outcome": "reject",
+          "scenarioId": "axis-padding-and-inset",
+          "title": "Report matching padding and inset axis pairs"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/icon-badge.tsx",
+              "source": "export function IconBadge() {\n  return <span className=\"inline-flex h-4 w-4 items-center justify-center\" />;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/icon-badge.tsx",
+          "id": "redundant-width-and-height",
+          "outcome": "reject",
+          "scenarioId": "equal-width-and-height",
+          "title": "Report matching width and height utilities"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/banner.tsx",
+              "source": "export function Banner() {\n  return <div className=\"absolute inset-x-0 top-0 p-4 sm:px-6\" />;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/banner.tsx",
+          "id": "uses-padding-and-inset-shorthand",
+          "outcome": "accept",
+          "scenarioId": "axis-padding-and-inset",
+          "title": "Use p-* and inset-x-* shorthands"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/icon-badge.tsx",
+              "source": "export function IconBadge() {\n  return <span className=\"inline-flex size-4 items-center justify-center\" />;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/icon-badge.tsx",
+          "id": "uses-size-shorthand",
+          "outcome": "accept",
+          "scenarioId": "equal-width-and-height",
+          "title": "Use size-* when width and height match"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:prefer-test-fixture-reuse": {
       "sourceSha256": "cae2ba1c95f12931269aa844f5fb65f4689e267501b9325732100443da40fc7e",
       "examples": [

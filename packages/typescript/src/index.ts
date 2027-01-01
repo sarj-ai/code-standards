@@ -329,6 +329,7 @@ import preferSomeOrFindOverFilter from "./rules/prefer-some-or-find-over-filter.
 import preferStrictRequestSchema from "./rules/prefer-strict-request-schema.js";
 import preferStubEnvInTests from "./rules/prefer-stub-env-in-tests.js";
 import preferSwitchForRepeatedEquality from "./rules/prefer-switch-for-repeated-equality.js";
+import preferTailwindShorthand from "./rules/prefer-tailwind-shorthand.js";
 import preferTestFixtureReuse from "./rules/prefer-test-fixture-reuse.js";
 import preferTotalUnionRecord from "./rules/prefer-total-union-record.js";
 import preferTypedCli from "./rules/prefer-typed-cli.js";
@@ -721,6 +722,7 @@ const RULES = {
   "prefer-strict-request-schema": preferStrictRequestSchema,
   "prefer-stub-env-in-tests": preferStubEnvInTests,
   "prefer-switch-for-repeated-equality": preferSwitchForRepeatedEquality,
+  "prefer-tailwind-shorthand": preferTailwindShorthand,
   "prefer-test-fixture-reuse": preferTestFixtureReuse,
   "prefer-total-union-record": preferTotalUnionRecord,
   "prefer-typed-cli": preferTypedCli,

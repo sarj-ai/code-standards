@@ -7756,6 +7756,14 @@
       "outcome": "Require a bare identifier selector. Case effects, mutation and control flow remain manual; no automatic rewrite. Promotion follow-up 2026-10-12: Enable the supported default at ERROR in Python 1.32.0 / TypeScript 16.7.0 / Standards 8.51.0. Only lexically resolved local subjects and primitive literal equality cases qualify; getters, enum/named constants, RegExp values and unresolved globals are excluded. No unsafe autofix; preserve intentional contracts with the documented alternative or exact reasoned exception."
     },
     {
+      "task": "rule-audit/typescript/prefer-tailwind-shorthand",
+      "family": "typescript",
+      "ruleId": "prefer-tailwind-shorthand",
+      "state": "pending",
+      "evidence": "Run across 9,003 TSX files of four consumer repositories in 4.0s (0 errors): 5,720 findings across 951 files (35 across two product web repositories and 5,685 across 73 demo applications). All 35 product findings and 30 non-trivial demo findings were inspected and confirmed true positives. Verified compiled Tailwind v4 stylesheet order (shorthand utilities precede axis utilities) and tailwind-merge v3.7 parity. Single-pass Oxlint --fix resolved all 5,720 findings across all 951 files to 0 remaining diagnostics in 2.3s with 0 parse errors.",
+      "outcome": "Introduce at WARNING with safe autofix covering version-universal Tailwind 3.4+ and Tailwind 4 shorthands (`size-*`, `p*`, `m*`, `inset*`, `gap-*`, `overflow-*`, `overscroll-*`, `scale-*`, `scroll-p*`, `scroll-m*`), excluding unsupported viewport/container `size-*` keywords and skipping pairs with same-variant overlapping utilities."
+    },
+    {
       "task": "rule-audit/typescript/prefer-test-fixture-reuse",
       "family": "typescript",
       "ruleId": "prefer-test-fixture-reuse",

@@ -1202,6 +1202,7 @@ const RULES = {
   "@sarj/prefer-shared-zod-enum": "error",
   "@sarj/prefer-some-or-find-over-filter": "warn",
   "@sarj/prefer-switch-for-repeated-equality": "error",
+  "@sarj/prefer-tailwind-shorthand": "warn",
   "@sarj/prefer-test-fixture-reuse": "error",
   "@sarj/prefer-total-union-record": "error",
   "@sarj/prefer-typed-cli": "error",
