@@ -322,11 +322,7 @@ class NoUnusedPrivateDefault(ProjectRule):
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         if context.path.suffix == ".pyi" or context.generated or context.tree is None:
             return []
-        public = [
-            diagnostic
-            for function, unused in self._public_functions(context)
-            for diagnostic in self._diagnostics(function, unused, context)
-        ]
+        public = list(self._public_diagnostics(context))
         found = [*self._functions(context), *self._records(context)]
         if not found:
             return public
@@ -341,7 +337,7 @@ class NoUnusedPrivateDefault(ProjectRule):
             ),
         ]
 
-    def _public_functions(self, context: PythonFileContext) -> Iterator[tuple[Function, _UnusedDefaults]]:
+    def _public_diagnostics(self, context: PythonFileContext) -> Iterator[Diagnostic]:
         if (callers := self._callers) is None or not (functions := public_functions(context)):
             return
         own = calls_in_own_module(functions, context)
@@ -359,7 +355,19 @@ class NoUnusedPrivateDefault(ProjectRule):
             if (calls := found.get(function.name)) and (always_passed := _passed_in_public(function, calls))
         }
         for function in stable_functions(list(unused), context):
-            yield function, _UnusedDefaults(always_passed=unused[function], never_passed=(), is_forwarded=True)
+            options = unused[function]
+            yield Diagnostic(
+                path=context.path,
+                line=options[0].parameter.lineno,
+                col=options[0].parameter.col_offset + 1,
+                code=self.code,
+                message=(
+                    f"Visible repository callers of `{function.name}` always pass {_listed(options)}. "
+                    "Require explicit arguments if the function has no external callers."
+                ),
+                severity=Severity.WARNING,
+                fixes=build_fix(function, options, context, proven=False),
+            )
 
     def _functions(self, context: PythonFileContext) -> Iterator[tuple[Function, _UnusedDefaults]]:
         for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):

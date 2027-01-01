@@ -37,24 +37,18 @@ def _check(root: Path, files: Mapping[str, str], *, path: str = "app/greeting.py
 @pytest.mark.parametrize(
     "files",
     [
-        pytest.param({"app/greeting.py": _OWN}, id="own-module"),
         pytest.param({"app/greeting.py": _OWN.replace("greet", "_greet")}, id="private-is-reported-once"),
         pytest.param({"app/run.py": _CALL}, id="import"),
         pytest.param(
-            {"app/greeting.py": _OWN + "getattr(chunk, 'usage')\nmodel.eval()\n"}, id="own-lookup-on-an-object"
+            {
+                "app/greeting.py": _OWN + "getattr(chunk, 'usage')\nmodel.eval()\n",
+                "app/run.py": _CALL,
+            },
+            id="own-lookup-on-an-object",
         ),
         pytest.param({"app/run.py": _CALL.replace("'dry'", "tone='dry'")}, id="keyword"),
-        pytest.param(
-            {"app/run.py": _CALL.replace("greet\n", "greet as hello\n").replace("\ngreet(", "\nhello(")}, id="alias"
-        ),
         pytest.param({"app/run.py": _CALL.replace("app.greeting", ".greeting")}, id="relative-import"),
         pytest.param({"app/api/run.py": _CALL.replace("app.greeting", "..greeting")}, id="relative-import-from-parent"),
-        pytest.param({"app/run.py": "from . import greeting\n\ngreeting.greet('Omar', 'dry')\n"}, id="relative-module"),
-        pytest.param({"app/run.py": "from app import greeting\n\ngreeting.greet('Omar', 'dry')\n"}, id="module-member"),
-        pytest.param({"app/run.py": "import app.greeting\n\napp.greeting.greet('Omar', 'dry')\n"}, id="dotted-module"),
-        pytest.param({"app/run.py": "import app.greeting as g\n\ng.greet('Omar', 'dry')\n"}, id="module-alias"),
-        pytest.param({"scripts/run.py": _CALL.replace("app.greeting", "greeting")}, id="script-path"),
-        pytest.param({"app/run.py": "def run():\n    " + _CALL.replace("\n\n", "\n    ")}, id="import-in-a-function"),
         pytest.param(
             {
                 "app/greeting.py": "async " + _GREET,
@@ -74,11 +68,6 @@ def _check(root: Path, files: Mapping[str, str], *, path: str = "app/greeting.py
         ),
         pytest.param({"app/run.py": _CALL, "docs/usage.md": "Each greeter says hello.\n"}, id="longer-word-in-prose"),
         pytest.param({"app/run.py": _CALL, "baseline.json": '["app/greeting.py greet"]\n'}, id="diagnostic-baseline"),
-        pytest.param(
-            {"app/run.py": _CALL, "tests/greeting_baseline.txt": "app/greeting.py::greet\n"}, id="text-baseline"
-        ),
-        pytest.param({"app/run.py": _CALL, "Makefile": "hello:\n\t# see greet\n\techo\n"}, id="comment-in-a-makefile"),
-        pytest.param({"app/run.py": _CALL, "app/other.ts": "greet('Omar')\n"}, id="typescript"),
         pytest.param({"app/run.py": _CALL, "pyproject.toml": _APPLICATION + _BUILD}, id="package-of-an-application"),
         pytest.param({"app/run.py": _CALL, "setup.py": "def set_up(): ...\n"}, id="module-named-setup"),
         pytest.param(
@@ -101,6 +90,90 @@ def test_reports_a_default_that_every_call_in_the_repository_passes(tmp_path: Pa
     "files",
     [
         pytest.param({}, id="never-called"),
+        pytest.param({"app/greeting.py": _OWN}, id="own-module-only"),
+        pytest.param({"app/run.py": "def run():\n    " + _CALL.replace("\n\n", "\n    ")}, id="import-in-a-function"),
+        pytest.param(
+            {"app/run.py": _CALL, "tests/greeting_baseline.txt": "app/greeting.py::greet\n"}, id="text-baseline"
+        ),
+        pytest.param({"app/run.py": _CALL, "Makefile": "hello:\n\t# see greet\n\techo\n"}, id="comment-in-a-makefile"),
+        pytest.param(
+            {
+                "app/run.py": _CALL,
+                "app/compat.py": "import app\n\nexported = app.greeting\n",
+                "app/uses_compat.py": "from app.compat import exported\n\ngetattr(exported, command)('Omar')\n",
+            },
+            id="qualified-module-escape",
+        ),
+        pytest.param(
+            {"app/run.py": _CALL, "app/greeting/__init__.py": "# Package shadows the module.\n"},
+            id="package-shadows-module",
+        ),
+        pytest.param(
+            {"app/run.py": _CALL + "#" + "x" * 32_768 + "\n"},
+            id="caller-exceeds-analysis-budget",
+        ),
+        pytest.param(
+            {"app/run.py": _CALL.replace("greet\n", "greet as hello\n").replace("\ngreet(", "\nhello(")}, id="alias"
+        ),
+        pytest.param({"app/run.py": "from . import greeting\n\ngreeting.greet('Omar', 'dry')\n"}, id="relative-module"),
+        pytest.param({"app/run.py": "from app import greeting\n\ngreeting.greet('Omar', 'dry')\n"}, id="module-member"),
+        pytest.param({"app/run.py": "import app.greeting\n\napp.greeting.greet('Omar', 'dry')\n"}, id="dotted-module"),
+        pytest.param({"app/run.py": "import app.greeting as g\n\ng.greet('Omar', 'dry')\n"}, id="module-alias"),
+        pytest.param({"scripts/run.py": _CALL.replace("app.greeting", "greeting")}, id="script-path"),
+        pytest.param({"app/run.py": _CALL, "app/public.py": "from app.greeting import *\n"}, id="star-without-name"),
+        pytest.param(
+            {
+                "app/web.py": _CALL,
+                "app/worker.py": "from app import web\n\ngetattr(web, action)('Sara')\n",
+            },
+            id="module-object-of-direct-importer",
+        ),
+        pytest.param(
+            {
+                "app/web.py": _CALL,
+                "app/worker.py": "from app.web import *\n\nglobals()[action]('Sara')\n",
+            },
+            id="wildcard-from-direct-importer",
+        ),
+        pytest.param({"app/run.py": _CALL + "globals()[action]('Sara')\n"}, id="dynamic-lookup-in-direct-importer"),
+        pytest.param(
+            {
+                "app/run.py": _CALL,
+                "app/compat.py": "from app import greeting as words\n",
+                "app/dynamic.py": "from app.compat import words\ngetattr(words, attribute)('Omar')\n",
+            },
+            id="module-alias-reexport",
+        ),
+        pytest.param(
+            {
+                "app/run.py": _CALL,
+                "app/greeting.py": "import fire\n" + _GREET + "\nfire.Fire()\n",
+            },
+            id="module-cli-registration",
+        ),
+        pytest.param({"app/run.py": _CALL, "app/py.typed": ""}, id="typed-library"),
+        pytest.param({"app/run.py": _CALL, "setup.cfg": "[metadata]\nname = fixture\n"}, id="setup-cfg"),
+        pytest.param(
+            {"app/run.py": _CALL, "tools/deploy.ts": "run('python', 'from app.greeting import greet; greet(1)')\n"},
+            id="embedded-in-typescript",
+        ),
+        pytest.param({"app/run.py": _CALL, "tools/deploy.py": 'run(input=b"greet(1)")\n'}, id="embedded-bytes"),
+        pytest.param({"app/run.py": _CALL, "docs/usage.md": "# Call ‘greet’\n"}, id="unicode-punctuation-heading"),
+        pytest.param(
+            {"app/run.py": _CALL, "app/local.py": "from app.greeting import greｅt\n\ngreｅt('Omar')\n"},
+            id="normalized-python-identifier",
+        ),
+        pytest.param(
+            {
+                "app/run.py": _CALL,
+                "app/hooks.py": (
+                    "from importlib import import_module\n"
+                    "hooks = import_module('.greeting', __package__)\n"
+                    "getattr(hooks, action)('Omar')\n"
+                ),
+            },
+            id="relative-dynamic-import",
+        ),
         pytest.param(
             {"app/greeting.py": _GREET + _GREET, "app/run.py": _CALL}, id="defined-twice-and-called-elsewhere"
         ),
@@ -122,7 +195,7 @@ def test_reports_a_default_that_every_call_in_the_repository_passes(tmp_path: Pa
         ),
         pytest.param({"app/run.py": _IMPORT + "greet('Omar')\n"}, id="no-call-passes-it"),
         pytest.param({"app/run.py": _CALL + "greet('Sara')\n"}, id="one-call-omits-it"),
-        pytest.param({"app/greeting.py": _OWN + "greet('Omar')\n"}, id="own-call-omits-it"),
+        pytest.param({"app/greeting.py": _OWN + "greet('Omar')\n", "app/run.py": _CALL}, id="own-call-omits-it"),
         pytest.param({"app/run.py": _CALL, "tests/test_run.py": _IMPORT + "greet('Omar')\n"}, id="test-omits-it"),
         pytest.param({"tests/test_run.py": _CALL}, id="called-in-tests-only"),
         pytest.param({"testing/run.py": _CALL}, id="called-in-test-support-only"),
@@ -130,7 +203,7 @@ def test_reports_a_default_that_every_call_in_the_repository_passes(tmp_path: Pa
         pytest.param({"app/run.py": _CALL + "greet('Omar', **options)\n"}, id="unpacked-keywords"),
         pytest.param({"app/run.py": _CALL + "greet('Omar', 'dry', 1)\n"}, id="too-many-arguments"),
         pytest.param({"app/run.py": _CALL + "map(greet, names)\n"}, id="passed-as-a-value"),
-        pytest.param({"app/greeting.py": _OWN + "map(greet, names)\n"}, id="own-value"),
+        pytest.param({"app/greeting.py": _OWN + "map(greet, names)\n", "app/run.py": _CALL}, id="own-value"),
         pytest.param({"app/run.py": _CALL + "partial(greet, 'Omar', 'dry')\n"}, id="partial"),
         pytest.param({"app/run.py": _CALL + "@greet\ndef run(): ...\n"}, id="used-as-a-decorator"),
         pytest.param(
@@ -139,11 +212,13 @@ def test_reports_a_default_that_every_call_in_the_repository_passes(tmp_path: Pa
         ),
         pytest.param({"app/run.py": _CALL + "patch('app.greeting.greet')\n"}, id="string"),
         pytest.param({"app/run.py": _CALL, "app/other.py": "run('\\ngreet(1)')\n"}, id="string-after-an-escape"),
-        pytest.param({"app/greeting.py": _OWN + "HOOK = 'greet'\n"}, id="own-string"),
-        pytest.param({"app/greeting.py": "__all__ = ['greet']\n" + _OWN}, id="own-exports"),
-        pytest.param({"app/greeting.py": _OWN + "globals()[name]()\n"}, id="own-dynamic-lookup"),
-        pytest.param({"app/greeting.py": "from app.words import *\n" + _OWN}, id="own-star-import"),
-        pytest.param({"app/greeting.py": _OWN + _GREET}, id="defined-twice"),
+        pytest.param({"app/greeting.py": _OWN + "HOOK = 'greet'\n", "app/run.py": _CALL}, id="own-string"),
+        pytest.param({"app/greeting.py": "__all__ = ['greet']\n" + _OWN, "app/run.py": _CALL}, id="own-exports"),
+        pytest.param({"app/greeting.py": _OWN + "globals()[name]()\n", "app/run.py": _CALL}, id="own-dynamic-lookup"),
+        pytest.param(
+            {"app/greeting.py": "from app.words import *\n" + _OWN, "app/run.py": _CALL}, id="own-star-import"
+        ),
+        pytest.param({"app/greeting.py": _OWN + _GREET, "app/run.py": _CALL}, id="defined-twice"),
         pytest.param(
             {"app/greeting.py": _GREET + "\n\ndef run(greet):\n    greet('Omar', 'dry')\n", "app/run.py": _CALL},
             id="own-parameter-with-its-name",
@@ -207,16 +282,25 @@ def test_reports_a_default_that_every_call_in_the_repository_passes(tmp_path: Pa
             {"app/run.py": _CALL, "vendor/run.py": _IMPORT + "greet('Omar')\n"}, id="folder-outside-the-index"
         ),
         pytest.param({"app/run.py": _CALL, ".gitmodules": ""}, id="submodules"),
-        pytest.param({"app/greeting.py": "@cache\n" + _OWN}, id="decorated"),
-        pytest.param({"app/greeting.py": _OWN.replace("greet(name", "greet[T](name")}, id="generic"),
-        pytest.param({"app/greeting.py": _OWN.replace("'kind'", "'kind', *rest")}, id="rest-arguments"),
-        pytest.param({"app/greeting.py": _OWN.replace("'kind'", "'kind', **rest")}, id="rest-keywords"),
+        pytest.param({"app/greeting.py": "@cache\n" + _OWN, "app/run.py": _CALL}, id="decorated"),
+        pytest.param(
+            {"app/greeting.py": _OWN.replace("greet(name", "greet[T](name"), "app/run.py": _CALL}, id="generic"
+        ),
+        pytest.param(
+            {"app/greeting.py": _OWN.replace("'kind'", "'kind', *rest"), "app/run.py": _CALL}, id="rest-arguments"
+        ),
+        pytest.param(
+            {"app/greeting.py": _OWN.replace("'kind'", "'kind', **rest"), "app/run.py": _CALL}, id="rest-keywords"
+        ),
         pytest.param(
             {"app/greeting.py": "if flag:\n    " + _GREET.replace("\n    ", "\n        "), "app/run.py": _CALL},
             id="conditional-definition",
         ),
         pytest.param({"app/greeting.py": _OWN.replace("greet", "main")}, id="main"),
-        pytest.param({"app/greeting.py": "# Code generated by a tool. DO NOT EDIT.\n" + _OWN}, id="generated"),
+        pytest.param(
+            {"app/greeting.py": "# Code generated by a tool. DO NOT EDIT.\n" + _OWN, "app/run.py": _CALL},
+            id="generated",
+        ),
         pytest.param(
             {
                 "app/greeting.py": _OWN.replace("name, tone='", "name='Sara', tone='").replace(
@@ -262,8 +346,40 @@ def test_reports_a_function_of_a_package_module(tmp_path: Path) -> None:
     assert len(_check(tmp_path, files, path="app/__init__.py")) == 1
 
 
+def test_does_not_use_a_caller_from_a_different_lexical_scope(tmp_path: Path) -> None:
+    files = {
+        "app/sorting.py": "def sorted(items, *, reverse=False):\n    return list(items)\n",
+        "app/run.py": (
+            "def load():\n    from app.sorting import sorted\n\n"
+            "def run(items):\n    return sorted(items, reverse=True)\n"
+        ),
+    }
+    assert _check(tmp_path, files, path="app/sorting.py") == []
+
+
+def test_does_not_own_a_standard_library_import_by_suffix(tmp_path: Path) -> None:
+    files = {
+        "app/email/utils.py": "def formataddr(pair, charset='utf-8'):\n    return pair, charset\n",
+        "run.py": "from email.utils import formataddr\n\nformataddr(pair, charset='ascii')\n",
+    }
+    assert _check(tmp_path, files, path="app/email/utils.py") == []
+
+
+def test_keeps_a_default_when_a_tracked_python_link_cannot_be_scanned(tmp_path: Path) -> None:
+    files = {
+        "app/run.py": _CALL,
+        ".gitignore": "local/\n",
+        "local/caller.py": _IMPORT + "greet('Omar')\n",
+    }
+    assert len(_check(tmp_path, files)) == 1
+    (tmp_path / "app/linked.py").symlink_to("../local/caller.py")
+    subprocess.run(["git", "-C", str(tmp_path), "add", "app/linked.py"], check=True)
+
+    assert analyze([_RULE], [tmp_path / "app/greeting.py"]) == []
+
+
 def test_silent_without_the_project(tmp_path: Path) -> None:
-    assert len(_check(tmp_path, {"app/greeting.py": _OWN})) == 1
+    assert len(_check(tmp_path, {"app/run.py": _CALL})) == 1
     assert NoUnusedPrivateDefault().check(tmp_path / "app" / "greeting.py", _OWN) == []
 
 
@@ -278,7 +394,8 @@ def test_describes_the_finding(tmp_path: Path) -> None:
     [finding] = analyze([_RULE], [tmp_path / "app" / "greeting.py"])
     assert (finding.line, finding.col, finding.severity) == (1, 17, Severity.WARNING)
     assert finding.message == (
-        "Every call of `greet` passes `tone`; delete the default, so that the type checker reports a call that forgets it"
+        "Visible repository callers of `greet` always pass `tone`. "
+        "Require explicit arguments if the function has no external callers."
     )
     assert [fix.safety for fix in finding.fixes] == [AutofixPolicy.SUGGESTION]
 
@@ -291,6 +408,9 @@ def test_describes_the_finding(tmp_path: Path) -> None:
             {"app/other.py": "from app.greeting9 import greet9\n\ngreet9('Sara')\n"}, 9, id="last-one-omits-it"
         ),
         pytest.param({"app/other.py": "run('\\ngreet9(1)')\n"}, 9, id="string-after-an-escape"),
+        pytest.param(
+            {"app/other.py": "from app.greeting9 import greｅt9\n\ngreｅt9('Sara')\n"}, 9, id="normalized-identifier"
+        ),
         pytest.param({"docs/usage.md": "greet9(name)\n"}, 9, id="documentation"),
     ],
 )
@@ -299,5 +419,8 @@ def test_a_run_over_many_files_finds_the_same_callers(tmp_path: Path, files: dic
     calls = "".join(
         f"from app.greeting{number} import greet{number}\n\ngreet{number}('Omar', 'dry')\n" for number in range(10)
     )
+    modules["app/greeting7.py"] = modules["app/greeting7.py"].replace("def ", "def \\\n", 1)
+    modules["app/greeting8.py"] = "\ufeff" + modules["app/greeting8.py"]
+    modules["app/greeting9.py"] = "# source\r" + modules["app/greeting9.py"].replace("\n", "\r")
     _check(tmp_path, {**modules, "app/run.py": calls, **files})
     assert len(analyze([_RULE], [tmp_path / name for name in modules])) == count

@@ -1,20 +1,24 @@
 import ast
-from collections import defaultdict
+from collections import Counter, defaultdict
 import re
+from stat import S_ISLNK, S_ISREG
+from string import ascii_letters, digits
 import tomllib
 from typing import TYPE_CHECKING, Final, final
 
 from sarj_python_lint._repository_words import checkout_files
-from sarj_python_lint._source import read_python_source
+from sarj_python_lint._source import python_source_encoding, read_python_source, symbol_prefilter_source
 from sarj_python_lint.json_boundary import is_object_mapping
+from sarj_python_lint.rules._ast_index import object_list
 from sarj_python_lint.rules._closed_helpers import plain_call
-from sarj_python_lint.rules._module_calls import ModuleCalls
+from sarj_python_lint.rules._module_calls import ModuleCalls, exposes_module, module_import_keys, module_of
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 from sarj_python_lint.rules._private_default_edits import names_reached
+from sarj_python_lint.rules._project_index import module_name_for_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence, Set as AbstractSet
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -22,19 +26,34 @@ if TYPE_CHECKING:
     from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit
 
 
-_PUBLIC_DEFINITION: Final = re.compile(rb"^(?:async[ \t]+)?def[ \t]+[^\W_]\w*", re.MULTILINE)
+_TOKEN_GAP: Final = rb"(?:[ \t\f]|\\(?:\r\n?|\n))+"
+_PUBLIC_DEFINITION: Final = re.compile(
+    rb"(?:^|\r)(?:\xef\xbb\xbf)?(?:async" + _TOKEN_GAP + rb")?def" + _TOKEN_GAP + rb"([A-Za-z][A-Za-z0-9_]*)",
+    re.MULTILINE,
+)
 _ESCAPES: Final = (rb"\n", rb"\r", rb"\t", rb"\b")
-_COMMENT_LINE: Final = re.compile(rb"^[ \t]*#.*", re.MULTILINE)
-_WORD_BYTES: Final = bytes(code if chr(code).isalnum() or code == ord("_") else ord(" ") for code in range(256))
-_SEARCHES_BEFORE_INDEXING: Final = 8
-_CANNOT_CALL_PYTHON: Final = re.compile(
-    r".*(?:\.(?:[cm]?jsx?|tsx?|s?css|gif|ico|jpg|lock|mp3|pcm|pdf|png|sql|svg|wav|woff2)|baseline\.(?:json|txt))"
+_IDENTIFIER_BYTES: Final = (ascii_letters + digits + "_").encode()
+_WORD_BYTES: Final = bytes(code if code in _IDENTIFIER_BYTES else ord(" ") for code in range(256))
+_SEARCHES_BEFORE_INDEXING: Final = 4
+_MOST_FILES_WITH_A_NAME: Final = 20
+_LARGEST_TEXT: Final = 5_000_000
+_LARGEST_CALLER_SOURCE: Final = 32_768
+_SETUP_CALL: Final = re.compile(rb"^[ \t]*(?:\w+\.)?setup\(", re.MULTILINE)
+_CANNOT_CALL_PYTHON: Final = re.compile(r".*\.(?:gif|ico|jpg|mp3|pcm|pdf|png|svg|wav|woff2)")
+_DIAGNOSTIC_FILES: Final = frozenset(
+    {"baseline.json", "diagnostic-baseline.json", ".basedpyright-baseline.json", "uv.lock"}
 )
 _INDEX_METADATA: Final = frozenset({"classifiers", "keywords", "license", "readme", "urls"})
 
 
 def public_functions(context: PythonFileContext) -> list[Function]:
-    if context.tree is None or is_test_path(context.path) or is_test_support_path(context.path):
+    if (
+        context.tree is None
+        or is_test_path(context.path)
+        or is_test_support_path(context.path)
+        or any(alias.name == "fire" for statement in context.nodes(ast.Import) for alias in statement.names)
+        or any(statement.module == "fire" for statement in context.nodes(ast.ImportFrom))
+    ):
         return []
     return [
         node
@@ -43,6 +62,7 @@ def public_functions(context: PythonFileContext) -> list[Function]:
         and (node.args.defaults or any(node.args.kw_defaults))
         and not node.name.startswith("_")
         and node.name != "main"
+        and node.name.isascii()
         and not (node.decorator_list or node.type_params or node.args.vararg or node.args.kwarg)
     ]
 
@@ -85,31 +105,89 @@ class RepositoryCallers:
         self._units: Mapping[Path, SourceUnit] | None = None
         self._repositories: dict[Path, _Repository] = {}
         self._published: dict[Path, bool] = {}
+        self._project_files: dict[Path, bool] = {}
 
     def calls(
         self, path: Path, functions: Sequence[Function], own: Mapping[str, Sequence[ast.Call]]
     ) -> Mapping[str, Sequence[ast.Call]]:
         path = path.absolute()
-        root = next((parent for parent in path.parents if (parent / ".git").exists()), None)
-        if root is None or self._is_published(path.parent, root):
+        if (repository := self._repository_of(path)) is None:
             return {}
-        if root not in self._repositories:
-            self._repositories[root] = _Repository(root)
+        module = module_of(path, repository.root)
+        if not repository.is_complete or not module or not module[-1].isascii():
+            return {}
+        absolute_name = module_name_for_path(
+            path, (repository.root,), pyproject_cache=self._project_files, already_resolved=True
+        )
+        if absolute_name is None:
+            return {}
         names = frozenset(function.name for function in functions)
-        found = self._repositories[root].files_with(names)
-        uses = ModuleCalls(path, own, found, root)
-        uses.unknown |= names - found.get(path, frozenset())
-        for other in sorted(found, key=lambda file: file.suffix == ".py"):
-            mentioned = found[other] - uses.unknown
-            if other == path or not mentioned:
+        found = repository.files_with(names | {module[-1]})
+        if self._module_escapes(repository, path, found[module[-1]]):
+            return {}
+        mentions = _bounded_mentions(names, found)
+        uses = ModuleCalls(
+            path,
+            own,
+            mentions,
+            repository.root,
+            absolute_name=absolute_name,
+            module_owners=repository.module_owners,
+            module_parts=repository.module_parts,
+        )
+        uses.unknown |= names - mentions.get(path, set())
+        self._read_callers(repository, path, mentions, uses)
+        if not repository.is_complete:
+            return {}
+        return self._without_escaped_bindings(repository, uses, uses.settled(functions))
+
+    def _without_escaped_bindings(
+        self, repository: _Repository, uses: ModuleCalls, settled: Mapping[str, Sequence[ast.Call]]
+    ) -> Mapping[str, Sequence[ast.Call]]:
+        if not settled:
+            return {}
+        bindings = {name: uses.binding_files(name) for name in settled}
+        modules = {file: module_of(file, repository.root)[-1] for files in bindings.values() for file in files}
+        mentions = repository.files_with(frozenset(modules.values()))
+        escaped = {file for file, name in modules.items() if self._module_escapes(repository, file, mentions[name])}
+        if not repository.is_complete:
+            return {}
+        return {name: calls for name, calls in settled.items() if escaped.isdisjoint(bindings[name])}
+
+    def _module_escapes(self, repository: _Repository, definition: Path, files: Sequence[Path]) -> bool:
+        return len(files) > _MOST_FILES_WITH_A_NAME or any(
+            self._exposes_module(repository, definition, file) for file in files if file != definition
+        )
+
+    def _read_callers(
+        self, repository: _Repository, definition: Path, mentions: Mapping[Path, set[str]], uses: ModuleCalls
+    ) -> None:
+        for other in sorted(mentions, key=lambda file: file.suffix == ".py"):
+            mentioned = frozenset(mentions[other] - uses.unknown)
+            if other == definition or not mentioned:
                 continue
             if other.suffix != ".py":
-                uses.unknown |= mentioned & _words(_COMMENT_LINE.sub(b"", _source(other)))
-            elif (tree := self._tree(other)) is None:
+                uses.unknown |= mentioned & _words(repository.source(other))
+            elif other in repository.large_callers or (tree := self._tree(other)) is None:
                 uses.unknown |= mentioned
             else:
                 uses.read(other, tree, mentioned)
-        return uses.settled(functions)
+
+    def _exposes_module(self, repository: _Repository, definition: Path, other: Path) -> bool:
+        if other.suffix != ".py":
+            return False
+        if other in repository.large_callers or (tree := self._tree(other)) is None:
+            return True
+        return exposes_module(module_of(definition, repository.root), other, tree, repository.root)
+
+    def _repository_of(self, path: Path) -> _Repository | None:
+        roots = [parent for parent in path.parents if (parent / ".git").is_file() or (parent / ".git/HEAD").exists()]
+        if len(roots) != 1 or self._is_published(path.parent, roots[0]):
+            return None
+        [root] = roots
+        if root not in self._repositories:
+            self._repositories[root] = _Repository(root)
+        return self._repositories[root]
 
     def _tree(self, path: Path) -> ast.Module | None:
         if self._units is None:
@@ -124,6 +202,7 @@ class RepositoryCallers:
     def _is_published(self, folder: Path, root: Path) -> bool:
         if folder not in self._published:
             declared = _declares_publication(folder)
+            self._project_files[folder] = declared is not None and (folder / "pyproject.toml").is_file()
             self._published[folder] = (
                 declared if declared is not None else folder != root and self._is_published(folder.parent, root)
             )
@@ -133,54 +212,84 @@ class RepositoryCallers:
 @final
 class _Repository:
     def __init__(self, root: Path) -> None:
-        self._files = frozenset(
-            file
-            for file in (() if (root / ".gitmodules").exists() else checkout_files(root))
-            if not _CANNOT_CALL_PYTHON.fullmatch(file.name)
-        )
+        self.root = root
+        self.is_complete = not (root / ".gitmodules").exists()
+        self.large_callers: set[Path] = set()
+        self._files: list[Path] = []
+        for file in checkout_files(root):
+            self._add_file(file)
+        modules = [module_of(file, root) for file in self._files if file.suffix in {".py", ".pyi"}]
+        self.module_owners = Counter(key for module in modules for key in module_import_keys(module))
+        self.module_parts = frozenset(part for module in modules for part in module)
         self._searches = 0
         self._index: Mapping[str, Sequence[Path]] | None = None
 
-    def files_with(self, names: frozenset[str]) -> Mapping[Path, frozenset[str]]:
-        self._searches += 1
-        if self._searches <= _SEARCHES_BEFORE_INDEXING:
-            return self._read(names)
-        if self._index is None:
-            self._index = self._indexed()
-        files: defaultdict[Path, set[str]] = defaultdict(set)
-        for name in names:
-            for file in self._index.get(name, ()):
-                files[file].add(name)
-        return {file: frozenset(found) for file, found in files.items()}
+    def _add_file(self, file: Path) -> None:
+        if file.name in _DIAGNOSTIC_FILES or _CANNOT_CALL_PYTHON.fullmatch(file.name):
+            return
+        try:
+            status = file.lstat()
+            target = file.resolve() if S_ISLNK(status.st_mode) else None
+        except OSError, RuntimeError:
+            self.is_complete = False
+            return
+        if target is not None:
+            self.is_complete &= file.suffix != ".py" and target.suffix != ".py" and not target.is_dir()
+            return
+        if not S_ISREG(status.st_mode) or status.st_size > _LARGEST_TEXT:
+            self.is_complete = False
+            return
+        self._files.append(file)
+        if file.suffix == ".py" and status.st_size > _LARGEST_CALLER_SOURCE:
+            self.large_callers.add(file)
 
-    def _read(self, names: frozenset[str]) -> Mapping[Path, frozenset[str]]:
+    def source(self, file: Path) -> bytes:
+        try:
+            source = file.read_bytes()
+            if file.suffix == ".py" and not source.isascii():
+                source = symbol_prefilter_source(source.decode(python_source_encoding(source))).encode()
+        except LookupError, OSError, SyntaxError, UnicodeError:
+            self.is_complete = False
+            return b""
+        return source
+
+    def files_with(self, names: frozenset[str]) -> Mapping[str, Sequence[Path]]:
+        self._searches += 1
+        if self._index is None and self._searches > _SEARCHES_BEFORE_INDEXING:
+            self._index = self._indexed()
+        if self._index is not None:
+            return {name: self._index.get(name, ()) for name in names}
         wanted = [name.encode() for name in names]
-        files: dict[Path, frozenset[str]] = {}
-        for file in self._files:
-            source = _source(file)
-            if any(name in source for name in wanted) and (found := names & _words(source)):
-                files[file] = found
-        return files
+        return self._find(names, lambda source: any(name in source for name in wanted))
 
     def _indexed(self) -> Mapping[str, Sequence[Path]]:
+        modules = [file for file in self._files if file.suffix == ".py"]
         defined = {
-            definition.group().split()[-1].decode("latin-1")
-            for file in self._files
-            if file.suffix == ".py"
-            for definition in _PUBLIC_DEFINITION.finditer(_source(file))
+            definition.group(1).decode("ascii")
+            for file in modules
+            for definition in _PUBLIC_DEFINITION.finditer(self.source(file))
         }
-        index: defaultdict[str, list[Path]] = defaultdict(list)
+        return self._find(defined.union(*(module_of(file, self.root)[-1:] for file in modules)), lambda _: True)
+
+    def _find(self, names: AbstractSet[str], may_match: Callable[[bytes], bool]) -> Mapping[str, Sequence[Path]]:
+        found: dict[str, list[Path]] = {name: [] for name in names}
         for file in self._files:
-            for name in defined & _words(_source(file)):
-                index[name].append(file)
-        return index
+            source = self.source(file)
+            if may_match(source):
+                for name in names & _words(source):
+                    if len(found[name]) <= _MOST_FILES_WITH_A_NAME:
+                        found[name].append(file)
+        return found
 
 
-def _source(file: Path) -> bytes:  # sarj-noqa: SARJ760 -- the twin is in another package, which this one cannot import.
-    try:
-        return file.read_bytes()
-    except OSError:
-        return b""
+def _bounded_mentions(names: frozenset[str], found: Mapping[str, Sequence[Path]]) -> dict[Path, set[str]]:
+    mentions: defaultdict[Path, set[str]] = defaultdict(set)
+    for name in names:
+        if len(found[name]) > _MOST_FILES_WITH_A_NAME:
+            continue
+        for file in found[name]:
+            mentions[file].add(name)
+    return mentions
 
 
 def _words(source: bytes) -> set[str]:
@@ -190,16 +299,23 @@ def _words(source: bytes) -> set[str]:
 
 
 def _declares_publication(folder: Path) -> bool | None:
-    if b"setuptools" in _source(folder / "setup.py"):
-        return True
-    settings = folder / "pyproject.toml"
-    if not settings.is_file():
-        return None
+    script, settings = folder / "setup.py", folder / "pyproject.toml"
     try:
-        document: dict[str, object] = tomllib.loads(settings.read_text(encoding="utf-8"))
+        if (
+            (folder / "py.typed").is_file()
+            or (folder / "setup.cfg").is_file()
+            or (script.is_file() and _SETUP_CALL.search(script.read_bytes()))
+        ):
+            return True
+        if not settings.is_file():
+            return None
+        text = settings.read_text(encoding="utf-8")
+        document: dict[str, object] = tomllib.loads(text)
     except OSError, ValueError:
         return True
     project = document.get("project")
-    if "build-system" not in document:
-        return None if project is None else False
-    return not is_object_mapping(project) or not _INDEX_METADATA.isdisjoint(project)
+    if not is_object_mapping(project):
+        return True if "build-system" in document else None
+    dynamic = project.get("dynamic")
+    declared = {*project, *(dynamic if object_list(dynamic) else ())}
+    return "publish-url" in text or not _INDEX_METADATA.isdisjoint(declared)
