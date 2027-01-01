@@ -344,6 +344,7 @@
       "prefer-frozen-dataclass",
       "prefer-fstring-over-concat",
       "prefer-grouped-settings",
+      "prefer-hashlib-file-digest",
       "prefer-immutable-module-constant",
       "prefer-injected-dependency-over-monkeypatch",
       "prefer-injected-service",
@@ -1460,6 +1461,7 @@
       "SARJ854",
       "SARJ855",
       "SARJ856",
+      "SARJ857",
       "SARJ859"
     ],
     "sql": [
