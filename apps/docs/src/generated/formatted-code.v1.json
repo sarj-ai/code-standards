@@ -28145,7 +28145,7 @@
       "optionsSchemaSource": null
     },
     "python:no-discarded-validation-result": {
-      "sourceSha256": "8c1bd1987d743a404e8a5fc5cb36d38e8a8f63cfc4edb0ab965f2637785c13f5",
+      "sourceSha256": "2f124e03a771acfc16f15925348189e445b33e7daf928d7ba5c3323912242db9",
       "examples": [
         {
           "expectedCount": 0,
