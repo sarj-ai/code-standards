@@ -1735,6 +1735,7 @@ def test_registry_exposes_complete_neutral_rule_metadata() -> None:
         "workflow-artifact-retention",
         "workflow-job-wide-secret",
         "workflow-pull-request-concurrency",
+        "workflow-runner-image-version",
         "workflow-setup-terraform-wrapper",
         "hidden-markdown-heading",
         "iac-source-coupled-test",
