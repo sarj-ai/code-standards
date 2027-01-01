@@ -16298,6 +16298,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-throwing-parse-in-hono-handler": {
+      "sourceSha256": "20011a2652ff06c9cd3be3eda4a1169330e430fb0116ffefead4651de211487a",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/routes.ts",
+              "source": "import { Hono } from \"hono\";\nimport { z } from \"zod\";\n\nconst QuerySchema = z.object({ name: z.string().max(100).optional() });\nconst app = new Hono();\n\napp.get(\"/events\", async (c) => {\n  const query = QuerySchema.safeParse(c.req.query());\n  if (!query.success) return c.json({ error: \"Invalid query\" }, 400);\n  return c.json(await listEvents(query.data));\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/routes.ts",
+          "id": "safe-query",
+          "outcome": "accept",
+          "scenarioId": "query",
+          "title": "An invalid query gets status 400"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/routes.ts",
+              "source": "import { Hono } from \"hono\";\nimport { z } from \"zod\";\n\nconst QuerySchema = z.object({ name: z.string().max(100).optional() });\nconst app = new Hono();\n\napp.get(\"/events\", async (c) => {\n  const query = QuerySchema.parse(c.req.query());\n  return c.json(await listEvents(query));\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/routes.ts",
+          "id": "throwing-query",
+          "outcome": "reject",
+          "scenarioId": "query",
+          "title": "An invalid query gets status 500"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-time-derived-list-key": {
       "sourceSha256": "3b2516e6482f4607e877edee8fe291b02ab8a93910ca1bf74e3a0ec27bd0a767",
       "examples": [
