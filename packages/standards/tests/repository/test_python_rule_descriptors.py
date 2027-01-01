@@ -354,7 +354,7 @@ def test_new_rule_applies_descriptors_after_actual_registration(
     )
     rule_authoring.apply(plan, tmp_path)
     assert destination.read_text(encoding="utf-8") == "SCHEMA_VERSION = 1\n"
-    assert all(path.is_file() for path, _ in plan.files)
+    assert {path.is_file() for path, _ in plan.files} == {True}
 
 
 @pytest.mark.parametrize(

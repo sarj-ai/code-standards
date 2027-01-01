@@ -767,7 +767,7 @@ class ResetResponse(Response):
 async def reset() -> Response:
     return Response(status_code=205)
 """)
-    assert all("[metadata]" in finding.message for finding in _check(source))
+    assert [finding.message for finding in _check(source)] == ["[metadata] operation requires explicit status_code."]
 
 
 @pytest.mark.parametrize("metadata", ["", ", status_code=None", ", status_code=200"])

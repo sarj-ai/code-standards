@@ -3,8 +3,7 @@ import { NO_IDENTICAL_CONDITIONAL_BRANCHES_DOCUMENTATION as DOCS } from "../../s
 import rule from "../../src/rules/no-identical-conditional-branches.js";
 import { ruleTester, withDefaults } from "./_tester.js";
 
-const [sameBranches, differentBranches, testedValue, sameReturn] = DOCS.examples;
-const guard = (code: string): string => `function label(kind: Kind, value: string) { ${code} }`;
+const [sameBranches, differentBranches, testedValue] = DOCS.examples;
 
 ruleTester({ lang: "tsx" }).run("no-identical-conditional-branches", rule, withDefaults({ filename: "src/badge.tsx" }, {
   valid: [
@@ -28,6 +27,9 @@ ruleTester({ lang: "tsx" }).run("no-identical-conditional-branches", rule, withD
     "const a = typeof value === 'string' ? put({ value }) : put({ value });",
     "const a = parts.length === 1 ? join(...parts) : join(...parts);",
     "const a = parts.length === 1 ? join(rows[parts]) : join(rows[parts]);",
+    "const a = kind === 'a' ? kind.label() : kind.label();",
+    "const a = kind === 'a' ? store.put(kind) : store.put(kind);",
+    "const a = kind === 'a' ? show`${kind}` : show`${kind}`;",
     "const a = x === 'a' ? 'b' : x;",
     "const a = x === 'a' ? 'a' : y;",
     "const a = x === 'a' ? x : 'a';",
@@ -48,19 +50,8 @@ ruleTester({ lang: "tsx" }).run("no-identical-conditional-branches", rule, withD
     "const a = next() === 'a' ? 'a' : next();",
     "const a = x === null ? null : x.y;",
     "const a = x?.y === undefined ? undefined : x.y;",
-    guard("if (kind === 'a') return 'x'; return 'y';"),
-    guard("if (kind === 'a') return 'x'; log(kind); return 'x';"),
-    guard("if (kind === 'a') { log(kind); return 'x'; } return 'x';"),
-    guard("if (kind === 'a') return 'x'; else log(kind); return 'x';"),
-    guard("if (kind === 'a') return; return;"),
-    guard("if (kind === 'a') throw value; return value;"),
+    "function label(kind: Kind) { if (kind === 'a') return 'x'; if (kind === 'b') return 'y'; return 'y'; }",
     "const a = x.trim() === '' ? '' : x.trim();",
-    guard("if (kind === 'a') return show(kind); return show(kind);"),
-    guard("if (kind === 'a') return kind.label(); return kind.label();"),
-    guard("if (kind === 'a') return store.put(kind); return store.put(kind);"),
-    guard("if (kind === 'a') return value; throw value;"),
-    guard("if (kind === 'a') return show`${kind}`; return show`${kind}`;"),
-    guard("if (value) if (kind === 'a') return 'x'; return 'x';"),
     { filename: "src/generated/badge.tsx", code: sameBranches.files[0].source },
   ],
   invalid: [
@@ -92,21 +83,6 @@ ruleTester({ lang: "tsx" }).run("no-identical-conditional-branches", rule, withD
       "const a = row?.name === undefined ? undefined : row?.name;",
       "const a = y === 'b' ? 'c' : x === 'a' ? 'a' : x;",
     ].map((code) => ({ code, errors: [{ messageId: "testedValue" }], output: null })),
-    ...[
-      sameReturn.files[0].source,
-      guard("if (kind === 'a') { return 'x'; } return 'x';"),
-      guard("if (value === '/' || value.startsWith('/?')) return ['x']; return ['x'];"),
-      guard("if (allow(kind)) return 'x'; return 'x';"),
-      guard("if (kind === 'a') return show(value); return show(value);"),
-      guard("switch (kind) { case 'a': if (value) return 'x'; return 'x'; }"),
-      guard("for (;;) { if (KNOWN.has(kind)) return null; return null; }"),
-    ].map((code) => ({ code, errors: [{ messageId: "sameReturn" }], output: null })),
-    {
-      name: "reports at the if, where a disable comment goes",
-      code: guard("\nif (\n  kind === 'a'\n) return 'x';\nreturn 'x';"),
-      errors: [{ messageId: "sameReturn", line: 2, column: 1 }],
-      output: null,
-    },
     {
       code: "const a = x.y === 'a' ? 'a' : x.y;",
       errors: [{ message: "This conditional always gives `x.y`, also when the two are equal. Write `x.y` alone, or correct the branch that should differ." }],

@@ -110,7 +110,11 @@ def test_verification_type_checks_with_the_local_tsgolint(tmp_path: Path) -> Non
     [command] = lifecycle.verification_commands(ecosystems)
 
     assert command.argv[-2:] == ("oxlint", "--type-check")
-    assert dict(command.environment) == {"OXLINT_TSGOLINT_PATH": str(tsgolint), "SARJ_TYPE_AWARE": "1"}
+    assert dict(command.environment) == {
+        "NODE_COMPILE_CACHE": str(tmp_path / "node_modules/.cache/sarj-oxlint"),
+        "OXLINT_TSGOLINT_PATH": str(tsgolint),
+        "SARJ_TYPE_AWARE": "1",
+    }
 
 
 def test_fix_uses_the_isolated_ruff_without_requiring_a_consumer_lockfile(tmp_path: Path) -> None:

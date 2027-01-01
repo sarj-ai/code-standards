@@ -49,7 +49,7 @@ def test_a_comment_trailing_the_first_statement_is_not_above_it() -> None:
 
 
 def test_a_file_of_nothing_but_comments_has_them_all_before_the_first_statement() -> None:
-    assert all(comment.before_first_statement for comment in scan_comments("# a\n# b\n"))
+    assert [comment.before_first_statement for comment in scan_comments("# a\n# b\n")] == [True, True]
 
 
 def test_an_unlexable_file_propagates_rather_than_reading_as_comment_free() -> None:

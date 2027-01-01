@@ -9,6 +9,7 @@ from sarj_standards.libs.linting.text_rules.build_image_digest import BuildImage
 from sarj_standards.libs.linting.text_rules.cloudbuild_contract import CloudBuildContract
 from sarj_standards.libs.linting.text_rules.cloudbuild_explicit_logging import CloudBuildExplicitLogging
 from sarj_standards.libs.linting.text_rules.compose_port_address import ComposePortAddress
+from sarj_standards.libs.linting.text_rules.cronjob_deadline import CronjobDeadline
 from sarj_standards.libs.linting.text_rules.curl_without_fail import CurlWithoutFail
 from sarj_standards.libs.linting.text_rules.docker_uv_sync_cache import DockerUvSyncCache
 from sarj_standards.libs.linting.text_rules.gcloud_secret_out_file import GcloudSecretOutFile
@@ -34,6 +35,7 @@ from sarj_standards.libs.linting.text_rules.workflow_artifact_retention import W
 from sarj_standards.libs.linting.text_rules.workflow_job_timeout import WorkflowJobTimeout
 from sarj_standards.libs.linting.text_rules.workflow_job_wide_secret import WorkflowJobWideSecret
 from sarj_standards.libs.linting.text_rules.workflow_pull_request_concurrency import WorkflowPullRequestConcurrency
+from sarj_standards.libs.linting.text_rules.workflow_runner_image_version import WorkflowRunnerImageVersion
 from sarj_standards.libs.linting.text_rules.workflow_setup_terraform_wrapper import WorkflowSetupTerraformWrapper
 from sarj_standards.libs.linting.text_rules.workflow_tool_version_matches_mise import WorkflowToolVersionMatchesMise
 
@@ -51,9 +53,11 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         PytestStrictMode.id: PytestStrictMode,
         DockerUvSyncCache.id: DockerUvSyncCache,
         ComposePortAddress.id: ComposePortAddress,
+        CronjobDeadline.id: CronjobDeadline,
         WorkflowArtifactMissingFiles.id: WorkflowArtifactMissingFiles,
         WorkflowArtifactRetention.id: WorkflowArtifactRetention,
         WorkflowPullRequestConcurrency.id: WorkflowPullRequestConcurrency,
+        WorkflowRunnerImageVersion.id: WorkflowRunnerImageVersion,
         WorkflowSetupTerraformWrapper.id: WorkflowSetupTerraformWrapper,
         SubshellMaskedPipelineFailure.id: SubshellMaskedPipelineFailure,
         AgentInstructionBudget.id: AgentInstructionBudget,

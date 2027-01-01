@@ -111,8 +111,8 @@ function timestampCall(input: Node, source: Readonly<SourceCode>): boolean {
     method === "parse" && call.arguments.length === 1 && call.arguments[0]?.type !== "SpreadElement";
 }
 
-function multiplication(node: Node | null) {
-  return node?.type === "BinaryExpression" && node.operator === "*";
+function multiplication(node: Node) {
+  return node.type === "BinaryExpression" && node.operator === "*";
 }
 
 function timerDelay(call: ESTree.CallExpression, source: Readonly<SourceCode>): Node | undefined {

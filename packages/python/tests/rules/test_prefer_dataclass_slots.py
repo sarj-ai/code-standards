@@ -128,6 +128,54 @@ def test_reports_and_safely_fixes_private_and_final_dataclasses(module: Path, so
             id="default-read-through-type",
         ),
         pytest.param(
+            "@dataclass\nclass _Item:\n    name: str = 'x'\n\nprint(getattr(_Item, 'name', None))\n",
+            id="default-read-with-getattr",
+        ),
+        pytest.param(
+            "@dataclass\nclass _Item:\n    name: str\n\ndef tag(item: _Item) -> None:\n    item.extra = 1\n",
+            id="undeclared-attribute-from-outside",
+        ),
+        pytest.param(
+            "@dataclass\nclass _Item:\n    name: str\n\n    def __post_init__(self) -> None:\n"
+            "        item = self\n        item.extra = 1\n",
+            id="undeclared-attribute-through-another-name",
+        ),
+        pytest.param(
+            "@dataclass\nclass _Item:\n    name: str\n\ndef build() -> _Item:\n    return _Item('x')\n\n"
+            "def tag():\n    item = build()\n    item.extra = 1\n",
+            id="undeclared-attribute-on-a-call-result",
+        ),
+        pytest.param(
+            "@dataclass\nclass _Item:\n    name: str\n\nclass Box:\n    item: _Item\n\n"
+            "def tag(box: Box) -> None:\n    box.item.extra = 1\n",
+            id="undeclared-attribute-on-a-field",
+        ),
+        pytest.param(
+            "@dataclass\nclass _Item:\n    name: str\n\ndef tag(self):\n    self.extra = 1\n",
+            id="undeclared-attribute-on-self-outside-a-class",
+        ),
+        pytest.param(
+            "@dataclass\nclass _Item:\n    name: str = 'x'\n\nKINDS = {'a': _Item}\n",
+            id="default-read-through-a-collection",
+        ),
+        pytest.param(
+            "@dataclass\nclass _Item:\n    name: str = 'x'\n\ndef show(kind):\n    print(kind.name)\n\nshow(_Item)\n",
+            id="default-read-through-an-argument",
+        ),
+        pytest.param(
+            "@dataclass\nclass _Item:\n    name: str = 'x'\n\ndef show(kind=_Item):\n    print(kind.name)\n",
+            id="default-read-through-a-parameter-default",
+        ),
+        pytest.param(
+            "@dataclass\nclass _Item:\n    name: str\n\nITEMS = [_Item('x')]\n\ndef tag() -> None:\n"
+            "    for item in ITEMS:\n        item.extra = 1\n",
+            id="undeclared-attribute-through-a-module-variable",
+        ),
+        pytest.param(
+            "@dataclass\nclass _Item:\n    name: str\n\ndef tag(items):\n    for item in items:\n        item.extra = 1\n",
+            id="undeclared-attribute-through-an-untyped-parameter",
+        ),
+        pytest.param(
             "from typing import final\n\n@final\n@dataclass(frozen=True)\nclass Policy:\n    attempts: int = 3\n",
             id="public-default-another-file-may-read",
         ),
@@ -145,6 +193,11 @@ def test_reports_without_autofix_when_slots_change_the_class(module: Path, sourc
     assert fix_source(module, _IMPORT + "\n" + source, rule_ids=[_RULE]) == _IMPORT + "\n" + source
 
 
+def test_keeps_a_class_whose_default_is_read_through_another_name(module: Path) -> None:
+    source = f"{_IMPORT}\n@dataclass\nclass _Item:\n    name: str = 'x'\n\nDefaults = _Item\nprint(Defaults.name)\n"
+    assert fix_source(module, source, rule_ids=[_RULE]) == source
+
+
 def test_fixes_harmless_defaults_and_method_decorators(module: Path) -> None:
     source = (
         "from dataclasses import dataclass, field\nfrom typing import ClassVar, override\n\nLIMIT = 3\n\n"
@@ -153,6 +206,15 @@ def test_fixes_harmless_defaults_and_method_decorators(module: Path) -> None:
         "    @property\n    def first(self) -> str:\n        return self.names[0]\n\n"
         "    @classmethod\n    def empty(cls) -> object:\n        return cls.kind, cls()\n\n"
         "    @override\n    def __str__(self) -> str:\n        return ''\n"
+    )
+    assert fix_source(module, source, rule_ids=[_RULE]) == source.replace("@dataclass\n", "@dataclass(slots=True)\n")
+
+
+def test_fixes_beside_an_attribute_stored_on_another_object(module: Path) -> None:
+    source = (
+        f"{_IMPORT}import logging\nfrom app import Span, run\n\nlogger = logging.getLogger()\nlogger.propagate = False\n\n@dataclass\nclass _Item:\n    name: str\n\n"
+        "def build(span: Span) -> _Item:\n    span.score = 1\n    return _Item('x')\n\n"
+        "def finish() -> None:\n    result = run()\n    result.total = 2\n"
     )
     assert fix_source(module, source, rule_ids=[_RULE]) == source.replace("@dataclass\n", "@dataclass(slots=True)\n")
 

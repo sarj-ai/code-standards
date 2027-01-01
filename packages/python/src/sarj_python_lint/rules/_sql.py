@@ -12,6 +12,9 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
+_STATEMENT_START = re.compile(
+    r"[\s(]*(?:SELECT|WITH|INSERT|UPDATE|DELETE|MERGE|VALUES|LOCK|SET|TRUNCATE|CREATE|ALTER|DROP|REFRESH)\b"
+)
 _SQL_LINE_END = re.compile(r"[\r\n]")
 _CONTINUED_QUOTE = re.compile(r"[ \t\f\v]*(?:--[^\r\n]*)?[\r\n](?:[ \t\f\v\r\n]|--[^\r\n]*[\r\n])*'")
 POSTGRES_IDENTIFIER_CONTINUATION = r"[A-Za-z0-9_$\u0080-\U0010ffff]"
@@ -71,6 +74,13 @@ def _joined_sql_value(node: ast.JoinedStr | ast.TemplateStr, *, interpolation_pl
         else:  # pragma: no cover - the parser emits only these forms
             return None
     return "".join(pieces)
+
+
+def is_statement_template(argument: ast.AST) -> bool:
+    value = argument.value if isinstance(argument, ast.keyword) else argument
+    if not isinstance(value, ast.expr) or not _templates(value):
+        return False
+    return _STATEMENT_START.match(strip_sql_noise(sql_string_value(value) or "")) is not None
 
 
 def splices_sql(interpolation: ast.Interpolation) -> bool:

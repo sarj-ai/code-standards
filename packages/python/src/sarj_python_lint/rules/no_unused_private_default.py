@@ -29,16 +29,16 @@ from sarj_python_lint.rules._private_default_edits import (
     names_used_in_repository,
 )
 from sarj_python_lint.rules._public_defaults import (
-    RepositoryCallers,
+    CallerSearch,
     calls_in_own_module,
     public_functions,
+    repository_callers,
     stable_functions,
 )
 
 
 if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
-    from sarj_python_lint.rules._project_index import ProjectIndexSet
 
 
 _RESERVED_OPTION: Final = re.compile(
@@ -322,12 +322,6 @@ class NoUnusedPrivateDefault(ProjectRule):
         },
     )
     description = documentation.summary
-    _callers: RepositoryCallers | None = None
-
-    @override
-    def prepare(self, indexes: ProjectIndexSet) -> None:
-        super().prepare(indexes)
-        self._callers = RepositoryCallers(indexes)
 
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
@@ -349,8 +343,13 @@ class NoUnusedPrivateDefault(ProjectRule):
         ]
 
     def _public_diagnostics(self, context: PythonFileContext) -> Iterator[Diagnostic]:
-        if (callers := self._callers) is None or not (functions := public_functions(context)):
+        if self.project_indexes is None:
             return
+        functions = [
+            function
+            for function in public_functions(context)
+            if function.args.defaults or any(function.args.kw_defaults)
+        ]
         own = calls_in_own_module(functions, context)
         candidates = [
             function
@@ -359,7 +358,7 @@ class NoUnusedPrivateDefault(ProjectRule):
         ]
         if not candidates:
             return
-        found = callers.calls(context.path, candidates, own)
+        found = repository_callers(context.session).calls(context.path, candidates, own, search=CallerSearch.EVERY_CALL)
         unused = {
             function: always_passed
             for function in candidates
