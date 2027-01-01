@@ -4907,6 +4907,14 @@
       "outcome": "Kept the canonical config-comment-wall name and staged SARJ300 as a warning. Restricted analysis to valid YAML, TOML, and JSONC; excluded literal payloads, explicitly generated do-not-edit files, and shell or ambiguous config dialects; split clusters at blank lines, YAML document markers, TOML table headers, and owner dedentation; required substantive action verbs to occur in the adjacent entry; and honored exact local suppressions in each supported comment syntax. The UI now contrasts repeated narration with a four-entry cluster containing real operational rationale. No autofix, SARJ301 semantic change, or SARJ420 change was introduced."
     },
     {
+      "task": "rule-audit/text/container-health-start-interval",
+      "family": "text",
+      "ruleId": "container-health-start-interval",
+      "state": "pending",
+      "evidence": "Docker 29 measured with a check that passes at once: healthy after 11.7 s with an interval of 10 s, 11.2 s when a start interval of 1 s is added without a start period, 5.7 s with an interval of 1 s and a start period but no start interval, and 1.7 s with both set. The moby source gives the same defaults. Read over 52 workflow and Compose files of six repositories: 8 findings in three adopters, all in Compose files and correct. Jobs on Blacksmith runners are skipped: a log there shows a service with an interval of 5 s healthy 1.6 s after its start, while the public GitHub runner waits for Docker's own status. The source of the GitHub runner polls that status after about 2, 6 and 14 seconds, so in workflows only a first check after more than 5 s and without a start period is reported. A code search gave 296 public workflow and Compose files: 197 findings in 120 of them. All 30 findings sampled at random have the timing that the message states; the time saved there was not measured. Merged, extended and interpolated health checks are skipped.",
+      "outcome": "Ship SARJ357 at warning, without autofix, because the start period depends on how long the service needs to start and a faster Postgres check must go over TCP. Promote to error after a warning release."
+    },
+    {
       "task": "rule-audit/text/cronjob-deadline",
       "family": "text",
       "ruleId": "cronjob-deadline",

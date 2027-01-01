@@ -1044,6 +1044,7 @@
       "commented-out-config",
       "compose-port-address",
       "config-comment-wall",
+      "container-health-start-interval",
       "cronjob-deadline",
       "curl-without-fail",
       "declarative-deployment-boundary",
@@ -1753,7 +1754,8 @@
       "SARJ351",
       "SARJ352",
       "SARJ354",
-      "SARJ355"
+      "SARJ355",
+      "SARJ357"
     ]
   },
   "retired": [
