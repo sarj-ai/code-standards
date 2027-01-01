@@ -21,4 +21,7 @@ def commit_names_paths() -> bool:
 
 def partly_staged(*names: str) -> bool:
     patches = [patch.read_bytes() for patch in git_path("info").glob(_CHANGES_HIDDEN_BY_LEFTHOOK)]
-    return any(name.encode(errors="surrogateescape") in patch for patch in patches for name in names)
+    if not patches:
+        return False
+    quoted = git("--literal-pathspecs", "ls-files", "--", *names).splitlines()
+    return any(name.strip('"').encode() in patch for patch in patches for name in quoted)

@@ -10,12 +10,26 @@ from sarj_standards.libs.adoption import manifest
 from sarj_standards.libs.yaml_boundary import parse_yaml
 
 
-pytestmark = pytest.mark.skipif(os.name != "posix", reason="the fake fixer is a shell script")
-
 _ROOT: Final = Path(__file__).resolve().parents[3]
 _SCRIPT: Final = ".github/scripts/stage-safe-fixes.py"
-_FIXER: Final = '#!/bin/sh\necho "$*" >> "$FIXER_CALLS"\n'
-_FIXES_EVERY_FILE: Final = 'for name in *.py; do echo fixed > "$name"; done\n'
+_WRITTEN: Final = "import json\n\nvalue=1\n"
+_FIXED: Final = "value = 1\n"
+_NAMES: Final = ("staged.py", "*.py", "café.py")
+_DRIVER: Final = """\
+import runpy
+import sys
+from pathlib import Path
+from sarj_standards.libs.linting import autofix
+
+fixers = autofix.run
+def run(root, paths, **options):
+    {before}
+    result = fixers(root, paths, **options)
+    {after}
+    return result
+autofix.run = run
+runpy.run_path(sys.argv[1], run_name="__main__")
+"""
 
 
 def _git(root: Path, *arguments: str) -> str:
@@ -24,44 +38,46 @@ def _git(root: Path, *arguments: str) -> str:
     ).stdout
 
 
+def _commit(root: Path) -> None:
+    _git(root, "-c", "user.name=a", "-c", "user.email=a@example.com", "commit", "--quiet", "--message", "work")
+
+
 @pytest.fixture
 def checkout(tmp_path: Path) -> Path:
     root = tmp_path / "checkout"
     _git(tmp_path, "init", "--quiet", "--template=", str(root))
-    for name in ("staged.py", "*.py", "other.py"):
-        (root / name).write_text("written\n", encoding="utf-8")
-    _git(root, "add", "--", "staged.py", ":(literal)*.py")
+    (root / "first.py").write_text("first = 1\n", encoding="utf-8")
+    _git(root, "add", "first.py")
+    _commit(root)
+    for name in (*_NAMES, "other.py"):
+        (root / name).write_text(_WRITTEN, encoding="utf-8")
+    _git(root, "--literal-pathspecs", "add", "--", *_NAMES)
     return root
 
 
-def _run(root: Path, fixer: str = _FIXES_EVERY_FILE, *, index: str = "index") -> subprocess.CompletedProcess[str]:
-    command = root.parent / "bin/code-standards"
-    command.parent.mkdir(exist_ok=True)
-    command.write_text(f"{_FIXER}{fixer}", encoding="utf-8")
-    command.chmod(0o755)
+def _run(
+    root: Path, *, before: str = "pass", after: str = "pass", index: str = "index"
+) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        (sys.executable, str(_ROOT / _SCRIPT)),
+        (sys.executable, "-c", _DRIVER.format(before=before, after=after), str(_ROOT / _SCRIPT)),
         cwd=root,
         capture_output=True,
         text=True,
         check=False,
-        timeout=30,
-        env={
-            **os.environ,  # ruff: ignore[banned-api] -- the hook runs git and a fake fixer from PATH.
-            "PATH": f"{command.parent}{os.pathsep}{os.environ['PATH']}",  # ruff: ignore[banned-api] -- as above.
-            "FIXER_CALLS": str(root.parent / "calls"),
-            "GIT_INDEX_FILE": str(root / ".git" / index),
-        },
+        timeout=60,
+        env={**os.environ, "GIT_INDEX_FILE": str(root / ".git" / index)},  # ruff: ignore[banned-api] -- as Git starts a hook.
     )
-
-
-def _fixer_calls(root: Path) -> list[str]:
-    calls = root.parent / "calls"
-    return calls.read_text(encoding="utf-8").splitlines() if calls.exists() else []
 
 
 def _staged(root: Path, name: str) -> str:
     return _git(root, "show", f":{name}")
+
+
+def _assert_nothing_happened(root: Path, result: subprocess.CompletedProcess[str]) -> None:
+    assert result.returncode == 0, result.stderr
+    assert "Staged safe fixes" not in result.stderr
+    assert [_staged(root, name) for name in _NAMES] == [_WRITTEN] * len(_NAMES)
+    assert len(_git(root, "worktree", "list").splitlines()) == 1
 
 
 def test_the_fixes_come_before_every_check_of_the_commit() -> None:
@@ -80,93 +96,110 @@ def test_fixes_of_staged_files_join_the_commit(checkout: Path) -> None:
     result = _run(checkout)
 
     assert result.returncode == 0, result.stderr
-    assert "Staged safe fixes in *.py, staged.py." in result.stderr
-    assert _fixer_calls(checkout) == ["fix --staged"]
-    assert (_staged(checkout, "staged.py"), _staged(checkout, "*.py")) == ("fixed\n", "fixed\n")
+    assert "Staged safe fixes in *.py, café.py, staged.py." in result.stderr
+    for name in _NAMES:
+        assert _staged(checkout, name) == _FIXED
+        assert (checkout / name).read_text(encoding="utf-8") == _FIXED
     assert "other.py" not in _git(checkout, "ls-files")
+    assert len(_git(checkout, "worktree", "list").splitlines()) == 1
+
+
+def test_the_fixes_join_the_index_that_git_gave_the_hook(checkout: Path) -> None:
+    (checkout / ".git/index.lock").write_bytes((checkout / ".git/index").read_bytes())
+
+    result = _run(checkout, index="index.lock")
+    (checkout / ".git/index.lock").replace(checkout / ".git/index")
+
+    assert result.returncode == 0, result.stderr
+    assert _staged(checkout, "staged.py") == _FIXED
 
 
 def test_findings_without_a_fix_are_left_to_the_check(checkout: Path) -> None:
-    result = _run(checkout, f"{_FIXES_EVERY_FILE}exit 1\n")
-
-    assert result.returncode == 0, result.stderr
-    assert "error" not in result.stderr
-    assert _staged(checkout, "staged.py") == "fixed\n"
-
-
-def test_nothing_to_fix_leaves_the_index_alone(checkout: Path) -> None:
-    before = (checkout / ".git/index").read_bytes()
-
-    result = _run(checkout, "")
-
-    assert (result.returncode, result.stderr) == (0, "")
-    assert (checkout / ".git/index").read_bytes() == before
-
-
-def test_an_unstaged_edit_is_never_staged(checkout: Path) -> None:
-    (checkout / "staged.py").write_text("unstaged edit\n", encoding="utf-8")
+    (checkout / "staged.py").write_text("value=undefined\n", encoding="utf-8")
+    _git(checkout, "add", "staged.py")
 
     result = _run(checkout)
 
-    assert result.returncode == 0
-    assert not _fixer_calls(checkout)
-    assert _staged(checkout, "staged.py") == "written\n"
+    assert result.returncode == 0, result.stderr
+    assert _staged(checkout, "staged.py") == "value = undefined\n"
 
 
-@pytest.mark.parametrize("patch", ["lefthook-unstaged.patch", "lefthook-unstaged.linked-worktree.patch"])
-def test_an_edit_that_lefthook_hid_keeps_the_fixers_away(checkout: Path, patch: str) -> None:
+def test_an_unstaged_edit_keeps_the_fixers_away(checkout: Path) -> None:
+    (checkout / "staged.py").write_text("unstaged edit\n", encoding="utf-8")
+
+    _assert_nothing_happened(checkout, _run(checkout))
+
+
+@pytest.mark.parametrize(
+    ("patch", "name"),
+    [
+        (patch, name)
+        for patch in ["lefthook-unstaged.patch", "lefthook-unstaged.linked-worktree.patch"]
+        for name in ["staged.py", "café.py"]
+    ],
+)
+def test_an_edit_that_lefthook_hid_keeps_the_fixers_away(checkout: Path, patch: str, name: str) -> None:
+    (checkout / name).write_text("hidden edit\n", encoding="utf-8")
     hidden = checkout / ".git/info" / patch
     hidden.parent.mkdir(exist_ok=True)
-    hidden.write_text("diff --git a/staged.py b/staged.py\n", encoding="utf-8")
+    hidden.write_text(_git(checkout, "diff"), encoding="utf-8")
+    (checkout / name).write_text(_WRITTEN, encoding="utf-8")
 
-    assert _run(checkout).returncode == 0
-    assert not _fixer_calls(checkout)
+    _assert_nothing_happened(checkout, _run(checkout))
 
 
-def test_a_merge_keeps_the_fixers_away(checkout: Path) -> None:
-    (checkout / ".git/MERGE_HEAD").touch()
+@pytest.mark.parametrize("head", ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"])
+def test_a_commit_of_other_work_keeps_the_fixers_away(checkout: Path, head: str) -> None:
+    (checkout / ".git" / head).write_text(_git(checkout, "rev-parse", "HEAD"), encoding="utf-8")
 
-    assert _run(checkout).returncode == 0
-    assert not _fixer_calls(checkout)
+    _assert_nothing_happened(checkout, _run(checkout))
 
 
 def test_a_commit_that_names_paths_keeps_the_fixers_away(checkout: Path) -> None:
     (checkout / ".git/next-index-1.lock").write_bytes((checkout / ".git/index").read_bytes())
 
-    assert _run(checkout, index="next-index-1.lock").returncode == 0
-    assert not _fixer_calls(checkout)
+    _assert_nothing_happened(checkout, _run(checkout, index="next-index-1.lock"))
 
 
-def test_a_commit_without_staged_content_starts_no_fixer(checkout: Path) -> None:
-    _git(checkout, "rm", "--quiet", "--cached", "-r", ".")
+def test_an_edit_saved_while_the_fixers_run_is_not_staged(checkout: Path) -> None:
+    edited = checkout / "staged.py"
 
-    assert _run(checkout).returncode == 0
-    assert not _fixer_calls(checkout)
+    result = _run(checkout, before=f"Path({str(edited)!r}).write_text('live edit')")
 
-
-@pytest.mark.parametrize("ending", ["exit 2", "kill -9 $$"])
-def test_a_fixer_that_fails_halfway_stops_the_commit(checkout: Path, ending: str) -> None:
-    result = _run(checkout, f"{_FIXES_EVERY_FILE}{ending}\n")
-
-    assert result.returncode == 1
-    assert "after it changed *.py, staged.py. Review and stage them" in result.stderr
-    assert _staged(checkout, "staged.py") == "written\n"
+    _assert_nothing_happened(checkout, result)
+    assert "No safe fix was staged" in result.stderr
+    assert edited.read_text(encoding="utf-8") == "live edit"
 
 
-def test_a_fixer_that_cannot_start_leaves_the_verdict_to_the_check(checkout: Path) -> None:
-    result = _run(checkout, "exit 2\n")
+@pytest.mark.parametrize(
+    "ending", ["raise RuntimeError('crash')", "return autofix.FixResult(2, ())"], ids=["crash", "status"]
+)
+def test_fixers_that_end_halfway_change_nothing(checkout: Path, ending: str) -> None:
+    result = _run(checkout, after=ending)
 
-    assert (result.returncode, result.stderr) == (0, "")
-    assert _staged(checkout, "staged.py") == "written\n"
+    _assert_nothing_happened(checkout, result)
+    assert "No safe fix was staged" in result.stderr
+    assert (checkout / "staged.py").read_text(encoding="utf-8") == _WRITTEN
+
+
+def test_a_new_reason_for_a_suppression_brings_no_other_change(checkout: Path) -> None:
+    source = "import json\n\nvalue = 1  # type: ignore[assignment] -- {reason}\n"
+    (checkout / "staged.py").write_text(source.format(reason="old"), encoding="utf-8")
+    _git(checkout, "add", "staged.py")
+    _commit(checkout)
+    (checkout / "staged.py").write_text(source.format(reason="new"), encoding="utf-8")
+    _git(checkout, "add", "staged.py")
+
+    result = _run(checkout)
+
+    assert result.returncode == 0, result.stderr
+    assert _staged(checkout, "staged.py") == source.format(reason="new")
 
 
 def test_fixes_that_undo_the_whole_change_make_no_empty_commit(checkout: Path) -> None:
-    (checkout / "staged.py").write_text("fixed\n", encoding="utf-8")
-    _git(checkout, "rm", "--quiet", "--cached", "--", ":(literal)*.py")
-    _git(checkout, "add", "--", "staged.py")
-    _git(checkout, "-c", "user.name=a", "-c", "user.email=a@example.com", "commit", "--quiet", "--message", "fixed")
-    (checkout / "staged.py").write_text("written\n", encoding="utf-8")
-    _git(checkout, "add", "--", "staged.py")
+    (checkout / "first.py").write_text("first=1\n", encoding="utf-8")
+    _git(checkout, "reset", "--quiet")
+    _git(checkout, "add", "first.py")
 
     result = _run(checkout)
 
