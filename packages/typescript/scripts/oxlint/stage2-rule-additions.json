@@ -1120,6 +1120,9 @@
     "@sarj/prefer-buffer-encoding": {
       "level": "warn"
     },
+    "@sarj/prefer-union-from-list": {
+      "level": "warn"
+    },
     "@sarj/prefer-link-for-navigation": {
       "level": "warn"
     },

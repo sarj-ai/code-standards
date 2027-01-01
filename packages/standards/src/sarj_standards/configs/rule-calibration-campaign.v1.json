@@ -7274,6 +7274,14 @@
       "outcome": "Complete scoped calibration; retain the existing explicitly requested error policy without autofix. Keep unknown inputs and runtime keys excluded. Manual rewrites must preserve receivers, accessors and prototype/property behavior. Zero live findings does not establish broad precision."
     },
     {
+      "task": "rule-audit/typescript/prefer-union-from-list",
+      "family": "typescript",
+      "ruleId": "prefer-union-from-list",
+      "state": "pending",
+      "evidence": "198 findings in 53 of our apps and none in three other codebases. The author read 30 random ones: 28 right, 2 harmless (sets that are unlikely to grow), 0 wrong. The better code was applied to every full list in our apps and type checked: no reported list breaks. Attackers wrote 49 samples; the false alarms are fixed and tested, and the rest are listed as limitations. All 83 one-condition mutants are caught.",
+      "outcome": "Introduce at WARNING without autofix, because a readonly tuple narrows reads in other files, which the rule does not see."
+    },
+    {
       "task": "rule-audit/typescript/prefer-url-search-params-for-view-state",
       "family": "typescript",
       "ruleId": "prefer-url-search-params-for-view-state",

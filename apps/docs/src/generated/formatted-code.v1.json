@@ -21419,6 +21419,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:prefer-union-from-list": {
+      "sourceSha256": "6f8bdb77720926ee14be470e6141e2bb54588fed16cafa717ffaaeb39e08420c",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/views.ts",
+              "source": "export const VIEWS = [\"overview\", \"agent\", \"claims\"] as const;\n\nexport type View = (typeof VIEWS)[number];\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/views.ts",
+          "id": "derived-union",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Write the members once"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/views.ts",
+              "source": "export type View = \"agent\" | \"claims\" | \"overview\";\n\nexport const VIEWS: readonly View[] = [\"overview\", \"agent\", \"claims\"];\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/views.ts",
+          "id": "repeated-members",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A new view would be missing from the list"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:prefer-url-search-params-for-view-state": {
       "sourceSha256": "3c40a030a2cd50c96c0f746ab5e10f85582e6d1377be719a2ba401a5930357a3",
       "examples": [

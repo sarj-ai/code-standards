@@ -298,6 +298,7 @@ import preferTestFixtureReuse from "./rules/prefer-test-fixture-reuse.js";
 import preferTotalUnionRecord from "./rules/prefer-total-union-record.js";
 import preferTypedCli from "./rules/prefer-typed-cli.js";
 import preferTypedReflection from "./rules/prefer-typed-reflection.js";
+import preferUnionFromList from "./rules/prefer-union-from-list.js";
 import preferUrlSearchParamsForViewState from "./rules/prefer-url-search-params-for-view-state.js";
 import preferUseOverPromiseEffect from "./rules/prefer-use-over-promise-effect.js";
 import preferWholeObjectAssertion from "./rules/prefer-whole-object-assertion.js";
@@ -647,6 +648,7 @@ const RULES = {
   "prefer-total-union-record": preferTotalUnionRecord,
   "prefer-typed-cli": preferTypedCli,
   "prefer-typed-reflection": preferTypedReflection,
+  "prefer-union-from-list": preferUnionFromList,
   "prefer-url-search-params-for-view-state": preferUrlSearchParamsForViewState,
   "prefer-use-over-promise-effect": preferUseOverPromiseEffect,
   "prefer-whole-object-assertion": preferWholeObjectAssertion,
