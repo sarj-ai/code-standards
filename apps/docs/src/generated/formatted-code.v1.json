@@ -7411,7 +7411,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-copied-generated-enum": {
-      "sourceSha256": "f35ed887f4a0b2e0b18389d14c332017eb0428b5ba0ed861b46d17ca551c6866",
+      "sourceSha256": "6fe04a8597a50a1d70de8d0e1aa92cd29937a34d03ac9c398e8659bcbae7371e",
       "examples": [
         {
           "expectedCount": 1,
@@ -7437,6 +7437,29 @@
           "title": "Do not re-spell a generated enum"
         },
         {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{ \"name\": \"web\" }\n"
+            },
+            {
+              "path": "src/api/schema.gen.ts",
+              "source": "export type OrderChannel = \"phone\" | \"web\";\n"
+            },
+            {
+              "path": "src/order-row.ts",
+              "source": "export interface OrderRowProps {\n  readonly channel: \"phone\" | \"web\" | null;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/order-row.ts",
+          "id": "copied-inline-enum",
+          "outcome": "reject",
+          "scenarioId": "inline",
+          "title": "Do not re-spell a generated enum in a prop"
+        },
+        {
           "expectedCount": 0,
           "files": [
             {
@@ -7458,6 +7481,29 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Import the generated enum"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{ \"name\": \"web\" }\n"
+            },
+            {
+              "path": "src/api/schema.gen.ts",
+              "source": "export type OrderChannel = \"phone\" | \"web\";\n"
+            },
+            {
+              "path": "src/order-row.ts",
+              "source": "import type { OrderChannel } from \"./api/schema.gen\";\nexport interface OrderRowProps {\n  readonly channel: OrderChannel | null;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/order-row.ts",
+          "id": "imported-inline-enum",
+          "outcome": "accept",
+          "scenarioId": "inline",
+          "title": "Use the generated enum in a prop"
         }
       ],
       "optionsSchemaSource": null

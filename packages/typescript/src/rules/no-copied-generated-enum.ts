@@ -3,7 +3,7 @@
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import type { Node } from "../types.js";
+import type { ESTree, Node } from "../types.js";
 import { defineRule } from "../types.js";
 import { parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
@@ -17,9 +17,11 @@ const GENERATED_SUBDIR = /^(?:generated|__generated__|openapi-gen)$/iu;
 const LOCAL_DEP_SPEC = /^(?:workspace|file|link|portal):/u;
 // A named enum: `export type Language = 'en' | 'ar';` (hey-api) or a schema `Language: "en" | "ar";` (openapi-typescript).
 const GENERATED_ENUM = /^(?:export type ([A-Z]\w*) =|\s+([A-Z]\w*):) *((?:['"][^'"\n]+['"](?: \| )?){2,});$/gmu;
+const KEY_SELECTORS: ReadonlySet<string> = new Set(["Exclude", "Extract", "Omit", "Pick"]);
+/** HTTP defines these, so equal members do not show that a module copied the backend's enum. */
+const HTTP_METHODS: ReadonlySet<string> = new Set(["CONNECT", "DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT", "TRACE"]);
 const ENUMS = new Map<string, ReadonlyMap<string, string>>();
 
-/** Member set key: sorted and joined so order does not matter. */
 function memberKey(members: readonly string[]): string {
   return [...new Set(members)].sort().join("\u0000");
 }
@@ -119,7 +121,6 @@ function packageScope(manifest: unknown): string | null {
   return manifest.name.startsWith("@") && slash > 1 ? manifest.name.slice(0, slash + 1) : null;
 }
 
-/** For non-workspace third-party packages, inspect only top-level `*.gen.ts` and explicit generated subdirectories. */
 function collectThirdPartyGeneratedFiles(srcDir: string, out: string[]): void {
   let entries;
   try {
@@ -187,7 +188,25 @@ function stringMembers(elements: readonly (Node | null)[]): string[] | null {
   return members.every((member) => member !== null) ? members : null;
 }
 
-/** `Record<string, V>`, optionally inside `Readonly<…>` or `Partial<…>`: keys a closed set as any string. */
+function unionMembers(union: ESTree.TSUnionType): string[] | null {
+  const members: string[] = [];
+  for (const type of union.types) {
+    if (type.type === "TSNullKeyword" || type.type === "TSUndefinedKeyword") continue;
+    if (type.type !== "TSLiteralType" || type.literal.type !== "Literal" || typeof type.literal.value !== "string") return null;
+    members.push(type.literal.value);
+  }
+  return members;
+}
+
+function selectsKeys(union: Node): boolean {
+  const parent = parentOf(union);
+  if (parent?.type === "TSIndexedAccessType") return parent.indexType === union;
+  if (parent?.type !== "TSTypeParameterInstantiation") return false;
+  const reference = parentOf(parent);
+  return reference?.type === "TSTypeReference" && reference.typeName.type === "Identifier" &&
+    KEY_SELECTORS.has(reference.typeName.name) && parent.params[1] === union;
+}
+
 function isStringRecord(type: Node | undefined): boolean {
   if (type?.type !== "TSTypeReference" || type.typeName.type !== "Identifier") return false;
   const [first, second] = type.typeArguments?.params ?? [];
@@ -195,7 +214,6 @@ function isStringRecord(type: Node | undefined): boolean {
   return type.typeName.name === "Record" && first?.type === "TSStringKeyword" && second !== undefined;
 }
 
-/** Whether the literal set is checked against a declared type (`satisfies`, an annotation, `as const satisfies`). */
 function isTied(node: Node): boolean {
   const parent = parentOf(node);
   if (parent?.type === "TSSatisfiesExpression") return true;
@@ -242,17 +260,18 @@ export default defineRule({
           : null);
         if (keys.every((key) => key !== null)) candidates.push({ node, members: keys });
       },
-      TSTypeAliasDeclaration(node) {
-        const union = node.typeAnnotation;
-        if (union.type !== "TSUnionType" || union.types.length === 0) return;
-        const members = union.types.map((type) => type.type === "TSLiteralType" && type.literal.type === "Literal" && typeof type.literal.value === "string" ? type.literal.value : null);
-        if (members.every((member) => member !== null)) candidates.push({ node, members });
+      TSUnionType(node) {
+        const members = unionMembers(node);
+        if (members === null || members.length < 2 || selectsKeys(node)) return;
+        const parent = parentOf(node);
+        candidates.push({ node: parent?.type === "TSTypeAliasDeclaration" ? parent : node, members });
       },
       "Program:exit"() {
         if (candidates.length === 0) return;
         const enums = packageGeneratedEnums(context.filename);
         if (enums.size === 0) return;
         for (const { node, members } of candidates) {
+          if (members.every((member) => HTTP_METHODS.has(member.toUpperCase()))) continue;
           const name = enums.get(memberKey(members));
           if (name !== undefined) context.report({ node, messageId: "copiedEnum", data: { generated: name } });
         }
