@@ -8,7 +8,7 @@ export const PREFER_SAFE_PARSE_DATA_DOCUMENTATION = {
   rationale:
     "A failed Zod result has no `data`, so `parsed.success ? parsed.data : undefined` says the same as `parsed.data`. The check and the variable suggest a decision that is not there. With another fallback, `?? fallback` says it in one expression.",
   remediation:
-    "Write `schema.safeParse(value).data`, or `schema.safeParse(value).data ?? fallback`. Keep the check when the code also reads `error` or does something else on failure.",
+    "Write `schema.safeParse(value).data` or `schema.safeParse(value).data ?? fallback`. For a required scalar field of a local object schema, use `parsed.data?.field` with the same fallback. Keep the check when the code also reads `error` or does something else on failure.",
   category: "maintainability",
   autofix: "safe",
   requiresTypeInformation: false,
@@ -16,7 +16,9 @@ export const PREFER_SAFE_PARSE_DATA_DOCUMENTATION = {
     "Conditional expressions and pairs of returns are read when the result is a `const` that is used only for this one choice. Destructured results are not followed.",
     "The schema is a Zod expression, a constant built from one, a name whose type annotation comes from Zod, or an imported name that ends in `Schema` or starts with `Z` and a capital. Other names, properties such as `options.schema`, and results of schema factories are not reported.",
     "`undefined` as the fallback is always reported. `null` is reported only when the schema in this file cannot return `undefined`, and any other fallback only when it cannot return `null` either. Parameters, defaults, transforms that do not return an object, array or template literal, `z.unknown()`, `z.any()` and `z.custom()` are unknown and not reported then. An imported schema is reported without a fix, because its definition is in another file.",
-    "The fix also removes the variable when the choice directly follows it. It keeps an annotated variable, and it is not offered when a comment would be lost, the parse is awaited, or the fallback contains an object or array with members, because `??` can give those a narrower type.",
+    "Field reads are reported in returns and variable initializers for an unannotated result of a plain local object schema used only for parsing. The dot access must select a proven required scalar with a primitive literal or global `undefined` fallback. Enum fields use inline string lists.",
+    "Field proofs require a shape literal containing ordinary, noncomputed data properties. They cover constructors, refinements and parse calls in simple forms without option arguments that could change the schema's shape or output.",
+    "For whole-result reads the fix also removes the variable when the choice directly follows it. It keeps an annotated variable, and it is not offered when a comment would be lost, the parse is awaited, or the fallback contains an object or array with members, because `??` can give those a narrower type.",
   ],
   examples: [
     {
@@ -74,6 +76,36 @@ export const PREFER_SAFE_PARSE_DATA_DOCUMENTATION = {
         source: 'import { z } from "zod";\n\nconst NoteSchema = z.string().nullable();\n\nexport function readNote(value: unknown) {\n  const parsed = NoteSchema.safeParse(value);\n  return parsed.success ? parsed.data : "unreadable";\n}\n',
       }],
       focusPath: "src/read-note.ts",
+      expectedCount: 0,
+      public: true,
+    },
+    {
+      id: "returns-required-field",
+      scenarioId: "field",
+      title: "Read a required field through optional chaining",
+      outcome: "match",
+      files: [{
+        path: "src/read-count.ts",
+        source: 'import { z } from "zod";\n\nconst CountSchema = z.object({ count: z.number() });\n\nexport function readCount(value: unknown) {\n  const parsed = CountSchema.safeParse(value);\n  return parsed.success ? parsed.data.count : 0;\n}\n',
+      }],
+      fixedFiles: [{
+        path: "src/read-count.ts",
+        source: 'import { z } from "zod";\n\nconst CountSchema = z.object({ count: z.number() });\n\nexport function readCount(value: unknown) {\n  const parsed = CountSchema.safeParse(value);\n  return parsed.data?.count ?? 0;\n}\n',
+      }],
+      focusPath: "src/read-count.ts",
+      expectedCount: 1,
+      public: true,
+    },
+    {
+      id: "keeps-nullable-field",
+      scenarioId: "field",
+      title: "Keep the check when a parsed field can be null",
+      outcome: "no-match",
+      files: [{
+        path: "src/read-limit.ts",
+        source: 'import { z } from "zod";\n\nconst LimitSchema = z.object({ limit: z.number().nullable() });\n\nexport function readLimit(value: unknown) {\n  const parsed = LimitSchema.safeParse(value);\n  return parsed.success ? parsed.data.limit : 0;\n}\n',
+      }],
+      focusPath: "src/read-limit.ts",
       expectedCount: 0,
       public: true,
     },
