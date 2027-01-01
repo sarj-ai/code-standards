@@ -687,6 +687,14 @@
       "outcome": "Promote the warning released in sarj-iac-lint 0.169.0 to an error. All 17 current declarations explicitly choose a policy. Leave the choice of lifetime to the subscription owner. No autofix or baseline."
     },
     {
+      "task": "rule-audit/iac/require-scheduler-retry-count",
+      "family": "iac",
+      "ruleId": "require-scheduler-retry-count",
+      "state": "pending",
+      "evidence": "Nine of 23 Cloud Scheduler jobs in five repositories and 181 of 275 in 189 public Terraform files declare no retry limit. An independent parse found the same 181, and 30 randomly sampled findings were all correct. Tests cover zero, null, expressions, backoff without a limit, delegated settings, dynamic blocks, Terraform JSON, overrides and suppression.",
+      "outcome": "Warn for each job whose retry policy is left to the default of no retry. Whether a handler can safely run twice needs a reviewer, so there is no autofix."
+    },
+    {
       "task": "rule-audit/iac/require-uniform-bucket-level-access",
       "family": "iac",
       "ruleId": "require-uniform-bucket-level-access",

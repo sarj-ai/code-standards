@@ -5053,6 +5053,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:require-scheduler-retry-count": {
+      "sourceSha256": "0ebb1b7f0ffd0b0be4fee65c4a181a39060d9e5cffd7dde166fd09dcd2eb476b",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_cloud_scheduler_job\" \"daily_report\" {\n  name      = \"daily-report\"\n  schedule  = \"0 9 * * *\"\n  time_zone = \"Etc/UTC\"\n\n  http_target {\n    uri = var.report_url\n  }\n\n  retry_config {\n    retry_count = 3\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "declared-retries",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Try the report again within the same run"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_cloud_scheduler_job\" \"daily_report\" {\n  name      = \"daily-report\"\n  schedule  = \"0 9 * * *\"\n  time_zone = \"Etc/UTC\"\n\n  http_target {\n    uri = var.report_url\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "implicit-single-attempt",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "One failed request loses the daily report"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:require-uniform-bucket-level-access": {
       "sourceSha256": "a0fb6eaacb7bbe45713136e3739257ca744604392f9fba780e2d47d5b1438e57",
       "examples": [

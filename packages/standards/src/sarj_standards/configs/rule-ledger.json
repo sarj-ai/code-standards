@@ -613,6 +613,7 @@
       "require-precise-variable-type",
       "require-prevent-destroy-on-irreplaceable",
       "require-pubsub-subscription-expiration-policy",
+      "require-scheduler-retry-count",
       "require-uniform-bucket-level-access",
       "require-uptime-check-create-first",
       "service-account-member",
@@ -1611,7 +1612,8 @@
       "SARJ293",
       "SARJ294",
       "SARJ295",
-      "SARJ296"
+      "SARJ296",
+      "SARJ297"
     ],
     "text": [
       "SARJ300",
