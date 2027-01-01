@@ -1099,6 +1099,9 @@
     "@sarj/require-fastify-body-limit-unit": {
       "level": "warn"
     },
+    "@sarj/fastify-error-handler-keeps-status": {
+      "level": "warn"
+    },
     "@sarj/require-time-unit-in-name": {
       "level": "warn"
     },

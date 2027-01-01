@@ -1194,6 +1194,7 @@ const RULES = {
   "@sarj/require-explicit-contract-implementation": "error",
   "@sarj/require-explicit-service-contract": "error",
   "@sarj/require-fastify-body-limit-unit": "warn",
+  "@sarj/fastify-error-handler-keeps-status": "warn",
   "@sarj/require-fetch-timeout": ["error", {}],
   "@sarj/require-jwt-lifetime": "error",
   "@sarj/require-pascal-case-zod-schema-name": "error",

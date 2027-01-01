@@ -630,6 +630,7 @@
       "enforce-file-structure",
       "excessive-commentary",
       "fakes-in-shared-location",
+      "fastify-error-handler-keeps-status",
       "iac-source-coupled-test",
       "inline-single-use-local",
       "interface-contract-members-private",

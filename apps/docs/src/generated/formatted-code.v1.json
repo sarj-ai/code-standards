@@ -5679,6 +5679,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:fastify-error-handler-keeps-status": {
+      "sourceSha256": "cd9af61560053f2e6b97c5d0ca525e1dc6f14004b4d7115c888b56f45356966f",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/server.ts",
+              "source": "import fastify from \"fastify\";\nimport { OrderError } from \"./errors.js\";\nimport { createOrder } from \"./orders.js\";\nconst app = fastify();\napp.post(\"/orders\", createOrder);\napp.setErrorHandler((error, request, reply) => {\n  if (error instanceof OrderError)\n    return reply.status(error.statusCode).send({ code: error.code });\n  request.log.error({ err: error }, \"order request failed\");\n  return reply.status(500).send({ code: \"internal_error\" });\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/server.ts",
+          "id": "fixed-server-error",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Malformed JSON from the caller becomes a 500"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/server.ts",
+              "source": "import fastify from \"fastify\";\nimport { z } from \"zod\";\nimport { OrderError } from \"./errors.js\";\nimport { createOrder } from \"./orders.js\";\nconst RequestErrorSchema = z.object({\n  code: z.string().startsWith(\"FST_ERR_\"),\n  statusCode: z.literal([400, 413, 415]),\n});\nconst app = fastify();\napp.post(\"/orders\", createOrder);\napp.setErrorHandler((error, request, reply) => {\n  if (error instanceof OrderError)\n    return reply.status(error.statusCode).send({ code: error.code });\n  const invalid = RequestErrorSchema.safeParse(error);\n  if (invalid.success)\n    return reply.status(invalid.data.statusCode).send({ code: \"invalid_request\" });\n  request.log.error({ err: error }, \"order request failed\");\n  return reply.status(500).send({ code: \"internal_error\" });\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/server.ts",
+          "id": "request-errors-first",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Answer Fastify's request errors with their own status"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:iac-source-coupled-test": {
       "sourceSha256": "4ba61f46e0875fe63129025adb232ee784681e9b086cebce7f82961737c680d8",
       "examples": [

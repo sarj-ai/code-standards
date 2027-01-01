@@ -16,6 +16,7 @@ import { DUPLICATE_TEST_BODY_DOCUMENTATION } from "./duplicate-test-body.js";
 import { ENFORCE_FILE_STRUCTURE_DOCUMENTATION } from "./enforce-file-structure.js";
 import { EXCESSIVE_COMMENTARY_DOCUMENTATION } from "./excessive-commentary.js";
 import { FAKES_IN_SHARED_LOCATION_DOCUMENTATION } from "./fakes-in-shared-location.js";
+import { FASTIFY_ERROR_HANDLER_KEEPS_STATUS_DOCUMENTATION } from "./fastify-error-handler-keeps-status.js";
 import { IAC_SOURCE_COUPLED_TEST_DOCUMENTATION } from "./iac-source-coupled-test.js";
 import { INLINE_SINGLE_USE_LOCAL_DOCUMENTATION } from "./inline-single-use-local.js";
 import { INTERFACE_CONTRACT_MEMBERS_PRIVATE_DOCUMENTATION } from "./interface-contract-members-private.js";
@@ -365,6 +366,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "enforce-file-structure": ENFORCE_FILE_STRUCTURE_DOCUMENTATION,
   "excessive-commentary": EXCESSIVE_COMMENTARY_DOCUMENTATION,
   "fakes-in-shared-location": FAKES_IN_SHARED_LOCATION_DOCUMENTATION,
+  "fastify-error-handler-keeps-status": FASTIFY_ERROR_HANDLER_KEEPS_STATUS_DOCUMENTATION,
   "iac-source-coupled-test": IAC_SOURCE_COUPLED_TEST_DOCUMENTATION,
   "inline-single-use-local": INLINE_SINGLE_USE_LOCAL_DOCUMENTATION,
   "interface-contract-members-private": INTERFACE_CONTRACT_MEMBERS_PRIVATE_DOCUMENTATION,
