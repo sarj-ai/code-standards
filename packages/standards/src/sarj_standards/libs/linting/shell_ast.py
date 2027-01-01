@@ -125,7 +125,11 @@ def may_carry_options(argument: JsonValue) -> bool:
         case {"Parts": [{"Type": "ParamExp" | "CmdSubst"}, *_]}:
             return True
         case _:
-            return any(_expands_list(node) for node in shell_nodes(argument))
+            return expands_list(argument)
+
+
+def expands_list(argument: JsonValue) -> bool:
+    return any(map(_expands_list, shell_nodes(argument)))
 
 
 def _expands_list(node: Mapping[str, JsonValue]) -> bool:
