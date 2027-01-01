@@ -11,6 +11,7 @@ ruleTester({ lang: "ts" }).run("no-insert-or-ignore", rule, {
     silent("ON CONFLICT DO NOTHING", prepared("INSERT INTO runs (id) VALUES (?) ON CONFLICT DO NOTHING")),
     silent("INSERT OR REPLACE", prepared("INSERT OR REPLACE INTO runs (id) VALUES (?)")),
     silent("the MySQL form", prepared("INSERT IGNORE INTO runs (id) VALUES (?)")),
+    silent("a row of defaults, which cannot have ON CONFLICT", prepared("INSERT OR IGNORE INTO runs DEFAULT VALUES")),
     silent("an SQL comment", prepared("SELECT id FROM runs -- INSERT OR IGNORE INTO runs (id)")),
     silent("an SQL value", prepared("UPDATE notes SET body = '; INSERT OR IGNORE INTO runs (id)'")),
     silent("prose that names the statement", 'log("This used INSERT OR IGNORE INTO runs (id) before");'),

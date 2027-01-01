@@ -10340,7 +10340,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-insert-or-ignore": {
-      "sourceSha256": "99c9bf57d2bb11b67b9c62355270b306ad5ff8f0f0ec99b7649db855c64db921",
+      "sourceSha256": "2e6e01c4f2d0a842fe47f5eaddd9f88e34a3686c4797d794399c260564ee0e6c",
       "examples": [
         {
           "expectedCount": 1,
