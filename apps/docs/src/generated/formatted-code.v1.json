@@ -18207,6 +18207,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-unformatted-currency": {
+      "sourceSha256": "93fabbde227059ed4333674b63f74b47dcac5b782fe711ec73d8b81074f84d63",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/receipt.tsx",
+              "source": "const SAR = new Intl.NumberFormat(\"en-US\", { style: \"currency\", currency: \"SAR\" });\nexport function Receipt({ total }: { total: number }) {\n  return <p>{`Paid ${SAR.format(total)}`}</p>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/receipt.tsx",
+          "id": "formatted-currency-amount",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A shared currency formatter adds separators, decimals and sign placement"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/receipt.tsx",
+              "source": "export function Receipt({ total }: { total: number }) {\n  return <p>{`Paid SAR ${String(total)}`}</p>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/receipt.tsx",
+          "id": "stringified-amount-beside-currency",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A stringified number drops separators and trailing decimals"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-unguarded-async-transition": {
       "sourceSha256": "f1002d11d1113344b40e55c79c3d9d6798707c35eb26517fe70d44ee0354eb50",
       "examples": [

@@ -7063,6 +7063,14 @@
       "outcome": "Promoted no-unchecked-user-media-ref from warning to error."
     },
     {
+      "task": "rule-audit/typescript/no-unformatted-currency",
+      "family": "typescript",
+      "ruleId": "no-unformatted-currency",
+      "state": "pending",
+      "evidence": "A scan of four consumer repositories (26,399 TypeScript files) reported 165 findings: 4 in one product web app (budget limit messages using String(maxUsd) beside already-formatted USD figures), 0 in two other product repositories, and 161 across demo applications (receipts, toasts, SMS alerts and price cards pasting String(amount) or raw number values beside SAR, USD or Arabic currency words). An earlier prototype also reported 10 compact-scale fallbacks after an early >= 1000 return; adding a bounded small-integer check silenced all 10. All 165 remaining reports were read and are genuine unformatted monetary amounts. Re-scanning sibling rule no-fixed-point-currency after extracting the shared currency-context helper kept its exact counts (0, 0, 0, 46).",
+      "outcome": "Introduce at WARNING without autofix, because each display surface chooses its own locale, currency display and fraction-digit rounding. Report String(value), base-10 toString() on numeric expressions, and locally proven numeric expressions directly beside a currency sign, ISO code or Arabic word. Skip known non-negative integers bounded below one thousand, scaled amounts, exchange rates, dollar-delimited hashes, spreadsheet ranges, SQL positional placeholders and regex replacement templates, and leave toFixed() to no-fixed-point-currency."
+    },
+    {
       "task": "rule-audit/typescript/no-unguarded-async-transition",
       "family": "typescript",
       "ruleId": "no-unguarded-async-transition",

@@ -484,11 +484,6 @@
       "count": 3
     }
   },
-  "src/rules/no-fixed-point-currency.ts": {
-    "@sarj/no-frontend-comments": {
-      "count": 4
-    }
-  },
   "src/rules/no-flake-masking.ts": {
     "@sarj/no-frontend-comments": {
       "count": 10
