@@ -147,6 +147,7 @@ import noNonePassthroughParameter from "./rules/no-none-passthrough-parameter.js
 import noNullAndUndefinedComparison from "./rules/no-null-and-undefined-comparison.js";
 import noNullableDependencyFallback from "./rules/no-nullable-dependency-fallback.js";
 import noNumericSearchParamCoercion from "./rules/no-numeric-search-param-coercion.js";
+import noObsoleteSvgFocusable from "./rules/no-obsolete-svg-focusable.js";
 import noOffsetPagination from "./rules/no-offset-pagination.js";
 import noOneSidedNormalizedComparison from "./rules/no-one-sided-normalized-comparison.js";
 import noOpenRecordFixedKeyRead from "./rules/no-open-record-fixed-key-read.js";
@@ -546,6 +547,7 @@ const RULES = {
   "no-null-and-undefined-comparison": noNullAndUndefinedComparison,
   "no-nullable-dependency-fallback": noNullableDependencyFallback,
   "no-numeric-search-param-coercion": noNumericSearchParamCoercion,
+  "no-obsolete-svg-focusable": noObsoleteSvgFocusable,
   "no-offset-pagination": noOffsetPagination,
   "no-one-sided-normalized-comparison": noOneSidedNormalizedComparison,
   "no-open-record-fixed-key-read": noOpenRecordFixedKeyRead,
