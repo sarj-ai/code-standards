@@ -11,6 +11,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 from sarj_python_lint.rules._runtime_names import RuntimeNames
 
@@ -191,5 +192,5 @@ def _changes_polling(definition: ast.ClassDef) -> bool:
         (isinstance(node, ast.FunctionDef) and node.name in _POLLING_HOOKS)
         or (isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store) and node.id in _POLLING_HOOKS)
         for statement in definition.body
-        for node in ast.walk(statement)
+        for node in walk(statement)
     )
