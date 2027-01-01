@@ -23879,6 +23879,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:async-undo-skips-cancellation": {
+      "sourceSha256": "577d76dd722944ff6c4000dcbb46b5ae06c250901504e6ec27a3085556023a34",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/publish.py",
+              "source": "async def publish(storage, catalog, path, data):\n    await storage.upload(path, data)\n    try:\n        await catalog.add(path)\n    except BaseException:\n        await storage.delete(path)\n        raise\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/publish.py",
+          "id": "undo-on-every-failure",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Cancellation also deletes the uploaded file"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/publish.py",
+              "source": "async def publish(storage, catalog, path, data):\n    await storage.upload(path, data)\n    try:\n        await catalog.add(path)\n    except Exception:\n        await storage.delete(path)\n        raise\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/publish.py",
+          "id": "undo-only-on-exception",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Cancellation leaves the uploaded file behind"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:cancel-owned-task-without-join": {
       "sourceSha256": "91b65be992364227ad746e23b07d92a51eb480136895ab8c98e20060531e8903",
       "examples": [
