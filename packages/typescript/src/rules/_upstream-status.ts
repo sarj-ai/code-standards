@@ -392,7 +392,7 @@ function passesStatusOn(call: Call, end: number, source: SourceCode, seen: Set<N
   return name !== "json" && name !== "Response" && name !== "NextResponse";
 }
 
-/** `status >= 400` or `status !== 200`, which treat every failure alike. */
+/** A comparison that treats every failure alike, so it separates failures from successes only. */
 function separatesFailures({ operator, right }: Pick<ESTree.BinaryExpression, "operator" | "right">): boolean {
   const limit = unwrapExpression(right);
   return limit.type === "Literal" && (limit.value === null || (typeof limit.value === "number" &&
