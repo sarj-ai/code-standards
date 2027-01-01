@@ -85,7 +85,7 @@ class PreferOptionalComposite(Rule):
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Requires an underscore-delimited prefix and source evidence that the nullable fields participate in one operation in the declaring module. Evidence includes construction from one guarded input, a joint predicate on a known instance, or reading the fields as inputs to one operation. A resolved SQL projection can show fields of one joined record. Bulk forwarding and independent presence checks do not establish correlation.",
+            "Requires an underscore-delimited prefix and source evidence that the nullable fields participate in one operation in the declaring module. Evidence includes construction from one guarded input, a joint predicate on a known instance, or reading the fields as inputs to one operation. A resolved SQL projection can show fields of one joined record, including one read through psycopg's `class_row`. Bulk forwarding and independent presence checks do not establish correlation.",
             "Checks stable direct module-level source-declared Pydantic BaseModels, plain direct dataclasses and TypedDicts. This advisory relationship follows unshadowed runtime model imports and explicit namespace writes, without proving the runtime effects of unrelated callbacks. PEP 604, Optional, Union, Annotated, quoted annotations and bounded module type aliases are recognized; container-element nullability alone is not field nullability. Runtime ClassVar metadata and dataclass InitVar/KW_ONLY metadata are excluded; dataclasses retain Annotated metadata wrappers and PEP 695 metadata aliases as fields. A required or unresolved same-prefix sibling prevents grouping that broader prefix.",
             "Larger overlapping groups take precedence, with the longest common prefix for the same field set. Each field belongs to at most one finding. Inherited/generic models, unknown decorators or namespaces, replaced annotation providers, rebound owners, tests, generated and vendor code are excluded.",
             "The rule leaves valid partial states and wire/storage compatibility to the model owner. SARJ510 owns proven tag-dependent variant payloads.",
@@ -413,7 +413,7 @@ def _model_readers(model: ast.ClassDef, context: PythonFileContext) -> dict[_Fun
     provenance = context.static_resource_provenance
     readers: dict[_Function, list[ast.Call]] = defaultdict(list)
     for call in context.nodes(ast.Call):
-        match call.func:
+        match _row_class(call, context) or call.func:
             case ast.Attribute(value=ast.Name() as target, attr="model_validate") | (ast.Name() as target):
                 pass
             case _:
@@ -428,6 +428,16 @@ def _model_readers(model: ast.ClassDef, context: PythonFileContext) -> dict[_Fun
             if (caller_owner := query_owner(caller, context).method) is not None:
                 readers[caller_owner].append(caller)
     return readers
+
+
+def _row_class(call: ast.Call, context: PythonFileContext) -> ast.Name | None:
+    match call:
+        case ast.Call(args=[ast.Name() as row], keywords=[]) if (
+            context.static_resource_provenance.runtime_import_name(call.func) == "psycopg.rows.class_row"
+        ):
+            return row
+        case _:
+            return None
 
 
 def _forwarding_readers(owner: _Function, call: ast.Call, context: PythonFileContext) -> Iterator[ast.Call]:
@@ -472,6 +482,8 @@ def _written_columns(queries: tuple[StoreQuery, ...]) -> dict[tuple[str, ...], l
 def _reads_projection(
     reader: ast.Call, execution: ast.Call, fields: set[str], model: ast.ClassDef, context: PythonFileContext
 ) -> bool:
+    if _row_class(reader, context) is not None:
+        return _runs_on_cursor(execution, reader, context)
     if isinstance(reader.func, ast.Name) and reader.func.id == model.name:
         values = {keyword.arg: keyword.value for keyword in reader.keywords if keyword.arg in fields}
         return fields <= values.keys() and all(_reads_query(value, execution, context) for value in values.values())
@@ -482,6 +494,19 @@ def _reads_projection(
             keyword.arg == "obj" and _reads_query(keyword.value, execution, context) for keyword in reader.keywords
         )
     return False
+
+
+def _runs_on_cursor(execution: ast.Call, row_factory: ast.Call, context: PythonFileContext) -> bool:
+    match execution.func:
+        case ast.Attribute(value=ast.Name(id=name) as receiver, attr="execute"):
+            binding = context.static_resource_provenance.binding(name, receiver)
+        case _:
+            return False
+    match context.parents.get(binding) if binding is not None else None:
+        case ast.withitem(context_expr=cursor) | ast.Assign(value=cursor):
+            return any(node is row_factory for node in walk_ast(cursor))
+        case _:
+            return False
 
 
 def _reads_query(expression: ast.expr, execution: ast.Call, context: PythonFileContext) -> bool:
