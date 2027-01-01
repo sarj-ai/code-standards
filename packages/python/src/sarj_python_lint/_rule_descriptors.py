@@ -24,6 +24,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("prefer-hashlib-file-digest"),
+        module="sarj_python_lint.rules.prefer_hashlib_file_digest",
+        class_name="PreferHashlibFileDigest",
+        code="SARJ857",
+        description="Hash a whole file with hashlib.file_digest instead of a hand-written read loop.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-default-server-poll-in-test"),
         module="sarj_python_lint.rules.no_default_server_poll_in_test",
         class_name="NoDefaultServerPollInTest",
