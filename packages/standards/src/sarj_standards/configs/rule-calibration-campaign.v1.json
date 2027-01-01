@@ -285,7 +285,7 @@
       "family": "iac",
       "ruleId": "no-redundant-collection-conversion",
       "state": "pending",
-      "evidence": "Three consumer repositories (Terraform sources of 2027-01-01) give 12 findings in 6 files, all read: each inner tolist() or toset() is the whole argument of sort() or of a set function. About 25 more were removed by hand the day before. Terraform 1.14.8, 1.16.7 and 1.17.3 return the same value and type with and without the conversion for sets, lists, mixed tuples, objects, empty, sensitive and null inputs, and the same applied result for values unknown at plan time.",
+      "evidence": "Three consumer repositories (Terraform sources of 2027-01-01) give 12 findings in 6 files, all read: each inner tolist() or toset() is the whole argument of sort() or of a set function. About 25 more were removed by hand the day before. Terraform 1.14.8 and 1.17.3 agree with and without the inner call on 3,000 random expressions, except for tolist() of a literal list with mixed element types, which the rule skips.",
       "outcome": "Introduce SARJ296 at WARNING with a safe autofix. Guard blocks, strings and sort(toset(x)) stay out of scope."
     },
     {

@@ -2225,7 +2225,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-redundant-collection-conversion": {
-      "sourceSha256": "b6a080f70c24a2a8742b5cfabbd2c8ee6223fb7c2636d3d6997bc3795faa0299",
+      "sourceSha256": "c244bf2a3e44e080ac8e1efec45f362618754805100074f7ff71a2233f5ff19c",
       "examples": [
         {
           "expectedCount": 0,

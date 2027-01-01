@@ -35,6 +35,7 @@ def test_removes_the_inner_conversion(subtests: pytest.Subtests) -> None:
         ('setsubtract(toset([\n    "a",\n  ]), var.b)', 'setsubtract([\n    "a",\n  ], var.b)'),
         ("setintersection(toset(keys(var.a)), toset(keys(var.b)))", "setintersection(keys(var.a), keys(var.b))"),
         ("setunion(tolist(var.a), var.b, toset(var.c))", "setunion(var.a, var.b, var.c)"),
+        ('join("é", sort(tolist (var.a)))', 'join("é", sort( var.a))'),
         ("toset(tolist(toset(var.a)))", "toset(var.a)"),
         ("toset(tolist(var.a[*].b))", "toset(var.a[*].b)"),
         ("sort(tolist(var.a ? var.b : var.c))", "sort(var.a ? var.b : var.c)"),
@@ -54,6 +55,8 @@ def test_keeps_conversions_that_matter(subtests: pytest.Subtests) -> None:
         "toset(distinct(var.a))",
         "toset(concat(tolist(var.a), var.b))",
         "sort(tolist(var.a)[0])",
+        "sort(tolist([8080, true]))",
+        'toset(tolist([[""], toset([])]))',
         "sort(concat(tolist(var.a), var.b))",
         "setunion(var.a ? toset(var.b) : var.c, var.d)",
         "var.a ? setsubtract(var.b, var.c) : toset(var.b)",
@@ -84,6 +87,11 @@ def test_skips_guards_and_other_files() -> None:
     assert _lines(guard) == []
     assert _lines(guard.replace("validation {", "unrelated {")) == [4]
     assert _lines(_locals("sort(tolist(var.a))"), Path("main.tfvars")) == []
+
+
+def test_keeps_windows_line_endings() -> None:
+    source = _locals("setunion(\n    toset(var.a),\n    var.b,\n  )").replace("\n", "\r\n")
+    assert _fixed(source) == source.replace("toset(var.a)", "var.a")
 
 
 def test_ignores_incomplete_source() -> None:

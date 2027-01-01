@@ -55,14 +55,16 @@ class NoRedundantCollectionConversion(Rule):
         summary="Pass a collection directly to a function that already converts it.",
         rationale=(
             "sort() turns its argument into a list of strings, and toset(), setunion(), setintersection() and "
-            "setsubtract() turn theirs into sets. A tolist() or toset() around that argument changes neither the "
-            "result nor its type, but makes the reader look for a reason."
+            "setsubtract() turn theirs into sets. Converting a list or set first gives the same result and makes the "
+            "reader look for a reason."
         ),
         remediation="Remove the inner tolist() or toset() and keep its argument.",
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.SAFE,
         limitations=(
             "sort(toset(x)) is not reported, because toset() removes duplicates.",
+            "tolist([...]) is not reported, because it can refuse mixed element types that the outer function accepts.",
+            "For values unknown until apply, a plan can show more after the fix, such as the length of a sorted list.",
             "Only a conversion that is the whole argument is reported, not tolist(x)[0] or a branch of a conditional.",
             "Expressions inside strings and heredocs are not checked.",
             "validation, precondition, postcondition and assert blocks are not checked.",
@@ -134,6 +136,7 @@ def _conversions(source: str) -> Iterator[_Conversion]:
             if (
                 toks[start].text in inner
                 and start + 1 in closings
+                and not (toks[start].text == "tolist" and toks[start + 2].text == "[")
                 and _is_whole_argument(toks, closings, start + 1)
                 and not any(toks[start].line in lines for lines in guarded)
             ):
