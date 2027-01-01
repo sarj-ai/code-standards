@@ -14,23 +14,6 @@ ruleTester({ cwd: FIXTURES }).run(
   typed({
     valid: [
       {
-        name: "an empty string asks whether a state is set",
-        code: `
-        declare const row: { status: string };
-        const set = row.status !== "" && "" !== row.status;
-        switch (row.status) { case "": break; }
-      `,
-      },
-      {
-        name: "a boundary check that returns the literal it compared",
-        code: `
-        declare const row: { status: string; kind: string };
-        const status = row.status === "expired" ? "expired" : "active";
-        const known = row.status === "live" ? "live" : undefined;
-        const kind = "audio" === row.kind ? "audio" : row.kind === "video" ? "video" : null;
-      `,
-      },
-      {
         name: "unavailable type information",
         code: OPEN_STATUS,
         settings: { sarj: { typeAware: false } },
@@ -144,28 +127,6 @@ ruleTester({ cwd: FIXTURES }).run(
       },
     ],
     invalid: [
-      {
-        name: "a state is still compared after the test for an empty string",
-        code: 'declare const row: { status: string }; row.status !== "" && row.status === "live";',
-        errors: [{ ...ERROR, column: 61 }],
-      },
-      ...[
-        'row.status === "done" ? "Done" : "Open"',
-        'row.status !== "done" ? "done" : "open"',
-        'row.status === "done" ? "done" : row.status',
-        'row.status === "done" ? "done" : other',
-        'row.status === "done" ? "done" : (row.status as "open")',
-        'row.status === "done" ? "done" : String(row.status)',
-        'row.status === "done" ? "done" : `${row.status}`',
-        'row.status === "done" ? "done" : flag ? row.status : "open"',
-        'flag ? "done" : row.status === "done"',
-        'flag ? row.status === "done" : "done"',
-        'row.status === "done" || flag ? "done" : "open"',
-      ].map((expression) => ({
-        name: `not a boundary check: ${expression}`,
-        code: `declare const row: { status: string }; declare const flag: boolean; declare const other: string; ${expression};`,
-        errors: [ERROR],
-      })),
       {
         name: "preview state stays open when parsed from a string schema",
         code: `

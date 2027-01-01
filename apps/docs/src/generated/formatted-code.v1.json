@@ -1749,6 +1749,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:no-namespace-wide-external-egress": {
+      "sourceSha256": "522aae1a8914c7ee98c89cd9b64343c9111f65dfd975af01fc71e18e9af97b25",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_deployment_v1\" \"api\" {\n  metadata {\n    name      = \"api\"\n    namespace = \"shop\"\n  }\n}\n\nresource \"kubernetes_cron_job_v1\" \"cleanup\" {\n  metadata {\n    name      = \"cleanup\"\n    namespace = \"shop\"\n  }\n}\n\nresource \"kubernetes_network_policy_v1\" \"defaults\" {\n  metadata {\n    name      = \"defaults\"\n    namespace = \"shop\"\n  }\n  spec {\n    pod_selector {}\n    policy_types = [\"Egress\"]\n    egress {\n      to {\n        namespace_selector {\n          match_labels = { \"kubernetes.io/metadata.name\" = \"kube-system\" }\n        }\n      }\n      ports {\n        protocol = \"UDP\"\n        port     = \"53\"\n      }\n    }\n    egress {\n      to {\n        ip_block {\n          cidr = \"0.0.0.0/0\"\n        }\n      }\n      ports {\n        protocol = \"TCP\"\n        port     = \"443\"\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "internet-for-every-pod",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The cleanup job may reach the internet because the API needs it"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_deployment_v1\" \"api\" {\n  metadata {\n    name      = \"api\"\n    namespace = \"shop\"\n  }\n}\n\nresource \"kubernetes_cron_job_v1\" \"cleanup\" {\n  metadata {\n    name      = \"cleanup\"\n    namespace = \"shop\"\n  }\n}\n\nresource \"kubernetes_network_policy_v1\" \"api_to_internet\" {\n  metadata {\n    name      = \"api-to-internet\"\n    namespace = \"shop\"\n  }\n  spec {\n    pod_selector {\n      match_labels = { app = \"api\" }\n    }\n    policy_types = [\"Egress\"]\n    egress {\n      to {\n        ip_block {\n          cidr = \"0.0.0.0/0\"\n        }\n      }\n      ports {\n        protocol = \"TCP\"\n        port     = \"443\"\n      }\n    }\n  }\n}\n\nresource \"kubernetes_network_policy_v1\" \"defaults\" {\n  metadata {\n    name      = \"defaults\"\n    namespace = \"shop\"\n  }\n  spec {\n    pod_selector {}\n    policy_types = [\"Egress\"]\n    egress {\n      to {\n        namespace_selector {\n          match_labels = { \"kubernetes.io/metadata.name\" = \"kube-system\" }\n        }\n      }\n      ports {\n        protocol = \"UDP\"\n        port     = \"53\"\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "internet-for-one-workload",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Only the API may reach the internet; every pod keeps DNS"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:no-nested-conditional": {
       "sourceSha256": "a7c6e01f3db0ec5d6d4c2e5007f6f55287d6f81f1ec11082af967fc5a29607c5",
       "examples": [
@@ -8624,7 +8660,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"additionalModulePrefixes\": {\n      \"description\": \"Additional maintained module prefixes that tests must not mock.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:no-flake-masking": {
-      "sourceSha256": "a941233a4dcb0a583d6084b9de00f8f28c3b37f18a65922f276488878d6ea58c",
+      "sourceSha256": "d8842ad7f91b1b26b2206dcc3789298c627b90bef0ce75267d20cc8a139a79b7",
       "examples": [
         {
           "expectedCount": 0,
@@ -10558,7 +10594,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-map-has-then-get": {
-      "sourceSha256": "c7c60788dd0b7dbd33c54ff6c86c35fbe95dc8636e7f446bfd8791a1a905d0f4",
+      "sourceSha256": "99293485242c440bcb9948d930e63eb496239f1598716151bed7e2a8a207e942",
       "examples": [
         {
           "expectedCount": 1,
@@ -16474,6 +16510,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-utc-date-as-today": {
+      "sourceSha256": "c066297f5216215fa416f21c934170ae186601ab8239b615b22e82b920baa40d",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/prompt.ts",
+              "source": "const RIYADH_DATE = new Intl.DateTimeFormat(\"en-CA\", {\n  timeZone: \"Asia/Riyadh\",\n  year: \"numeric\",\n  month: \"2-digit\",\n  day: \"2-digit\",\n});\n\nexport function systemPrompt(): string {\n  return `Today is ${RIYADH_DATE.format(new Date())}.`;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/prompt.ts",
+          "id": "riyadh-date",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Name the time zone of the date"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/prompt.ts",
+              "source": "export function systemPrompt(): string {\n  const today = new Date().toISOString().slice(0, 10);\n  return `Today is ${today}.`;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/prompt.ts",
+          "id": "utc-date",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Until 03:00 in Riyadh this is yesterday"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-vague-suppression-description": {
       "sourceSha256": "169605cb01246c34a7e5108146683009ed8251557ad1f022d499948cd3eb97ff",
       "examples": [
@@ -17621,7 +17693,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-discriminated-union": {
-      "sourceSha256": "51e25e257a8f62bb6a570dab2f9b861121856dacc76d9d398793171340d371e2",
+      "sourceSha256": "a8ac9ec954dc5119214f54a9d01be662093aa1bf13ee08b2b692ed2ff3f56f32",
       "examples": [
         {
           "expectedCount": 0,
@@ -18580,7 +18652,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"factories\": {\n      \"description\": \"Zod factory names to check. Defaults to the object-like composites; add `array` / `enum` to widen.\",\n      \"items\": { \"type\": \"string\" },\n      \"type\": \"array\"\n    },\n    \"ignoreTestFiles\": {\n      \"description\": \"Skip test files, where a fixture schema belongs next to its assertion.\",\n      \"type\": \"boolean\"\n    },\n    \"memoCallees\": {\n      \"description\": \"Wrappers that construct their callback at most once. Defaults to lazy, memo, once, and useMemo.\",\n      \"items\": { \"type\": \"string\" },\n      \"type\": \"array\"\n    },\n    \"minProperties\": {\n      \"description\": \"Minimum key count before an object-like schema is reported.\",\n      \"minimum\": 0,\n      \"type\": \"number\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:prefer-monotonic-for-elapsed-time": {
-      "sourceSha256": "b4e0df980b5c4a64fde5d98b29abf2dfb76adec2d16dfc8e435218395e1d9b3c",
+      "sourceSha256": "52592c4bd70e74ce90f41d877352303f4c64ca0acf27ce97ae173338b9cf9b5f",
       "examples": [
         {
           "expectedCount": 0,
@@ -18611,6 +18683,36 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Detect the demonstrated gap"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app.ts",
+              "source": "async function poll(timeoutMs: number) {\n  const deadline = performance.now() + timeoutMs;\n  while (performance.now() < deadline) {\n    if (await isReady()) return true;\n    await wait();\n  }\n  return false;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app.ts",
+          "id": "monotonic-polling-deadline",
+          "outcome": "accept",
+          "scenarioId": "polling-deadline",
+          "title": "Use elapsed time to bound a polling loop"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app.ts",
+              "source": "async function poll(timeoutMs: number) {\n  const deadline = Date.now() + timeoutMs;\n  while (Date.now() < deadline) {\n    if (await isReady()) return true;\n    await wait();\n  }\n  return false;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app.ts",
+          "id": "polling-deadline",
+          "outcome": "reject",
+          "scenarioId": "polling-deadline",
+          "title": "Detect a polling deadline based on the wall clock"
         }
       ],
       "optionsSchemaSource": null
@@ -21540,6 +21642,54 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:require-browser-navigation-base-path": {
+      "sourceSha256": "5ddbc30c929e21f9c10d48c91da8bdaf7c58f565be2e8d89e4fc13450e3a420f",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/account.ts",
+              "source": "import { accountRoute } from \"./routes\";\nwindow.location.assign(accountRoute(\"/settings\"));\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/account.ts",
+          "id": "feature-path-only",
+          "outcome": "reject",
+          "ruleOptions": [
+            {
+              "export": "accountRoute",
+              "module": "./routes"
+            }
+          ],
+          "scenarioId": "primary",
+          "title": "A feature-relative route misses the deployment path"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/account.ts",
+              "source": "import { accountRoute } from \"./routes\";\nimport { deploymentPath } from \"./base-path\";\nhistory.replaceState(null, \"\", deploymentPath(accountRoute(\"/settings\")));\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/account.ts",
+          "id": "preserve-deployment-path",
+          "outcome": "accept",
+          "ruleOptions": [
+            {
+              "export": "accountRoute",
+              "module": "./routes"
+            }
+          ],
+          "scenarioId": "primary",
+          "title": "Apply the deployment path before replacing history"
+        }
+      ],
+      "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"export\": { \"minLength\": 1, \"type\": \"string\" },\n    \"module\": { \"minLength\": 1, \"type\": \"string\" }\n  },\n  \"required\": [\"module\", \"export\"],\n  \"type\": \"object\"\n}\n"
+    },
     "oxlint:require-button-accessible-name": {
       "sourceSha256": "96853f5477bfd2a72eca4bef10550d737d9e95ca3d901a88eb385142497355b0",
       "examples": [
@@ -21892,6 +22042,72 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A single service operation still needs its contract"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:require-fastify-body-limit-unit": {
+      "sourceSha256": "ce03d099b991a1372e58b6dbfdba673b40460ca867363ad266b2ebf5ca5e12ae",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/server.ts",
+              "source": "import fastify from \"fastify\";\nconst app = fastify();\napp.addContentTypeParser(\n  \"application/octet-stream\",\n  { parseAs: \"buffer\", bodyLimit: 65536 },\n  (_request, body, done) => done(null, body),\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/server.ts",
+          "id": "inline-parser-cap",
+          "outcome": "reject",
+          "scenarioId": "parser-cap",
+          "title": "An inline parser cap"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/server.ts",
+              "source": "import fastify from \"fastify\";\nconst MAX_UPLOAD_BYTES = 65536;\nconst app = fastify();\napp.addContentTypeParser(\n  \"application/octet-stream\",\n  { parseAs: \"buffer\", bodyLimit: MAX_UPLOAD_BYTES },\n  (_request, body, done) => done(null, body),\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/server.ts",
+          "id": "named-parser-cap",
+          "outcome": "accept",
+          "scenarioId": "parser-cap",
+          "title": "A parser cap named in bytes"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/server.ts",
+              "source": "import fastify from \"fastify\";\nconst reportBodyLimitBytes = 2 * 1024 * 1024;\nconst app = fastify();\napp.post(\"/reports\", { bodyLimit: reportBodyLimitBytes }, async () => ({\n  queued: true,\n}));\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/server.ts",
+          "id": "named-route-cap",
+          "outcome": "accept",
+          "scenarioId": "route-cap",
+          "title": "The cap's name tells the reader its unit"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/server.ts",
+              "source": "import fastify from \"fastify\";\nconst reportBodyLimit = 2 * 1024 * 1024;\nconst app = fastify();\napp.post(\"/reports\", { bodyLimit: reportBodyLimit }, async () => ({ queued: true }));\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/server.ts",
+          "id": "unnamed-route-cap",
+          "outcome": "reject",
+          "scenarioId": "route-cap",
+          "title": "A numeric cap whose declaration omits the unit"
         }
       ],
       "optionsSchemaSource": null
@@ -22389,7 +22605,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:require-time-unit-in-name": {
-      "sourceSha256": "853634075becd9564634ca005a755a3ea8425ab44976cbef5c2f0db4fa6544b9",
+      "sourceSha256": "1c9ae592f42a8cf13f255c8b181744796bac6d4552b1961ce0dfb53a94c48173",
       "examples": [
         {
           "expectedCount": 2,
@@ -22450,6 +22666,36 @@
           "outcome": "accept",
           "scenarioId": "schema",
           "title": "The key carries the unit"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/banner.ts",
+              "source": "function scheduleRefresh(refresh: () => void, interval: number) {\n  return setInterval(refresh, interval);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/banner.ts",
+          "id": "timer-interval-hides-its-unit",
+          "outcome": "reject",
+          "scenarioId": "timer-parameter",
+          "title": "The timer reads the interval in milliseconds"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/banner.ts",
+              "source": "function scheduleRefresh(refresh: () => void, intervalMs: number) {\n  return setInterval(refresh, intervalMs);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/banner.ts",
+          "id": "timer-interval-names-its-unit",
+          "outcome": "accept",
+          "scenarioId": "timer-parameter",
+          "title": "The parameter carries the timer's unit"
         }
       ],
       "optionsSchemaSource": null
@@ -24556,72 +24802,6 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A LIMIT picks an arbitrary row"
-        }
-      ],
-      "optionsSchemaSource": null
-    },
-    "python:livekit-sip-create-sent-once": {
-      "sourceSha256": "9417bb5c5c4c1c9bef455d081fdc667212b6bc4ee3ac659d753af7b00410719b",
-      "examples": [
-        {
-          "expectedCount": 0,
-          "files": [
-            {
-              "path": "app/ring.py",
-              "source": "from livekit import api\n\n\nasync def ring(\n    url: str, key: str, secret: str, request: api.CreateSIPParticipantRequest\n) -> None:\n    async with api.LiveKitAPI(url, key, secret, failover=False) as client:\n        await client.sip.create_sip_participant(request)\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/ring.py",
-          "id": "client-sending-once",
-          "outcome": "accept",
-          "scenarioId": "primary",
-          "title": "The client sends each request once"
-        },
-        {
-          "expectedCount": 1,
-          "files": [
-            {
-              "path": "app/ring.py",
-              "source": "from livekit import api\nfrom livekit.agents import JobContext\n\n\nasync def ring(ctx: JobContext, request: api.CreateSIPParticipantRequest) -> None:\n    await ctx.api.sip.create_sip_participant(request)\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/ring.py",
-          "id": "job-context-client",
-          "outcome": "reject",
-          "scenarioId": "job-context",
-          "title": "The client of a job context repeats"
-        },
-        {
-          "expectedCount": 1,
-          "files": [
-            {
-              "path": "app/ring.py",
-              "source": "from livekit import api\n\n\nasync def ring(\n    url: str, key: str, secret: str, request: api.CreateSIPParticipantRequest\n) -> None:\n    async with api.LiveKitAPI(url, key, secret) as client:\n        await client.sip.create_sip_participant(request)\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/ring.py",
-          "id": "repeating-client",
-          "outcome": "reject",
-          "scenarioId": "primary",
-          "title": "The client may dial again when the reply is lost"
-        },
-        {
-          "expectedCount": 0,
-          "files": [
-            {
-              "path": "app/ring.py",
-              "source": "from livekit import api\nfrom livekit.api.sip_service import SipService\n\n\nasync def ring(\n    sip_sending_once: SipService, request: api.CreateSIPParticipantRequest\n) -> None:\n    await sip_sending_once.create_sip_participant(request)\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/ring.py",
-          "id": "service-of-a-second-client",
-          "outcome": "accept",
-          "scenarioId": "job-context",
-          "title": "The caller passes the SIP service of a client that sends once"
         }
       ],
       "optionsSchemaSource": null
@@ -31300,7 +31480,7 @@
       "optionsSchemaSource": null
     },
     "python:no-length-assert-before-unpacking": {
-      "sourceSha256": "e76421ed89ec810206a310f8ca8e3cee9c7c0695ad3c0ebb36c4e34ecc5dccd6",
+      "sourceSha256": "f60695adcb94b16642170c80e5c02d5d7ee623a9c0280fb90825427f0f016a0f",
       "examples": [
         {
           "expectedCount": 0,
@@ -38082,7 +38262,7 @@
       "optionsSchemaSource": null
     },
     "python:no-vendor-sdk-import-outside-adapter": {
-      "sourceSha256": "6a9db8f95c72966ac2f7698bb42f56fd45825110feee5edf72907313e255b580",
+      "sourceSha256": "bc11282ea6644a639aace761de7b6366fed3ce950cdf522e863141c25a85875c",
       "examples": [
         {
           "expectedCount": 0,
@@ -45753,7 +45933,7 @@
       "optionsSchemaSource": null
     },
     "python:pytest-large-table-as-cases": {
-      "sourceSha256": "182ed7d2c3dea80962767f78583a90c0f6dc697fd15f0cfcd82482e386d5e421",
+      "sourceSha256": "df43c89de54269a571a08f8d9ceb40454eebd55140c37507fdd9a063bdc05b14",
       "examples": [
         {
           "expectedCount": 1,
@@ -47091,7 +47271,7 @@
       "optionsSchemaSource": null
     },
     "python:require-port-for-service": {
-      "sourceSha256": "1266199143d0e66ffbba285ab75829e452012d09b6aac67d24503c6005032040",
+      "sourceSha256": "c5f2ddfd9fc188a493bb579ac3b4984a73e1f6f73fc23470590023ee59415604",
       "examples": [
         {
           "expectedCount": 1,
@@ -48164,6 +48344,72 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "The factory creates an independent list"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:sip-create-sent-once": {
+      "sourceSha256": "b768d2cbf786d01563ebfb9402f84e398cffe1916edac242b805b1f65df66ca4",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/ring.py",
+              "source": "from livekit import api\n\n\nasync def ring(\n    url: str, key: str, secret: str, request: api.CreateSIPParticipantRequest\n) -> None:\n    async with api.LiveKitAPI(url, key, secret, failover=False) as client:\n        await client.sip.create_sip_participant(request)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/ring.py",
+          "id": "client-sending-once",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The client sends each request once"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/ring.py",
+              "source": "from livekit import api\nfrom livekit.agents import JobContext\n\n\nasync def ring(ctx: JobContext, request: api.CreateSIPParticipantRequest) -> None:\n    await ctx.api.sip.create_sip_participant(request)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/ring.py",
+          "id": "job-context-client",
+          "outcome": "reject",
+          "scenarioId": "job-context",
+          "title": "The client of a job context repeats"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/ring.py",
+              "source": "from livekit import api\n\n\nasync def ring(\n    url: str, key: str, secret: str, request: api.CreateSIPParticipantRequest\n) -> None:\n    async with api.LiveKitAPI(url, key, secret) as client:\n        await client.sip.create_sip_participant(request)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/ring.py",
+          "id": "repeating-client",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The client may dial again when the reply is lost"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/ring.py",
+              "source": "from livekit import api\nfrom livekit.api.sip_service import SipService\n\n\nasync def ring(\n    sip_sending_once: SipService, request: api.CreateSIPParticipantRequest\n) -> None:\n    await sip_sending_once.create_sip_participant(request)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/ring.py",
+          "id": "service-of-a-second-client",
+          "outcome": "accept",
+          "scenarioId": "job-context",
+          "title": "The caller passes the SIP service of a client that sends once"
         }
       ],
       "optionsSchemaSource": null

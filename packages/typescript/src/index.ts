@@ -221,6 +221,7 @@ import noUnsafeOmit from "./rules/no-unsafe-omit.js";
 import noUnsafeTestDoubleCast from "./rules/no-unsafe-test-double-cast.js";
 import noUnsignaledPoll from "./rules/no-unsignaled-poll.js";
 import noUseClientInPageOrLayout from "./rules/no-use-client-in-page-or-layout.js";
+import noUtcDateAsToday from "./rules/no-utc-date-as-today.js";
 import noVagueSuppressionDescription from "./rules/no-vague-suppression-description.js";
 import noWideInterface from "./rules/no-wide-interface.js";
 import noZodAnyUnknownField from "./rules/no-zod-any-unknown-field.js";
@@ -312,6 +313,7 @@ import repeatedWideObjectArgumentInTest from "./rules/repeated-wide-object-argum
 import requireAnalyticsPositionContext from "./rules/require-analytics-position-context.js";
 import requireAssertNever from "./rules/require-assert-never.js";
 import requireBrandedIdSchema from "./rules/require-branded-id-schema.js";
+import requireBrowserNavigationBasePath from "./rules/require-browser-navigation-base-path.js";
 import requireButtonAccessibleName from "./rules/require-button-accessible-name.js";
 import requireCamelcaseProperties from "./rules/require-camelcase-properties.js";
 import requireConstrainedSchemaInteger from "./rules/require-constrained-schema-integer.js";
@@ -319,6 +321,7 @@ import requireDraggableKeyboardAlternative from "./rules/require-draggable-keybo
 import requireEachTitlePlaceholder from "./rules/require-each-title-placeholder.js";
 import requireExplicitContractImplementation from "./rules/require-explicit-contract-implementation.js";
 import requireExplicitServiceContract from "./rules/require-explicit-service-contract.js";
+import requireFastifyBodyLimitUnit from "./rules/require-fastify-body-limit-unit.js";
 import requireFetchTimeout from "./rules/require-fetch-timeout.js";
 import requireFieldAccessibleName from "./rules/require-field-accessible-name.js";
 import requireHookMemoJustification from "./rules/require-hook-memo-justification.js";
@@ -560,6 +563,7 @@ const RULES = {
   "no-unsafe-test-double-cast": noUnsafeTestDoubleCast,
   "no-unsignaled-poll": noUnsignaledPoll,
   "no-use-client-in-page-or-layout": noUseClientInPageOrLayout,
+  "no-utc-date-as-today": noUtcDateAsToday,
   "no-vague-suppression-description": noVagueSuppressionDescription,
   "no-wide-interface": noWideInterface,
   "no-zod-any-unknown-field": noZodAnyUnknownField,
@@ -651,6 +655,7 @@ const RULES = {
   "require-analytics-position-context": requireAnalyticsPositionContext,
   "require-assert-never": requireAssertNever,
   "require-branded-id-schema": requireBrandedIdSchema,
+  "require-browser-navigation-base-path": requireBrowserNavigationBasePath,
   "require-button-accessible-name": requireButtonAccessibleName,
   "require-camelcase-properties": requireCamelcaseProperties,
   "require-constrained-schema-integer": requireConstrainedSchemaInteger,
@@ -658,6 +663,7 @@ const RULES = {
   "require-each-title-placeholder": requireEachTitlePlaceholder,
   "require-explicit-contract-implementation": requireExplicitContractImplementation,
   "require-explicit-service-contract": requireExplicitServiceContract,
+  "require-fastify-body-limit-unit": requireFastifyBodyLimitUnit,
   "require-fetch-timeout": requireFetchTimeout,
   "require-field-accessible-name": requireFieldAccessibleName,
   "require-hook-memo-justification": requireHookMemoJustification,

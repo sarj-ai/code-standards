@@ -65,8 +65,8 @@ const DIRECTION_TRANSLATE_RE = /(?:^|:)(?:rtl|ltr):(?:.*:)?!?-?translate-/u;
 // `translate` is always physical, so only the physical half offset stays centered in RTL.
 const CENTERING_TRANSLATES: ReadonlyMap<string, RegExp> = new Map(
   ["1/2", "[50%]"].flatMap((half) => [
-    [`left-${half}`, /^(?:-translate-(?:x-)?(?:1\/2|\[50%\])|translate-(?:x-)?\[-50%\])$/u],
-    [`right-${half}`, /^translate-(?:x-)?(?:1\/2|\[50%\])$/u],
+    [`left-${half}`, /^(?:-translate-(?:x-)?(?:1\/2|\[50%\])|translate-(?:x-)?\[-50%\])$|translate(?:X|3d)?\(\s*-50%|translate:\s*["'`]?-50%/u],
+    [`right-${half}`, /^translate-(?:x-)?(?:1\/2|\[50%\])$|translate(?:X|3d)?\(\s*50%|translate:\s*["'`]?50%/u],
   ]),
 );
 
@@ -139,11 +139,12 @@ function replacementFor(token: string, checkInsets: boolean): string | null {
   return logical === undefined ? null : variant + prefix + sign + logical + suffix;
 }
 
-function isCenteringOffset(variant: string, base: string, tokens: readonly string[]): boolean {
-  const translate = CENTERING_TRANSLATES.get(base);
+function isCenteringOffset(utility: string, tokens: readonly string[], inlineStyle: string): boolean {
+  const variant = tailwindVariantPrefix(utility);
+  const translate = CENTERING_TRANSLATES.get(utility.slice(variant.length));
   return (
     translate !== undefined &&
-    tokens.some((token) => token.startsWith(variant) && translate.test(token.slice(variant.length))) &&
+    (translate.test(inlineStyle) || tokens.some((token) => tailwindVariantPrefix(token) === variant && translate.test(token.slice(variant.length)))) &&
     !tokens.some((token) => DIRECTION_TRANSLATE_RE.test(token))
   );
 }
@@ -302,6 +303,7 @@ export default defineRule({
       if (isPhysicalBranch(fragment.node)) return;
       const direction = literalDirection(fragment.node);
       if (direction === "ltr" || direction === "rtl") return;
+      const inlineStyle = inlineStyleText(fragment.node);
       const utilities: string[] = [];
       const replacements: string[] = [];
       const checkInsets = options?.checkInsets ?? false;
@@ -315,7 +317,7 @@ export default defineRule({
           SIDE_VARIANT_RE.test(variant) ||
           (direction === "auto" && /^!?text-(?:left|right)!?$/u.test(base)) ||
           hasMirror(utility, base, tokens) ||
-          isCenteringOffset(variant, base, tokens) ||
+          isCenteringOffset(utility, tokens, inlineStyle) ||
           isPhysicalInset(variant, base, tokens)
         )
           continue;
@@ -354,6 +356,14 @@ export default defineRule({
             ]
           : [],
       });
+    }
+
+    function inlineStyleText(fragment: Node): string {
+      let node: Node | null | undefined = fragment;
+      while (node != null && node.type !== "JSXOpeningElement") node = node.parent;
+      const style = node?.attributes.find((entry) =>
+        entry.type === "JSXAttribute" && entry.name.type === "JSXIdentifier" && entry.name.name === "style");
+      return style === undefined ? "" : context.sourceCode.getText(style);
     }
 
     return {

@@ -103,8 +103,8 @@ class _Client(StrEnum):
 
 
 @final
-class LivekitSipCreateSentOnce(Rule):
-    id = "livekit-sip-create-sent-once"
+class SipCreateSentOnce(Rule):
+    id = "sip-create-sent-once"
     code = "SARJ855"
     documentation = RuleDocumentation(
         default_level=Severity.WARNING,

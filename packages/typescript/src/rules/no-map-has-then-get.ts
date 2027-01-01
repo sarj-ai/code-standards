@@ -11,6 +11,7 @@ import { nativeTypes, type NativeTypes, unionMembers } from "../utils/checked-na
 import { docsUrl } from "../utils/docs-url.js";
 import { hasSideEffect } from "../utils/has-side-effect.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
+import { runtimeExports } from "../utils/runtime-exports.js";
 import { getPropertyName } from "../utils/static-string.js";
 import { type TsrsServices, tsrsServices } from "../utils/tsrs-services.js";
 
@@ -191,12 +192,19 @@ export default defineRule({
             const native = nativeTypes(file);
             const types = native.file.typesOf(candidates.map((item) => item.hasCall.receiver)) as (Type | undefined)[];
             const typeVerdicts = new Map<Type, CollectionVerdict>();
-            return types.map((type) => {
+            return candidates.map((candidate, index) => {
+              const type = types[index];
               if (type === undefined) return UNMATCHED_VERDICT;
-              const cached = typeVerdicts.get(type);
-              if (cached !== undefined) return cached;
-              const verdict = inspectCollectionType(native, type);
-              typeVerdicts.set(type, verdict);
+              let verdict = typeVerdicts.get(type);
+              if (verdict === undefined) {
+                verdict = inspectCollectionType(native, type);
+                typeVerdicts.set(type, verdict);
+              }
+              const { receiver, key } = candidate.hasCall;
+              if (verdict.autofixable && candidate.fix !== null &&
+                  mayInvokeOperatorHook(native, context.sourceCode, [receiver, key])) {
+                return { ...verdict, autofixable: false };
+              }
               return verdict;
             });
           });
@@ -811,6 +819,84 @@ function hasCommentInRange(source: SourceCode, start: number, end: number): bool
   return source.getAllComments().some((comment) => comment.range[0] < end && comment.range[1] > start);
 }
 
+function mayInvokeOperatorHook(native: NativeTypes, source: SourceCode, expressions: readonly Node[]): boolean {
+  const operands: Node[] = [];
+  function visit(expression: Node): boolean {
+    const node = unwrapExpression(expression);
+    switch (node.type) {
+      case "BinaryExpression":
+        // A proxy or Symbol.hasInstance can run user code even without coercing either operand.
+        if (node.operator === "in" || node.operator === "instanceof") return true;
+        if (node.operator !== "===" && node.operator !== "!==") {
+          markOperand(node.left);
+          markOperand(node.right);
+        }
+        break;
+      case "UnaryExpression":
+        if (node.operator === "+" || node.operator === "-" || node.operator === "~") {
+          markOperand(node.argument);
+        }
+        break;
+      case "TemplateLiteral":
+        for (const operand of node.expressions) markOperand(operand);
+        break;
+    }
+    return forEachAstChild(node, source.visitorKeys, visit);
+  }
+  function markOperand(expression: Node): void {
+    // Read through assertions so a cast to a primitive cannot hide an object.
+    const operand = unwrapExpression(expression);
+    switch (operand.type) {
+      case "Literal":
+        if ("regex" in operand) operands.push(operand);
+        break;
+      case "BinaryExpression":
+      case "UnaryExpression":
+      case "TemplateLiteral":
+        // These produce primitives. The recursive walk checks their own operands.
+        break;
+      default:
+        operands.push(operand);
+    }
+  }
+  if (expressions.some(visit)) return true;
+  if (operands.length === 0) return false;
+  // A sloppy function can box a primitive `this`, including when a typed alias is used here.
+  if (!hasStrictEvaluation(source)) return true;
+  const types = native.file.typesOf(operands) as (Type | undefined)[];
+  return types.some((type) => type === undefined || !isPrimitiveOperandType(native, type));
+}
+
+function hasStrictEvaluation(source: SourceCode): boolean {
+  const program = source.ast;
+  return program.body.some((statement) => {
+    switch (statement.type) {
+      case "ExpressionStatement":
+        return statement.directive === "use strict";
+      case "ImportDeclaration":
+        return statement.importKind !== "type" && (statement.specifiers.length === 0 ||
+          statement.specifiers.some((specifier) => specifier.type !== "ImportSpecifier" || specifier.importKind !== "type"));
+      case "ExportAllDeclaration":
+        return statement.exportKind !== "type";
+      case "ExportNamedDeclaration":
+        return statement.exportKind !== "type" && statement.declaration === null && statement.specifiers.length === 0;
+      default:
+        return false;
+    }
+  }) || runtimeExports(program).exports.length > 0;
+}
+
+function isPrimitiveOperandType(native: NativeTypes, type: Type): boolean {
+  const flags = native.sync.TypeFlags;
+  const primitive = flags.StringLike | flags.NumberLike | flags.BooleanLike | flags.BigIntLike |
+    flags.ESSymbolLike | flags.Null | flags.Undefined;
+  const constrained = (type.flags & flags.TypeParameter) === 0 ? type : native.checker.getBaseConstraintOfType(type);
+  return constrained !== undefined && unionMembers(constrained).every((member) => {
+    const parts = member.isIntersectionType() ? member.getTypes() : [member];
+    return parts.some((part) => (part.flags & primitive) !== 0);
+  });
+}
+
 function buildMatchingGetText(node: Node, hasCall: HasCall, source: SourceCode): string | null {
   const call = unwrapNonNullGetCall(node);
   if (call === null || call.optional) return null;
@@ -820,9 +906,11 @@ function buildMatchingGetText(node: Node, hasCall: HasCall, source: SourceCode):
   if (callee.type !== "MemberExpression" || getPropertyName(callee) !== "get") return null;
   const receiver = unwrapExpression(callee.object);
   const key = unwrapExpression(arg);
+  // The replacement evaluates each expression once. A property read can invoke a getter each time.
+  const sideEffectOptions = { considerGetters: true };
   if (
-    hasSideEffect(receiver, source) ||
-    hasSideEffect(key, source) ||
+    hasSideEffect(receiver, source, sideEffectOptions) ||
+    hasSideEffect(key, source, sideEffectOptions) ||
     !sameExpression(receiver, hasCall.receiver) ||
     !sameExpression(key, hasCall.key)
   ) {

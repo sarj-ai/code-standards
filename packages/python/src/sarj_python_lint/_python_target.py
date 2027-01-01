@@ -31,9 +31,17 @@ class PythonTargetFacts:
         self._requirements: dict[Path, tuple[Requirement, ...]] = {}
 
     def has_declared_support_before(self, path: Path, minimum: tuple[int, int]) -> bool:
-        declaration = self._declared_target(path)
+        return self._supports_before(self._declared_target(path), *minimum)
+
+    def has_script_support_before(self, path: Path, script_requirement: str | None, *, python_minor: int) -> bool:
+        return self._supports_before(script_requirement, 3, python_minor) or self.has_declared_support_before(
+            path, (3, python_minor)
+        )
+
+    def _supports_before(self, declaration: str | None, major: int, minor: int) -> bool:
         if not declaration:
             return False
+        minimum = major, minor
         key = declaration, minimum
         if key not in self._witnesses:
             self._witnesses[key] = _has_legacy_witness(declaration, minimum)

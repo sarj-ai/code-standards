@@ -227,6 +227,14 @@
       "outcome": "Kept SARJ206 and its established selector for compatibility and replaced block-presence matching with run-scoped flow matching that reports only an assertion directly equating an override_resource, override_data, or override_module literal to the same target attribute. Empty mock providers, transformed assertions, provider-scoped overrides, JSON syntax, dynamic values, malformed HCL, and cross-run flows abstain; public examples and remediation teach layered unit and provider-backed testing. Promote SARJ206 to error after clean warning adoption."
     },
     {
+      "task": "rule-audit/iac/no-namespace-wide-external-egress",
+      "family": "iac",
+      "ruleId": "no-namespace-wide-external-egress",
+      "state": "pending",
+      "evidence": "Five past fixes that moved an egress rule from a namespace-wide policy to the pods that need it were replayed. SARJ294 reports three before the fix; for two the finding is gone afterwards, and for the third the moved address is gone from it. The other two have their workloads in YAML outside Terraform. 30 weekly snapshots of one consumer add no other policy and no wrong finding. The current sources of three consumers give no findings. An earlier draft also counted namespaces with one workload and Helm releases without pods, and was wrong there.",
+      "outcome": "Introduce SARJ294 at WARNING without autofix. Namespaces whose workloads come from Helm, YAML or another module stay out of scope."
+    },
+    {
       "task": "rule-audit/iac/no-nested-conditional",
       "family": "iac",
       "ruleId": "no-nested-conditional",
@@ -963,14 +971,6 @@
       "family": "python",
       "ruleId": "limit-requires-order-by",
       "state": "pending"
-    },
-    {
-      "task": "rule-audit/python/livekit-sip-create-sent-once",
-      "family": "python",
-      "ruleId": "livekit-sip-create-sent-once",
-      "state": "pending",
-      "evidence": "Five past fixes for this mistake in one consumer: two are reported before the fix and not after it; in the other three the client arrives as a parameter, through a Protocol or from a factory. No findings in 5,115 current files. 27 weekly snapshots gave three places, all of which were fixed later. About 32,600 files of installed packages gave no crash. An earlier version also reported clients that arrive as a parameter: all four of its findings in current code were wrong, because they were for a self-hosted server, so that part was removed. An independent reviewer counted the requests that the library sends in nine cases.",
-      "outcome": "Introduce at WARNING without a fixer, because a job context needs a second client. A server address that comes from settings is unknown, so a self-hosted server configured that way is a known false positive; there the advice changes nothing. Promote after consumers upgrade."
     },
     {
       "task": "rule-audit/python/merge-converging-adjacent-guards",
@@ -4195,6 +4195,14 @@
       "outcome": "Ship warning without autofix. Require stable module bindings and direct unconfigured Pydantic models; exclude default validation that may copy values. Broader coverage and any error promotion require separate calibration. Promotion follow-up 2026-10-12: Enable the supported default at ERROR in Python 1.33.0 / TypeScript 16.8.0 / Standards 8.52.0. ERROR requires an inert direct model body, bounded inert annotation proof, and inert Field arguments with deferred factory references. Descriptors, effectful or quoted annotations, computed Field metadata and unknown class-creation effects retain WARNING. No unsafe autofix or universal semantic-precision claim; preserve required contracts with the documented alternative or reasoned exact-code exception."
     },
     {
+      "task": "rule-audit/python/sip-create-sent-once",
+      "family": "python",
+      "ruleId": "sip-create-sent-once",
+      "state": "pending",
+      "evidence": "Five past fixes for this mistake in one consumer: two are reported before the fix and not after it; in the other three the client arrives as a parameter, through a Protocol or from a factory. No findings in 5,115 current files. 27 weekly snapshots gave three places, all of which were fixed later. About 32,600 files of installed packages gave no crash. An earlier version also reported clients that arrive as a parameter: all four of its findings in current code were wrong, because they were for a self-hosted server, so that part was removed. An independent reviewer counted the requests that the library sends in nine cases.",
+      "outcome": "Introduce at WARNING without a fixer, because a job context needs a second client. A server address that comes from settings is unknown, so a self-hosted server configured that way is a known false positive; there the advice changes nothing. Promote after consumers upgrade."
+    },
+    {
       "task": "rule-audit/python/stable-retry-idempotency-key",
       "family": "python",
       "ruleId": "stable-retry-idempotency-key",
@@ -6587,6 +6595,14 @@
       "outcome": "Promoted no-use-client-in-page-or-layout from warning to error."
     },
     {
+      "task": "rule-audit/typescript/no-utc-date-as-today",
+      "family": "typescript",
+      "ruleId": "no-utc-date-as-today",
+      "state": "pending",
+      "evidence": "46 findings in 16 of our apps and none in three other codebases. An independent reviewer read every finding: 38 right, 8 a matter of taste (checks and invented data, where the date is wrong but harmless), and one more that was wrong and is now accepted. Attackers wrote 45 samples in two rounds and a third reviewer 23 snippets; false alarms with real sites are fixed and tested, the rest are listed as limitations. 153 one-condition mutants; the one survivor only saves time.",
+      "outcome": "Introduce at WARNING without autofix, because only the author knows the time zone that is meant and whether the other side of a comparison is in UTC."
+    },
+    {
       "task": "rule-audit/typescript/no-vague-suppression-description",
       "family": "typescript",
       "ruleId": "no-vague-suppression-description",
@@ -7298,6 +7314,14 @@
       "outcome": "Warn when named identifier schemas or direct primitive aliases lose their domain, or when a direct Zod object mixes branded and raw identifiers or shares a scalar carrier across distinct raw roles. Branding changes the output type, so remediation is manual."
     },
     {
+      "task": "rule-audit/typescript/require-browser-navigation-base-path",
+      "family": "typescript",
+      "ruleId": "require-browser-navigation-base-path",
+      "state": "pending",
+      "evidence": "The focused fixtures and both executable examples passed. An isolated scan of 161 candidate files across three pinned consumer slices reported three cases. All three dropped the deployment prefix. The repaired 99-file slice reported zero cases, and every scan returned the same locations across three runs.",
+      "outcome": "Publish an opt-in warning. Require a configured import and a direct native navigation destination. Leave dynamic destinations and bare URLs outside the matcher."
+    },
+    {
       "task": "rule-audit/typescript/require-button-accessible-name",
       "family": "typescript",
       "ruleId": "require-button-accessible-name",
@@ -7350,6 +7374,14 @@
       "state": "pending",
       "evidence": "Precision follow-up (2026-10-02): independent implementation and adversarial reviews reproduced qualified aliases, callable alias chains, abstract callable properties, inherited and split contracts, and false retained-dependency evidence. The strict service-contract and exported-port suites pass 180 focused cases; canonical ESLint, TypeScript checking, build and all-rule dogfood pass. Generic cases retain one-operation, local, single-implementation services without consumer-count gating. Representative TypeScript application corpus precision and full comparative timing remain to be measured. Follow-up 2026-10-12 additional thirty-pass campaign: Five judge rounds review strict typing and maintainability admission; bounded native WARNING tiers preserve runtime special signatures, source-visible model effects, variance/Self and frame/regex lifetime where relevant. Exact verification, corpus controls, sampling, performance and CI gate evidence is recorded in packages/python/benchmarks/error-promotion-next-30-passes.json.",
       "outcome": "Retain the explicitly requested proactive service-interface policy as a warning without autofix. Existing local interfaces, callable aliases, inherited declarations and abstract-class operations satisfy their actual covered surface; do not require public exports for local contracts. Preserve warning ownership with require-port-for-service for exported production services. Decorated or unavailable imported declarations, literal-dead calls, uncalled callbacks and unproven constructor retention are conservatively excluded. The compiler owns signature compatibility. Document bounded same-file resolution and provenance exclusions instead of introducing a second type or scope engine. Promotion follow-up 2026-10-12: Enable the supported default at ERROR in Python 1.33.0 / TypeScript 16.8.0 / Standards 8.52.0. A source-proven retained behavioral collaborator and uncovered invoked service operations require an explicit focused interface; unresolved ancestry and rewritten members abstain. No unsafe autofix or universal semantic-precision claim; preserve required contracts with the documented alternative or reasoned exact-code exception."
+    },
+    {
+      "task": "rule-audit/typescript/require-fastify-body-limit-unit",
+      "family": "typescript",
+      "ruleId": "require-fastify-body-limit-unit",
+      "state": "pending",
+      "evidence": "Four independent request caps produced four findings. Equivalent byte-named forms and explicit byte types passed the paired checks.",
+      "outcome": "Start at warning for static positive Fastify request caps in production TypeScript. Suggest a byte-named constant and retain Fastify's option name."
     },
     {
       "task": "rule-audit/typescript/require-fetch-timeout",

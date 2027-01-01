@@ -44,20 +44,6 @@ function comparisonOperand(node: Node): Node {
   return value.type === "ChainExpression" ? value.expression : value;
 }
 
-/** `raw === "x" ? "x" : other` is the boundary check that gives an open value its closed type. */
-function parsesLiteral(comparison: ESTree.BinaryExpression, value: string): boolean {
-  const choice = parentOf(comparison);
-  return comparison.operator === "===" && choice?.type === "ConditionalExpression" && choice.test === comparison &&
-    staticString(choice.consequent) === value && constantChoice(choice.alternate);
-}
-
-/** Any other expression can pass the unchecked value on. */
-function constantChoice(input: Node): boolean {
-  const node = unwrapExpression(input);
-  if (node.type === "ConditionalExpression") return constantChoice(node.consequent) && constantChoice(node.alternate);
-  return node.type === "Literal" || staticString(node) !== null || (node.type === "Identifier" && node.name === "undefined");
-}
-
 function comparisonsToReport(
   file: TsrsFile,
   candidates: readonly Candidate[],
@@ -430,11 +416,8 @@ export default defineRule({
       FunctionExpression: collectParameters,
       BinaryExpression(node) {
         if (node.operator !== "===" && node.operator !== "!==") return;
-        const left = staticString(node.left);
-        const value = left ?? staticString(node.right);
-        // An empty string asks whether a state is set, not which one it is.
-        if (value === null || value === "" || parsesLiteral(node, value)) return;
-        collect(left === null ? node.left : node.right, node);
+        if (staticString(node.left) !== null) collect(node.right, node);
+        else if (staticString(node.right) !== null) collect(node.left, node);
       },
       BlockStatement(node) {
         for (const [binding, fallback] of closedStringGuards(node, context.sourceCode)) reportBinding(binding, fallback);
@@ -447,8 +430,7 @@ export default defineRule({
       },
       SwitchCase(node) {
         const statement = parentOf(node);
-        const value = staticString(node.test);
-        if (statement?.type === "SwitchStatement" && value !== null && value !== "")
+        if (statement?.type === "SwitchStatement" && staticString(node.test) !== null)
           collect(statement.discriminant, node);
       },
       CallExpression(node) {
