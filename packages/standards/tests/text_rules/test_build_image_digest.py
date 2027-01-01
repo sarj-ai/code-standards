@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 from sarj_rule_contracts.examples import verify_examples
 
+from sarj_standards.libs.linting import textlint
 from sarj_standards.libs.linting.text_rules.build_image_digest import BuildImageDigest
 from sarj_standards.libs.repository.rule_examples import selected
 from sarj_standards.libs.rules import RuleSelector
@@ -121,26 +122,84 @@ def test_local_tags_and_scratch_pass(lines: Callable[[str, str], list[int]], ima
 def test_reports_tagged_cloudbuild_step_images(lines: Callable[[str, str], list[int]]) -> None:
     source = (
         "steps:\n"
-        "- name: gcr.io/cloud-builders/docker\n"
-        "  args: [build, .]\n"
-        f"- name: gcr.io/cloud-builders/gcloud{_DIGEST}\n"
+        "- name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim\n"
+        "  args: [gcloud, version]\n"
+        f"- name: node:24{_DIGEST}\n"
         "- name: ${_DEPLOYER}\n"
+        "- name: node:24\n"
     )
 
-    assert lines("deploy/cloudbuild/release.yaml", source) == [2]
+    assert lines("deploy/cloudbuild/release.yaml", source) == [2, 6]
+
+
+@pytest.mark.parametrize(
+    ("image", "expected"),
+    [
+        pytest.param("gcr.io/cloud-builders/docker", [], id="untagged"),
+        pytest.param("gcr.io/cloud-builders/gke-deploy:latest", [], id="latest"),
+        pytest.param("gcr.io/cloud-builders/docker:20.10.24", [2], id="other-tag"),
+        pytest.param("gcr.io/cloud-builders-community/helm", [2], id="community"),
+        pytest.param("gcr.io/google.com/cloudsdktool/cloud-sdk", [2], id="cloud-sdk"),
+    ],
+)
+def test_only_google_preloaded_builders_pass(
+    lines: Callable[[str, str], list[int]], image: str, expected: list[int]
+) -> None:
+    assert lines("cloudbuild.yaml", f"steps:\n- name: {image}\n") == expected
+
+
+def test_reports_a_google_builder_as_dockerfile_base(lines: Callable[[str, str], list[int]]) -> None:
+    assert lines("Dockerfile", "FROM gcr.io/cloud-builders/gcloud\n") == [1]
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        pytest.param("  args: [build, -t, app-ci, .]\n", id="arguments"),
+        pytest.param("  args: [build, --tag=app-ci:latest, .]\n", id="long-option"),
+        pytest.param("  entrypoint: bash\n  args:\n  - -c\n  - docker build -t app-ci - <Dockerfile\n", id="shell"),
+        pytest.param('  script: docker build -t "app-ci" .\n', id="script"),
+    ],
+)
+def test_step_image_built_by_an_earlier_step_passes(lines: Callable[[str, str], list[int]], build: str) -> None:
+    docker = f"- name: gcr.io/cloud-builders/docker\n{build}"
+    use = "- name: app-ci\n  args: [pytest]\n"
+
+    assert lines("cloudbuild.yaml", f"steps:\n{docker}{use}") == []
+    assert lines("cloudbuild.yaml", f"steps:\n{use}{docker}") == [2]
+
+
+def test_running_an_image_does_not_build_it(lines: Callable[[str, str], list[int]]) -> None:
+    source = (
+        "steps:\n- name: gcr.io/cloud-builders/docker\n  args: [run, -t, 'node:24', node, --version]\n- name: node:24\n"
+    )
+
+    assert lines("cloudbuild.yaml", source) == [4]
 
 
 @pytest.mark.parametrize(
     "path",
     [
         pytest.param("Dockerfile.dockerignore", id="dockerignore"),
+        pytest.param("docs/dockerfile-tips.md", id="documentation"),
         pytest.param(".github/workflows/build.yml", id="workflow"),
         pytest.param("skaffold.yaml", id="skaffold"),
     ],
 )
 def test_ignores_other_files(lines: Callable[[str, str], list[int]], path: str) -> None:
-    assert lines(path, "FROM python:3.14-slim\nsteps:\n- name: gcr.io/cloud-builders/docker\n") == []
+    assert lines(path, "FROM python:3.14-slim\nsteps:\n- name: node:24\n") == []
 
 
 def test_ignores_unparseable_cloudbuild(lines: Callable[[str, str], list[int]]) -> None:
     assert lines("cloudbuild.yaml", "steps: [\n") == []
+
+
+@pytest.mark.parametrize(
+    ("image", "exit_code"),
+    [pytest.param("python:3.14-slim", 1, id="tag"), pytest.param(f"python:3.14-slim{_DIGEST}", 0, id="digest")],
+)
+def test_exit_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, image: str, exit_code: int) -> None:
+    monkeypatch.chdir(tmp_path)
+    Path("Dockerfile").write_text(f"FROM {image}\n", encoding="utf-8")
+
+    assert textlint.run(["Dockerfile"], rule_ids=frozenset({BuildImageDigest.id})) == exit_code

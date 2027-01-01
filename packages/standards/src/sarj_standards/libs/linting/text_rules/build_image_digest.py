@@ -13,7 +13,7 @@ from sarj_standards.libs.yaml_boundary import mapping_items, scalar_text, sequen
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Iterator, Mapping, Set as AbstractSet
     from pathlib import Path
 
     from yaml.nodes import Node
@@ -28,7 +28,9 @@ _INVALID_REFERENCE = re.compile(r"(?:^|[/:@])(?:[-./:@]|$)|@(?!\w+:)")
 _OFFICIAL = frozenset(
     {"alpine", "busybox", "debian", "golang", "nginx", "node", "postgres", "python", "redis", "rust", "ubuntu"}
 )
-_PINNED = "gcr.io/cloud-builders/docker@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+_PRELOADED = re.compile(r"gcr\.io/cloud-builders/[\w-]+(?::latest)?")
+_BUILT = re.compile(r"(?<!\S)(?:-t|--tag)[=\s]\s*[\"']?(?P<image>[^\s\"']+)")
+_PINNED = "gcr.io/google.com/cloudsdktool/google-cloud-cli@sha256:0000000000000000000000000000000000000000000000000000000000000000"
 
 
 @final
@@ -36,7 +38,7 @@ class BuildImageDigest(Rule):
     id = "build-image-digest"
     documentation = RuleMeta(
         code=_CODE,
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary="Pin Cloud Build step images and Dockerfile base images by digest.",
         rationale="A tag can be moved or rebuilt upstream, so the same source builds a different image: a cloud-sdk:slim release that dropped python3 broke every deploy build that used the tag.",
         remediation="Reference the image as name@sha256:<digest>, keeping the tag before the digest for readers, and let the dependency updater move the digest.",
@@ -66,7 +68,7 @@ class BuildImageDigest(Rule):
                 outcome=ExpectedOutcome.MATCH,
                 files={
                     "cloudbuild.yaml": (
-                        "steps:\n- name: gcr.io/cloud-builders/gcloud\n  args: [version]\n"
+                        "steps:\n- name: gcr.io/google.com/cloudsdktool/google-cloud-cli:slim\n  args: [version]\n"
                         "options:\n  logging: CLOUD_LOGGING_ONLY\n"
                     )
                 },
@@ -76,11 +78,12 @@ class BuildImageDigest(Rule):
                 scenario="cloudbuild",
             ),
             "pinned-step": RuleExample(
-                title="Digest-pinned and substituted step images pass",
+                title="Digest-pinned, preloaded and substituted step images pass",
                 outcome=ExpectedOutcome.NO_MATCH,
                 files={
                     "cloudbuild.yaml": (
-                        f"steps:\n- name: {_PINNED}\n- name: $_BUILDER\noptions:\n  logging: CLOUD_LOGGING_ONLY\n"
+                        f"steps:\n- name: {_PINNED}\n- name: gcr.io/cloud-builders/docker\n- name: $_BUILDER\n"
+                        "options:\n  logging: CLOUD_LOGGING_ONLY\n"
                     )
                 },
                 focus_path="cloudbuild.yaml",
@@ -91,6 +94,8 @@ class BuildImageDigest(Rule):
         },
         limitations=(
             "Checks Cloud Build files named or placed under cloudbuild and Dockerfiles. A FROM argument resolves through a global ARG default; an argument without a default, or a substituted step image, is left to the build that supplies it.",
+            "An untagged or latest gcr.io/cloud-builders step passes: the worker already holds that image, and a digest makes every build pull it. Google can still change it between builds.",
+            "A step image that an earlier step of the same file builds with docker build -t passes.",
             "A FROM without a registry or namespace is checked only for common Docker Hub official images, so a locally built tag such as app-runtime:test passes.",
         ),
     )
@@ -122,7 +127,7 @@ class _Located:
 def _is_dockerfile(path: Path) -> bool:
     name = path.name.lower()
     return name.endswith((".dockerfile", ".dockerfile.j2")) or (
-        name.startswith("dockerfile") and not name.endswith(".dockerignore")
+        name.startswith("dockerfile") and not name.endswith((".dockerignore", ".md", ".mdx"))
     )
 
 
@@ -191,12 +196,36 @@ def _cloudbuild_images(source: str) -> Iterator[_Located]:
         steps = _field(document, "steps")
         if not isinstance(steps, SequenceNode):
             continue
+        built: set[str] = set()
         for step in sequence_items(steps):
             match _field(step, "name"):
-                case ScalarNode() as name if "$" not in scalar_text(name):
-                    yield _Located(name.start_mark.line + 1, scalar_text(name))
+                case ScalarNode() as name if not _is_available(image := scalar_text(name), built):
+                    yield _Located(name.start_mark.line + 1, image)
                 case _:
                     pass
+            built.update(_built_images(_command(step)))
+
+
+def _is_available(image: str, built: AbstractSet[str]) -> bool:
+    return "$" in image or _PRELOADED.fullmatch(image) is not None or image.removesuffix(":latest") in built
+
+
+def _built_images(command: str) -> Iterator[str]:
+    if "build" in command.split():
+        yield from (match["image"].removesuffix(":latest") for match in _BUILT.finditer(command))
+
+
+def _command(step: Node) -> str:
+    words: list[str] = []
+    for key in ("args", "script"):
+        match _field(step, key):
+            case SequenceNode() as arguments:
+                words.extend(scalar_text(item) for item in sequence_items(arguments))
+            case ScalarNode() as text:
+                words.append(scalar_text(text))
+            case _:
+                pass
+    return " ".join(words)
 
 
 def _field(node: Node | None, key: str) -> Node | None:

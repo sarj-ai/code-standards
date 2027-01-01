@@ -4734,9 +4734,9 @@
       "task": "rule-audit/text/build-image-digest",
       "family": "text",
       "ruleId": "build-image-digest",
-      "state": "pending",
-      "evidence": "On five consumer snapshots the rule reported 53 tag-only images (banking 33 Cloud Build steps and 13 Dockerfile bases, ai 1 step and 6 bases); platform pins all 40 step images and every external base by digest. Two independent readers labelled every ai finding and 25 banking findings true with full agreement. Mutable tags caused platform #11750 (cloud-sdk:slim dropped python3 and broke every Bell deploy build) and ai #651.",
-      "outcome": "Ship SARJ331 at WARNING with 100 % agreed precision in ai and banking. Locally built single-name tags are excluded after two platform false positives. No autofix: resolving a digest needs the registry."
+      "state": "complete",
+      "evidence": "On nine repository snapshots of 2027-01-01 (609 YAML files and Dockerfiles) the rule reported 62 images. 48 were untagged gcr.io/cloud-builders steps and two named an image that an earlier step of the same file builds. In recent builds of one project the untagged docker builder took 0 s to pull (median of 47 steps) and the same builder by digest 15 s (median of 30). Without both groups 12 findings remain, all in two adopters and all true. A public sample of 683 files from GitHub code search gave 1,079 findings in 510 repositories. Of 32 read at random one was wrong, a Markdown file named like a Dockerfile, and the rule now skips those.",
+      "outcome": "Promote SARJ331 to error. Untagged gcr.io/cloud-builders steps and images built by an earlier step pass. No autofix: resolving a digest needs the registry."
     },
     {
       "task": "rule-audit/text/cloudbuild-contract",

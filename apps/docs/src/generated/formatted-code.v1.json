@@ -53282,14 +53282,14 @@
       "optionsSchemaSource": null
     },
     "text:build-image-digest": {
-      "sourceSha256": "66c9045afb6b53490e752ab8666f858b99411a92a0598a08590de2c3989a1af3",
+      "sourceSha256": "82ac3dc3e739d87e02c20357559ffda65f98e360701c00c7d89b269c23679d83",
       "examples": [
         {
           "expectedCount": 0,
           "files": [
             {
               "path": "Dockerfile",
-              "source": "ARG BASE_IMAGE\nFROM gcr.io/cloud-builders/docker@sha256:0000000000000000000000000000000000000000000000000000000000000000 AS build\nFROM ${BASE_IMAGE}\nFROM build\n"
+              "source": "ARG BASE_IMAGE\nFROM gcr.io/google.com/cloudsdktool/google-cloud-cli@sha256:0000000000000000000000000000000000000000000000000000000000000000 AS build\nFROM ${BASE_IMAGE}\nFROM build\n"
             }
           ],
           "fixedFiles": [],
@@ -53304,7 +53304,7 @@
           "files": [
             {
               "path": "cloudbuild.yaml",
-              "source": "steps:\n  - name: gcr.io/cloud-builders/docker@sha256:0000000000000000000000000000000000000000000000000000000000000000\n  - name: $_BUILDER\noptions:\n  logging: CLOUD_LOGGING_ONLY\n"
+              "source": "steps:\n  - name: gcr.io/google.com/cloudsdktool/google-cloud-cli@sha256:0000000000000000000000000000000000000000000000000000000000000000\n  - name: gcr.io/cloud-builders/docker\n  - name: $_BUILDER\noptions:\n  logging: CLOUD_LOGGING_ONLY\n"
             }
           ],
           "fixedFiles": [],
@@ -53312,7 +53312,7 @@
           "id": "pinned-step",
           "outcome": "accept",
           "scenarioId": "cloudbuild",
-          "title": "Digest-pinned and substituted step images pass"
+          "title": "Digest-pinned, preloaded and substituted step images pass"
         },
         {
           "expectedCount": 1,
@@ -53334,7 +53334,7 @@
           "files": [
             {
               "path": "cloudbuild.yaml",
-              "source": "steps:\n  - name: gcr.io/cloud-builders/gcloud\n    args: [version]\noptions:\n  logging: CLOUD_LOGGING_ONLY\n"
+              "source": "steps:\n  - name: gcr.io/google.com/cloudsdktool/google-cloud-cli:slim\n    args: [version]\noptions:\n  logging: CLOUD_LOGGING_ONLY\n"
             }
           ],
           "fixedFiles": [],
