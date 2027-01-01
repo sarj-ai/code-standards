@@ -251,6 +251,20 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-invalid-pydantic-validator-return": RulePrefilter(None, ((False, ("field_validator",)),)),
         "no-json-schema-example-values": RulePrefilter("prod", ((False, ("json_schema_extra",)),)),
         "no-keyed-accessor-helper": RulePrefilter("prod", ((False, ("str",)), (False, ("def", "async")))),
+        "no-legacy-http-status-name": RulePrefilter(
+            None,
+            (
+                (
+                    False,
+                    (
+                        "REQUEST_ENTITY_TOO_LARGE",
+                        "REQUEST_URI_TOO_LONG",
+                        "REQUESTED_RANGE_NOT_SATISFIABLE",
+                        "UNPROCESSABLE_ENTITY",
+                    ),
+                ),
+            ),
+        ),
         "no-length-assert-before-unpacking": RulePrefilter("test", ((False, ("assert",)), (False, ("len",)))),
         "no-literal-flag-argument": RulePrefilter("prod", ((False, ("bool",)),)),
         "no-logical-or-fallback": RulePrefilter("prod"),

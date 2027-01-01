@@ -2014,6 +2014,14 @@
       "state": "pending"
     },
     {
+      "task": "rule-audit/python/no-legacy-http-status-name",
+      "family": "python",
+      "ruleId": "no-legacy-http-status-name",
+      "state": "pending",
+      "evidence": "Calibrated across three product repositories and this repository (9,674 Python files): 393 findings in 86 files (384, 9, 0, 0). Zero findings in projects targeting Python <= 3.12 (13 legacy uses cleanly skipped by requires-python >= 3.13 gating). All 9 findings in the smaller product repository and a deterministic SHA256-ranked stratified sample of 50 findings in the larger repository were inspected: 59/59 true positives, 0 false positives. In-memory safe autofix converged in one pass on all 86 files with zero syntax errors or second-pass diffs. Five-round timing median on 1,460 Python files: 2,058 ms.",
+      "outcome": "Introduce SARJ889 at WARNING with safe autofix for resolved attribute accesses and aliased from-imports. Keep unaliased from-imports manual so callers and re-exports stay explicit."
+    },
+    {
       "task": "rule-audit/python/no-length-assert-before-unpacking",
       "family": "python",
       "ruleId": "no-length-assert-before-unpacking",
