@@ -619,6 +619,7 @@ def test_restored_project_facts_match_recomputed_facts(monkeypatch: pytest.Monke
     restored_facts, cold_facts = dict[str, object](vars(restored)), dict[str, object](vars(cold))
     assert {name: restored_facts[name] for name in transferred} == {name: cold_facts[name] for name in transferred}
     assert [restored.nominal_membership_is_dynamic(symbol) for symbol in symbols] == dynamic
+    assert len(cold.source_units) == len(sources)
     for restored_unit, cold_unit in zip(restored.source_units, cold.source_units, strict=True):
         assert restored.import_namespace_mutations.for_unit(restored_unit) == cold.import_namespace_mutations.for_unit(
             cold_unit

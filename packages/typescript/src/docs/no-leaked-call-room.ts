@@ -17,7 +17,7 @@ export const NO_LEAKED_CALL_ROOM_DOCUMENTATION = {
     "A step is an awaited call on the room after `connect`, such as `room.startAudio()` or `room.localParticipant.publishTrack(track)`, alone or inside `Promise.all([...])`. Other awaited calls that may fail are not reported, and neither is a step that is passed to another function or whose first argument is `false`.",
     "Any such call counts as one that can fail. The rule doesn't know which methods of the SDK never reject.",
     "The room counts as shared from the line that returns, stores or passes it, or that gives other code its `disconnect`. A function declaration that does so counts from the start. Steps after that line are not reported, even if nobody disconnects the room.",
-    "A `catch` or `finally` that mentions the room counts as handling the failure. So does a `catch` that doesn't end the function.",
+    "A `catch` or `finally` that mentions the room counts as handling the failure. So does a `catch` that goes on to code that mentions it.",
     "One step is reported for each room.",
   ],
   references: [

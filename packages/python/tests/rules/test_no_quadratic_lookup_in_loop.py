@@ -963,3 +963,108 @@ def test_no_fix_if_the_queue_escapes_changes_or_has_comments(subtests: pytest.Su
     for name, source in _OTHER_DRAINS.items():
         with subtests.test(name):
             assert fix_source(_PATH, source, rule_ids=_RULES) == source
+
+
+_REBUILT_SET_OP_CASES = {
+    "subset-comprehension": (
+        "def f(items, names):\n    return all(item.tags <= set(names) for item in items)\n",
+        2,
+        "set(names)",
+    ),
+    "difference-comprehension": (
+        "def f(items, names):\n    return [item for item in items if set(names) - item.tags]\n",
+        2,
+        "set(names)",
+    ),
+    "frozenset-union": (
+        "def f(items, names):\n    for item in items:\n        use(frozenset(names) | item.tags)\n",
+        3,
+        "frozenset(names)",
+    ),
+    "set-method": (
+        "def f(items, names):\n    for item in items:\n        use(set(names).issubset(item.tags))\n",
+        3,
+        "set(names)",
+    ),
+    "while-without-in-token": (
+        "def f(queue, rows):\n    seen = {}\n    while queue:\n        seen[queue.pop()] = 1\n        if set(seen) == set(rows):\n            break\n",
+        5,
+        "set(rows)",
+    ),
+    "local-list-comprehension": (
+        "def f(tools, skills):\n    names = [s.name for s in skills]\n    return any(not tool.skills <= set(names) for tool in tools)\n",
+        3,
+        "set(names)",
+    ),
+    "dict-views-read-safely": (
+        "def f(items, mapping):\n    seen = {}\n    for item in items:\n        missing = {k: v for k, v in mapping.items() if k not in seen}\n        seen.update(missing)\n        if set(seen) == set(mapping):\n            break\n",
+        6,
+        "set(mapping)",
+    ),
+    "next-filter": (
+        "def f(items, names):\n    return next((item for item in items if item.tags <= set(names)), None)\n",
+        2,
+        "set(names)",
+    ),
+    "truth-test-and-set-op": (
+        "def f(items, names):\n    for item in items:\n        if names and set(names) <= item.tags:\n            use(item)\n",
+        3,
+        "set(names)",
+    ),
+    "continue-after-set-op-before-break": (
+        "def f(items, names):\n    for item in items:\n        if set(names) <= item.tags:\n            use(item)\n            continue\n        break\n",
+        3,
+        "set(names)",
+    ),
+}
+
+_SAFE_SET_OP_CASES = {
+    "mutated-copy": "def f(items, names):\n    for item in items:\n        rem = set(names)\n        rem.discard(item)\n",
+    "collected-copy": "def f(items, names):\n    return [set(names) for _ in items]\n",
+    "unconditional-exit-branch": "def f(items, names):\n    for item in items:\n        if item.ready:\n            if set(item.tags) == set(names):\n                return item\n            break\n",
+    "continue-before-break-runs-once": "def f(items, names):\n    for item in items:\n        if item.skip:\n            continue\n        if set(names) <= item.tags:\n            use(item)\n        break\n",
+    "assert-failure-message": "def f(items, names):\n    for item in items:\n        assert item.ok, f'missing {set(names) - item.tags}'\n",
+    "try-else-exits-once": "def f(items, names):\n    for item in items:\n        try:\n            val = parse(item)\n        except ValueError:\n            continue\n        else:\n            if val.tags <= set(names):\n                use(val)\n            break\n",
+    "inside-return": "def f(items, names):\n    for item in items:\n        if item.ready:\n            return set(names) - item.tags\n",
+    "next-elt-runs-once": "def f(items, names):\n    return next((set(names) - item.tags for item in items if item.ready), None)\n",
+    "small-literal-loop": "def f(names):\n    return [tag for tag in ('a', 'b') if {tag} <= set(names)]\n",
+    "small-outer-generator-filter": "def f(items, names):\n    return [y for x in ('a', 'b') if {x} <= set(names) for y in items]\n",
+    "small-module-constant": "NAMES = ('a', 'b')\ndef f(items):\n    return [item for item in items if item.tags <= set(NAMES)]\n",
+    "iterator-parameter": "from collections.abc import Iterator\ndef f(items, names: Iterator[str]):\n    return [item for item in items if item.tags <= set(names)]\n",
+    "optional-iterator-parameter": "from collections.abc import Iterator\ndef f(items, names: Iterator[str] | None):\n    for item in items:\n        if names and item.tags <= set(names):\n            use(item)\n",
+    "directly-aliased": "def f(items, names):\n    alias = names\n    for item in items:\n        alias.append(item.name)\n        use(item.tags <= set(names))\n",
+    "pre-loop-boolop-alias": "def f(items, names, fallback):\n    target = names or fallback\n    for item in items:\n        target.append(item.name)\n        use(item.tags <= set(names))\n",
+    "nested-helper-mutates": "def f(items, names):\n    def record(value):\n        names.append(value)\n    for item in items:\n        record(item.name)\n        use(item.tags <= set(names))\n",
+    "boolop-alias-escape": "def f(items, names, fallback):\n    for item in items:\n        target = names or fallback\n        target.append(item.name)\n        use(item.tags <= set(names))\n",
+    "passed-to-call-in-loop": "def f(items, names):\n    for item in items:\n        mutate(names)\n        use(item.tags <= set(names))\n",
+    "rebound-in-loop": "def f(items, names):\n    for item in items:\n        names = load(item)\n        use(item.tags <= set(names))\n",
+    "shadowed-builtin": "def f(items, names):\n    set = make\n    return [item for item in items if item.tags <= set(names)]\n",
+    "outside-loop": "def f(items, names):\n    return set(names) <= items\n",
+}
+
+
+def test_warns_when_set_is_rebuilt_for_read_only_set_operation_in_loop(subtests: pytest.Subtests) -> None:
+    for name, (source, line, container) in _REBUILT_SET_OP_CASES.items():
+        with subtests.test(name):
+            [finding] = NoQuadraticLookupInLoop().check(_PATH, source)
+            assert (finding.line, finding.code, finding.severity, finding.fixes) == (
+                line,
+                "SARJ657",
+                Severity.WARNING,
+                (),
+            )
+            assert (
+                finding.message == f"`{container}` is rebuilt on every iteration; build the set once before the loop."
+            )
+
+
+def test_ignores_safe_or_non_repeating_set_builds_in_loop(subtests: pytest.Subtests) -> None:
+    for name, source in _SAFE_SET_OP_CASES.items():
+        with subtests.test(name):
+            assert NoQuadraticLookupInLoop().check(_PATH, source) == []
+
+
+def test_rebuilt_membership_does_not_emit_duplicate_set_op_warning() -> None:
+    source = "def f(items, names):\n    return [item for item in items if item in set(names)]\n"
+    [finding] = NoQuadraticLookupInLoop().check(_PATH, source)
+    assert finding.severity is Severity.ERROR

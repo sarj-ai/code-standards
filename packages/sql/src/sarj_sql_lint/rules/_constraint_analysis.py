@@ -293,7 +293,7 @@ def _is_foreign_key_action(action: list[Token], cursor: int) -> bool:
     if columns_open >= len(action) or action[columns_open].text != "(":
         return False
     columns_close = matching_paren(action, columns_open)
-    if columns_close is None or not _valid_identifier_list(action[columns_open + 1 : columns_close]):
+    if columns_close is None or not valid_identifier_list(action[columns_open + 1 : columns_close]):
         return False
     references = next(
         (index for index in range(columns_close + 1, len(action)) if consume(action, index, "REFERENCES")),
@@ -313,12 +313,12 @@ def _is_foreign_key_action(action: list[Token], cursor: int) -> bool:
             for keyword in ("MATCH", "ON", "DEFERRABLE", "INITIALLY", "ENFORCED", "NOT")
         )
     referenced_columns_close = matching_paren(action, referenced_columns_open)
-    return referenced_columns_close is not None and _valid_identifier_list(
+    return referenced_columns_close is not None and valid_identifier_list(
         action[referenced_columns_open + 1 : referenced_columns_close]
     )
 
 
-def _valid_identifier_list(tokens: Sequence[Token]) -> bool:
+def valid_identifier_list(tokens: Sequence[Token]) -> bool:
     expect_identifier = True
     for token in tokens:
         if expect_identifier:

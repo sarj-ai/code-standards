@@ -94,6 +94,47 @@ export function isDirectlyReplaceableString(
   return ["'", '"', "`"].includes(raw[0] ?? "") && raw.slice(1, -1) === value;
 }
 
+/** Whether the first or last class token of a template quasi is glued directly to an adjacent `${...}` expression. */
+export function templateQuasiBoundaryLocks(
+  node: Node,
+  value: string,
+): { readonly lockFirst: boolean; readonly lockLast: boolean } {
+  if (node.type !== "TemplateElement" || node.parent.type !== "TemplateLiteral") {
+    return { lockFirst: false, lockLast: false };
+  }
+  const index = node.parent.quasis.indexOf(node);
+  return {
+    lockFirst: index > 0 && !/^\s/u.test(value),
+    lockLast: !node.tail && !/\s$/u.test(value),
+  };
+}
+
+/** Build the replacement source text for a static string literal, no-expression template literal, or unescaped template quasi. */
+export function replaceClassFragmentSource(
+  node: Node,
+  value: string,
+  updated: string,
+  source: SourceCode,
+): string | null {
+  if (isDirectlyReplaceableString(node, value, source)) {
+    const raw = source.getText(node);
+    return `${raw.slice(0, 1)}${updated}${raw.slice(-1)}`;
+  }
+  if (node.type === "TemplateElement" && node.value.raw === node.value.cooked) {
+    const raw = source.getText(node);
+    const open = raw.slice(0, 1);
+    const close = node.tail ? raw.slice(-1) : raw.slice(-2);
+    if (
+      (open === "`" || open === "}") &&
+      (close === "`" || close === "${") &&
+      raw.slice(1, raw.length - close.length) === value
+    ) {
+      return `${open}${updated}${close}`;
+    }
+  }
+  return null;
+}
+
 function collectInto(
   rawNode: Node | null | undefined,
   objectKeys: boolean,

@@ -467,8 +467,7 @@ def test_required_standards_gate_requires_both_lanes_and_routing() -> None:
 def test_required_matrix_checks_keep_their_names_when_unaffected() -> None:
     typescript = workflow("ci.yml").jobs["typescript"]
     assert typescript.condition == "${{ !cancelled() }}"
-    for step in typescript.steps[2:]:
-        assert "needs.changes.outputs.typescript != 'false'" in step.condition
+    assert {"needs.changes.outputs.typescript != 'false'" in step.condition for step in typescript.steps[2:]} == {True}
     assert workflow("ci.yml").jobs["portability-smoke"].name == "standards portability (ubuntu-26.04)"
     assert workflow("ci.yml").jobs["npm-audit"].name == "npm-audit (apps/docs)"
 

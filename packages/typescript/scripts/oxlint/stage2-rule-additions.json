@@ -28,6 +28,9 @@
     "@sarj/no-leaked-call-room": {
       "level": "warn"
     },
+    "@sarj/no-leaked-media-track": {
+      "level": "warn"
+    },
     "@sarj/require-schema-for-server-action-input": {
       "level": "error"
     },
@@ -83,6 +86,9 @@
       "level": "warn"
     },
     "@sarj/no-truncated-json": {
+      "level": "warn"
+    },
+    "@sarj/no-default-in-sql-coalesce": {
       "level": "warn"
     },
     "@sarj/no-json-throw-before-safe-parse": {
@@ -1074,6 +1080,9 @@
     "@sarj/no-unguarded-async-transition": {
       "level": "error"
     },
+    "@sarj/no-unguarded-browser-storage": {
+      "level": "warn"
+    },
     "@sarj/no-hono-header-before-next": {
       "level": "warn"
     },
@@ -1110,6 +1119,9 @@
     "@sarj/agree-noun-with-count": {
       "level": "error"
     },
+    "@sarj/no-letter-spacing-on-joined-script": {
+      "level": "warn"
+    },
     "@sarj/no-lost-error-cause": {
       "level": "warn"
     },
@@ -1145,6 +1157,9 @@
       "level": "warn"
     },
     "@sarj/require-openapi-body-required": {
+      "level": "warn"
+    },
+    "@sarj/require-openapi-validation-hook": {
       "level": "warn"
     },
     "@sarj/require-fastify-body-limit-unit": {
@@ -1186,6 +1201,9 @@
     "@sarj/prefer-form-submit": {
       "level": "warn"
     },
+    "@sarj/prefer-some-or-find-over-filter": {
+      "level": "warn"
+    },
     "@sarj/prefer-safe-parse-data": {
       "level": "warn"
     },
@@ -1213,10 +1231,25 @@
     "@sarj/require-maximum-fraction-digits": {
       "level": "warn"
     },
+    "@sarj/no-unformatted-currency": {
+      "level": "warn"
+    },
     "@sarj/require-motion-button-type": {
       "level": "warn"
     },
     "@sarj/no-static-motion-click-handler": {
+      "level": "warn"
+    },
+    "@sarj/prefer-tailwind-shorthand": {
+      "level": "warn"
+    },
+    "@sarj/no-deprecated-tailwind-classes": {
+      "level": "warn"
+    },
+    "@sarj/no-obsolete-svg-focusable": {
+      "level": "warn"
+    },
+    "@sarj/no-zod-state-dependent-nullable": {
       "level": "warn"
     },
     "@sarj/prefer-buffer-encoding": {
@@ -1237,6 +1270,9 @@
     "@sarj/prefer-union-from-list": {
       "level": "warn"
     },
+    "@sarj/prefer-intl-list-format": {
+      "level": "warn"
+    },
     "@sarj/prefer-link-for-navigation": {
       "level": "warn"
     },
@@ -1244,6 +1280,9 @@
       "level": "warn"
     },
     "@sarj/no-stale-effect-answer": {
+      "level": "warn"
+    },
+    "@sarj/no-copied-before-clipboard-write": {
       "level": "warn"
     },
     "@sarj/require-announced-action-error": {

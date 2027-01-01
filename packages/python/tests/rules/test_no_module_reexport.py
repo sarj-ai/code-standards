@@ -41,6 +41,11 @@ def _lines(root: Path, source: str, *, name: str = "billing/store.py") -> list[i
             id="one-finding-per-alias",
         ),
         pytest.param("from billing.models import Invoice as Invoice\n\nLIMIT = 3\n", [1], id="not-used-here"),
+        pytest.param(f"from billing import models\n\nInvoice = models.Invoice{_USE}", [3], id="assigned"),
+        pytest.param(
+            f"from . import models as _models\n\nInvoice = _models.Invoice{_USE}", [3], id="assigned-relative"
+        ),
+        pytest.param(f"import billing.models as m\n\nInvoice: type = m.Invoice{_USE}", [3], id="assigned-annotated"),
     ],
 )
 def test_reports_a_reexport(tmp_path: Path, source: str, expected: list[int]) -> None:
@@ -53,6 +58,12 @@ def test_reports_a_reexport(tmp_path: Path, source: str, expected: list[int]) ->
         pytest.param(f"from billing.models import Invoice as Bill{_USE}", id="renamed"),
         pytest.param(f"from httpx import Client as Client{_USE}", id="third-party"),
         pytest.param(f"from typing import Self as Self{_USE}", id="stdlib"),
+        pytest.param(f"from billing import models\n\nBill = models.Invoice{_USE}", id="assigned-new-name"),
+        pytest.param(f"from billing.models import Invoice\n\nkind = Invoice.kind{_USE}", id="class-attribute"),
+        pytest.param(f"from .models import settings\n\nDEBUG = settings.DEBUG{_USE}", id="object-attribute"),
+        pytest.param(f"import decimal\n\nDecimal = decimal.Decimal{_USE}", id="assigned-stdlib"),
+        pytest.param(f"import httpx\n\nClient = httpx.Client{_USE}", id="assigned-third-party"),
+        pytest.param("from billing import models\n\nInvoice = models.Invoice\n", id="only-reexports"),
         pytest.param('"""Old path."""\n\nfrom billing.models import Invoice as Invoice\n', id="only-imports"),
         pytest.param(
             "try:\n    from billing.models import Invoice as Invoice\nexcept ImportError:\n    Invoice = None\n",
@@ -85,3 +96,11 @@ def test_reports_a_namespace_package_shared_by_distributions(tmp_path: Path) -> 
 def test_accepts_a_third_party_package_wrapped_by_a_same_named_directory(tmp_path: Path) -> None:
     source = "from redis import Redis as Redis\n\nLIMIT = 3\n"
     assert _lines(tmp_path, source, name="billing/redis/client.py") == []
+
+
+def test_reports_an_assignment_from_a_module_of_a_namespace_package(tmp_path: Path) -> None:
+    tools = tmp_path / "python/agent/acme/agent"
+    tools.mkdir(parents=True)
+    (tools / "ids.py").write_text("OrderId = int\n", encoding="utf-8")
+    source = "from acme.agent import ids\n\nOrderId = ids.OrderId\nLIMIT = 3\n"
+    assert _lines(tmp_path, source, name="python/agent/acme/agent/tools.py") == [3]

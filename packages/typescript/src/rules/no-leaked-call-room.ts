@@ -12,6 +12,7 @@ import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { enclosingFunction } from "../utils/stable-value-binding.js";
 import { getPropertyName } from "../utils/static-string.js";
+import { awaitOf, isHandled } from "./_failing-step.js";
 import { liveKitExport } from "./_live-kit-export.js";
 
 const NAME = "no-leaked-call-room";
@@ -79,6 +80,7 @@ function memberRead(room: Node): string | null {
 
 // The first awaited step on the connected room that can throw out of the function while nothing else holds the room.
 function unguardedStep(uses: readonly Use[], owner: Node): ESTree.AwaitExpression | null {
+  const mentions = uses.map(({ node }) => node);
   const own = uses.filter(({ node }) => enclosingFunction(node) === owner);
   const connected = own.find(({ node, member }) => member === "connect" && awaitOf(node) !== null);
   if (connected === undefined) return null;
@@ -86,7 +88,7 @@ function unguardedStep(uses: readonly Use[], owner: Node): ESTree.AwaitExpressio
   for (const { node, member } of own) {
     if (node.range[0] <= connected.node.range[1] || member === "connect" || member === "disconnect") continue;
     const step = awaitOf(node);
-    if (step !== null && step.range[1] <= end && !isReleased(step, own) && !isHandled(step, uses)) return step;
+    if (step !== null && step.range[1] <= end && !isReleased(step, own) && !isHandled(step, mentions)) return step;
   }
   return null;
 }
@@ -98,43 +100,6 @@ function sharedFrom({ node, member }: Use, owner: Node): number {
   return user !== owner && user?.type === "FunctionDeclaration" ? 0 : node.range[0];
 }
 
-// The `await` on the promise of a call such as `room.localParticipant.publishTrack(track)`, alone or inside `Promise.all([...])`.
-function awaitOf(room: Node): ESTree.AwaitExpression | null {
-  let value = outerExpression(room);
-  let isCall = false;
-  for (let parent = parentOf(value); parent !== null; parent = parentOf(value)) {
-    if (parent.type === "AwaitExpression") return isCall ? parent : null;
-    const next = chained(value, parent) ?? joined(parent);
-    if (next === null) return null;
-    isCall ||= next.type === "CallExpression";
-    value = outerExpression(next);
-  }
-  return null;
-}
-
-// The next link of `room.localParticipant.publishTrack(track)`, unless a failure stops there.
-function chained(value: Node, parent: Node): Node | null {
-  if (parent.type === "CallExpression") return parent.callee === value && !settlesPromise(parent) && !turnsOff(parent) ? parent : null;
-  return parent.type === "ChainExpression" || (parent.type === "MemberExpression" && parent.object === value) ? parent : null;
-}
-
-// The `Promise.all([...])` around a list of promises.
-function joined(list: Node): Node | null {
-  const call = list.type === "ArrayExpression" ? parentOf(list) : null;
-  return call?.type === "CallExpression" && call.callee.type === "MemberExpression" && getPropertyName(call.callee) === "all" ? call : null;
-}
-
-function settlesPromise(call: ESTree.CallExpression): boolean {
-  const name = call.callee.type === "MemberExpression" ? getPropertyName(call.callee) : null;
-  return name === "catch" || (name === "then" && call.arguments.length > 1);
-}
-
-// `setMicrophoneEnabled(false)` asks for no permission.
-function turnsOff(call: ESTree.CallExpression): boolean {
-  const [first] = call.arguments;
-  return first?.type === "Literal" && first.value === false;
-}
-
 // Whether the room was disconnected earlier on every path to the step.
 function isReleased(step: Node, own: readonly Use[]): boolean {
   return own.some(({ node, member }) => {
@@ -144,22 +109,4 @@ function isReleased(step: Node, own: readonly Use[]): boolean {
     const block = statement === null ? null : parentOf(statement);
     return block !== null && contains(block, step);
   });
-}
-
-// Whether a surrounding `try` mentions the room when the step fails, or goes on after the failure.
-function isHandled(step: Node, uses: readonly Use[]): boolean {
-  for (let current = parentOf(step); current !== null && current.type !== "Program"; current = parentOf(current)) {
-    if (current.type !== "TryStatement" || !contains(current.block, step)) continue;
-    const { finalizer, handler } = current;
-    const mentions = (part: Node | null) => part !== null && uses.some(({ node }) => contains(part, node));
-    if ((handler !== null && !endsFunction(handler.body)) || mentions(handler) || mentions(finalizer)) return true;
-  }
-  return false;
-}
-
-// Unlike `unconditionallyTerminates`, not for `break` and `continue`: after those the function can still hand over the room.
-function endsFunction(node: Node): boolean {
-  if (node.type === "BlockStatement") return node.body.some(endsFunction);
-  if (node.type === "IfStatement") return node.alternate !== null && endsFunction(node.consequent) && endsFunction(node.alternate);
-  return node.type === "ReturnStatement" || node.type === "ThrowStatement";
 }

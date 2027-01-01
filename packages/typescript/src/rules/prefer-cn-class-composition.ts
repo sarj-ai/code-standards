@@ -9,7 +9,7 @@ import { outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { staticString } from "../utils/static-string.js";
-import { classCompositionFix, type ClassPart } from "./_class-composition-fix.js";
+import { classCompositionFix, type ClassCompositionFix, type ClassPart } from "./_class-composition-fix.js";
 
 const NAME = "prefer-cn-class-composition";
 const MERGE_CALLEES: ReadonlySet<string> = new Set(["cn", "cx", "twMerge"]);
@@ -221,6 +221,17 @@ function classTokens(value: string): string {
   return [...new Set(value.split(/[\t\n\f\r ]+/u).filter(Boolean))].sort().join(" ");
 }
 
+type CompositionMessage = "concatClassName" | "templateClassName";
+
+interface PendingComposition {
+  readonly report: { readonly node: Node; readonly messageId: CompositionMessage; readonly data: { readonly attribute: string } };
+  readonly composition: ClassCompositionFix;
+}
+
+function maySuppressRule(sourceCode: Readonly<SourceCode>): boolean {
+  return sourceCode.getDisableDirectives().directives.some((directive) => directive.type !== "enable");
+}
+
 export default defineRule({
   meta: {
     type: "suggestion",
@@ -242,6 +253,9 @@ export default defineRule({
     },
   },
   createOnce(context) {
+    let withoutImport: PendingComposition[] = [];
+    let hasRuleDisable = false;
+
     function reportDeadTernaries(expressions: readonly Node[]): void {
       for (const expression of expressions) {
         inspectDeadTernaryNode(expression);
@@ -312,16 +326,24 @@ export default defineRule({
 
     function reportComposition(
       node: Node,
-      messageId: "concatClassName" | "templateClassName",
+      messageId: CompositionMessage,
       attribute: string,
       parts: readonly ClassPart[] | null,
       filtered = false,
     ): void {
-      const composition = parts === null ? null : classCompositionFix(context.sourceCode, node, parts, filtered);
+      const composition = parts === null ? null : classCompositionFix(context.sourceCode, context.filename, node, parts, filtered);
+      const report = { node, messageId, data: { attribute } };
+      if (composition !== null && composition.importFix !== null) {
+        if (!hasRuleDisable) {
+          withoutImport.push({ report, composition });
+          return;
+        }
+        const addImport = composition.importFix;
+        context.report({ ...report, fix: (fixer) => [addImport(fixer), composition.fix(fixer)] });
+        return;
+      }
       context.report({
-        node,
-        messageId,
-        data: { attribute },
+        ...report,
         ...(composition?.keepsClasses === true && { fix: composition.fix }),
         ...(composition?.keepsClasses === false && { suggest: [{ messageId: "composeWithCn", fix: composition.fix }] }),
       });
@@ -329,8 +351,10 @@ export default defineRule({
 
     return {
       before() {
+        withoutImport = [];
         const file = { filename: context.filename, cwd: context.cwd };
         if (isTestFile(file) || isGeneratedFile(file, context.sourceCode.text)) return false;
+        hasRuleDisable = maySuppressRule(context.sourceCode);
         return undefined;
       },
       JSXAttribute(node: ESTree.JSXAttribute) {
@@ -343,6 +367,18 @@ export default defineRule({
         const callee = unwrapExpression(node.callee);
         if (callee.type !== "Identifier" || !CLASS_MERGE_CALLEES.has(callee.name)) return;
         reportDeadTernaries(node.arguments);
+      },
+      // Oxlint drops overlapping fixes, and each of these needs the same import. One edit for the whole file adds it once.
+      "Program:exit"() {
+        for (const { report } of withoutImport) {
+          context.report({
+            ...report,
+            fix: (fixer) => [
+              withoutImport[0]?.composition.importFix?.(fixer) ?? null,
+              ...withoutImport.map(({ composition }) => composition.fix(fixer)),
+            ],
+          });
+        }
       },
     };
   },

@@ -50,6 +50,7 @@ import noConditionalEmptyObjectSpread from "./rules/no-conditional-empty-object-
 import noContentLengthOnlyBodyLimit from "./rules/no-content-length-only-body-limit.js";
 import noContradictoryOverloadReturn from "./rules/no-contradictory-overload-return.js";
 import noContradictoryTypePredicate from "./rules/no-contradictory-type-predicate.js";
+import noCopiedBeforeClipboardWrite from "./rules/no-copied-before-clipboard-write.js";
 import noCopiedGeneratedEnum from "./rules/no-copied-generated-enum.js";
 import noCopiedZodEnumMembers from "./rules/no-copied-zod-enum-members.js";
 import noCorsWildcardWithCredentials from "./rules/no-cors-wildcard-with-credentials.js";
@@ -58,9 +59,11 @@ import noCrossRequestPromise from "./rules/no-cross-request-promise.js";
 import noDangerouslyAllowSvg from "./rules/no-dangerously-allow-svg.js";
 import noDeclarationCommentWall from "./rules/no-declaration-comment-wall.js";
 import noDefaultBeforeComparison from "./rules/no-default-before-comparison.js";
+import noDefaultInSqlCoalesce from "./rules/no-default-in-sql-coalesce.js";
 import noDefaultOnNullableOverride from "./rules/no-default-on-nullable-override.js";
 import noDefaultRetryOnPostClient from "./rules/no-default-retry-on-post-client.js";
 import noDeleteFromObjectCopy from "./rules/no-delete-from-object-copy.js";
+import noDeprecatedTailwindClasses from "./rules/no-deprecated-tailwind-classes.js";
 import noDeprecatedZodV3Api from "./rules/no-deprecated-zod-v3-api.js";
 import noDetachedGlobalFetch from "./rules/no-detached-global-fetch.js";
 import noDialogCloseWhileSaving from "./rules/no-dialog-close-while-saving.js";
@@ -119,8 +122,10 @@ import noKeylessCompositeRole from "./rules/no-keyless-composite-role.js";
 import noKnownValueWidening from "./rules/no-known-value-widening.js";
 import noLayoutCopyInLoading from "./rules/no-layout-copy-in-loading.js";
 import noLeakedCallRoom from "./rules/no-leaked-call-room.js";
+import noLeakedMediaTrack from "./rules/no-leaked-media-track.js";
 import noLegacyViewportHeightClass from "./rules/no-legacy-viewport-height-class.js";
 import noLengthGuardIndexZero from "./rules/no-length-guard-index-zero.js";
+import noLetterSpacingOnJoinedScript from "./rules/no-letter-spacing-on-joined-script.js";
 import noLogOnlyCatch from "./rules/no-log-only-catch.js";
 import noLogicalOrFallback from "./rules/no-logical-or-fallback.js";
 import noLongComment from "./rules/no-long-comment.js";
@@ -143,6 +148,7 @@ import noNonePassthroughParameter from "./rules/no-none-passthrough-parameter.js
 import noNullAndUndefinedComparison from "./rules/no-null-and-undefined-comparison.js";
 import noNullableDependencyFallback from "./rules/no-nullable-dependency-fallback.js";
 import noNumericSearchParamCoercion from "./rules/no-numeric-search-param-coercion.js";
+import noObsoleteSvgFocusable from "./rules/no-obsolete-svg-focusable.js";
 import noOffsetPagination from "./rules/no-offset-pagination.js";
 import noOneSidedNormalizedComparison from "./rules/no-one-sided-normalized-comparison.js";
 import noOpenRecordFixedKeyRead from "./rules/no-open-record-fixed-key-read.js";
@@ -240,7 +246,9 @@ import noUnboundedPromiseAllFanout from "./rules/no-unbounded-promise-all-fanout
 import noUncheckedErrorStatusInResponse from "./rules/no-unchecked-error-status-in-response.js";
 import noUncheckedNumericParse from "./rules/no-unchecked-numeric-parse.js";
 import noUncheckedUserMediaRef from "./rules/no-unchecked-user-media-ref.js";
+import noUnformattedCurrency from "./rules/no-unformatted-currency.js";
 import noUnguardedAsyncTransition from "./rules/no-unguarded-async-transition.js";
+import noUnguardedBrowserStorage from "./rules/no-unguarded-browser-storage.js";
 import noUnguardedOriginUrlParse from "./rules/no-unguarded-origin-url-parse.js";
 import noUnhandledClipboardWrite from "./rules/no-unhandled-clipboard-write.js";
 import noUnionInComment from "./rules/no-union-in-comment.js";
@@ -264,6 +272,7 @@ import noZodEmptyStringDefault from "./rules/no-zod-empty-string-default.js";
 import noZodNativeEnum from "./rules/no-zod-native-enum.js";
 import noZodParseTypedObject from "./rules/no-zod-parse-typed-object.js";
 import noZodPresenceRefinement from "./rules/no-zod-presence-refinement.js";
+import noZodStateDependentNullable from "./rules/no-zod-state-dependent-nullable.js";
 import noZustandUnselectedStore from "./rules/no-zustand-unselected-store.js";
 import preferAbortSignalAny from "./rules/prefer-abort-signal-any.js";
 import preferAwaitInAsyncReturn from "./rules/prefer-await-in-async-return.js";
@@ -284,6 +293,7 @@ import preferGroupBy from "./rules/prefer-group-by.js";
 import preferImmutableModuleConstant from "./rules/prefer-immutable-module-constant.js";
 import preferInjectedCollaborator from "./rules/prefer-injected-collaborator.js";
 import preferInputGroupSearch from "./rules/prefer-input-group-search.js";
+import preferIntlListFormat from "./rules/prefer-intl-list-format.js";
 import preferLinkForNavigation from "./rules/prefer-link-for-navigation.js";
 import preferLogicalTailwindUtilities from "./rules/prefer-logical-tailwind-utilities.js";
 import preferMillisecondControlDurationSchema from "./rules/prefer-millisecond-control-duration-schema.js";
@@ -323,9 +333,11 @@ import preferShadcnPrimitives from "./rules/prefer-shadcn-primitives.js";
 import preferShadcnSurfaces from "./rules/prefer-shadcn-surfaces.js";
 import preferSharedNonemptyStringSchema from "./rules/prefer-shared-nonempty-string-schema.js";
 import preferSharedZodEnum from "./rules/prefer-shared-zod-enum.js";
+import preferSomeOrFindOverFilter from "./rules/prefer-some-or-find-over-filter.js";
 import preferStrictRequestSchema from "./rules/prefer-strict-request-schema.js";
 import preferStubEnvInTests from "./rules/prefer-stub-env-in-tests.js";
 import preferSwitchForRepeatedEquality from "./rules/prefer-switch-for-repeated-equality.js";
+import preferTailwindShorthand from "./rules/prefer-tailwind-shorthand.js";
 import preferTestFixtureReuse from "./rules/prefer-test-fixture-reuse.js";
 import preferTotalUnionRecord from "./rules/prefer-total-union-record.js";
 import preferTypedCli from "./rules/prefer-typed-cli.js";
@@ -373,6 +385,7 @@ import requireJwtLifetime from "./rules/require-jwt-lifetime.js";
 import requireMaximumFractionDigits from "./rules/require-maximum-fraction-digits.js";
 import requireMotionButtonType from "./rules/require-motion-button-type.js";
 import requireOpenapiBodyRequired from "./rules/require-openapi-body-required.js";
+import requireOpenapiValidationHook from "./rules/require-openapi-validation-hook.js";
 import requirePascalCaseZodSchemaName from "./rules/require-pascal-case-zod-schema-name.js";
 import requirePgClientErrorListener from "./rules/require-pg-client-error-listener.js";
 import requirePortForService from "./rules/require-port-for-service.js";
@@ -439,6 +452,7 @@ const RULES = {
   "no-content-length-only-body-limit": noContentLengthOnlyBodyLimit,
   "no-contradictory-overload-return": noContradictoryOverloadReturn,
   "no-contradictory-type-predicate": noContradictoryTypePredicate,
+  "no-copied-before-clipboard-write": noCopiedBeforeClipboardWrite,
   "no-copied-generated-enum": noCopiedGeneratedEnum,
   "no-copied-zod-enum-members": noCopiedZodEnumMembers,
   "no-cors-wildcard-with-credentials": noCorsWildcardWithCredentials,
@@ -447,9 +461,11 @@ const RULES = {
   "no-dangerously-allow-svg": noDangerouslyAllowSvg,
   "no-declaration-comment-wall": noDeclarationCommentWall,
   "no-default-before-comparison": noDefaultBeforeComparison,
+  "no-default-in-sql-coalesce": noDefaultInSqlCoalesce,
   "no-default-on-nullable-override": noDefaultOnNullableOverride,
   "no-default-retry-on-post-client": noDefaultRetryOnPostClient,
   "no-delete-from-object-copy": noDeleteFromObjectCopy,
+  "no-deprecated-tailwind-classes": noDeprecatedTailwindClasses,
   "no-deprecated-zod-v3-api": noDeprecatedZodV3Api,
   "no-detached-global-fetch": noDetachedGlobalFetch,
   "no-dialog-close-while-saving": noDialogCloseWhileSaving,
@@ -508,8 +524,10 @@ const RULES = {
   "no-known-value-widening": noKnownValueWidening,
   "no-layout-copy-in-loading": noLayoutCopyInLoading,
   "no-leaked-call-room": noLeakedCallRoom,
+  "no-leaked-media-track": noLeakedMediaTrack,
   "no-legacy-viewport-height-class": noLegacyViewportHeightClass,
   "no-length-guard-index-zero": noLengthGuardIndexZero,
+  "no-letter-spacing-on-joined-script": noLetterSpacingOnJoinedScript,
   "no-log-only-catch": noLogOnlyCatch,
   "no-logical-or-fallback": noLogicalOrFallback,
   "no-long-comment": noLongComment,
@@ -532,6 +550,7 @@ const RULES = {
   "no-null-and-undefined-comparison": noNullAndUndefinedComparison,
   "no-nullable-dependency-fallback": noNullableDependencyFallback,
   "no-numeric-search-param-coercion": noNumericSearchParamCoercion,
+  "no-obsolete-svg-focusable": noObsoleteSvgFocusable,
   "no-offset-pagination": noOffsetPagination,
   "no-one-sided-normalized-comparison": noOneSidedNormalizedComparison,
   "no-open-record-fixed-key-read": noOpenRecordFixedKeyRead,
@@ -629,7 +648,9 @@ const RULES = {
   "no-unchecked-error-status-in-response": noUncheckedErrorStatusInResponse,
   "no-unchecked-numeric-parse": noUncheckedNumericParse,
   "no-unchecked-user-media-ref": noUncheckedUserMediaRef,
+  "no-unformatted-currency": noUnformattedCurrency,
   "no-unguarded-async-transition": noUnguardedAsyncTransition,
+  "no-unguarded-browser-storage": noUnguardedBrowserStorage,
   "no-unguarded-origin-url-parse": noUnguardedOriginUrlParse,
   "no-unhandled-clipboard-write": noUnhandledClipboardWrite,
   "no-union-in-comment": noUnionInComment,
@@ -653,6 +674,7 @@ const RULES = {
   "no-zod-native-enum": noZodNativeEnum,
   "no-zod-parse-typed-object": noZodParseTypedObject,
   "no-zod-presence-refinement": noZodPresenceRefinement,
+  "no-zod-state-dependent-nullable": noZodStateDependentNullable,
   "no-zustand-unselected-store": noZustandUnselectedStore,
   "prefer-abort-signal-any": preferAbortSignalAny,
   "prefer-await-in-async-return": preferAwaitInAsyncReturn,
@@ -673,6 +695,7 @@ const RULES = {
   "prefer-immutable-module-constant": preferImmutableModuleConstant,
   "prefer-injected-collaborator": preferInjectedCollaborator,
   "prefer-input-group-search": preferInputGroupSearch,
+  "prefer-intl-list-format": preferIntlListFormat,
   "prefer-link-for-navigation": preferLinkForNavigation,
   "prefer-logical-tailwind-utilities": preferLogicalTailwindUtilities,
   "prefer-millisecond-control-duration-schema": preferMillisecondControlDurationSchema,
@@ -712,9 +735,11 @@ const RULES = {
   "prefer-shadcn-surfaces": preferShadcnSurfaces,
   "prefer-shared-nonempty-string-schema": preferSharedNonemptyStringSchema,
   "prefer-shared-zod-enum": preferSharedZodEnum,
+  "prefer-some-or-find-over-filter": preferSomeOrFindOverFilter,
   "prefer-strict-request-schema": preferStrictRequestSchema,
   "prefer-stub-env-in-tests": preferStubEnvInTests,
   "prefer-switch-for-repeated-equality": preferSwitchForRepeatedEquality,
+  "prefer-tailwind-shorthand": preferTailwindShorthand,
   "prefer-test-fixture-reuse": preferTestFixtureReuse,
   "prefer-total-union-record": preferTotalUnionRecord,
   "prefer-typed-cli": preferTypedCli,
@@ -762,6 +787,7 @@ const RULES = {
   "require-maximum-fraction-digits": requireMaximumFractionDigits,
   "require-motion-button-type": requireMotionButtonType,
   "require-openapi-body-required": requireOpenapiBodyRequired,
+  "require-openapi-validation-hook": requireOpenapiValidationHook,
   "require-pascal-case-zod-schema-name": requirePascalCaseZodSchemaName,
   "require-pg-client-error-listener": requirePgClientErrorListener,
   "require-port-for-service": requirePortForService,

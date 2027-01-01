@@ -24,6 +24,7 @@ from sarj_python_lint.rules._closed_helpers import dynamic_namespace
 from sarj_python_lint.rules._loop_grouping import LoopGroupingScan
 from sarj_python_lint.rules._own_item_search import first_answer, own_item_searches
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
+from sarj_python_lint.rules._rebuilt_set_ops import iterator_parameters, rebuilt_set_operations
 from sarj_python_lint.rules._runtime_names import RuntimeNames
 
 
@@ -128,6 +129,15 @@ _REBUILT_SET_EXAMPLE = """\
 def allowed(items: list[str], names: list[str]) -> list[str]:
     return [item for item in items if item in set(names)]
 """
+_REBUILT_SET_OP_EXAMPLE = """\
+def all_known(items: list[Item], names: list[str]) -> bool:
+    return all(item.tags <= set(names) for item in items)
+"""
+_REBUILT_SET_OP_GOOD_EXAMPLE = """\
+def all_known(items: list[Item], names: list[str]) -> bool:
+    allowed = set(names)
+    return all(item.tags <= allowed for item in items)
+"""
 _GROUPING_EXAMPLE = """\
 def totals(orders: list[Order], customers: list[Customer]) -> dict[str, int]:
     found: dict[str, int] = {}
@@ -201,6 +211,15 @@ class NoQuadraticLookupInLoop(Rule):
                 "loop, such as a mutation or a call that receives it, keeps the lookup unreported."
             ),
             (
+                "Rebuilding a one-argument builtin `set()` or `frozenset()` inside a loop for a read-only set "
+                "operation (`&`, `-`, `|`, `^`), set comparison (`<=`, `<`, `>=`, `>`, `==`, `!=`), or set method "
+                "(`issubset`, `issuperset`, `isdisjoint`, `intersection`, `difference`, `symmetric_difference`, "
+                "`union`) is a warning without an autofix. The argument must be a proven local sequence or an "
+                "un-rebound parameter not annotated as an iterator or generator, never directly aliased in the "
+                "function and only read safely in the loop; branches that unconditionally leave the loop and small "
+                "literals are excluded."
+            ),
+            (
                 "Sort warnings cover builtin `sorted()` and `.sort()` on a known list. The key must be a bound "
                 "`.index` method or a lambda searching for its item, an attribute or a subscript, optionally "
                 "converted with builtin `str()`. The search can also be a tuple element or a conditional branch. "
@@ -256,6 +275,22 @@ class NoQuadraticLookupInLoop(Rule):
                 focus_path="app/allowed.py",
                 expected_count=0,
                 scenario="rebuilt",
+            ),
+            "set-rebuilt-in-set-operation": RuleExample(
+                title="Building a set inside a comprehension copies the sequence for every item",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/allowed.py": _REBUILT_SET_OP_EXAMPLE},
+                focus_path="app/allowed.py",
+                expected_count=1,
+                scenario="rebuilt-set-op",
+            ),
+            "set-hoisted-before-set-operation": RuleExample(
+                title="Hoisting the set builds it once before the comprehension",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/allowed.py": _REBUILT_SET_OP_GOOD_EXAMPLE},
+                focus_path="app/allowed.py",
+                expected_count=0,
+                scenario="rebuilt-set-op",
             ),
             "count-inside-comprehension": RuleExample(
                 title="Counting each item against the whole list is quadratic",
@@ -365,8 +400,9 @@ class NoQuadraticLookupInLoop(Rule):
             return []
         sorts = ".index" in context.source and "sort" in context.source and "key" in context.source
         groups = "==" in context.source and "for" in context.source
+        set_ops = "set(" in context.source
         loops = any(token in context.source for token in (" in ", ".index(", ".count(", ".pop(", ".remove(", "del "))
-        if not sorts and not loops and not groups:
+        if not sorts and not loops and not groups and not set_ops:
             return []
         names = RuntimeNames(context)
         constants = _small_module_constants(tree)
@@ -374,12 +410,12 @@ class NoQuadraticLookupInLoop(Rule):
         searches = loops and _ITEM_SEARCH.search(context.source) is not None
         findings: list[Diagnostic] = []
         for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):
-            scan = _FunctionScan(function, names, constants, rebuilds=rebuilds)
+            scan = _FunctionScan(function, names, constants, rebuilds=rebuilds or set_ops)
             errors: dict[ast.expr, str] = dict(scan.findings()) if loops else {}
             findings.extend(self._finding(context, node, message, Severity.ERROR) for node, message in errors.items())
             findings.extend(
                 self._finding(context, node, message, Severity.WARNING)
-                for node, message in scan.warnings(searches=searches, sorts=sorts).items()
+                for node, message in scan.warnings(searches=searches, sorts=sorts, set_ops=set_ops).items()
                 if node not in errors
             )
         if groups:
@@ -488,11 +524,24 @@ class _FunctionScan:
                 yield finding
             pending.extend(self._scoped_children(node, loops))
 
-    def warnings(self, *, searches: bool, sorts: bool) -> dict[ast.expr, str]:
+    def warnings(self, *, searches: bool, sorts: bool, set_ops: bool) -> dict[ast.expr, str]:
         warnings: dict[ast.expr, str] = {}
         if searches:
             warnings.update(
                 own_item_searches(self._function, self._names, lambda item: _small_iterable(item, self._constants))
+            )
+        if set_ops:
+            eligible = (self._sequences | (self._params - iterator_parameters(self._function, self._names))) - (
+                self._constants
+            )
+            warnings.update(
+                rebuilt_set_operations(
+                    self._function,
+                    self._names,
+                    eligible,
+                    lambda loop: _small_iteration(loop, self._constants),
+                    lambda item: _small_iterable(item, self._constants),
+                )
             )
         if sorts:
             for order in self._sort_orders():

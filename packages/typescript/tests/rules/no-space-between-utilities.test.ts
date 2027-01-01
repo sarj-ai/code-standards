@@ -67,6 +67,30 @@ ruleTester({ lang: "tsx" }).run("no-space-between-utilities", rule, {
       filename: COMPONENT,
       errors: [spaceBetween("md:space-y-6", '<div className={cn("p-4", "md:flex md:flex-col md:gap-6")} />')],
     },
+    {
+      name: "offers no suggestion when a sibling cn argument sets another display",
+      code: '<div className={cn("space-y-4 overflow-y-auto", selected === null ? "hidden lg:block" : "")} />',
+      filename: COMPONENT,
+      errors: [{ messageId: "spaceBetween", data: { utility: "space-y-4" }, suggestions: [] }],
+    },
+    {
+      name: "offers no per-token suggestion when responsive space-y pairs appear together",
+      code: '<div className="space-y-4 sm:space-y-6" />',
+      filename: COMPONENT,
+      errors: [
+        { messageId: "spaceBetween", data: { utility: "space-y-4" }, suggestions: [] },
+        { messageId: "spaceBetween", data: { utility: "sm:space-y-6" }, suggestions: [] },
+      ],
+    },
+    {
+      name: "keeps suggestions for mutually exclusive ternary space-y branches",
+      code: '<div className={compact ? "space-y-2" : "space-y-4"} />',
+      filename: COMPONENT,
+      errors: [
+        spaceBetween("space-y-2", '<div className={compact ? "flex flex-col gap-2" : "space-y-4"} />'),
+        spaceBetween("space-y-4", '<div className={compact ? "space-y-2" : "flex flex-col gap-4"} />'),
+      ],
+    },
   ],
 });
 

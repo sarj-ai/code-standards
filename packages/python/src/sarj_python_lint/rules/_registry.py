@@ -131,6 +131,7 @@ from sarj_python_lint.rules.no_redundant_literal_description import NoRedundantL
 from sarj_python_lint.rules.no_redundant_module_alias_exports import NoRedundantModuleAliasExports
 from sarj_python_lint.rules.no_repeated_string_literal import NoRepeatedStringLiteral
 from sarj_python_lint.rules.no_repeated_test_body import NoRepeatedTestBody
+from sarj_python_lint.rules.no_response_middleware_after_cors import NoResponseMiddlewareAfterCors
 from sarj_python_lint.rules.no_restated_comment import NoRestatedComment
 from sarj_python_lint.rules.no_secret_in_log import NoSecretInLog
 from sarj_python_lint.rules.no_select_star import NoSelectStar
@@ -379,6 +380,7 @@ from sarj_python_lint.rules.no_impure_value_model_or_property import NoImpureVal
 from sarj_python_lint.rules.no_injected_dependency_close import NoInjectedDependencyClose
 from sarj_python_lint.rules.no_invalid_pydantic_bypass import NoInvalidPydanticBypass
 from sarj_python_lint.rules.no_invalid_pydantic_validator_return import NoInvalidPydanticValidatorReturn
+from sarj_python_lint.rules.no_json_log_envelope_overwrite import NoJsonLogEnvelopeOverwrite
 from sarj_python_lint.rules.no_json_schema_example_values import NoJsonSchemaExampleValues
 from sarj_python_lint.rules.no_keyed_accessor_helper import NoKeyedAccessorHelper
 from sarj_python_lint.rules.no_length_assert_before_unpacking import NoLengthAssertBeforeUnpacking
@@ -404,6 +406,7 @@ from sarj_python_lint.rules.no_nullable_tenant_scope import NoNullableTenantScop
 from sarj_python_lint.rules.no_numbered_row_columns import NoNumberedRowColumns
 from sarj_python_lint.rules.no_optional_nominal_rewrap import NoOptionalNominalRewrap
 from sarj_python_lint.rules.no_optional_status_enum_field import NoOptionalStatusEnumField
+from sarj_python_lint.rules.no_partial_json_guard import NoPartialJsonGuard
 from sarj_python_lint.rules.no_partial_type_is import NoPartialTypeIs
 from sarj_python_lint.rules.no_per_call_client import NoPerCallClient
 from sarj_python_lint.rules.no_per_call_http_client import NoPerCallHttpClient
@@ -528,6 +531,7 @@ from sarj_python_lint.rules.require_explicit_frozen_settings_model import Requir
 from sarj_python_lint.rules.require_explicit_pydantic_model_config import RequireExplicitPydanticModelConfig
 from sarj_python_lint.rules.require_finite_timedelta_input import RequireFiniteTimedeltaInput
 from sarj_python_lint.rules.require_hidden_settings_input import RequireHiddenSettingsInput
+from sarj_python_lint.rules.require_masked_mcp_errors import RequireMaskedMcpErrors
 from sarj_python_lint.rules.require_none_default_in_override_settings import RequireNoneDefaultInOverrideSettings
 from sarj_python_lint.rules.require_oauth_callback_error_params import RequireOauthCallbackErrorParams
 from sarj_python_lint.rules.require_request_model_length_bounds import RequireRequestModelLengthBounds
@@ -549,6 +553,9 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        RequireMaskedMcpErrors.id: RequireMaskedMcpErrors,
+        NoPartialJsonGuard.id: NoPartialJsonGuard,
+        NoJsonLogEnvelopeOverwrite.id: NoJsonLogEnvelopeOverwrite,
         NoSplitlinesForJsonLines.id: NoSplitlinesForJsonLines,
         NoUnclosedForwardedAsyncGenerator.id: NoUnclosedForwardedAsyncGenerator,
         PreferQueryParameterModel.id: PreferQueryParameterModel,
@@ -901,6 +908,7 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoExcessiveCognitiveComplexity.id: NoExcessiveCognitiveComplexity,
         PreferNamedtupleOverTupleReturn.id: PreferNamedtupleOverTupleReturn,
         NoCorsWildcardWithCredentials.id: NoCorsWildcardWithCredentials,
+        NoResponseMiddlewareAfterCors.id: NoResponseMiddlewareAfterCors,
         NamedRecordAtBoundaries.id: NamedRecordAtBoundaries,
         FastapiExplicitOpenapiContract.id: FastapiExplicitOpenapiContract,
         FastapiClassRouterContract.id: FastapiClassRouterContract,

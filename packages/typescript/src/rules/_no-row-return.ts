@@ -10,7 +10,7 @@ import { binary, getPropertyName, shortCircuits, staticValue } from "../utils/st
 /** One SELECT in capitals, so that prose is no query. */
 const READ = /^\s*SELECT\b[^;]*\bFROM\b[^;]*;?\s*$/u;
 /** A function or a lock may write. A cache may be missing like its row, and so may a table before the first migration. */
-const OTHER_SOURCE = /\bFROM\s+[\w."`[\]]*(?:cache|migration|pg_|schema|sqlite_|\s*\()|schema_?version|\bFOR\s+(?:NO\s+KEY\s+)?(?:SHARE|UPDATE)\b|\b(?:nextval|pg_\w+|setval)\s*\(/iu;
+export const OTHER_SOURCE = /\bFROM\s+[\w."`[\]]*(?:cache|migration|pg_|schema|sqlite_|\s*\()|schema_?version|\bFOR\s+(?:NO\s+KEY\s+)?(?:SHARE|UPDATE)\b|\b(?:nextval|pg_\w+|setval)\s*\(/iu;
 /** Without groups these give a row even when nothing matches. */
 const AGGREGATE = /^\s*SELECT\b(?=.*?\b(?:avg|bool_\w+|count|exists|\w*group_\w+|max|min|sum|total|\w+_agg)\s*\(.*?\bFROM\b)/isu;
 const NESTED = /\(\s*SELECT\b/iu;
@@ -22,7 +22,7 @@ const PARSES_ROWS = /^(?:(?:map|parse|to)\w*Rows|rowsOf)$/u;
 const PROBE_NAME = /^(?:ping|probe)|cached?|health|probe$|status/iu;
 const COMPARISON = /^(?:[!=]==?|[<>]=?)$/u;
 const LEAVES: ReadonlySet<Node["type"]> = new Set(["AwaitExpression", "BreakStatement", "CallExpression", "ContinueStatement", "ReturnStatement", "ThrowStatement", "YieldExpression"]);
-const DIRECTIVE = /^\s*(?:eslint|oxlint)-/u;
+export const DIRECTIVE = /^\s*(?:eslint|oxlint)-/u;
 
 /** A JSDoc contract that names the failure. */
 const NAMES_FAILURE = /\b(?:best.effort|errors?|fail(?:s|ed|ing|ures?)?|outages?|throws?|unavailable|unreachable)\b/iu;
@@ -51,10 +51,10 @@ function hasReason(attempt: ESTree.TryStatement, handler: ESTree.CatchClause, so
     .some(({ value }) => !DIRECTIVE.test(value));
 }
 
-function documentsFailure(fn: FunctionNode, source: SourceCode): boolean {
+export function documentsFailure(fn: FunctionNode, source: SourceCode, failure = NAMES_FAILURE): boolean {
   let holder: Node = fn;
   for (let parent = parentOf(holder); parent !== null && !/^(?:BlockStatement|ClassBody|ObjectExpression|Program)$/u.test(parent.type); parent = parentOf(holder)) holder = parent;
-  return source.getCommentsBefore(holder).some(({ value }) => NAMES_FAILURE.test(value) && !DIRECTIVE.test(value));
+  return source.getCommentsBefore(holder).some(({ value }) => failure.test(value) && !DIRECTIVE.test(value));
 }
 
 /** `this.state = row ? "ready" : "missing"` tells the caller what happened. */
@@ -68,13 +68,13 @@ function isEmptyAnswer(value: unknown): boolean {
   return value == null || value === 0 || value instanceof Map && [...value.values()].every((leaf) => leaf === "" || isNoRows(leaf) || isEmptyAnswer(leaf));
 }
 
-function isSame(left: unknown, right: unknown): boolean {
+export function isSame(left: unknown, right: unknown): boolean {
   if (left instanceof Map && right instanceof Map) return left.size === right.size && [...left].every(([key, leaf]) => right.has(key) && isSame(leaf, right.get(key)));
   return left === right || isNoRows(left) && isNoRows(right);
 }
 
 /** The name that a function gets, also through `cache(async () => …)`. */
-function nameOf(fn: FunctionNode, source: SourceCode): string {
+export function nameOf(fn: FunctionNode, source: SourceCode): string {
   if (fn.type !== "ArrowFunctionExpression" && fn.id !== null) return fn.id.name;
   let holder = parentOf(fn);
   while (holder !== null && (holder.type === "CallExpression" || isErasedExpression(holder))) holder = parentOf(holder);
@@ -104,25 +104,29 @@ function emptyResult(work: Node, source: SourceCode): Reply {
   const sql = readOf(outer, source);
   if (sql === null) return unknown();
   const isOneRow = outer.type === "CallExpression" && calleeName(outer) === "first";
-  if (AGGREGATE.test(sql) && (NESTED.test(sql) || !GROUPED.test(sql))) return isOneRow ? aggregateRow(sql) : unknown();
+  if (isAggregate(sql)) return isOneRow ? aggregateRow(sql) : unknown();
   return isOneRow ? null : outer.type === "TaggedTemplateExpression" ? [] : new Map([["results", []], ["rows", []]]);
 }
 
+export function isAggregate(sql: string): boolean {
+  return AGGREGATE.test(sql) && (NESTED.test(sql) || !GROUPED.test(sql));
+}
+
 /** The SELECT that a call or a tag runs. */
-function readOf(outer: Node, source: SourceCode): string | null {
+export function readOf(outer: Node, source: SourceCode, queryIn = selectIn): string | null {
   const seen = new Set<Node>();
   let call: Node | null = outer;
   while (call?.type === "CallExpression" && !seen.has(call) && !HANDLES_FAILURE.test(calleeName(call) ?? "")) {
     seen.add(call);
-    const sql = call.arguments.map((argument) => selectIn(argument, source)).find((text) => text !== null);
+    const sql = call.arguments.map((argument) => queryIn(argument, source)).find((text) => text !== null);
     if (sql !== undefined) return sql;
     const receiver = receiverOf(call);
     call = receiver === null ? null : initializerOf(receiver, source);
   }
-  return outer.type === "TaggedTemplateExpression" ? selectIn(outer, source) : null;
+  return outer.type === "TaggedTemplateExpression" ? queryIn(outer, source) : null;
 }
 
-function selectIn(node: Node, source: SourceCode): string | null {
+export function selectIn(node: Node, source: SourceCode): string | null {
   const text = queryText(node, source);
   const sql = stripSqlNoise(text);
   return READ.test(sql) && !OTHER_SOURCE.test(text) ? sql : null;
@@ -307,7 +311,7 @@ function absent(node: Node): symbol | undefined {
   return unknown();
 }
 
-function compared(operator: ESTree.BinaryExpression["operator"], left: unknown, right: unknown): boolean | symbol {
+export function compared(operator: ESTree.BinaryExpression["operator"], left: unknown, right: unknown): boolean | symbol {
   return COMPARISON.test(operator) && isPrimitive(left) && isPrimitive(right) ? binary(operator, left, right)?.value === true : unknown();
 }
 
@@ -321,11 +325,11 @@ function unknown(): symbol {
   return Symbol("unknown");
 }
 
-function isUnknown(value: unknown): boolean {
+export function isUnknown(value: unknown): boolean {
   return typeof value === "symbol";
 }
 
-function isNoRows(value: unknown): boolean {
+export function isNoRows(value: unknown): boolean {
   return Array.isArray(value) && value.length === 0;
 }
 

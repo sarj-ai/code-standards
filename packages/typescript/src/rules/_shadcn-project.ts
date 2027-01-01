@@ -73,7 +73,7 @@ export function findPackageRoot(startDir: string): string | null {
   }
 }
 
-function readJsonc(path: string): unknown {
+export function readJsonc(path: string): unknown {
   try {
     const source = readSmallRegularFile(path);
     if (source === null) return null;
@@ -98,7 +98,7 @@ export function readSmallRegularFile(path: string): string | null {
   }
 }
 
-function stringProperty(value: unknown, ...keys: string[]): string | null {
+export function stringProperty(value: unknown, ...keys: string[]): string | null {
   let current = value;
   for (const key of keys) {
     if (typeof current !== "object" || current === null || !(key in current)) return null;

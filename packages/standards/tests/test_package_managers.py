@@ -455,7 +455,9 @@ def test_npm_installs_carry_no_policy_exemption(tmp_path: Path) -> None:
 def test_platform_packages_match_what_each_locked_peer_installs() -> None:
     parsed: object = json.loads(manifest.PEERS_JSON.read_text(encoding="utf-8"))  # pyright: ignore[reportAny] -- untyped stdlib boundary
     declared = manifest.table_field(manifest.as_table(parsed), "platformPackages")
-    for name, pin in manifest.typescript_peers().items():
+    peers = manifest.typescript_peers()
+    assert peers
+    for name, pin in peers.items():
         package_json = MODULES / name / "package.json"
         if not package_json.is_file():
             continue

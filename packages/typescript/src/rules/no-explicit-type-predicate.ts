@@ -82,12 +82,22 @@ function nullishCheck(source: SourceCode, test: Node, name: string): Extract<Che
     : { kind: "nullish", excluded: new Set(test.operator === "!=" ? ["null", "undefined"] : [nullish]) };
 }
 
-/** `(value: unknown): value is () => unknown` with a typeof check: no schema, tag or inference gives this type. */
+/** `(value: unknown): value is () => unknown` or `(...args: unknown[]) => unknown` with a typeof check: no schema, tag or inference gives this type. */
 function isCallableCheck({ parameter, target, check }: Guard): boolean {
   return check.kind === "typeof" && check.result === "function" &&
     parameter.typeAnnotation?.typeAnnotation.type === "TSUnknownKeyword" &&
-    target.type === "TSFunctionType" && target.typeParameters == null && target.params.length === 0 &&
+    target.type === "TSFunctionType" && target.typeParameters == null && hasUnconstrainedParams(target.params) &&
     target.returnType.typeAnnotation.type === "TSUnknownKeyword";
+}
+
+function hasUnconstrainedParams(params: readonly ESTree.ParamPattern[]): boolean {
+  if (params.length === 0) return true;
+  const [only] = params;
+  if (only?.type !== "RestElement") return false;
+  const annotation = only.typeAnnotation?.typeAnnotation;
+  const list = annotation?.type === "TSTypeOperator" && annotation.operator === "readonly" ? annotation.typeAnnotation : annotation;
+  return list?.type === "TSArrayType" &&
+    (list.elementType.type === "TSUnknownKeyword" || list.elementType.type === "TSNeverKeyword");
 }
 
 function isCallback({ callable }: Guard): boolean {

@@ -1721,6 +1721,7 @@ def test_registry_exposes_complete_neutral_rule_metadata() -> None:
         "compose-port-address",
         "no-shell-comments",
         "config-comment-wall",
+        "container-health-start-interval",
         "cronjob-deadline",
         "curl-without-fail",
         "declarative-deployment-boundary",

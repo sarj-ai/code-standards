@@ -77,7 +77,16 @@ function readonlySurface(id: ESTree.BindingIdentifier, init: ESTree.Expression, 
   const collection = init.callee.name;
   if ((collection !== "Set" && collection !== "Map") || !isGlobalType(`Readonly${collection}`)) return null;
   const arguments_ = init.typeArguments;
-  return { collection, fix: arguments_ == null ? null : (fixer) => fixer.insertTextAfter(id, `: Readonly${collection}${source.getText(arguments_)}`) };
+  const redundant = collection === "Set" && arguments_ != null && (init.arguments.length === 0 ||
+    (init.arguments.length === 1 && init.arguments[0]?.type === "ArrayExpression" &&
+      init.arguments[0].elements.every((element) => element?.type === "Literal")));
+  return {
+    collection,
+    fix: arguments_ == null ? null : (fixer) => [
+      fixer.insertTextAfter(id, `: Readonly${collection}${source.getText(arguments_)}`),
+      ...(redundant ? [fixer.remove(arguments_)] : []),
+    ],
+  };
 }
 
 function annotatedSurface(annotation: ESTree.TSType, source: SourceCode, isGlobalType: (name: string) => boolean): ReadonlySurface | null {
@@ -99,7 +108,10 @@ function annotatedSurface(annotation: ESTree.TSType, source: SourceCode, isGloba
 function openQuestions(root: TsVariable, collection: CollectionName, source: SourceCode): readonly TypeQuestion[] | null {
   const questions: TypeQuestion[] = [];
   const pending = [root];
+  const seen = new Set<TsVariable>();
   for (let variable = pending.pop(); variable !== undefined; variable = pending.pop()) {
+    if (seen.has(variable)) continue;
+    seen.add(variable);
     for (const reference of variable.references) {
       if (reference.init === true) continue;
       const use = collectionUse(reference.identifier, collection, source);

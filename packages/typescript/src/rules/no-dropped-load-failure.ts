@@ -1,13 +1,14 @@
 /** @fileoverview no-dropped-load-failure — a load that an effect starts must give its failure a state of its own. */
 
 import { defineRule, type ESTree, type Node, type SourceCode, type TsVariable } from "../types.js";
-import { contains, forEachOwnAstChild, outerExpression, parentOf, rootIdentifier, unconditionallyTerminates, unwrapChain, unwrapExpression } from "../utils/ast.js";
+import { contains, forEachOwnAstChild, isNullish, outerExpression, parentOf, rootIdentifier, unconditionallyTerminates, unwrapChain, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { reactHook } from "../utils/react-prop-bindings.js";
 import { enclosingFunction } from "../utils/stable-value-binding.js";
 import { stateForSetter } from "../utils/state-for-setter.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
-import { calledName, type FunctionNode, isProductCode, ServerReadTrace, some, someValue, type StoredRead, words } from "./_server-reads.js";
+import { failureReader } from "./_discarded-refusal.js";
+import { calledName, functionNode, type FunctionNode, isProductCode, ServerReadTrace, some, someValue, type StoredRead, words } from "./_server-reads.js";
 
 const NAME = "no-dropped-load-failure";
 const FLAG = /\b(?:boot\w*|busy|done|fetch\w*|load\w*|pending|ready|refresh\w*)\b/u;
@@ -19,6 +20,7 @@ const UNTESTED = /^(?!.*(?:\bok\b|\.status [!<=>])).*fetch\(.*\.json\(/isu;
 const FILLS = /^[^(]*=|^[\w.]+\.(?:abort|append|delete|push|set)\(/u;
 const ASKS_AGAIN = /\b(?:interval|poll\w*|retry|sleep)\b|^set timeout$/u;
 const EMPTY = /^(?:\[\]|\{\}|new (?:Map|Set)(?:<.*>)?\(\))$/su;
+const EMPTINESS_PRESERVING = /^(?:filter|flat|flatMap|map|slice|sort|toReversed|toSorted)$/u;
 /** In names, classes and keys of a text, and in a text, in English and in Arabic for "in the middle of" or "loading". */
 const LOADING_NAME = /\b(?:fetching|loader|loading|pulse|shimmer|skeletons?|spin|spinner)\b/u;
 const LOADING_TEXT = /^\s*(?:fetching\b|loading\b|(?:جار|جارٍ|جاري)\s|تحميل)/iu;
@@ -34,7 +36,11 @@ interface Answer {
   readonly better: (name: string) => string;
 }
 
-type Finding = ReturnType<typeof finding>;
+interface Finding {
+  readonly node: Node;
+  readonly messageId: "droppedFailure" | "hiddenFailure";
+  readonly data: Record<string, string>;
+}
 
 /** A call that stores a value in a state, and what the state starts with. `parts` are `a` and `[]` of `a ?? []` and of `(old) => a ?? old ?? []`. */
 interface Store {
@@ -57,9 +63,12 @@ class LoadFile {
   readonly emptyViews: ReadonlySet<string>;
   /** Statements that leave with more than null, or do more than end a busy flag, log or store an empty value. */
   readonly #reporting: readonly Node[];
+  readonly #filename: string;
+  #failureOf: ReturnType<typeof failureReader> | null = null;
 
-  constructor(source: SourceCode) {
+  constructor(source: SourceCode, filename: string) {
     this.source = source;
+    this.#filename = filename;
     const nodes: Node[] = [];
     some(source.ast, (node) => nodes.push(node) === 0);
     this.nodes = nodes;
@@ -77,6 +86,12 @@ class LoadFile {
 
   variable(node: Node): TsVariable | null {
     return node.type === "Identifier" ? findVariable(this.source.getScope(node), node.name) : null;
+  }
+
+  /** What the called request helper answers for a failure, if that looks like no data. */
+  failureOf(request: Node): ReturnType<ReturnType<typeof failureReader>> {
+    this.#failureOf ??= failureReader(this.#filename, this.source);
+    return this.#failureOf(request);
   }
 
   storesIn(spans: readonly Span[]): readonly Store[] {
@@ -150,9 +165,10 @@ class EffectLoad {
     const all = [
       ...this.#file.conditions.flatMap((node) => (node.type === "IfStatement" ? this.#dropped(node) : null) ?? []),
       ...[...this.#file.stores.values()].flatMap((store) => (this.#reached.has(enclosingFunction(store.call) as FunctionNode) ? this.#folded(store) : null) ?? []),
+      ...this.#stored.flatMap((stored) => this.#hidden(stored) ?? []),
       ...this.#stored.flatMap((stored) => this.#swallowed(stored) ?? []),
     ];
-    return [...new Map(all.toReversed().map((found) => [found.data.state, found])).values()];
+    return [...new Map(all.toReversed().map((found) => [found.data["state"], found])).values()];
   }
 
   /** `if (good) setX(…)`, or `if (bad) return;` before `setX(…)`. */
@@ -210,6 +226,60 @@ class EffectLoad {
     if (isTold || (emptied === undefined && (state.start === undefined || !this.#file.isEmpty(state.start))) || this.#isToldByAnother(identifier, state.setter)) return null;
     const refused = UNTESTED.test([caught.tried, loader].map((node) => this.#file.source.getText(node)).join("\n")) ? REFUSED : "";
     return finding(emptied?.call ?? caught.handler, state, LOOKS_EMPTY, { better: (name) => `\`${name}(true)\` here and \`${name}(false)\` after a good answer${refused}` });
+  }
+
+  /** `setX(await fetchX())`, when `fetchX` answers a failure with a value that looks like no data. */
+  #hidden({ read, setter: identifier }: StoredRead): Finding | null {
+    const store = this.#file.stores.get(parentOf(identifier) ?? identifier);
+    const state = store ?? this.#file.stateOf(identifier);
+    if (state === null) return null;
+    const start = store === undefined ? null : chainStart(store.value);
+    const origin = start === null ? { name: "answer", request: read } : this.#requestOf(start);
+    const shownForEmpty = this.#file.emptyViews.has(state.state.name) ? LOOKS_EMPTY : null;
+    // Null has no parts, so a part of the answer means that it isn't null.
+    const shownForNull = store === undefined || start === unwrapChain(store.value) ? this.#shownForNull(state) : null;
+    const given = origin === null || (shownForEmpty ?? shownForNull) === null ? null : this.#file.failureOf(origin.request);
+    const isNull = given?.answer === "`null`";
+    const shown = isNull ? shownForNull : shownForEmpty;
+    if (origin === null || given === null || shown === null || this.#reportsItself(origin.request) || (start !== null && this.#isAsked(start))) return null;
+    const repair = isNull ? "Store" : `Return \`null\` or a tagged result for a failure in \`${given.helper}\`, and store`;
+    return { node: store?.call ?? identifier, messageId: "hiddenFailure", data: { ...given, state: state.state.name, shown, repair, better: `\`${state.setter.name}Failed(${origin.name} === null)\`` } };
+  }
+
+  /** What the component draws when the state is null again. One that starts as `undefined` can draw null as the failure. */
+  #shownForNull(state: Pick<Store, "start" | "state">): string | null {
+    if (state.start?.type !== "Literal" || !isNullish(state.start)) return null;
+    if (this.#staysLoading(state)) return "keeps its loading view";
+    return this.#file.emptyViews.has(state.state.name) && this.#staysEmpty(state) ? LOOKS_EMPTY : null;
+  }
+
+  /** Whether an answer does more than fill states with its parts. */
+  #isAsked(start: Node): boolean {
+    const answer = this.#file.variable(start);
+    const fills = [...this.#file.stores.values()].filter(({ value }) => this.#file.variable(chainStart(value)) === answer);
+    return this.#isUsed(answer, fills.map(({ call }) => call.range));
+  }
+
+  /** The call whose answer this is (or the answer of which it is a part), and the name directly bound to it. */
+  #requestOf(start: Node): { readonly name: string; readonly request: Node } | null {
+    if (start.type === "AwaitExpression") return { name: "answer", request: unwrapExpression(start.argument) };
+    const name = this.#file.variable(start)?.identifiers[0];
+    const holder = name === undefined ? undefined : ancestors(name).find((node) => node.type === "VariableDeclarator" || functionNode(node) !== null);
+    if (name === undefined || holder === undefined) return null;
+    if (holder.type === "VariableDeclarator") {
+      if (holder.init === null || holder.range[1] > start.range[0]) return null;
+      const head = chainStart(holder.init);
+      const from = this.#requestOf(head);
+      const request = from === null ? null : partOf(from.request, holder.id, name);
+      if (from === null || request === null) return null;
+      const isDirect = (head === unwrapChain(holder.init) && head.type === "AwaitExpression") || request !== from.request;
+      return { name: isDirect ? boundName(holder.id, name) : from.name, request };
+    }
+    const call = parentOf(holder);
+    const isAnswer = call?.type === "CallExpression" && getPropertyName(call.callee) === "then" && call.arguments[0] === holder;
+    const param = functionNode(holder)?.params[0];
+    const request = isAnswer ? partOf(this.#trace.carried(start), param, name) : null;
+    return request === null ? null : { name: boundName(param, name), request };
   }
 
   // A quiet refresh is fine beside a first load of the same state that tells its failure.
@@ -285,7 +355,7 @@ class EffectLoad {
   }
 
   /** Whether the state starts empty, its missing value is drawn as loading and as nothing else, and nothing asks again. */
-  #staysLoading({ start, state }: Store): boolean {
+  #staysLoading({ start, state }: Pick<Store, "start" | "state">): boolean {
     const isThere = (part: Node): boolean | null => {
       const { isThere: says, value } = presence(part);
       return this.#file.variable(value) === state ? says : null;
@@ -300,7 +370,7 @@ class EffectLoad {
   }
 
   // A list with a view for no data, or null that is read as an empty value.
-  #staysEmpty({ start, state }: Store): boolean {
+  #staysEmpty({ start, state }: Pick<Store, "start" | "state">): boolean {
     const isListed = this.#file.emptyViews.has(state.name);
     if (start === undefined || !isNullish(start)) return isListed && start !== undefined && this.#file.isEmpty(start);
     return state.references.every(({ identifier }) => skipsNull(identifier)) && (isListed ||
@@ -308,8 +378,30 @@ class EffectLoad {
   }
 }
 
-function finding(node: Node, { setter, state }: Pick<Store, "setter" | "state">, shown: string, { better }: Pick<Answer, "better">) {
-  return { node, data: { state: state.name, shown, better: better(`${setter.name}Failed`) } };
+function finding(node: Node, { setter, state }: Pick<Store, "setter" | "state">, shown: string, { better }: Pick<Answer, "better">): Finding {
+  return { node, messageId: "droppedFailure", data: { state: state.name, shown, better: better(`${setter.name}Failed`) } };
+}
+
+// What `a` in `a.rows` or `a.filter(…).toSorted()` starts from.
+function chainStart(input: Node): Node {
+  const node = unwrapChain(input);
+  if (node.type === "MemberExpression") return chainStart(node.object);
+  const callee = node.type === "CallExpression" ? unwrapChain(node.callee) : null;
+  return callee?.type === "MemberExpression" && EMPTINESS_PRESERVING.test(getPropertyName(callee) ?? "") ? chainStart(callee.object) : node;
+}
+
+// The request behind a name: for `[a, b]` of `Promise.all([x(), y()])` the one in its place.
+function partOf(request: Node | null, pattern: Node | undefined, name: Node): Node | null {
+  if (pattern?.type !== "ArrayPattern") return request;
+  const all = request?.type === "CallExpression" && getPropertyName(request.callee) === "all" ? request.arguments[0] : undefined;
+  const index = pattern.elements.findIndex((element) => element !== null && contains(element, name));
+  if (all?.type !== "ArrayExpression" || index < 0 || pattern.elements[index]?.type === "RestElement") return null;
+  return all.elements.slice(0, index + 1).some((element) => element?.type === "SpreadElement") ? null : all.elements[index] ?? null;
+}
+
+function boundName(pattern: Node | undefined, name: { readonly name: string } & Node): string {
+  if (pattern === name) return name.name;
+  return pattern?.type === "ArrayPattern" && pattern.elements.some((element) => element === name) ? name.name : "answer";
 }
 
 // A refresh in an interval has older data, and a `try` never sees the rejection of a promise that it doesn't await.
@@ -330,13 +422,13 @@ function isWithin(node: Node, spans: readonly Span[]): boolean {
   return spans.some(([start, end]) => start <= node.range[0] && node.range[1] <= end);
 }
 
-/** The node and everything around it. */
+// The node and everything around it.
 function ancestors(node: Node): readonly Node[] {
   const parent = parentOf(node);
   return parent === null ? [node] : [node, ...ancestors(parent)];
 }
 
-/** What runs after the node in the blocks of its function. */
+// What runs after the node in the blocks of its function.
 function codeAfter(node: Node): readonly Span[] {
   const path = ancestors(node);
   return path.slice(1, path.indexOf(enclosingFunction(node) as Node)).flatMap((block, index): readonly Span[] =>
@@ -348,7 +440,7 @@ function operands(node: Node, operator: Operator): readonly Node[] {
   return test.type === "LogicalExpression" && test.operator === operator ? [...operands(test.left, operator), ...operands(test.right, operator)] : [test];
 }
 
-/** What a condition is about, and whether it says that this is there: `x`, `!x`, `x !== null`. */
+// What a condition is about, and whether it says that this is there: `x`, `!x`, `x !== null`.
 function presence(node: Node): { readonly isThere: boolean; readonly value: Node } {
   const test = unwrapChain(node);
   if (test.type === "UnaryExpression" && test.operator === "!") {
@@ -359,7 +451,7 @@ function presence(node: Node): { readonly isThere: boolean; readonly value: Node
   return isCompared ? { isThere: test.operator.startsWith("!"), value: unwrapChain(test.left) } : { isThere: true, value: test };
 }
 
-/** The names of lists for which the condition draws something when they are empty: `x.length === 0`, `x.length > 0`, `!x.length`. */
+// The names of lists for which the condition draws something when they are empty: `x.length === 0`, `x.length > 0`, `!x.length`.
 function emptyNames(node: Condition): readonly string[] {
   const { no, test, yes } = branches(node);
   return operands(test, "||").flatMap((part) => operands(part, "&&")).flatMap((part) => {
@@ -370,7 +462,7 @@ function emptyNames(node: Condition): readonly string[] {
   });
 }
 
-/** What a condition draws if its test holds, and if not. */
+// What a condition draws if its test holds, and if not.
 function branches(node: Condition) {
   if (node.type !== "LogicalExpression") return { test: node.test, yes: node.consequent, no: node.alternate };
   return { test: node.left, yes: node.operator === "&&" ? node.right : null, no: node.operator === "&&" ? null : node.right };
@@ -380,16 +472,14 @@ function drawsElement(drawn: Node | null): boolean {
   return drawn !== null && some(drawn, (node) => node.type === "JSXElement");
 }
 
-/** Whether this use of a state reads past null instead of testing it alone or handing it on. */
-function skipsNull(identifier: Node): boolean {
+// Whether this use of a state reads past null instead of testing it alone or handing it on.
+function skipsNull(identifier: { readonly name: string } & Node): boolean {
   const [, use, both] = ancestors(outerExpression(identifier));
-  return /^(?:ArrayExpression|ArrayPattern|MemberExpression)$/u.test(use?.type ?? "") ||
-    (both?.type === "LogicalExpression" && both.right.type === "BinaryExpression");
-}
-
-function isNullish(node: Node): boolean {
-  const value = unwrapExpression(node);
-  return (value.type === "Literal" && value.raw === "null") || (value.type === "Identifier" && value.name === "undefined");
+  if (/^(?:ArrayExpression|ArrayPattern|MemberExpression)$/u.test(use?.type ?? "")) return true;
+  if (both?.type !== "LogicalExpression" || both.operator !== "||" || both.right.type !== "BinaryExpression") return false;
+  const left = unwrapChain(both.right.left);
+  return both.right.operator.startsWith("=") && both.right.right.type === "Literal" && both.right.right.value === 0 &&
+    getPropertyName(left) === "length" && rootIdentifier(left)?.name === identifier.name;
 }
 
 function booleanOf(node: Node | undefined): boolean | null {
@@ -401,7 +491,7 @@ function initOf(variable: TsVariable | null): Node | null {
   return declarator?.type === "VariableDeclarator" && declarator.init !== null ? unwrapExpression(declarator.init) : null;
 }
 
-/** Whether what is drawn here says that it is loading. A further condition inside may say something else after a failure. */
+// Whether what is drawn here says that it is loading. A further condition inside may say something else after a failure.
 function saysLoading(node: Node | null): boolean {
   if (node === null || node.type === "ConditionalExpression" || node.type === "LogicalExpression" || node.type === "IfStatement") return false;
   if (node.type === "JSXAttribute" && node.name.name !== "label") return node.name.name === "className" && some(node, (part) => part.type === "Literal" && LOADING_NAME.test(words(String(part.value))));
@@ -417,6 +507,7 @@ export default defineRule({
     schema: [],
     messages: {
       droppedFailure: "If this load fails, `{{state}}` is empty and the screen {{shown}}. After any check for a cancelled load, store {{better}}, or the same in an existing failure state. Show it with a retry while there is no data.",
+      hiddenFailure: "`{{helper}}` answers a failure with {{answer}}, so `{{state}}` is empty and the screen {{shown}}. {{repair}} {{better}} here after any check for a cancelled load, or the same in an existing failure state. Show it with a retry, and keep loaded data.",
     },
   },
   createOnce(context) {
@@ -426,9 +517,9 @@ export default defineRule({
         return /use(?:Layout)?Effect\b/u.test(text) && /\bawait\b|\.then\(/u.test(text) && isProductCode(context);
       },
       Program() {
-        const file = new LoadFile(context.sourceCode);
+        const file = new LoadFile(context.sourceCode, context.filename);
         const found = file.effects.flatMap((effect) => new EffectLoad(file, [effect], enclosingFunction(effect) as FunctionNode).findings());
-        for (const first of new Map(found.toReversed().map((one) => [one.node, one])).values()) context.report({ ...first, messageId: "droppedFailure" });
+        for (const first of new Map(found.toReversed().map((one) => [one.node, one])).values()) context.report(first);
       },
     };
   },

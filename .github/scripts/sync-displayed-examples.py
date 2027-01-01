@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Annotated, ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sarj_standards.libs.release.process import ProcessFailureError, run_process
+from sarj_standards.libs.repository.commit_index import commit_names_paths, git, partly_staged
 
 
 if TYPE_CHECKING:
@@ -26,8 +27,6 @@ _CLI_KEYS = (
 )
 _NPM = ("npm", "--prefix", "apps/docs")
 _GENERATOR = ("apps/docs/scripts", "apps/docs/src/lib", "apps/docs/package.json", "apps/docs/package-lock.json")
-_INDEX_OF_A_COMMIT_THAT_NAMES_PATHS = "next-index-"
-_CHANGES_HIDDEN_BY_LEFTHOOK = "lefthook-unstaged*.patch"
 
 
 class _DisplayedRule(BaseModel):
@@ -52,8 +51,8 @@ def main() -> int:
     run_process((*_NPM, "run", "code-examples:sync"), cwd=Path.cwd())
     if not _unstaged(*_FILES):
         return 0
-    if _regenerated_from_what_is_staged() and not _commit_names_paths() and not _partly_staged():
-        _git("add", "--", _DISPLAYED)
+    if _regenerated_from_what_is_staged() and not commit_names_paths() and not partly_staged(_DISPLAYED):
+        git("add", "--", _DISPLAYED)
         sys.stderr.write(f"Staged the regenerated {_DISPLAYED}; the commit goes on with it.\n")
         return 0
     sys.stderr.write(f"Stage the result, then commit again without naming paths:\n  git add {' '.join(_FILES)}\n")
@@ -61,24 +60,11 @@ def main() -> int:
 
 
 def _unstaged(*paths: str) -> str:
-    return _git("diff", "--name-only", "--", *paths)
-
-
-def _commit_names_paths() -> bool:
-    return _git_path("index").name.startswith(_INDEX_OF_A_COMMIT_THAT_NAMES_PATHS)
-
-
-def _partly_staged() -> bool:
-    hidden = _git_path("info").glob(_CHANGES_HIDDEN_BY_LEFTHOOK)
-    return any(_DISPLAYED.encode() in patch.read_bytes() for patch in hidden)
-
-
-def _git_path(name: str) -> Path:
-    return Path(_git("rev-parse", "--git-path", name).strip())
+    return git("diff", "--name-only", "--", *paths)
 
 
 def _staged_files_agree() -> bool:
-    return _agrees_with_staged_sources(_git("show", f":{_DISPLAYED}"))
+    return _agrees_with_staged_sources(git("show", f":{_DISPLAYED}"))
 
 
 def _regenerated_from_what_is_staged() -> bool:
@@ -88,7 +74,7 @@ def _regenerated_from_what_is_staged() -> bool:
 
 
 def _agrees_with_staged_sources(displayed: str) -> bool:
-    catalog, cli = (_git("show", f":{path}") for path in (_CATALOG, _CLI))
+    catalog, cli = (git("show", f":{path}") for path in (_CATALOG, _CLI))
     try:
         projection = _Projection.model_validate_json(displayed)
     except ValidationError:
@@ -115,10 +101,6 @@ def _in_schema_order(pairs: Sequence[tuple[str, object]]) -> dict[str, object]:
 
 def _sha256(source: str) -> str:
     return hashlib.sha256(source.encode()).hexdigest()
-
-
-def _git(*arguments: str) -> str:
-    return run_process(("git", *arguments), cwd=Path.cwd(), capture_output=True).stdout
 
 
 if __name__ == "__main__":

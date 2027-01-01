@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
 from http import HTTPMethod, HTTPStatus
@@ -119,6 +120,15 @@ def test_skips_other_encoders(tmp_path: Path, source: str) -> None:
             id="starlette",
         ),
         pytest.param("import httpx", "client.post('/orders', json=order.model_dump())", [29], id="client"),
+        pytest.param(
+            "import httpx", "httpx.Response(200, json={'item': order.model_dump()})", [35], id="httpx-response"
+        ),
+        pytest.param(
+            "from httpx import Request as Req",
+            "Req('POST', 'https://x.test', json=order.model_dump())",
+            [36],
+            id="httpx-request",
+        ),
         pytest.param("", "self._send('POST', json=order.model_dump())", [25], id="client-wrapper"),
     ],
 )
@@ -129,6 +139,149 @@ def test_warns_when_an_encoder_gets_a_python_mode_dump(
     assert [(finding.line, finding.col, finding.severity) for finding in findings] == [
         (2, column, Severity.WARNING) for column in columns
     ]
+
+
+@dataclass(frozen=True, slots=True)
+class _Expected:
+    line: int
+    col: int
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        pytest.param(
+            "import json\n"
+            "def write(orders) -> str:\n"
+            "    payload = [order.model_dump() for order in orders]\n"
+            "    return json.dumps(payload)\n",
+            [_Expected(3, 16)],
+            id="local-comprehension",
+        ),
+        pytest.param(
+            "import json\n"
+            "def write(order) -> str:\n"
+            "    row: dict[str, object] = order.model_dump()\n"
+            "    envelope = {'rows': [row]}\n"
+            "    return json.dumps(envelope)\n",
+            [_Expected(3, 30)],
+            id="chained-annotated-local",
+        ),
+        pytest.param(
+            "import json\n"
+            "def write(order, extra) -> str:\n"
+            "    meta = {'id': '1', 'order': order.model_dump()}\n"
+            "    if extra is not None:\n"
+            "        meta['extra'] = extra.model_dump()\n"
+            "    return json.dumps(meta)\n",
+            [_Expected(3, 33), _Expected(5, 25)],
+            id="dict-subscript-write",
+        ),
+        pytest.param(
+            "import httpx\n"
+            "def make(order) -> httpx.Response:\n"
+            "    found = order.model_dump(by_alias=True)\n"
+            "    return httpx.Response(200, json={'items': [found]})\n",
+            [_Expected(3, 13)],
+            id="local-to-httpx-response",
+        ),
+        pytest.param(
+            "import json\n"
+            "def write_twice(order) -> tuple[str, str]:\n"
+            "    payload = order.model_dump()\n"
+            "    return json.dumps(payload), json.dumps(payload)\n",
+            [_Expected(3, 15)],
+            id="deduplicated-multiple-encoders",
+        ),
+    ],
+)
+def test_warns_through_single_assigned_local_variables(tmp_path: Path, source: str, expected: list[_Expected]) -> None:
+    findings = _findings(tmp_path, source)
+    assert [(finding.line, finding.col, finding.severity) for finding in findings] == [
+        (item.line, item.col, Severity.WARNING) for item in expected
+    ]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(
+            "import json\n"
+            "def probe(model) -> object:\n"
+            "    dumped = model.model_dump()\n"
+            "    try:\n"
+            "        json.dumps(dumped)\n"
+            "    except TypeError:\n"
+            "        return model.model_dump(mode='json')\n"
+            "    return dumped\n",
+            id="try-except-type-error-probe",
+        ),
+        pytest.param(
+            "import json\n"
+            "def probe_tuple(model) -> None:\n"
+            "    dumped = model.model_dump()\n"
+            "    try:\n"
+            "        json.dumps(dumped)\n"
+            "    except (TypeError, ValueError):\n"
+            "        pass\n",
+            id="try-except-tuple-type-error",
+        ),
+        pytest.param(
+            "import json\n"
+            "import pytest\n"
+            "def test_raises(model) -> None:\n"
+            "    dumped = model.model_dump()\n"
+            "    with pytest.raises(TypeError):\n"
+            "        json.dumps(dumped)\n",
+            id="pytest-raises-type-error",
+        ),
+        pytest.param(
+            "import json\n"
+            "def reassigned(model) -> str:\n"
+            "    payload = model.model_dump()\n"
+            "    payload = {'ok': True}\n"
+            "    return json.dumps(payload)\n",
+            id="reassigned-local",
+        ),
+        pytest.param(
+            "import json\n"
+            "def write_after(model) -> str:\n"
+            "    out = json.dumps(payload)\n"
+            "    payload = model.model_dump()\n"
+            "    return out\n",
+            id="assigned-after-call",
+        ),
+        pytest.param(
+            "from app.http import Response\n"
+            "def custom(model) -> object:\n"
+            "    return Response(200, json=model.model_dump())\n",
+            id="non-httpx-response-constructor",
+        ),
+        pytest.param(
+            "import json\n"
+            "def suppressed_at_encoder(model) -> str:\n"
+            "    payload = model.model_dump()\n"
+            "    return json.dumps(payload)  # sarj-noqa: SARJ762 -- intentional\n",
+            id="suppressed-at-encoder-call",
+        ),
+        pytest.param(
+            "import json\n"
+            "def suppressed_at_dump(model) -> str:\n"
+            "    payload = model.model_dump()  # sarj-noqa: SARJ762 -- intentional\n"
+            "    return json.dumps(payload)\n",
+            id="suppressed-at-dump-line",
+        ),
+        pytest.param(
+            "import json\n"
+            "def with_default(model) -> str:\n"
+            "    payload = model.model_dump()\n"
+            "    return json.dumps(payload, default=str)\n",
+            id="local-with-encoder-default",
+        ),
+    ],
+)
+def test_skips_safe_or_guarded_local_variables(tmp_path: Path, source: str) -> None:
+    assert _findings(tmp_path, source) == []
 
 
 @pytest.mark.parametrize(
@@ -165,8 +318,9 @@ def test_json_mode_keeps_the_output_the_encoder_already_wrote(subtests: pytest.S
     for value in ("text", 1.5, None, [1, {"a": (True, 2)}], {1: "a"}, HTTPMethod.GET, HTTPStatus.OK):
         with subtests.test(value=value):
             payload = _Payload(value=value)
-            python_mode = payload.model_dump()
-            assert json.dumps(payload.model_dump(mode="json"), indent=1) == json.dumps(python_mode, indent=1)
+            assert json.dumps(payload.model_dump(mode="json"), indent=1) == json.dumps(
+                payload.model_dump(), indent=1, default=None
+            )
 
 
 def test_python_mode_fails_where_json_mode_works(subtests: pytest.Subtests) -> None:
