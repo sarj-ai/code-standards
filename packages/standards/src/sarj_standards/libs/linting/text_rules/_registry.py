@@ -9,6 +9,7 @@ from sarj_standards.libs.linting.text_rules.build_image_digest import BuildImage
 from sarj_standards.libs.linting.text_rules.cloudbuild_contract import CloudBuildContract
 from sarj_standards.libs.linting.text_rules.cloudbuild_explicit_logging import CloudBuildExplicitLogging
 from sarj_standards.libs.linting.text_rules.compose_port_address import ComposePortAddress
+from sarj_standards.libs.linting.text_rules.container_health_start_interval import ContainerHealthStartInterval
 from sarj_standards.libs.linting.text_rules.cronjob_deadline import CronjobDeadline
 from sarj_standards.libs.linting.text_rules.curl_without_fail import CurlWithoutFail
 from sarj_standards.libs.linting.text_rules.docker_uv_sync_cache import DockerUvSyncCache
@@ -60,6 +61,7 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         WorkflowArtifactRetention.id: WorkflowArtifactRetention,
         WorkflowPullRequestConcurrency.id: WorkflowPullRequestConcurrency,
         WorkflowJobOutlivesCancel.id: WorkflowJobOutlivesCancel,
+        ContainerHealthStartInterval.id: ContainerHealthStartInterval,
         WorkflowRunnerImageVersion.id: WorkflowRunnerImageVersion,
         WorkflowSetupTerraformWrapper.id: WorkflowSetupTerraformWrapper,
         SubshellMaskedPipelineFailure.id: SubshellMaskedPipelineFailure,

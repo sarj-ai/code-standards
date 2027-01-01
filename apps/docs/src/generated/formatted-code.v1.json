@@ -56746,6 +56746,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "text:container-health-start-interval": {
+      "sourceSha256": "27e21c729c8ea6ee0e5cb54ede4a9d9202025a7938320e759e92700328968ce1",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": ".github/workflows/ci.yml",
+              "source": "on: push\njobs:\n  test:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 15\n    services:\n      postgres:\n        image: postgres:18\n        options: >-\n          --health-cmd \"pg_isready -h 127.0.0.1\"\n          --health-interval 10s\n          --health-start-period 30s\n          --health-start-interval 1s\n    steps:\n      - run: make test\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": ".github/workflows/ci.yml",
+          "id": "fast-first-check",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Docker checks every second while the database starts"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": ".github/workflows/ci.yml",
+              "source": "on: push\njobs:\n  test:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 15\n    services:\n      postgres:\n        image: postgres:18\n        options: >-\n          --health-cmd \"pg_isready -h 127.0.0.1\"\n          --health-interval 10s\n    steps:\n      - run: make test\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": ".github/workflows/ci.yml",
+          "id": "slow-first-check",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The job waits ten seconds for a database that is ready after one"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "text:cronjob-deadline": {
       "sourceSha256": "5f9c647880447a86ea42e954667d87ed5681d2de0af4e0067fe7d00861833212",
       "examples": [
