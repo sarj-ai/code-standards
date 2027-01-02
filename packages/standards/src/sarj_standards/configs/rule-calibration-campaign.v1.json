@@ -7096,6 +7096,14 @@
       "outcome": "Publish as a warning without autofix, because callers can depend on the status and the response for a refused body is a choice. For 4xx, require a tagged query, or a call made on or with a binding of the Worker, because a validator of the body looks like any other awaited call."
     },
     {
+      "task": "rule-audit/typescript/no-short-arabic-weekday",
+      "family": "typescript",
+      "ruleId": "no-short-arabic-weekday",
+      "state": "pending",
+      "evidence": "Scanned TypeScript and TSX files across four consumer repositories (~1.3 s wall total across 26,408 files): 0 findings in three product repositories and 24 findings across 19 demo applications; all 24 findings were inspected and are genuine Arabic or bilingual weekday-short formatters that drop the definite article on Safari/iOS while English-only and language-branched formatters stayed silent. Also verified exact line-by-line parity on @sarj/no-ambient-locale-format after extracting shared locale-match utility.",
+      "outcome": "Introduce at WARNING without autofix, because bilingual formatters must keep weekday short for English while switching Arabic to weekday long."
+    },
+    {
       "task": "rule-audit/typescript/no-silent-call-room-failure",
       "family": "typescript",
       "ruleId": "no-silent-call-room-failure",

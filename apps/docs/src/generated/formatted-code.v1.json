@@ -17461,6 +17461,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-short-arabic-weekday": {
+      "sourceSha256": "0686ed4d4a34c8b02d0ff13c1f6d7420077030ffb91f6591e251f1b8efb10c80",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/format-date.ts",
+              "source": "const LOCALES = { ar: \"ar-SA-u-ca-gregory-nu-latn\", en: \"en-GB\" } as const;\n\nexport function formatAppointment(date: Date, lang: \"ar\" | \"en\"): string {\n  return new Intl.DateTimeFormat(LOCALES[lang], {\n    weekday: lang === \"ar\" ? \"long\" : \"short\",\n    day: \"numeric\",\n    month: \"short\",\n    timeZone: \"Asia/Riyadh\",\n  }).format(date);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/format-date.ts",
+          "id": "arabic-long-weekday",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Arabic uses weekday long while English keeps weekday short"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/format-date.ts",
+              "source": "const LOCALES = { ar: \"ar-SA-u-ca-gregory-nu-latn\", en: \"en-GB\" } as const;\n\nexport function formatAppointment(date: Date, lang: \"ar\" | \"en\"): string {\n  return new Intl.DateTimeFormat(LOCALES[lang], {\n    weekday: \"short\",\n    day: \"numeric\",\n    month: \"short\",\n    timeZone: \"Asia/Riyadh\",\n  }).format(date);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/format-date.ts",
+          "id": "bilingual-short-weekday",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A bilingual formatter passes weekday short for Arabic too"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-silent-call-room-failure": {
       "sourceSha256": "1d849602d67fb71714858ed4cb99b72484ab0238be6540c5251f2a8f305ecda3",
       "examples": [

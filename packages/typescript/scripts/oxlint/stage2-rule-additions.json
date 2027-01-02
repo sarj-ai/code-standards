@@ -1276,6 +1276,9 @@
     "@sarj/no-manual-currency-format": {
       "level": "warn"
     },
+    "@sarj/no-short-arabic-weekday": {
+      "level": "warn"
+    },
     "@sarj/require-motion-button-type": {
       "level": "warn"
     },

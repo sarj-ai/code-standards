@@ -221,6 +221,7 @@ import noServerLocalTime from "./rules/no-server-local-time.js";
 import noServerOnlyMock from "./rules/no-server-only-mock.js";
 import noSharedMutableZodDefault from "./rules/no-shared-mutable-zod-default.js";
 import noSharedRequestAndServerErrorStatus from "./rules/no-shared-request-and-server-error-status.js";
+import noShortArabicWeekday from "./rules/no-short-arabic-weekday.js";
 import noSilentCallRoomFailure from "./rules/no-silent-call-room-failure.js";
 import noSilentPromiseCatch from "./rules/no-silent-promise-catch.js";
 import noSilentZodRecovery from "./rules/no-silent-zod-recovery.js";
@@ -644,6 +645,7 @@ const RULES = {
   "no-server-only-mock": noServerOnlyMock,
   "no-shared-mutable-zod-default": noSharedMutableZodDefault,
   "no-shared-request-and-server-error-status": noSharedRequestAndServerErrorStatus,
+  "no-short-arabic-weekday": noShortArabicWeekday,
   "no-silent-call-room-failure": noSilentCallRoomFailure,
   "no-silent-promise-catch": noSilentPromiseCatch,
   "no-silent-zod-recovery": noSilentZodRecovery,
