@@ -1766,6 +1766,7 @@ def test_registry_exposes_complete_neutral_rule_metadata() -> None:
         "subshell-masked-pipeline-failure",
         "test-file-outside-testpaths",
         "workflow-embedded-program",
+        "workflow-token-opens-pull-request",
         "workflow-tool-version-matches-mise",
         "workflow-job-timeout",
         "build-image-digest",

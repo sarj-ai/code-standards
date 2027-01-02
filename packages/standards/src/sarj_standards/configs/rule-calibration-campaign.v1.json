@@ -5417,6 +5417,14 @@
       "outcome": "Ship SARJ359 at warning, without autofix, because the cache directory and optional actions/cache key depend on runner layout and lockfile paths. Promote to error after a warning release."
     },
     {
+      "task": "rule-audit/text/workflow-token-opens-pull-request",
+      "family": "text",
+      "ruleId": "workflow-token-opens-pull-request",
+      "state": "pending",
+      "evidence": "Three merged fixes took github.token away from commands that open a pull request, create its branch or create a tag. Replayed on the commit before each fix, the rule reports the first two at all four places and is silent after them; it does not report tags. On the 216 workflows of 13 repositories it reports one place, where the token is not allowed to open pull requests. On 1,664 workflows of 54 public repositories it reports 28 places; all were read, and in each github.token opens the pull request.",
+      "outcome": "Ship SARJ365 at warning, without autofix, because a bot has to be registered first. Promote to error after a warning release."
+    },
+    {
       "task": "rule-audit/text/workflow-tool-version-matches-mise",
       "family": "text",
       "ruleId": "workflow-tool-version-matches-mise",
