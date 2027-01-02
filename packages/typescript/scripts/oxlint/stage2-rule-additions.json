@@ -115,6 +115,9 @@
     "@sarj/no-shared-mutable-zod-default": {
       "level": "error"
     },
+    "@sarj/no-shared-mutable-zod-fallback": {
+      "level": "warn"
+    },
     "@sarj/prefer-injected-collaborator": {
       "level": "error"
     },
