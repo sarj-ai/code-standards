@@ -14,6 +14,17 @@ const spreadChain = (base: string) => [
   ...Array.from({ length: 60 }, (_, index) => `const o${index + 1} = { ...o${index}, ...o${index} };`),
 ].join("\n");
 
+const bodyAliasChain = (count: number) => [
+  "const b0 = res.body;",
+  ...Array.from({ length: count }, (_, index) => `const b${index + 1} = b${index};`),
+  `await b${count}?.cancel();`,
+].join("\n");
+
+const guardDagChain = (count: number) => [
+  "const g0 = res.status === 204;",
+  ...Array.from({ length: count }, (_, index) => `const g${index + 1} = g${index} && g${index};`),
+].join("\n");
+
 ruleTester().run("no-unconsumed-fetch-body", rule, {
   valid: [
     valid("consumed with text before branch", `async function f(url: string) {
@@ -368,12 +379,12 @@ ruleTester().run("no-unconsumed-fetch-body", rule, {
     valid("keepalive browser beacon", `async function f(url: string) {
       const res = await fetch(url, { method: "POST", keepalive: true });
       return res.ok;
-    }`),
+    }`, "src/clients/beacon.ts"),
     valid("browser credentials same-origin", `async function f(endpoint: string) {
       const res = await fetch(endpoint, { method: "POST", credentials: "same-origin" });
       if (!res.ok) throw new Error("failed");
       return await res.json();
-    }`),
+    }`, "src/clients/api.ts"),
     valid("skipped when file references navigator outside server paths", `async function f(url: string) {
       await navigator.locks.request("pin", async () => {
         const res = await fetch(url, { method: "PUT" });
@@ -511,6 +522,171 @@ ruleTester().run("no-unconsumed-fetch-body", rule, {
       const res = await fetch(url, o60);
       return res.ok;
     }`),
+    valid("deep flat body alias chain does not overflow stack", `async function f(url: string) {
+      const res = await fetch(url);
+      ${bodyAliasChain(4000)}
+    }`),
+    valid("deep binary chain with import.meta comment does not overflow stack", `// import.meta
+    async function f(url: string) {
+      const sum = ${Array.from({ length: 1500 }, () => "1").join(" + ")};
+      void sum;
+      const res = await fetch(url);
+      return await res.text();
+    }`, "src/lib/math.ts"),
+    valid("deep doubling boolean guard const DAG stays fast", `async function f(url: string) {
+      const res = await fetch(url);
+      ${guardDagChain(60)}
+      if (g60) return null;
+      return await res.json();
+    }`),
+    valid("top-level await fetch consumed and exported", `const res = await fetch("https://example.com/data");
+    export const data = await res.json();`),
+    valid("top-level exported fetch response hands off ownership", `export const res = await fetch("https://example.com/stream");`),
+    valid("same-file wrapper returning parsed JSON is not treated as Response wrapper", `async function fetchJson(url: string) {
+      const res = await fetch(url);
+      return await res.json();
+    }
+    export async function load(url: string) {
+      const data = await fetchJson(url);
+      if (!data) return null;
+      return data;
+    }`),
+    valid("Promise.all responses settled on every exit", `async function f(u1: string, u2: string) {
+      const [r1, r2] = await Promise.all([fetch(u1), fetch(u2)]);
+      if (!r1.ok || !r2.ok) {
+        await Promise.allSettled([r1.body?.cancel(), r2.body?.cancel()]);
+        return null;
+      }
+      return [await r1.json(), await r2.json()];
+    }`),
+    valid("fetch with finally chain consumed on all paths", `async function f(url: string) {
+      const res = await fetch(url).finally(() => undefined);
+      if (!res.ok) {
+        await res.body?.cancel();
+        return null;
+      }
+      return await res.json();
+    }`),
+    valid("res.body.locked guard before cancel", `async function f(url: string) {
+      const res = await fetch(url);
+      if (!res.ok) {
+        if (res.body && !res.body.locked) {
+          await res.body.cancel();
+        }
+        return null;
+      }
+      return await res.json();
+    }`),
+    valid("boolean const guard for no-body statuses", `async function f(url: string) {
+      const res = await fetch(url);
+      const isNoBody = res.status === 204 || res.status === 304;
+      if (isNoBody) return null;
+      return await res.json();
+    }`),
+    valid("as const status object member in no-body guard", `const HTTP = { NO_CONTENT: 204, NOT_MODIFIED: 304 } as const;
+    async function f(url: string) {
+      const res = await fetch(url);
+      if (res.status === HTTP.NO_CONTENT || res.status === HTTP.NOT_MODIFIED) return null;
+      return await res.json();
+    }`),
+    valid("for-in loop header consumes response", `async function f(url: string) {
+      const res = await fetch(url);
+      const keys: string[] = [];
+      for (const k in (await res.json()) as Record<string, unknown>) keys.push(k);
+      return keys;
+    }`),
+    valid("while loop header consumes response", `async function f(url: string) {
+      const res = await fetch(url);
+      while ((await res.text()).length > 0) return true;
+      return false;
+    }`),
+    valid("for loop init and test headers consume response", `async function f(url: string) {
+      const r1 = await fetch(url);
+      for (let i = (await r1.text()).length; i < 0; i++) return i;
+      const r2 = await fetch(url);
+      for (let i = 0; i < (await r2.text()).length; i++) return i;
+      return 0;
+    }`),
+    valid("truthy constant while (1) loop consumes response", `async function f(url: string) {
+      const res = await fetch(url);
+      while (1) {
+        return await res.json();
+      }
+    }`),
+    valid("labeled break exiting inner block settles response after label", `async function f(url: string, flag: boolean) {
+      const res = await fetch(url);
+      outer: {
+        for (let i = 0; i < 2; i++) {
+          if (flag) break outer;
+        }
+      }
+      return await res.json();
+    }`),
+    valid("unconditional IIFE settling response", `async function f(url: string) {
+      const res = await fetch(url);
+      await (async () => {
+        await res.body?.cancel();
+      })();
+      return res.status;
+    }`),
+    valid("same-file wrapper that already cancels body before returning Response", `async function probeEndpoint(url: string): Promise<Response> {
+      const res = await fetch(url);
+      await res.body?.cancel();
+      return res;
+    }
+    export async function isUp(url: string): Promise<boolean> {
+      const res = await probeEndpoint(url);
+      return res.ok;
+    }`),
+    valid("export const alias of response and response body hands off ownership", `const res1 = await fetch("https://example.com/a");
+    export const exportedRes = res1;
+    const res2 = await fetch("https://example.com/b");
+    export const exportedBody = res2.body;`),
+    valid("export specifier and default export hand off ownership", `const res1 = await fetch("https://example.com/a");
+    export { res1 };
+    const res2 = await fetch("https://example.com/b");
+    export default res2;`),
+    valid("labeled continue inside response declScope settles response after loop", `export async function f(url: string, matrix: readonly (readonly string[])[]) {
+      const res = await fetch(url);
+      outer: for (const row of matrix) {
+        for (const cell of row) {
+          if (cell === "skip") continue outer;
+        }
+      }
+      return await res.json();
+    }`),
+    valid("same-file wrapper cancelling body inside try/catch before returning Response", `async function probeStatus(url: string): Promise<Response> {
+      const res = await fetch(url);
+      try {
+        await res.body?.cancel();
+      } catch {
+        // ignore cancel error
+      }
+      return res;
+    }
+    export async function isHealthy(url: string): Promise<boolean> {
+      const res = await probeStatus(url);
+      return res.ok;
+    }`),
+    valid("same-file wrapper cancelling body under locked guard before returning Response", `async function drainResponse(url: string): Promise<Response> {
+      const res = await fetch(url);
+      if (res.body && !res.body.locked) {
+        await res.body.cancel();
+      }
+      return res;
+    }
+    export async function checkEndpoint(url: string): Promise<number> {
+      const res = await drainResponse(url);
+      return res.status;
+    }`),
+    valid("pass-through browser wrapper called with relative URL outside server modules", `async function apiFetch(path: string, init?: RequestInit): Promise<Response> {
+      return fetch(path, init);
+    }
+    export async function loadItems() {
+      const res = await apiFetch("/api/items");
+      if (!res.ok) throw new Error("failed");
+      return await res.json();
+    }`, "src/clients/items.ts"),
   ],
   invalid: [
     invalid("early return on !res.ok", `async function f(url: string) {
@@ -719,6 +895,199 @@ ruleTester().run("no-unconsumed-fetch-body", rule, {
         if (!res.ok) return null;
         return await res.json();
       }
+    }`),
+    invalid("top-level await fetch without body consumption", `import process from "node:process";
+    const res = await fetch("https://example.com/health");
+    process.exitCode = res.ok ? 0 : 1;`),
+    invalid("same-file fetch wrapper helper caller leaks on error", `async function timedFetch(url: string): Promise<Response> {
+      return fetch(url, { signal: AbortSignal.timeout(5000) });
+    }
+    export async function load(url: string) {
+      const res = await timedFetch(url);
+      if (!res.ok) return null;
+      return await res.json();
+    }`),
+    invalid("recursive same-file fetch wrapper helper caller leaks on error", `async function fetchWithRedirect(url: string, left = 3): Promise<Response> {
+      const res = await fetch(url, { redirect: "manual" });
+      const loc = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
+      if (!loc) return res;
+      await res.body?.cancel();
+      if (left === 0) throw new Error("too many redirects");
+      return fetchWithRedirect(loc, left - 1);
+    }
+    export async function load(url: string) {
+      const res = await fetchWithRedirect(url);
+      if (!res.ok) throw new Error("failed");
+      return await res.arrayBuffer();
+    }`),
+    {
+      name: "Promise.all array destructuring leaks both responses on early return",
+      code: `async function f(u1: string, u2: string) {
+        const [r1, r2] = await Promise.all([fetch(u1), fetch(u2)]);
+        if (!r1.ok || !r2.ok) return null;
+        return [await r1.json(), await r2.json()];
+      }`,
+      filename: "src/server/client.ts",
+      errors: [{ messageId: "unconsumed" as const }, { messageId: "unconsumed" as const }],
+    },
+    invalid("fetch with finally chain leaks on early return", `async function f(url: string) {
+      const res = await fetch(url).finally(() => undefined);
+      if (!res.ok) return null;
+      return await res.json();
+    }`),
+    invalid("conditional cancel inside finally does not unconditionally settle", `async function f(url: string, debug: boolean) {
+      const res = await fetch(url);
+      try {
+        return res.status;
+      } finally {
+        if (debug) await res.body?.cancel();
+      }
+    }`),
+    invalid("optional member call parser?.parse(await res.text()) may skip consumption", `async function f(url: string, parser?: { parse(s: string): unknown }) {
+      const res = await fetch(url);
+      return parser?.parse(await res.text());
+    }`),
+    invalid("destructuring assignment default does not unconditionally settle", `async function f(url: string, obj: { x?: string }) {
+      const res = await fetch(url);
+      let x: string;
+      ({ x = await res.text() } = obj);
+      return x;
+    }`),
+    invalid("labeled break out of block leaks response", `async function f(url: string) {
+      outer: {
+        const res = await fetch(url);
+        for (let i = 0; i < 1; i++) {
+          if (!res.ok) break outer;
+        }
+        return await res.json();
+      }
+      return null;
+    }`),
+    invalid("labeled continue to outer loop leaks response", `async function f(urls: readonly string[]) {
+      outer: for (const u of urls) {
+        const res = await fetch(u);
+        for (let j = 0; j < 2; j++) {
+          if (!res.ok) continue outer;
+        }
+        return await res.json();
+      }
+      return null;
+    }`),
+    invalid("fake no-body collection name with non-empty status codes still reports", `const EMPTY_BODY = [404, 500];
+    async function f(url: string) {
+      const res = await fetch(url);
+      if (EMPTY_BODY.includes(res.status)) return null;
+      return await res.json();
+    }`),
+    invalid("explicit server file with DOM check still reports", `import "server-only";
+    export async function f(url: string) {
+      if (typeof window !== "undefined") throw new Error("server only");
+      const res = await fetch(url);
+      if (!res.ok) return null;
+      return await res.json();
+    }`, "src/lib/server-check.ts"),
+    invalid("explicit server file does not skip credentials include or keepalive", `import "server-only";
+    export async function f(url: string) {
+      const res = await fetch(url, { credentials: "include", keepalive: true });
+      if (!res.ok) return null;
+      return await res.json();
+    }`, "src/lib/server-creds.ts"),
+    invalid("HEAD method overridden by trailing unknown spread still reports", `async function f(url: string, extra: RequestInit) {
+      const res = await fetch(url, { method: "HEAD", ...extra });
+      return res.status;
+    }`),
+    invalid("uninstantiated class field does not settle response", `async function f(url: string) {
+      const res = await fetch(url);
+      const C = class {
+        body = res.text();
+      };
+      void C;
+      return res.status;
+    }`),
+    invalid("conditional IIFE does not unconditionally settle response", `async function f(url: string, flag: boolean) {
+      const res = await fetch(url);
+      (() => {
+        if (flag) return res.json();
+      })();
+      return res.status;
+    }`),
+    invalid("module-scoped settled flag does not silence conditional finally leak", `let moduleConsumed = false;
+    export async function f(url: string) {
+      const res = await fetch(url);
+      try {
+        if (!res.ok) return null;
+        const data = await res.json();
+        moduleConsumed = true;
+        return data;
+      } finally {
+        if (!moduleConsumed) await res.body?.cancel();
+      }
+    }`),
+    invalid("loop-outer settled flag does not silence conditional finally leak", `export async function f(urls: readonly string[]) {
+      let consumed = false;
+      for (const url of urls) {
+        const res = await fetch(url);
+        try {
+          if (!res.ok) continue;
+          await res.json();
+          consumed = true;
+        } finally {
+          if (!consumed) await res.body?.cancel();
+        }
+      }
+    }`),
+    invalid("same-file wrapper called with relative path still reports when inner fetch uses absolute base", `const API_BASE = "https://api.example.com";
+    async function apiFetch(path: string, init?: RequestInit) {
+      return fetch(\`\${API_BASE}\${path}\`, init);
+    }
+    export async function load() {
+      const res = await apiFetch("/users");
+      if (!res.ok) return null;
+      return await res.json();
+    }`, "src/clients/api.ts"),
+    invalid("class static block with conditional read does not settle response", `export async function f(url: string, flag: boolean) {
+      const res = await fetch(url);
+      const C = class {
+        static {
+          if (flag) void res.text();
+        }
+      };
+      void C;
+      return res.status;
+    }`),
+    invalid("same-file wrapper returning same response var in both ternary branches still reports", `async function wrapperReuseVar(url: string, flag: boolean) {
+      const res = await fetch(url);
+      return flag ? res : res;
+    }
+    export async function f(url: string, flag: boolean) {
+      const res = await wrapperReuseVar(url, flag);
+      if (!res.ok) return null;
+      return await res.json();
+    }`),
+    invalid("let EMPTY_BODY with non-empty statuses is not treated as no-body collection", `let EMPTY_BODY = [404, 500];
+    export async function f(url: string) {
+      const res = await fetch(url);
+      if (EMPTY_BODY.includes(res.status)) return null;
+      return await res.json();
+    }`),
+    {
+      name: "globalThis.Promise.all array destructuring leaks both responses",
+      code: `export async function f(u1: string, u2: string) {
+        const [r1, r2] = await globalThis.Promise.all([fetch(u1), fetch(u2)]);
+        if (!r1.ok || !r2.ok) return null;
+        return [await r1.json(), await r2.json()];
+      }`,
+      filename: "src/server/client.ts",
+      errors: [{ messageId: "unconsumed" as const }, { messageId: "unconsumed" as const }],
+    },
+    invalid("same-file wrapper with conditional cancel still leaves caller response unsettled", `async function maybeDrain(url: string, cond: boolean): Promise<Response> {
+      const res = await fetch(url);
+      if (cond) await res.body?.cancel();
+      return res;
+    }
+    export async function check(url: string, cond: boolean): Promise<number> {
+      const res = await maybeDrain(url, cond);
+      return res.status;
     }`),
   ],
 });

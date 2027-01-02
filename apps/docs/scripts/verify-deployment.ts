@@ -52,7 +52,7 @@ async function verify() {
     response(`health.json${nonce}`),
     response("api/v1/catalog.json"),
     response(""),
-    response(`third-party-linters/${nonce}`, { redirect: "manual" }),
+    probeResponse(`third-party-linters/${nonce}`, { redirect: "manual" }),
     response(`third-party-linters/ruff/${nonce}`),
     response(`third-party-linters/ruff/19/${nonce}`),
     response(`third-party-linters/ruff/rules.json${nonce}`),
@@ -175,18 +175,18 @@ async function verify() {
     catalogResponse.headers.get("cache-control") ?? "",
     /must-revalidate/u,
   );
-  assert.equal((await response("pagefind/pagefind.js")).status, 404);
-  assert.equal((await response("design-system/")).status, 404);
-  assert.equal((await response("api/v1/docs-ui.json")).status, 404);
+  assert.equal((await probeResponse("pagefind/pagefind.js")).status, 404);
+  assert.equal((await probeResponse("design-system/")).status, 404);
+  assert.equal((await probeResponse("api/v1/docs-ui.json")).status, 404);
 
   const assetPath = /(?:href|src)="([^"]*\/_astro\/[^"]+)"/u.exec(page)?.[1];
   assert.ok(assetPath, "rendered page must reference a hashed Astro asset");
   assert.equal(
-    (await response(assetPath)).headers.get("content-security-policy"),
+    (await probeResponse(assetPath)).headers.get("content-security-policy"),
     null,
   );
 
-  const about = await response("about/", { redirect: "manual" });
+  const about = await probeResponse("about/", { redirect: "manual" });
   assert.equal(about.status, 301);
   assert.equal(
     new URL(text(about.headers.get("location"), "redirect location"), base)
@@ -194,14 +194,14 @@ async function verify() {
     siteHref("/"),
   );
 
-  const missing = await response(`definitely-not-a-page-${expectedCommit}/`, {
+  const missing = await probeResponse(`definitely-not-a-page-${expectedCommit}/`, {
     redirect: "manual",
   });
   assert.equal(missing.status, 404);
   const catalog = validateCatalog(JSON.parse(catalogText) as unknown);
   const aliasedRule = catalog.rules.find(({ aliases }) => aliases.length > 0);
   assert.ok(aliasedRule, "catalog must contain an alias redirect fixture");
-  const aliasRedirect = await response(
+  const aliasRedirect = await probeResponse(
     `rules/${aliasedRule.engine}/${aliasedRule.aliases[0]}/`,
     { redirect: "manual" },
   );
@@ -230,6 +230,12 @@ async function verify() {
 
 function occurrences(source: string, pattern: RegExp) {
   return source.match(pattern)?.length ?? 0;
+}
+
+async function probeResponse(path: string, init: RequestInit = {}) {
+  const res = await response(path, init);
+  await res.body?.cancel();
+  return { headers: res.headers, status: res.status };
 }
 
 async function response(path: string, init: RequestInit = {}) {
