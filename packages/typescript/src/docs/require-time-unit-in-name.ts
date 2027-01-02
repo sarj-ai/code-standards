@@ -14,7 +14,7 @@ export const REQUIRE_TIME_UNIT_IN_NAME_DOCUMENTATION = {
     "Silent when the unit stands in a string of the declaration, such as `.describe(\"in seconds\")`, or in a comment on its line, above it, above its group of constants (which ends at a blank line), on a type member of the same name, or in the `@param` documentation of its function; a comment on a whole props type does not count. The rule does not check what the comment measures, so `the export takes 5 seconds` above a constant silences it too. A comment that speaks of a factor or multiplier also silences it. A type other than `number`, also in `300 as Seconds`, is taken to say the unit.",
     "Names with a counting word (steps, retries, share) or a word for a code (exit, error, status), and the values 408 and 504, are skipped. A probability, a number of hops or an exit code under another name is still reported.",
     "Skipped because others choose the name: quoted keys, `z.looseObject`, a schema with a snake_case key (unless the reported key is in capitals) or in a constant whose name contains FromApi, properties of a type imported from a library, and the exports `maxDuration` and `streamTimeout`. Library props behind a wrapper such as `Omit<TooltipProps, \"id\">` or `ComponentProps<typeof Tooltip>`, a type argument or an interface are still reported. A foreign payload in camelCase in a plain `z.object` is still reported. So is a key whose unit stands in another file, as in `.meta(docs.searchLimit)`.",
-    "Also reports a plain `number` parameter, including one named `interval`, when an unshadowed `setTimeout` or `setInterval` directly reads it as the delay. Each parameter is reported once. Defaults are checked separately. Reassigned or destructured parameters, conversions, timer aliases and member calls are skipped for this check. The rule skips a timer when the current file writes directly to its binding or to its statically resolved property on an unshadowed `globalThis`, `global`, `window` or `self`.",
+    "Also reports a number that the code receives and hands directly to `setTimeout`, `setInterval` or `AbortSignal.timeout`, whatever its name is, such as `wait` or `speed`. It can be a parameter or a property taken out of an object. The type must be `number` in this file, or the default a number. Names of one or two letters, property names in snake_case, properties of a nested pattern or of a type from another file, computed variables, reads such as `options.wait`, reassigned variables, conversions, timer aliases and your own sleep helpers are skipped for this check. Each variable is reported once. The rule skips `setTimeout` or `setInterval` when the current file writes directly to its binding or to its statically resolved property on an unshadowed `globalThis`, `global`, `window` or `self`.",
     "Other parameters or properties without a default, `config.timeout ?? 5000`, class fields, object literals, enum members, `z.bigint()`, a union such as `z.string().or(z.number())` and schemas that pass through `.transform()`, `.refine()` or an alias are not checked. Tests and generated files are skipped.",
   ],
   examples: [
@@ -73,6 +73,36 @@ export const DISMISS_DELAY_MS = 4000;`,
 }`,
       }],
       focusPath: "src/banner.ts",
+      expectedCount: 0,
+      public: true,
+    },
+    {
+      id: "timer-delay-has-another-word",
+      scenarioId: "timer-delay-word",
+      title: "A higher speed makes the text slower",
+      outcome: "match",
+      files: [{
+        path: "src/typewriter.ts",
+        source: `export function typeText(showNext: () => void, speed = 28) {
+  return setInterval(showNext, speed);
+}`,
+      }],
+      focusPath: "src/typewriter.ts",
+      expectedCount: 1,
+      public: true,
+    },
+    {
+      id: "timer-delay-says-milliseconds",
+      scenarioId: "timer-delay-word",
+      title: "The name says what the number does",
+      outcome: "no-match",
+      files: [{
+        path: "src/typewriter.ts",
+        source: `export function typeText(showNext: () => void, letterDelayMs = 28) {
+  return setInterval(showNext, letterDelayMs);
+}`,
+      }],
+      focusPath: "src/typewriter.ts",
       expectedCount: 0,
       public: true,
     },
