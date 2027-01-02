@@ -57487,7 +57487,7 @@
       "optionsSchemaSource": null
     },
     "sql:require-org-composite-fk": {
-      "sourceSha256": "f296c02f4538b310f620ff2d6363120b5d9a05b68727276e1c1d023d4af23afd",
+      "sourceSha256": "d7858fbb26a1d2d1b4b1361ad7560ec45ce2270d93c648f19633c8681b891897",
       "examples": [
         {
           "expectedCount": 0,
@@ -57503,6 +57503,36 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Child references the parent by organization and id"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "migrations/001_templates.sql",
+              "source": "-- migrate:up\nCREATE TABLE template (\n  id UUID PRIMARY KEY,\n  organization_id UUID NOT NULL,\n  UNIQUE (organization_id, id)\n);\n\nCREATE TABLE template_default (\n  organization_id UUID NOT NULL,\n  template_id UUID,\n  FOREIGN KEY (organization_id, template_id) REFERENCES template (organization_id, id) ON DELETE SET NULL (template_id)\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "migrations/001_templates.sql",
+          "id": "composite-set-null-with-column-list",
+          "outcome": "accept",
+          "scenarioId": "composite-set-null",
+          "title": "Composite ON DELETE SET NULL restricts nulling to the non-organization column"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "migrations/001_templates.sql",
+              "source": "-- migrate:up\nCREATE TABLE template (\n  id UUID PRIMARY KEY,\n  organization_id UUID NOT NULL,\n  UNIQUE (organization_id, id)\n);\n\nCREATE TABLE template_default (\n  organization_id UUID NOT NULL,\n  template_id UUID,\n  FOREIGN KEY (organization_id, template_id) REFERENCES template (organization_id, id) ON DELETE SET NULL\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "migrations/001_templates.sql",
+          "id": "composite-set-null-without-column-list",
+          "outcome": "reject",
+          "scenarioId": "composite-set-null",
+          "title": "Composite ON DELETE SET NULL without a column list also nulls organization_id"
         },
         {
           "expectedCount": 1,
