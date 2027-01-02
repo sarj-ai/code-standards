@@ -255,6 +255,7 @@ import { NO_UNBOUNDED_PROMISE_ALL_FANOUT_DOCUMENTATION } from "./no-unbounded-pr
 import { NO_UNCHECKED_ERROR_STATUS_IN_RESPONSE_DOCUMENTATION } from "./no-unchecked-error-status-in-response.js";
 import { NO_UNCHECKED_NUMERIC_PARSE_DOCUMENTATION } from "./no-unchecked-numeric-parse.js";
 import { NO_UNCHECKED_USER_MEDIA_REF_DOCUMENTATION } from "./no-unchecked-user-media-ref.js";
+import { NO_UNCONFIRMED_MUTE_STATE_DOCUMENTATION } from "./no-unconfirmed-mute-state.js";
 import { NO_UNCONSUMED_FETCH_BODY_DOCUMENTATION } from "./no-unconsumed-fetch-body.js";
 import { NO_UNFORMATTED_CURRENCY_DOCUMENTATION } from "./no-unformatted-currency.js";
 import { NO_UNGUARDED_ASYNC_TRANSITION_DOCUMENTATION } from "./no-unguarded-async-transition.js";
@@ -672,6 +673,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-unchecked-error-status-in-response": NO_UNCHECKED_ERROR_STATUS_IN_RESPONSE_DOCUMENTATION,
   "no-unchecked-numeric-parse": NO_UNCHECKED_NUMERIC_PARSE_DOCUMENTATION,
   "no-unchecked-user-media-ref": NO_UNCHECKED_USER_MEDIA_REF_DOCUMENTATION,
+  "no-unconfirmed-mute-state": NO_UNCONFIRMED_MUTE_STATE_DOCUMENTATION,
   "no-unconsumed-fetch-body": NO_UNCONSUMED_FETCH_BODY_DOCUMENTATION,
   "no-unformatted-currency": NO_UNFORMATTED_CURRENCY_DOCUMENTATION,
   "no-unguarded-async-transition": NO_UNGUARDED_ASYNC_TRANSITION_DOCUMENTATION,
