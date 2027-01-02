@@ -5749,6 +5749,14 @@
       "outcome": "Introduce at WARNING without a fixer, because closing may be meant to stop the save. Translated labels, footers in their own component and guards in a parent component stay known limits. Promote after consumers upgrade."
     },
     {
+      "task": "rule-audit/typescript/no-disabled-react-strict-mode",
+      "family": "typescript",
+      "ruleId": "no-disabled-react-strict-mode",
+      "state": "pending",
+      "evidence": "Calibrated across 31,438 files in six repositories: 8 findings across 8 Next.js 16 applications in one demo repository and 0 findings in five other repositories. All 8 findings were read and confirmed as explicit `reactStrictMode: false` settings without justification (8 TP, 0 FP), matching an independent text search. Focused unit tests (29 cases) and executable examples pass.",
+      "outcome": "Introduce at WARNING without autofix, because re-enabling React Strict Mode can surface latent development-only double-invocation bugs that should be fixed alongside removing the override."
+    },
+    {
       "task": "rule-audit/typescript/no-discarded-tagged-outcome",
       "family": "typescript",
       "ruleId": "no-discarded-tagged-outcome",

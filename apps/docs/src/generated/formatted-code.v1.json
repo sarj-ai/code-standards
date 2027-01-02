@@ -8414,6 +8414,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-disabled-react-strict-mode": {
+      "sourceSha256": "dbe461ee3ac4cdea5a3bc017ee431918f62a0e401358ea196beb2be27f64f2bd",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "next.config.ts",
+              "source": "import type { NextConfig } from \"next\";\n\nconst nextConfig: NextConfig = {\n  reactStrictMode: true,\n};\n\nexport default nextConfig;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "next.config.ts",
+          "id": "strict-mode-default",
+          "outcome": "accept",
+          "scenarioId": "next-config-strict-mode",
+          "title": "Keep React Strict Mode enabled (the App Router default)"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "next.config.ts",
+              "source": "import type { NextConfig } from \"next\";\n\nconst nextConfig: NextConfig = {\n  reactStrictMode: false,\n};\n\nexport default nextConfig;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "next.config.ts",
+          "id": "strict-mode-disabled",
+          "outcome": "reject",
+          "scenarioId": "next-config-strict-mode",
+          "title": "Explicitly disabling React Strict Mode hides development checks"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-discarded-tagged-outcome": {
       "sourceSha256": "b0452ce63628cfcde2decb9104bfc2af0ae2206da9b68170911a8326736a9ae3",
       "examples": [
