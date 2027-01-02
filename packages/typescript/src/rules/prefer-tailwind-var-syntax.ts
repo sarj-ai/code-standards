@@ -20,6 +20,20 @@ const NAME = "prefer-tailwind-var-syntax";
 const TOKEN_RE = /\S+/gu;
 const BRACKET_VAR_RE =
   /^([a-z][a-z0-9-]*-)\[(?:([a-z][a-z0-9-]*):)?var\((--[a-zA-Z0-9_-]+)\)\]((?:\/[^\s]+)?)$/u;
+const BRACKET_SHORTHAND_VAR_RE =
+  /^([a-z][a-z0-9-]*-)\[(?:([a-z][a-z0-9-]*):)?(--[a-zA-Z0-9_-]+)\]((?:\/[^\s]+)?)$/u;
+
+const DASHED_IDENT_UTILITY_PREFIXES: ReadonlySet<string> = new Set([
+  "transition-",
+  "will-change-",
+  "anchor-",
+  "position-anchor-",
+  "timeline-",
+  "scroll-timeline-",
+  "view-timeline-",
+  "view-transition-",
+  "font-palette-",
+]);
 
 const TAILWIND_V4_DATA_TYPES: ReadonlySet<string> = new Set([
   "absolute-size",
@@ -126,7 +140,7 @@ export default defineRule({
 });
 
 function rewriteFragment(value: string, node: Node): RewriteResult | null {
-  if (!value.includes("[") || !value.includes("var(--")) return null;
+  if (!value.includes("[") || !value.includes("--")) return null;
   const tokenized = tokenizeWithGaps(value);
   if (tokenized === null) return null;
 
@@ -171,7 +185,7 @@ function replacementForToken(raw: string): string | null {
   const neg = body.startsWith("-") ? "-" : "";
   if (neg !== "") body = body.slice(1);
 
-  const match = BRACKET_VAR_RE.exec(body);
+  const match = BRACKET_VAR_RE.exec(body) ?? matchBracketShorthand(body);
   if (match === null) return null;
   const [, prefix, dataType, varName, modifier] = match;
   if (
@@ -185,6 +199,15 @@ function replacementForToken(raw: string): string | null {
 
   const inner = dataType === undefined ? varName : `${dataType}:${varName}`;
   return `${variant}${preImportant}${neg}${prefix}(${inner})${modifier}${postImportant}`;
+}
+
+function matchBracketShorthand(body: string): RegExpExecArray | null {
+  const match = BRACKET_SHORTHAND_VAR_RE.exec(body);
+  const prefix = match?.[1];
+  if (match === null || prefix === undefined || DASHED_IDENT_UTILITY_PREFIXES.has(prefix)) {
+    return null;
+  }
+  return match;
 }
 
 function tokenizeWithGaps(

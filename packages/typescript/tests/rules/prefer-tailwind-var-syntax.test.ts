@@ -38,7 +38,7 @@ ruleTester({ lang: "tsx" }).run("prefer-tailwind-var-syntax", rule, {
     {
       name: "skips Tailwind v3 projects",
       filename: V3_FILE,
-      code: '<div className="bg-[var(--surface)] text-[var(--ink)]" />',
+      code: '<div className="bg-[var(--surface)] text-[var(--ink)] max-h-[--menu-max-h]" />',
     },
     {
       name: "skips projects without tailwindcss declared",
@@ -64,6 +64,11 @@ ruleTester({ lang: "tsx" }).run("prefer-tailwind-var-syntax", rule, {
       name: "skips glued template interpolations",
       filename: V4_FILE,
       code: '<div className={`bg-[var(--${token})]`} />',
+    },
+    {
+      name: "preserves literal dashed-ident utilities such as transition-[--accent]",
+      filename: V4_FILE,
+      code: '<div className="transition-[--accent] will-change-[--progress]" />',
     },
   ],
   invalid: [
@@ -94,6 +99,13 @@ ruleTester({ lang: "tsx" }).run("prefer-tailwind-var-syntax", rule, {
       code: 'const cls = cn("ring-[var(--ring)]", `p-[var(--pad)] ${extra}`, "bg-[var(--a,#000)]");',
       output: 'const cls = cn("ring-(--ring)", `p-(--pad) ${extra}`, "bg-[var(--a,#000)]");',
       errors: [{ messageId: "preferVarSyntax" }, { messageId: "preferVarSyntax" }],
+    },
+    {
+      name: "rewrites removed Tailwind v3 bracket custom-property shorthand in v4 projects",
+      filename: V4_FILE,
+      code: '<div className="max-h-[--menu-max-h] origin-[--menu-origin] text-[length:--title-size] hover:bg-[--surface]/80" />',
+      output: '<div className="max-h-(--menu-max-h) origin-(--menu-origin) text-(length:--title-size) hover:bg-(--surface)/80" />',
+      errors: [{ messageId: "preferVarSyntax" }],
     },
   ],
 });
