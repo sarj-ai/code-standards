@@ -1,8 +1,8 @@
-/** @fileoverview no-short-arabic-weekday — the documentation and executable examples of `@sarj/no-short-arabic-weekday`. */
+/** @fileoverview no-short-ar-weekday — the documentation and executable examples of `@sarj/no-short-ar-weekday`. */
 
 import type { RuleDocumentation } from "../documentation.js";
 
-export const NO_SHORT_ARABIC_WEEKDAY_DOCUMENTATION = {
+export const NO_SHORT_AR_WEEKDAY_DOCUMENTATION = {
   defaultLevel: "warning",
   summary: "Use `weekday: \"long\"` instead of `weekday: \"short\"` when formatting dates in Arabic.",
   rationale:
