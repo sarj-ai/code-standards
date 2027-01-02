@@ -1581,6 +1581,7 @@ const RULES = {
   "unicorn-js/prefer-else-if": "warn",
   "unicorn-js/prefer-location-assign": "warn",
   "unicorn-js/prefer-named-character-references": "error",
+  "unicorn-js/prefer-promise-with-resolvers": "warn",
   "unicorn-js/prefer-scoped-selector": "warn",
   "unicorn-js/prefer-set-methods": "warn",
   "unicorn-js/prefer-string-coercion": "warn",

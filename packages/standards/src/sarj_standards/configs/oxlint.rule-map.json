@@ -10505,7 +10505,7 @@
       "config-ts": "error",
       "design-system-tsx": "error"
     },
-    "reason": "JS plugin style rule that never fired on Platform; not loaded, since JS rules run on one thread (DECISIONS #9)."
+    "reason": "Fires twice in all our repositories, and its AbortSignal.timeout() rejects with TimeoutError instead of AbortError, which one of the two relies on."
   },
   "unicorn/prefer-add-event-listener": {
     "kind": "native",
@@ -11463,20 +11463,19 @@
     }
   },
   "unicorn/prefer-promise-with-resolvers": {
-    "kind": "dropped",
-    "oxlintId": null,
+    "kind": "js-alias",
+    "oxlintId": "unicorn-js/prefer-promise-with-resolvers",
     "contexts": {
-      "source-ts": "error",
-      "source-tsx": "error",
-      "source-js": "error",
-      "source-jsx": "error",
-      "test-ts": "error",
-      "test-bun-ts": "error",
-      "test-playwright-ts": "error",
-      "config-ts": "error",
-      "design-system-tsx": "error"
-    },
-    "reason": "JS plugin style rule that never fired on Platform; not loaded, since JS rules run on one thread (DECISIONS #9)."
+      "source-ts": "warn",
+      "source-tsx": "warn",
+      "source-js": "warn",
+      "source-jsx": "warn",
+      "test-ts": "warn",
+      "test-bun-ts": "warn",
+      "test-playwright-ts": "warn",
+      "config-ts": "warn",
+      "design-system-tsx": "warn"
+    }
   },
   "unicorn/prefer-queue-microtask": {
     "kind": "replaced",
