@@ -3106,6 +3106,14 @@
       "outcome": "Introduce at WARNING without autofix, as for the TypeScript rule of the same name. Dates that are returned, kept as date objects or read from an injected clock remain open."
     },
     {
+      "task": "rule-audit/python/no-uvicorn-default-log-config",
+      "family": "python",
+      "ruleId": "no-uvicorn-default-log-config",
+      "state": "pending",
+      "evidence": "Runtime probe on Uvicorn 0.58.0 confirmed default Config.configure_logging() installs plain-text handlers with propagate=False on uvicorn and uvicorn.access, bypassing the root handler; passing log_config=None preserves propagate=True and routes uvicorn.error through the root handler. Across 59 current Python files mentioning Uvicorn in five consumer repositories, the rule produced 1 true positive and 0 false positives; across 47 files in five historical snapshots, it produced 12 true positives and 0 false positives.",
+      "outcome": "Introduce SARJ895 at WARNING without autofix because services may either pass log_config=None alongside a root handler/InterceptHandler or pass a custom log_config dictionary. Promote after consumers upgrade."
+    },
+    {
       "task": "rule-audit/python/no-vague-suppression-description",
       "family": "python",
       "ruleId": "no-vague-suppression-description",
@@ -3610,6 +3618,14 @@
       "state": "complete",
       "evidence": "Consumer snapshot calibration (3 inspected findings, 3 true positives, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
       "outcome": "Promoted prefer-monotonic-for-elapsed-time from warning to error."
+    },
+    {
+      "task": "rule-audit/python/prefer-named-field-constraint-alias",
+      "family": "python",
+      "ruleId": "prefer-named-field-constraint-alias",
+      "state": "pending",
+      "evidence": "Calibrated across three production Python repositories (201 findings total: 166, 20, and 15; 201/201 inspected true positives, 0 false positives). Independent adversarial review audited 17 edge cases (nested union None preservation, nullable alias bypass, metadata-bearing aliases and container elements, rebound/conditional imports, PrivateAttr/model_config/Final, tuple-unpacked TypeVars, SARJ614/SARJ891 boundaries, private module segments, declaration-order bypass, snippet mode, dotted and __init__.py imports, outer Annotated masking, class-body compound shadowing, negated constants, and lazy TypeVar scanning); all fixed with focused regression tests.",
+      "outcome": "Introduce SARJ893 (prefer-named-field-constraint-alias) at WARNING without autofix because choosing a domain-meaningful alias name and placement is semantic. Promote only after warning rollout settles."
     },
     {
       "task": "rule-audit/python/prefer-named-literal-alias",
@@ -4913,6 +4929,14 @@
       "state": "complete",
       "evidence": "Evaluated across 768 SQL files from three repositories: 18 findings in 11 migrations, all read, 0 false positives. Each sets NOT NULL on a table that already holds rows and has no validated constraint for the column. One further SET NOT NULL is withheld because the same migration adds its column without a value and never fills it, which would normally fail unless the table is empty. On PostgreSQL 18 with five million rows, SET NOT NULL took about 2 ms after a validated CHECK or NOT NULL constraint and between 0.4 and 9 seconds without one.",
       "outcome": "Stage SARJ150 at WARNING without autofix: the constraint has to be validated in a later migration, which a single-file fix cannot create."
+    },
+    {
+      "task": "rule-audit/sql/validate-new-column-constraint",
+      "family": "sql",
+      "ruleId": "validate-new-column-constraint",
+      "state": "complete",
+      "evidence": "Evaluated across 843 SQL files from four consumer repositories (0 findings on current heads after validating all 16 historical unvalidated new-column constraints; 16 of 16 historical unvalidated new-column constraints caught before validation with 0 false positives across 36 retrospective pre-existing-column constraints and 0.89 s runtime across 504 migrations). Synthetic tests cover CHECK, foreign-key, and PostgreSQL 18 NOT NULL NOT VALID constraints, same-file and sibling validation, table/column/constraint/schema renames, DO blocks, function-body exclusion, backfill-requiring NULL-rejecting checks, dumps, and rollbacks.",
+      "outcome": "Stage SARJ151 at WARNING without autofix: validation must run in a separate committed transaction or later migration."
     },
     {
       "task": "rule-audit/text/agent-instruction-budget",
@@ -7149,6 +7173,14 @@
       "family": "typescript",
       "ruleId": "no-stuck-busy-flag",
       "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-success-status-for-invalid-request",
+      "family": "typescript",
+      "ruleId": "no-success-status-for-invalid-request",
+      "state": "pending",
+      "evidence": "A text search of four consumer repositories found 269 answers returned directly for a failed safeParse. Of these, 184 pass an error status and 85 do not. The rule reports 27 of the 85, and all 27 were read: each one answers invalid request data with status 200. The others are voice tools, webhooks, failed server settings or replies of other services, and answers sent through a local response helper.",
+      "outcome": "Publish as a warning without autofix, because the caller may have to read the body of an error response. Skip handlers below agent, mcp, tool, voice and webhook folders. Answers built by a local response helper or in a function that receives the parsed JSON as an argument are known misses."
     },
     {
       "task": "rule-audit/typescript/no-swap-prone-positional-parameters",

@@ -12,3 +12,4 @@ export const NON_EXPANDING_ARRAY_METHODS: ReadonlySet<string> = new Set([
 ]);
 export const OBJECT_COLLECTION_METHODS: ReadonlySet<string> = new Set(["keys", "values", "entries"]);
 export const ROUNDING_METHODS: ReadonlySet<string> = new Set(["round", "floor", "ceil", "trunc"]);
+export const TRIM_METHODS: ReadonlySet<string> = new Set(["trim", "trimStart", "trimEnd"]);

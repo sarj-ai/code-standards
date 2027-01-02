@@ -374,6 +374,130 @@ RULE_TESTER.run("stepdown", rule, {
       name: "does not confuse a shadow of the class name with a static call",
       code: "class Service { private static load() { return 1; } private run(Service: { load(): number }) { return Service.load(); } }",
     },
+    {
+      name: "pins a const helper also referenced eagerly between helper and const caller",
+      code: "const load = () => 1;\nconst x = load();\nconst run = () => load();",
+    },
+    {
+      name: "does not move a const helper across an identifier initializer before a hoisted function",
+      code: "const load = () => 1;\nconst other = existingVar;\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not move a const helper across a member access initializer before a hoisted function",
+      code: "const load = () => 1;\nconst other = obj.prop;\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not move a const helper across a new expression before a hoisted function",
+      code: "const load = () => 1;\nconst other = new Map();\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not move a const helper across an array spread before a hoisted function",
+      code: "const load = () => 1;\nconst other = [...items];\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not move a const helper across an object spread before a hoisted function",
+      code: "const load = () => 1;\nconst other = { ...base };\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not move a const helper across an object getter before a hoisted function",
+      code: "const load = () => 1;\nconst other = { get x() { return 1; } };\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not move a const helper across a computed object key before a hoisted function",
+      code: "const load = () => 1;\nconst other = { [key]: 1 };\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not move a const helper across an interpolated template literal before a hoisted function",
+      code: "const load = () => 1;\nconst other = `${a}`;\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not move a const helper across a destructuring variable declaration before a hoisted function",
+      code: "const load = () => 1;\nconst { a } = { a: 1 };\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not move a const helper across a using declaration before a hoisted function",
+      code: "const load = () => 1;\nusing r = { a: 1 };\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not move a const helper across an await using declaration before a hoisted function",
+      code: "async function outer() { const load = () => 1; await using r = null; function run() { return load(); } return run(); }",
+    },
+    {
+      name: "does not move a const helper below a decorated class",
+      code: "const helper = () => 1;\n@dec class Service { static run() { return helper(); } }",
+    },
+    {
+      name: "does not move a const helper below a class with a static block",
+      code: "const helper = () => 1;\nclass Service { static { Service.run(); } static run() { return helper(); } }",
+    },
+    {
+      name: "does not move a const helper below a class with an impure static field",
+      code: "const helper = () => 1;\nclass Service { static value = Service.run(); static run() { return helper(); } }",
+    },
+    {
+      name: "does not move a const helper below a class with a decorated method",
+      code: "const helper = () => 1;\nclass Service { @dec run() { return helper(); } }",
+    },
+    {
+      name: "does not move a const helper below a class with a parameter decorator",
+      code: "const helper = () => 1;\nclass Service { run(@dec x: number) { return helper() + x; } }",
+    },
+    {
+      name: "pins a helper called inside a class static block",
+      code: "function helper() { return 1; }\nclass Service { static { helper(); } }",
+    },
+    {
+      name: "pins a helper called inside a class static field initializer",
+      code: "function helper() { return 1; }\nclass Service { static value = helper(); }",
+    },
+    {
+      name: "pins a helper called inside a class extends clause",
+      code: "function helper() { return Base; }\nclass Service extends helper() {}",
+    },
+    {
+      name: "pins a helper called inside a method parameter decorator",
+      code: "function helper() { return 1; }\nclass Service { run(@dec(helper()) x: number) { return x; } }",
+    },
+    {
+      name: "allows a helper called by both a class and a top-level function",
+      code: "function helper() { return 1; }\nclass Service { run() { return helper(); } }\nfunction other() { return helper(); }",
+    },
+    {
+      name: "allows a helper called by two different classes",
+      code: "function helper() { return 1; }\nclass First { run() { return helper(); } }\nclass Second { run() { return helper(); } }",
+    },
+    {
+      name: "pins a helper passed as a callback inside a class method",
+      code: "function helper(x: number) { return x; }\nclass Service { run(xs: number[]) { return xs.map(helper); } }",
+    },
+    {
+      name: "pins a helper called inside a nested callback of a class method",
+      code: "function helper() { return 1; }\nclass Service { run(xs: number[]) { return xs.map(() => helper()); } }",
+    },
+    {
+      name: "allows mutual recursion between a helper constructing a class and the class method calling the helper",
+      code: "function helper() { return new Service().run(); }\nclass Service { run() { return helper(); } }",
+    },
+    {
+      name: "allows mutual recursion between a helper calling a static method and the class calling the helper",
+      code: "function helper() { return Service.run(); }\nclass Service { static run() { return helper(); } }",
+    },
+    {
+      name: "allows mutual recursion between a helper reading a static getter and the class calling the helper",
+      code: "function helper() { return Service.value; }\nclass Service { static get value() { return helper(); } }",
+    },
+    {
+      name: "allows mutual recursion between a helper writing a static setter and the class calling the helper",
+      code: "function helper(v: number) { Service.value = v; }\nclass Service { static set value(v: number) { helper(v); } }",
+    },
+    {
+      name: "keeps a class declaration as a runtime barrier for a const helper called by a later hoisted function",
+      code: "const helper = () => 1;\nclass Other { static { run(); } }\nfunction run() { return helper(); }",
+    },
+    {
+      name: "allows a module helper already placed below its sole class caller",
+      code: "export class Service { run() { return helper(); } }\nfunction helper() { return 1; }",
+    },
   ],
   invalid: [
     {
@@ -1167,6 +1291,98 @@ RULE_TESTER.run("stepdown", rule, {
       ].join("\n"),
       errors: [{ messageId: "helperAboveOnlyCaller" }],
     },
+    {
+      name: "reports a const helper above a non-hoisted arrow caller across an eager statement",
+      code: "const load = () => 1;\ninit();\nexport const run = () => load();",
+      output: null,
+      errors: [helperAbove({ helper: "load", caller: "run" })],
+    },
+    {
+      name: "reports a const helper above a non-hoisted function expression caller across an impure initializer",
+      code: "const load = () => 1;\nconst ready = init();\nexport const run = function () { return load(); };",
+      output: null,
+      errors: [helperAbove({ helper: "load", caller: "run" })],
+    },
+    {
+      name: "reports a const helper above a non-hoisted caller even when caller is invoked right after",
+      code: "const load = () => 1;\ninit();\nconst run = () => load();\nconst value = run();",
+      output: null,
+      errors: [helperAbove({ helper: "load", caller: "run" })],
+    },
+    {
+      name: "reports a nested const helper above a non-hoisted arrow caller across an eager statement",
+      code: "function outer() { const load = () => 1; init(); const run = () => load(); return run(); }",
+      output: null,
+      errors: [helperAbove({ helper: "load", caller: "run" })],
+    },
+    {
+      name: "reports a const helper above a hoisted function caller across pure-literal variable declarations",
+      code: "const load = () => 1;\nlet pinChanges: readonly string[] = [];\nlet empty: string | undefined;\nconst RE = /^a$/u;\nconst MAP = { a: 1, b: -2, c: [true, null, 'x', `y`, !0, void 0] } as const;\nconst CFG = ({ ok: true } satisfies Record<string, boolean>);\nexport function run() { return load(); }",
+      output: null,
+      errors: [helperAbove({ helper: "load", caller: "run" })],
+    },
+    {
+      name: "reports a const helper above a hoisted function caller across pure literals in private-band mode",
+      code: "const load = () => 1;\nconst RE = /^a$/u;\nexport function run() { return load(); }",
+      options: [{ privateBandOnly: true }],
+      output: null,
+      errors: [helperAbove({ helper: "load", caller: "run" })],
+    },
+    {
+      name: "reports and autofixes a function helper above an exported class caller",
+      code: "function helper() { return 1; }\n\nexport class Service {\n  run() { return helper(); }\n}",
+      output: "export class Service {\n  run() { return helper(); }\n}\n\nfunction helper() { return 1; }",
+      errors: [helperAbove({ helper: "helper", caller: "Service" })],
+    },
+    {
+      name: "reports and autofixes a function helper above a default-exported class caller",
+      code: "function helper() { return 1; }\nexport default class Service {\n  run() { return helper(); }\n}",
+      output: "export default class Service {\n  run() { return helper(); }\n}\nfunction helper() { return 1; }",
+      errors: [helperAbove({ helper: "helper", caller: "Service" })],
+    },
+    {
+      name: "reports and autofixes a function helper called by multiple methods of one class",
+      code: "function helper() { return 1; }\nclass Service {\n  first() { return helper(); }\n  second() { return helper(); }\n}",
+      output: "class Service {\n  first() { return helper(); }\n  second() { return helper(); }\n}\nfunction helper() { return 1; }",
+      errors: [helperAbove({ helper: "helper", caller: "Service" })],
+    },
+    {
+      name: "reports and autofixes a function helper above a class caller in private-band mode",
+      code: "function helper() { return 1; }\nexport class Service {\n  run() { return helper(); }\n}",
+      options: [{ privateBandOnly: true }],
+      output: "export class Service {\n  run() { return helper(); }\n}\nfunction helper() { return 1; }",
+      errors: [helperAbove({ helper: "helper", caller: "Service" })],
+    },
+    {
+      name: "does not treat a type-only class reference in a helper as mutual recursion",
+      code: "function helper(s: Service) { return s; }\nexport class Service {\n  run() { return helper(this); }\n}",
+      output: "export class Service {\n  run() { return helper(this); }\n}\nfunction helper(s: Service) { return s; }",
+      errors: [helperAbove({ helper: "helper", caller: "Service" })],
+    },
+    {
+      name: "does not treat a plain static field read in a helper as mutual recursion",
+      code: "function helper() { return Service.TAG; }\nexport class Service {\n  static TAG = 'svc';\n  run() { return helper(); }\n}",
+      output: "export class Service {\n  static TAG = 'svc';\n  run() { return helper(); }\n}\nfunction helper() { return Service.TAG; }",
+      errors: [helperAbove({ helper: "helper", caller: "Service" })],
+    },
+    {
+      name: "reports and autofixes a hoisted function helper above a decorated class with a static block",
+      code: "function helper() { return 1; }\n@dec class Service {\n  static { Service.run(); }\n  static run() { return helper(); }\n}",
+      output: "@dec class Service {\n  static { Service.run(); }\n  static run() { return helper(); }\n}\nfunction helper() { return 1; }",
+      errors: [helperAbove({ helper: "helper", caller: "Service" })],
+    },
+    {
+      name: "reports a const helper above a deferred class caller",
+      code: "const helper = () => 1;\nexport class Service {\n  run() { return helper(); }\n}",
+      output: null,
+      errors: [helperAbove({ helper: "helper", caller: "Service" })],
+    },
+    {
+      name: "reports a const helper above a deferred subclass caller across an eager statement",
+      code: "const helper = () => 1;\ninit();\nexport class Service extends Base {\n  static tag = 'svc';\n  run() { return helper(); }\n}",
+      output: null,
+      errors: [helperAbove({ helper: "helper", caller: "Service" })],
+    },
   ],
 });
 
@@ -1237,16 +1453,16 @@ ruleTester({ lang: "tsx" }).run("stepdown JSX components", rule, {
       code: 'import { memo } from "react";\nconst Board = memo(function Board() { return <div />; });\nexport function Overview() { return <Board />; }',
     },
     {
-      name: "does not move a const helper across an eager barrier before a memo caller",
-      code: 'import { memo } from "react";\nconst isRow = (line: string) => line.length > 0;\ninit();\nconst Blocks = memo(function Blocks({ line }: { line: string }) { return <span>{isRow(line)}</span>; });',
-    },
-    {
       name: "keeps memo as a runtime barrier for a const helper called below it",
       code: 'import { memo } from "react";\nconst helper = () => 1;\nconst Other = memo(function Other() { return <div />; });\nexport function run() { return helper(); }',
     },
     {
       name: "allows mutual recursion between a helper and a memo-wrapped component",
       code: 'import { memo } from "react";\nfunction Helper() { return <Board />; }\nconst Board = memo(function Board() { return <Helper />; });',
+    },
+    {
+      name: "allows mutual recursion between a helper rendering a JSX class component and the class calling the helper",
+      code: "function helper() { return <Service />; }\nclass Service extends Component { render() { return helper(); } }",
     },
   ],
   invalid: [
@@ -1301,6 +1517,24 @@ ruleTester({ lang: "tsx" }).run("stepdown JSX components", rule, {
     {
       name: "reports a const arrow helper directly above a memo-wrapped component caller",
       code: 'import { memo } from "react";\nconst isRow = (line: string) => line.length > 0;\nconst Blocks = memo(function BlocksView({ line }: { line: string }) { return <span>{isRow(line)}</span>; });',
+      output: null,
+      errors: [helperAbove({ helper: "isRow", caller: "Blocks" })],
+    },
+    {
+      name: "reports a const helper above a non-hoisted memo caller across an eager statement",
+      code: 'import { memo } from "react";\nconst isRow = (line: string) => line.length > 0;\ninit();\nconst Blocks = memo(function Blocks({ line }: { line: string }) { return <span>{isRow(line)}</span>; });',
+      output: null,
+      errors: [helperAbove({ helper: "isRow", caller: "Blocks" })],
+    },
+    {
+      name: "reports a const helper above a non-hoisted forwardRef caller across an eager statement",
+      code: 'import { forwardRef } from "react";\nconst isRow = (line: string) => line.length > 0;\ninit();\nexport const Input = forwardRef<HTMLDivElement, { line: string }>(function Input({ line }, _ref) { return <span>{isRow(line)}</span>; });',
+      output: null,
+      errors: [helperAbove({ helper: "isRow", caller: "Input" })],
+    },
+    {
+      name: "reports a const helper above a default-exported memo caller across an eager statement",
+      code: 'import { memo } from "react";\nconst isRow = (line: string) => line.length > 0;\ninit();\nexport default memo(function Blocks({ line }: { line: string }) { return <span>{isRow(line)}</span>; });',
       output: null,
       errors: [helperAbove({ helper: "isRow", caller: "Blocks" })],
     },

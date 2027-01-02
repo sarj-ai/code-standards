@@ -238,6 +238,7 @@ import noStaticMotionClickHandler from "./rules/no-static-motion-click-handler.j
 import noStorageInStatelessModules from "./rules/no-storage-in-stateless-modules.js";
 import noStringConcatInLoop from "./rules/no-string-concat-in-loop.js";
 import noStuckBusyFlag from "./rules/no-stuck-busy-flag.js";
+import noSuccessStatusForInvalidRequest from "./rules/no-success-status-for-invalid-request.js";
 import noSwapPronePositionalParameters from "./rules/no-swap-prone-positional-parameters.js";
 import noTailwindImportant from "./rules/no-tailwind-important.js";
 import noTautologicalExpect from "./rules/no-tautological-expect.js";
@@ -655,6 +656,7 @@ const RULES = {
   "no-storage-in-stateless-modules": noStorageInStatelessModules,
   "no-string-concat-in-loop": noStringConcatInLoop,
   "no-stuck-busy-flag": noStuckBusyFlag,
+  "no-success-status-for-invalid-request": noSuccessStatusForInvalidRequest,
   "no-swap-prone-positional-parameters": noSwapPronePositionalParameters,
   "no-tailwind-important": noTailwindImportant,
   "no-tautological-expect": noTautologicalExpect,

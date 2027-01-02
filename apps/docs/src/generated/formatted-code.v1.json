@@ -12821,7 +12821,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-message-origin-string-matching": {
-      "sourceSha256": "cfc0c65971e3c83da475c6036ee1c5e414c1f7d6b4c00cb0159347306cdd21d7",
+      "sourceSha256": "cd68a13ad055562baabecce6fc5ca1eb2e8b1c745b67a809d529ceeb95915ba8",
       "examples": [
         {
           "expectedCount": 0,
@@ -12837,6 +12837,36 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Compare an explicit trusted origin"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/listener.ts",
+              "source": "const onMessage = ({ origin, data }: MessageEvent) => {\n  if (origin === window.location.origin) accept(data);\n};\nwindow.addEventListener(\"message\", onMessage);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/listener.ts",
+          "id": "named-listener-exact",
+          "outcome": "accept",
+          "scenarioId": "named-listener",
+          "title": "Validate the exact origin inside a named listener"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/listener.ts",
+              "source": "const onMessage = ({ origin, data }: MessageEvent) => {\n  if (origin.startsWith(\"https://trusted.example\")) accept(data);\n};\nwindow.addEventListener(\"message\", onMessage);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/listener.ts",
+          "id": "named-listener-prefix",
+          "outcome": "reject",
+          "scenarioId": "named-listener",
+          "title": "Review a spoofable prefix check inside a named listener"
         },
         {
           "expectedCount": 1,
@@ -18309,6 +18339,42 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Reset the flag in finally"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-success-status-for-invalid-request": {
+      "sourceSha256": "4b70589467e9b478a019f29a4e89e00a4c8291a547a53b5322a42d7b9e85b7ec",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/api/orders/route.ts",
+              "source": "import { NextResponse } from \"next/server\";\nimport { OrderSchema } from \"@/lib/orders\";\n\nexport async function POST(request: Request) {\n  const order = OrderSchema.safeParse(await request.json().catch(() => null));\n  if (!order.success) return NextResponse.json({ error: \"invalid_order\" });\n  return NextResponse.json(await createOrder(order.data));\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/api/orders/route.ts",
+          "id": "invalid-body-200",
+          "outcome": "reject",
+          "scenarioId": "invalid-body",
+          "title": "An invalid body gets status 200"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/api/orders/route.ts",
+              "source": "import { NextResponse } from \"next/server\";\nimport { OrderSchema } from \"@/lib/orders\";\n\nexport async function POST(request: Request) {\n  const order = OrderSchema.safeParse(await request.json().catch(() => null));\n  if (!order.success)\n    return NextResponse.json({ error: \"invalid_order\" }, { status: 400 });\n  return NextResponse.json(await createOrder(order.data));\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/api/orders/route.ts",
+          "id": "invalid-body-400",
+          "outcome": "accept",
+          "scenarioId": "invalid-body",
+          "title": "An invalid body gets status 400"
         }
       ],
       "optionsSchemaSource": null
@@ -29561,7 +29627,7 @@
       "optionsSchemaSource": null
     },
     "python:fastapi-route-declares-security": {
-      "sourceSha256": "699d9326ff6ada881ad0a330a0bb6cd8b69b39458f00efe3c808c672e12270d3",
+      "sourceSha256": "c86fa499adc14047def82347dc10028651d427dd1b96cec2b92c89f0b589c193",
       "examples": [
         {
           "expectedCount": 0,
@@ -44521,6 +44587,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-uvicorn-default-log-config": {
+      "sourceSha256": "5d9fcea9505d23ae8ab11cd41edbfce049c010110d25573c3027bca69f8181d1",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/main.py",
+              "source": "import logging\nimport uvicorn\n\nlogging.basicConfig(level=logging.INFO, force=True)\nuvicorn.run(\"app.web:app\", host=\"0.0.0.0\", port=8080)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/main.py",
+          "id": "default-log-config-after-logging-setup",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Default Uvicorn log_config bypasses the module's logging setup"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/main.py",
+              "source": "import logging\nimport uvicorn\n\nlogging.basicConfig(level=logging.INFO, force=True)\nuvicorn.run(\"app.web:app\", host=\"0.0.0.0\", port=8080, log_config=None)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/main.py",
+          "id": "log-config-none-preserves-logging-setup",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "log_config=None keeps Uvicorn on the configured logging adapter"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-vague-suppression-description": {
       "sourceSha256": "bc9f2e9255f6dd6d75b8af7d0befde14e62763e78bdd1526fb9549950dfc7e51",
       "examples": [
@@ -48473,6 +48575,104 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A local wall clock measures duration"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:prefer-named-field-constraint-alias": {
+      "sourceSha256": "ef0982f0987d587d933bff8d7ea5d2c78bcf62c97d140a572abcae50c2f25036",
+      "examples": [
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "app/domain.py",
+              "source": "from enum import StrEnum\n\n\nclass Language(StrEnum):\n    EN = \"en\"\n    AR = \"ar\"\n"
+            },
+            {
+              "path": "app/jobs.py",
+              "source": "from pydantic import BaseModel, Field\n\nfrom app.domain import Language\n\n\nclass VoiceJob(BaseModel, strict=True):\n    language: Language = Field(strict=False)\n"
+            },
+            {
+              "path": "app/summaries.py",
+              "source": "from pydantic import BaseModel, Field\n\nfrom app.domain import Language\n\n\nclass CallSummary(BaseModel, strict=True):\n    source_language: Language = Field(strict=False)\n    target_language: Language | None = Field(default=None, strict=False)\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/summaries.py",
+          "id": "cross-module-repeated-constraint",
+          "outcome": "reject",
+          "scenarioId": "cross-module",
+          "title": "Two modules in a distribution repeat a constrained domain type"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/domain.py",
+              "source": "from enum import StrEnum\nfrom typing import Annotated\n\nfrom pydantic import Field\n\n\nclass Language(StrEnum):\n    EN = \"en\"\n    AR = \"ar\"\n\n\nCoercedLanguage = Annotated[Language, Field(strict=False)]\n"
+            },
+            {
+              "path": "app/jobs.py",
+              "source": "from pydantic import BaseModel\n\nfrom app.domain import CoercedLanguage\n\n\nclass VoiceJob(BaseModel, strict=True):\n    language: CoercedLanguage\n"
+            },
+            {
+              "path": "app/summaries.py",
+              "source": "from pydantic import BaseModel\n\nfrom app.domain import CoercedLanguage\n\n\nclass CallSummary(BaseModel, strict=True):\n    source_language: CoercedLanguage\n    target_language: CoercedLanguage | None = None\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/summaries.py",
+          "id": "cross-module-shared-constraint",
+          "outcome": "accept",
+          "scenarioId": "cross-module",
+          "title": "Modules import one shared constrained domain alias"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/models.py",
+              "source": "from typing import Annotated\n\nfrom pydantic import BaseModel, Field\n\nMAX_KEY_LEN = 256\nStoragePath = Annotated[str, Field(min_length=1, max_length=MAX_KEY_LEN)]\n\n\nclass UploadRequest(BaseModel):\n    storage_path: StoragePath\n\n\nclass ConfirmUpload(BaseModel):\n    file_key: StoragePath\n\n\nclass DiscardUpload(BaseModel):\n    file_key: StoragePath\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/models.py",
+          "id": "named-field-constraint",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Models reuse one named Annotated constraint alias"
+        },
+        {
+          "expectedCount": 3,
+          "files": [
+            {
+              "path": "app/models.py",
+              "source": "from pydantic import BaseModel, Field\n\nMAX_KEY_LEN = 256\n\n\nclass UploadRequest(BaseModel):\n    storage_path: str = Field(min_length=1, max_length=MAX_KEY_LEN)\n\n\nclass ConfirmUpload(BaseModel):\n    file_key: str = Field(min_length=1, max_length=MAX_KEY_LEN)\n\n\nclass DiscardUpload(BaseModel):\n    file_key: str = Field(min_length=1, max_length=MAX_KEY_LEN)\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/models.py",
+          "id": "repeated-field-constraint",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Three models repeat the same constrained field type"
         }
       ],
       "optionsSchemaSource": null
@@ -59081,6 +59281,42 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "A validated CHECK lets SET NOT NULL skip the scan"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "sql:validate-new-column-constraint": {
+      "sourceSha256": "2d5c0235740bb7d1785f4c5198f8d1ca590241ba355b34e7e3aea363bb960fba",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "migrations/002_add_status.sql",
+              "source": "-- migrate:up\nALTER TABLE account\nADD COLUMN status TEXT NOT NULL DEFAULT 'active',\nADD CONSTRAINT account_status_check CHECK (status IN ('active', 'closed')) NOT VALID;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "migrations/002_add_status.sql",
+          "id": "unvalidated-new-column-check",
+          "outcome": "reject",
+          "scenarioId": "new-column-not-valid",
+          "title": "A NOT VALID constraint on a newly added column is never validated"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "migrations/002_add_status.sql",
+              "source": "-- migrate:up transaction:false\nBEGIN;\n\nALTER TABLE account\nADD COLUMN status TEXT NOT NULL DEFAULT 'active',\nADD CONSTRAINT account_status_check CHECK (status IN ('active', 'closed')) NOT VALID;\n\nCOMMIT;\n\nBEGIN;\n\nALTER TABLE account VALIDATE CONSTRAINT account_status_check;\n\nCOMMIT;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "migrations/002_add_status.sql",
+          "id": "validated-in-separate-transaction",
+          "outcome": "accept",
+          "scenarioId": "new-column-not-valid",
+          "title": "Validating the constraint in a second committed transaction satisfies the rule"
         }
       ],
       "optionsSchemaSource": null

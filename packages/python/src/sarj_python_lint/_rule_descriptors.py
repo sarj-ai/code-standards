@@ -6,6 +6,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-uvicorn-default-log-config"),
+        module="sarj_python_lint.rules.no_uvicorn_default_log_config",
+        class_name="NoUvicornDefaultLogConfig",
+        code="SARJ895",
+        description="Override Uvicorn's default log_config when the module configures logging.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-fastapi-http-exception-handler"),
         module="sarj_python_lint.rules.no_fastapi_http_exception_handler",
         class_name="NoFastapiHttpExceptionHandler",
@@ -2243,6 +2252,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         class_name="PytestTestSizeBudget",
         code="SARJ587",
         description="Keep collected pytest tests within 15 statements, 300 explicit cases per test and 754 per module, without branches or verifying loops.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
+        rule_id=RuleId("prefer-named-field-constraint-alias"),
+        module="sarj_python_lint.rules.prefer_named_field_constraint_alias",
+        class_name="PreferNamedFieldConstraintAlias",
+        code="SARJ893",
+        description="Give a repeated constrained Pydantic field type one named Annotated alias instead of repeating constraints inline.",
         aliases=(),
         enabled_by_default=True,
     ),

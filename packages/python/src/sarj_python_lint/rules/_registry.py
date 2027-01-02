@@ -454,6 +454,7 @@ from sarj_python_lint.rules.no_unobserved_task_exception import NoUnobservedTask
 from sarj_python_lint.rules.no_unread_constructor_dependency import NoUnreadConstructorDependency
 from sarj_python_lint.rules.no_unread_failure_reason import NoUnreadFailureReason
 from sarj_python_lint.rules.no_unscoped_async_client_factory import NoUnscopedAsyncClientFactory
+from sarj_python_lint.rules.no_uvicorn_default_log_config import NoUvicornDefaultLogConfig
 from sarj_python_lint.rules.no_validation_error_text_in_log import NoValidationErrorTextInLog
 from sarj_python_lint.rules.no_value_error_forwarder import NoValueErrorForwarder
 from sarj_python_lint.rules.no_wall_clock_in_event_identity import NoWallClockInEventIdentity
@@ -489,6 +490,7 @@ from sarj_python_lint.rules.prefer_itertools_batched import PreferItertoolsBatch
 from sarj_python_lint.rules.prefer_literal_record_field import PreferLiteralRecordField
 from sarj_python_lint.rules.prefer_match_none_check import PreferMatchNoneCheck
 from sarj_python_lint.rules.prefer_model_validate_json import PreferModelValidateJson
+from sarj_python_lint.rules.prefer_named_field_constraint_alias import PreferNamedFieldConstraintAlias
 from sarj_python_lint.rules.prefer_named_literal_alias import PreferNamedLiteralAlias
 from sarj_python_lint.rules.prefer_named_sql_parameters import PreferNamedSqlParameters
 from sarj_python_lint.rules.prefer_named_state_transition import PreferNamedStateTransition
@@ -559,6 +561,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoUvicornDefaultLogConfig.id: NoUvicornDefaultLogConfig,
         NoFastapiHttpExceptionHandler.id: NoFastapiHttpExceptionHandler,
         NoLegacyHttpStatusName.id: NoLegacyHttpStatusName,
         NoTimedeltaSeconds.id: NoTimedeltaSeconds,
@@ -808,6 +811,7 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         PreferMatchNoneCheck.id: PreferMatchNoneCheck,
         ExitStackRequiresLifecycleOwner.id: ExitStackRequiresLifecycleOwner,
         PytestTestSizeBudget.id: PytestTestSizeBudget,
+        PreferNamedFieldConstraintAlias.id: PreferNamedFieldConstraintAlias,
         PreferNamedLiteralAlias.id: PreferNamedLiteralAlias,
         PreferNamedStateTransition.id: PreferNamedStateTransition,
         PreferNamedUnionAlias.id: PreferNamedUnionAlias,

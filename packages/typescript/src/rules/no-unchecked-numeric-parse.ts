@@ -4,7 +4,7 @@
 
 import { defineRule, type ESTree, type Identifier, type Node, type SourceCode } from "../types.js";
 import { isFunction, outerExpression, parentOf, unconditionallyTerminates, unwrapExpression } from "../utils/ast.js";
-import { GLOBAL_PARSERS } from "../utils/built-in-names.js";
+import { GLOBAL_PARSERS, TRIM_METHODS } from "../utils/built-in-names.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { findVariable, getPropertyName, isUnshadowedGlobal, staticValue } from "../utils/static-string.js";
@@ -29,7 +29,6 @@ const GLOBAL_VALIDATORS: ReadonlySet<string> = new Set(["isNaN", "isFinite"]);
 const NUMBER_VALIDATORS: ReadonlySet<string> = new Set(["isFinite", "isNaN", "isSafeInteger", "isInteger"]);
 const SEARCH_PARAM_TYPES: ReadonlySet<string> = new Set(["URLSearchParams", "ReadonlyURLSearchParams"]);
 const NUMBER_FORMAT_METHODS: ReadonlySet<string> = new Set(["toFixed", "toPrecision", "toExponential"]);
-const TRIM_METHODS: ReadonlySet<string> = new Set(["trim", "trimStart", "trimEnd"]);
 const PAD_METHODS: ReadonlySet<string> = new Set(["padStart", "padEnd"]);
 const MATCH_ALL_ITERATORS: ReadonlySet<string> = new Set(["map", "flatMap", "forEach"]);
 const REPLACE_METHODS: ReadonlySet<string> = new Set(["replace", "replaceAll"]);
