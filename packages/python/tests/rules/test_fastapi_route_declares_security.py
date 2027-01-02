@@ -366,13 +366,13 @@ def test_public_examples_are_executable(example: RuleExample) -> None:
     assert len(_check(example.focus_source, str(example.focus_path))) == example.expected_count
 
 
-def test_reads_are_warnings_and_health_checks_are_exempt(subtests: pytest.Subtests) -> None:
+def test_reads_are_errors_and_health_checks_are_exempt(subtests: pytest.Subtests) -> None:
     for prefix, path, severities in (
-        ("", "/runs/{run_id}", [Severity.WARNING]),
-        ("", "/patients/{patient_id}/health", [Severity.WARNING]),
-        ("", "/healthcare", [Severity.WARNING]),
-        ("prefix='/runs'", "/health", [Severity.WARNING]),
-        ("prefix=BASE", "/runs", [Severity.WARNING]),
+        ("", "/runs/{run_id}", [Severity.ERROR]),
+        ("", "/patients/{patient_id}/health", [Severity.ERROR]),
+        ("", "/healthcare", [Severity.ERROR]),
+        ("prefix='/runs'", "/health", [Severity.ERROR]),
+        ("prefix=BASE", "/runs", [Severity.ERROR]),
         ("dependencies=[Security(public_route)]", "/runs", []),
         ("", "/health", []),
         ("", "/health/voice", []),
@@ -1583,7 +1583,7 @@ def test_add_api_route_and_get_route_report_unused_optional_scheme_parameter() -
 
     assert [(finding.severity, "`_creds`" in finding.message) for finding in findings] == [
         (Severity.ERROR, True),
-        (Severity.WARNING, True),
+        (Severity.ERROR, True),
     ]
 
 
