@@ -2821,7 +2821,7 @@
       "ruleId": "no-stdlib-newer-than-target",
       "state": "pending",
       "evidence": "Calibrated on 9,841 Python files of five repositories. 567 of them belong to projects whose requires-python allows a version before 3.14, and 5 findings in 4 files were reported, all read and correct: a client package that declares >=3.10 fails to import on a real Python 3.10 interpreter. The table of 109 names was compared with the interpreters 3.10, 3.11, 3.12, 3.13 and 3.14 and matched on each.",
-      "outcome": "Introduce SARJ895 at WARNING without autofix, because raising requires-python and using a backport are both valid."
+      "outcome": "Introduce SARJ894 at WARNING without autofix, because raising requires-python and using a backport are both valid."
     },
     {
       "task": "rule-audit/python/no-string-concat-in-loop",
@@ -3112,6 +3112,14 @@
       "state": "pending",
       "evidence": "Run on the 7,298 Python files of three consumer repositories: 5 findings in one of them, all read, all a local date taken from the UTC clock (two request dates, three current months). 2,329 files of other private repositories: 0 findings. Report file names, backup ages, expiry checks and seed data that use the UTC day stay silent.",
       "outcome": "Introduce at WARNING without autofix, as for the TypeScript rule of the same name. Dates that are returned, kept as date objects or read from an injected clock remain open."
+    },
+    {
+      "task": "rule-audit/python/no-uvicorn-default-log-config",
+      "family": "python",
+      "ruleId": "no-uvicorn-default-log-config",
+      "state": "pending",
+      "evidence": "Runtime probe on Uvicorn 0.58.0 confirmed default Config.configure_logging() installs plain-text handlers with propagate=False on uvicorn and uvicorn.access, bypassing the root handler; passing log_config=None preserves propagate=True and routes uvicorn.error through the root handler. Across 59 current Python files mentioning Uvicorn in five consumer repositories, the rule produced 1 true positive and 0 false positives; across 47 files in five historical snapshots, it produced 12 true positives and 0 false positives.",
+      "outcome": "Introduce SARJ895 at WARNING without autofix because services may either pass log_config=None alongside a root handler/InterceptHandler or pass a custom log_config dictionary. Promote after consumers upgrade."
     },
     {
       "task": "rule-audit/python/no-vague-suppression-description",

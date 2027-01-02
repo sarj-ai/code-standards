@@ -42450,7 +42450,7 @@
       "optionsSchemaSource": null
     },
     "python:no-stdlib-newer-than-target": {
-      "sourceSha256": "d623fc34de750d6d16ac24e2fb8b0da9adfa4331925ad2e697b8825d1e851191",
+      "sourceSha256": "9ea1f1805e2d8174a3e0da379b34975a866ccb665e86493dec8bc8a17581dd98",
       "examples": [
         {
           "expectedCount": 1,
@@ -44575,6 +44575,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A request made at 01:00 in Riyadh carries yesterday's date"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-uvicorn-default-log-config": {
+      "sourceSha256": "5d9fcea9505d23ae8ab11cd41edbfce049c010110d25573c3027bca69f8181d1",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/main.py",
+              "source": "import logging\nimport uvicorn\n\nlogging.basicConfig(level=logging.INFO, force=True)\nuvicorn.run(\"app.web:app\", host=\"0.0.0.0\", port=8080)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/main.py",
+          "id": "default-log-config-after-logging-setup",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Default Uvicorn log_config bypasses the module's logging setup"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/main.py",
+              "source": "import logging\nimport uvicorn\n\nlogging.basicConfig(level=logging.INFO, force=True)\nuvicorn.run(\"app.web:app\", host=\"0.0.0.0\", port=8080, log_config=None)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/main.py",
+          "id": "log-config-none-preserves-logging-setup",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "log_config=None keeps Uvicorn on the configured logging adapter"
         }
       ],
       "optionsSchemaSource": null

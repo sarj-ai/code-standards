@@ -6,11 +6,11 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
-        rule_id=RuleId("no-stdlib-newer-than-target"),
-        module="sarj_python_lint.rules.no_stdlib_newer_than_target",
-        class_name="NoStdlibNewerThanTarget",
+        rule_id=RuleId("no-uvicorn-default-log-config"),
+        module="sarj_python_lint.rules.no_uvicorn_default_log_config",
+        class_name="NoUvicornDefaultLogConfig",
         code="SARJ895",
-        description="Do not use a standard library name that the oldest supported Python lacks.",
+        description="Override Uvicorn's default log_config when the module configures logging.",
         aliases=(),
         enabled_by_default=True,
     ),
@@ -47,6 +47,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         class_name="RequireMaskedMcpErrors",
         code="SARJ883",
         description="An MCP server on HTTP must not send the text of unexpected exceptions to clients.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
+        rule_id=RuleId("no-stdlib-newer-than-target"),
+        module="sarj_python_lint.rules.no_stdlib_newer_than_target",
+        class_name="NoStdlibNewerThanTarget",
+        code="SARJ894",
+        description="Do not use a standard library name that the oldest supported Python lacks.",
         aliases=(),
         enabled_by_default=True,
     ),
