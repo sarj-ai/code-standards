@@ -76,6 +76,7 @@ def _check(
     rules = [REGISTRY[RuleId(name)]() for name in rule_names]
     clear_path_caches()
     expanded = _expand_paths(paths)
+    comments_banned = "no-migration-comments" in rule_names
     diags: list[Diagnostic] = []
     for p in expanded:
         source = (
@@ -83,7 +84,7 @@ def _check(
             if sources is None
             else sources.capture(p).decode("utf-8", errors="replace", newlines=NewlinePolicy.UNIVERSAL).text
         )
-        diags.extend(_source_diagnostics(p, source, rules, comments_banned="no-migration-comments" in rule_names))
+        diags.extend(_source_diagnostics(p, source, rules, comments_banned=comments_banned))
     return diags
 
 

@@ -467,8 +467,9 @@ class _ResultFailures:
         if handler.type is None:
             return True
         choices = handler.type.elts if isinstance(handler.type, ast.Tuple) else [handler.type]
+        handled = frozenset(lineage)
         return any(
-            terminal_name(choice) in lineage or isinstance(reference_binding(self.context, choice, choice), ast.Name)
+            terminal_name(choice) in handled or isinstance(reference_binding(self.context, choice, choice), ast.Name)
             for choice in choices
         )
 

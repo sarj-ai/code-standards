@@ -557,3 +557,146 @@ def test_copy_near_misses_do_not_end_analysis(subtests: pytest.Subtests) -> None
             (finding,) = _check(f"{command}\nBEGIN; {_CREATE}")
             assert finding.line == 2
             assert "inside a transaction block" in finding.message
+
+
+def test_concurrent_reindex_rejects_transactions(subtests: pytest.Subtests) -> None:
+    for command in [
+        "REINDEX INDEX CONCURRENTLY account_email;",
+        "REINDEX INDEX CONCURRENTLY public.account_email;",
+        "REINDEX INDEX CONCURRENTLY app_db.public.account_email;",
+        "REINDEX TABLE CONCURRENTLY account;",
+        "REINDEX SCHEMA CONCURRENTLY public;",
+        "REINDEX DATABASE CONCURRENTLY app_db;",
+        "REINDEX DATABASE CONCURRENTLY;",
+        "REINDEX (CONCURRENTLY) INDEX account_email;",
+        "REINDEX (CONCURRENTLY true) TABLE account;",
+        "REINDEX (CONCURRENTLY on) INDEX account_email;",
+        "REINDEX (CONCURRENTLY 1) INDEX account_email;",
+        "REINDEX (CONCURRENTLY 'true') INDEX account_email;",
+        "REINDEX (CONCURRENTLY'on') INDEX account_email;",
+        'REINDEX (CONCURRENTLY "true") INDEX account_email;',
+        "REINDEX (VERBOSE, CONCURRENTLY, TABLESPACE pg_default) INDEX account_email;",
+        "REINDEX (TABLESPACE 'pg_default', CONCURRENTLY) INDEX account_email;",
+        "REINDEX (TABLESPACE'pg_default', CONCURRENTLY) TABLE account;",
+        'REINDEX (TABLESPACE "ts(1),2", CONCURRENTLY) TABLE account;',
+        "REINDEX (CONCURRENTLY false, CONCURRENTLY true) INDEX account_email;",
+        "REINDEX (CONCURRENTLY false) INDEX CONCURRENTLY account_email;",
+        "REINDEX (CONCURRENTLY) DATABASE;",
+        'REINDEX (CONCURRENTLY) INDEX "concurrently";',
+        "REINDEX /* note */ (CONCURRENTLY /* note */ true) INDEX account_email;",
+    ]:
+        with subtests.test(command=command):
+            (finding,) = _check(f"BEGIN;\n{command}\nCOMMIT;")
+            assert finding.line == 2
+            assert "`REINDEX ... CONCURRENTLY` cannot execute inside a transaction block." in finding.message
+            assert _check(f"{_UP}\n-- note\n;;\n{command}\n{_DOWN}\nSELECT 1;") == []
+
+
+def test_concurrent_reindex_rejects_dbmate_batches(subtests: pytest.Subtests) -> None:
+    cases = [
+        (
+            f"{_UP}\nSET lock_timeout = '5s';\nREINDEX INDEX CONCURRENTLY account_email;\n{_DOWN}\nSELECT 1;\n",
+            [3],
+            ("timeout statement",),
+        ),
+        (
+            f"{_UP}\nREINDEX INDEX CONCURRENTLY account_email;\nREINDEX TABLE CONCURRENTLY account;\n{_DOWN}\nSELECT 1;\n",
+            [2, 3],
+            ("Another statement",),
+        ),
+        (
+            f"{_UP}\n{_CREATE}\nREINDEX INDEX CONCURRENTLY account_email;\n{_DOWN}\n{_DROP}\n",
+            [2, 3],
+            ("Another statement",),
+        ),
+        (
+            f"{_UP}\nSELECT 1;\nREINDEX (CONCURRENTLY) TABLE account;\n{_DOWN}\nSELECT 1;\n",
+            [3],
+            ("Another statement",),
+        ),
+        (
+            f"{_UP}\nSELECT 1;\nREINDEX SYSTEM CONCURRENTLY app_db;\n{_DOWN}\nSELECT 1;\n",
+            [3],
+            ("Another statement", "not supported on system catalogs"),
+        ),
+        (
+            f"{_UP}\nSET lock_timeout = '5s';\nREINDEX SYSTEM CONCURRENTLY app_db;\n{_DOWN}\nSELECT 1;\n",
+            [3],
+            ("timeout statement", "not supported on system catalogs"),
+        ),
+    ]
+    for source, lines, snippets in cases:
+        with subtests.test(source=source):
+            findings = _check(source)
+            assert [finding.line for finding in findings] == lines
+            assert all(all(snippet in finding.message for snippet in snippets) for finding in findings)
+
+
+def test_concurrent_system_reindex_is_always_rejected(subtests: pytest.Subtests) -> None:
+    for command in [
+        "REINDEX SYSTEM CONCURRENTLY app_db;",
+        "REINDEX SYSTEM CONCURRENTLY;",
+        "REINDEX (CONCURRENTLY) SYSTEM app_db;",
+        "REINDEX (CONCURRENTLY) SYSTEM;",
+        "REINDEX (TABLESPACE pg_default, CONCURRENTLY true) SYSTEM app_db;",
+        "REINDEX (TABLESPACE 'pg_default', CONCURRENTLY) SYSTEM app_db;",
+        "REINDEX (CONCURRENTLY false) SYSTEM CONCURRENTLY app_db;",
+    ]:
+        with subtests.test(command=command):
+            (finding,) = _check(command)
+            assert finding.message == "`REINDEX SYSTEM CONCURRENTLY` is not supported on system catalogs."
+            (tx_finding,) = _check(f"BEGIN;\n{command}\nCOMMIT;")
+            assert "cannot execute inside a transaction block" in tx_finding.message
+            assert "not supported on system catalogs" in tx_finding.message
+
+
+def test_nonconcurrent_or_incomplete_reindex_forms_abstain(subtests: pytest.Subtests) -> None:
+    for source in [
+        "BEGIN; REINDEX INDEX account_email; COMMIT;",
+        "BEGIN; REINDEX (CONCURRENTLY false) INDEX account_email; COMMIT;",
+        "BEGIN; REINDEX (CONCURRENTLY off) TABLE account; COMMIT;",
+        "BEGIN; REINDEX (CONCURRENTLY 0) INDEX account_email; COMMIT;",
+        "BEGIN; REINDEX (CONCURRENTLY 'false') INDEX account_email; COMMIT;",
+        "BEGIN; REINDEX (CONCURRENTLY 'off') INDEX account_email; COMMIT;",
+        'BEGIN; REINDEX (CONCURRENTLY "false") INDEX account_email; COMMIT;',
+        "BEGIN; REINDEX (CONCURRENTLY $$false$$) INDEX account_email; COMMIT;",
+        "BEGIN; REINDEX (CONCURRENTLY $$bogus$$) INDEX account_email; COMMIT;",
+        "REINDEX (CONCURRENTLY $$false$$) SYSTEM app_db;",
+        "BEGIN; REINDEX (CONCURRENTLY true, CONCURRENTLY false) INDEX account_email; COMMIT;",
+        "REINDEX (CONCURRENTLY false) SYSTEM app_db;",
+        "REINDEX SYSTEM app_db;",
+        "BEGIN; REINDEX (CONCURRENTLY 'yes') INDEX account_email; COMMIT;",
+        "BEGIN; REINDEX (CONCURRENTLY '1') INDEX account_email; COMMIT;",
+        "BEGIN; REINDEX (CONCURRENTLY = true) INDEX account_email; COMMIT;",
+        "BEGIN; REINDEX () INDEX CONCURRENTLY account_email; COMMIT;",
+        "BEGIN; REINDEX (CONCURRENTLY, ) INDEX account_email; COMMIT;",
+        "BEGIN; REINDEX (BOGUS, CONCURRENTLY) INDEX account_email; COMMIT;",
+        "BEGIN; REINDEX (FOO bar baz, CONCURRENTLY) INDEX account_email; COMMIT;",
+        "BEGIN; REINDEX (TABLESPACE) INDEX CONCURRENTLY account_email; COMMIT;",
+        "BEGIN; REINDEX (VERBOSE maybe, CONCURRENTLY) INDEX account_email; COMMIT;",
+        "BEGIN; REINDEX ((CONCURRENTLY)) INDEX account_email; COMMIT;",
+        "BEGIN; REINDEX (CONCURRENTLY INDEX account_email; COMMIT;",
+        "BEGIN; REINDEX INDEX CONCURRENTLY; COMMIT;",
+        "BEGIN; REINDEX (CONCURRENTLY) INDEX; COMMIT;",
+        "BEGIN; REINDEX (CONCURRENTLY) TABLE; COMMIT;",
+        "BEGIN; REINDEX (CONCURRENTLY) SCHEMA; COMMIT;",
+        "BEGIN; REINDEX (CONCURRENTLY) INDEX CONCURRENTLY; COMMIT;",
+        "BEGIN; REINDEX TABLE CONCURRENTLY; COMMIT;",
+        "BEGIN; REINDEX SCHEMA CONCURRENTLY; COMMIT;",
+        "BEGIN; REINDEX SCHEMA CONCURRENTLY public.extra; COMMIT;",
+        "BEGIN; REINDEX INDEX CONCURRENTLY a.b.c.d; COMMIT;",
+        "BEGIN; REINDEX INDEX CONCURRENTLY account_email extra; COMMIT;",
+        "BEGIN; REINDEX DATABASE CONCURRENTLY app_db extra; COMMIT;",
+        "BEGIN; REINDEX DATABASE CONCURRENTLY CONCURRENTLY; COMMIT;",
+        'BEGIN; REINDEX DATABASE "concurrently"; COMMIT;',
+        f"{_UP}\nREINDEX INDEX CONCURRENTLY a;\nREINDEX INDEX CONCURRENTLY b;\n",
+        f"{_UP}\nREINDEX (CONCURRENTLY false) INDEX account_email;\nSELECT 1;\n{_DOWN}\nSELECT 1;\n",
+    ]:
+        with subtests.test(source=source):
+            assert _check(source) == []
+
+
+def test_nonconcurrent_reindex_beside_concurrent_create_reports_only_create() -> None:
+    source = f"{_UP}\nREINDEX (CONCURRENTLY false) INDEX account_email;\n{_CREATE}\n{_DOWN}\n{_DROP}\n"
+    findings = _check(source)
+    assert [finding.line for finding in findings] == [3]

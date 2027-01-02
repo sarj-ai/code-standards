@@ -12626,6 +12626,72 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-manual-currency-format": {
+      "sourceSha256": "b7fd73468162fa0be7b461501ad821deebeebcb2a9172cf4b0b2c8ec41369ac3",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/balance.tsx",
+              "source": "const SAR = new Intl.NumberFormat(\"en-US\", {\n  style: \"currency\",\n  currency: \"SAR\",\n  minimumFractionDigits: 2,\n  maximumFractionDigits: 2,\n});\n\nexport function Balance({ amount }: { amount: number }) {\n  return <p>{SAR.format(amount)}</p>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/balance.tsx",
+          "id": "currency-number-format",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Intl.NumberFormat with style currency places the sign and fraction digits"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/balance.tsx",
+              "source": "export function Balance({ amount }: { amount: number }) {\n  return <p>{`SAR ${amount.toLocaleString(\"en-US\")}`}</p>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/balance.tsx",
+          "id": "prefix-to-locale-string",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A currency prefix beside toLocaleString traps a minus sign and drops trailing zeros"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/price.tsx",
+              "source": "export function Price({ amount }: { amount: number }) {\n  return (\n    <p>{`${amount.toLocaleString(\"en-US\", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ريال`}</p>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/price.tsx",
+          "id": "suffix-explicit-decimals",
+          "outcome": "accept",
+          "scenarioId": "suffix-decimals",
+          "title": "Explicit fraction digits keep trailing zeros consistent"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/price.tsx",
+              "source": "export function Price({ amount }: { amount: number }) {\n  return <p>{`${amount.toLocaleString(\"en-US\")} ريال`}</p>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/price.tsx",
+          "id": "suffix-missing-decimals",
+          "outcome": "reject",
+          "scenarioId": "suffix-decimals",
+          "title": "A suffix currency without fraction digits prints one or three decimal places"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-map-has-then-get": {
       "sourceSha256": "99293485242c440bcb9948d930e63eb496239f1598716151bed7e2a8a207e942",
       "examples": [
@@ -32241,7 +32307,7 @@
       "optionsSchemaSource": null
     },
     "python:no-cors-wildcard-with-credentials": {
-      "sourceSha256": "74c09a10fcd50be5085eeb624557b4ad1a7db8d2b148fbfdef1ef0d6a1d735a0",
+      "sourceSha256": "e0046e34e34ec071c9dffbb7238498c89b52da6bb2dfeca11c1f1d98e21481a9",
       "examples": [
         {
           "expectedCount": 0,
@@ -32272,6 +32338,36 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Credentials allowed for every origin"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/main.py",
+              "source": "from starlette.applications import Starlette\nfrom starlette.middleware import Middleware\nfrom starlette.middleware.cors import CORSMiddleware\n\napp = Starlette(\n    middleware=[\n        Middleware(\n            CORSMiddleware,\n            allow_origins=[\"https://app.example.com\"],\n            allow_credentials=True,\n        )\n    ]\n)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/main.py",
+          "id": "middleware-wrapper-trusted-origin",
+          "outcome": "accept",
+          "scenarioId": "middleware-wrapper",
+          "title": "Starlette Middleware wrapper restricts credentials to a trusted origin"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/main.py",
+              "source": "from starlette.applications import Starlette\nfrom starlette.middleware import Middleware\nfrom starlette.middleware.cors import CORSMiddleware\n\napp = Starlette(\n    middleware=[Middleware(CORSMiddleware, allow_origins=[\"*\"], allow_credentials=True)]\n)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/main.py",
+          "id": "middleware-wrapper-wildcard-origin",
+          "outcome": "reject",
+          "scenarioId": "middleware-wrapper",
+          "title": "Starlette Middleware wrapper allows every origin with credentials"
         }
       ],
       "optionsSchemaSource": null
@@ -34834,7 +34930,7 @@
       "optionsSchemaSource": null
     },
     "python:no-fastapi-http-exception-handler": {
-      "sourceSha256": "a03da74260c149047f73aeb662887cb1bd07f37142cca0fb598228d6851c7ada",
+      "sourceSha256": "f6f283f867dae580b25f05e350a058bb794198df78a4603a44f3d3e1ac426852",
       "examples": [
         {
           "expectedCount": 1,
@@ -36125,7 +36221,7 @@
       "optionsSchemaSource": null
     },
     "python:no-impossible-retry-end": {
-      "sourceSha256": "3e2d2b382803a6663a2ec0df86c63a78f722e1c69a790dbba3c2944ab70232af",
+      "sourceSha256": "d1e6312354b4c12ed83f81fa888f1c0bc30d4393bad012cb8c1a46f4cff27e65",
       "examples": [
         {
           "expectedCount": 0,
@@ -38040,7 +38136,7 @@
       "optionsSchemaSource": null
     },
     "python:no-non-finite-json-log-line": {
-      "sourceSha256": "c314c06bcd1919b9b3acc37b9d4fb2ad0b7a71ddc9ea0b77b217867f692a2e74",
+      "sourceSha256": "20b2fa45ba5514980e1b3771856a7db450ea76d452cec76a2abe976a32e64e19",
       "examples": [
         {
           "expectedCount": 0,
@@ -39469,7 +39565,7 @@
       "optionsSchemaSource": null
     },
     "python:no-quadratic-lookup-in-loop": {
-      "sourceSha256": "cdd9debb004e35e0023bcd08ad4a5213eda1f31cb398d49567f3ab58fca4fb13",
+      "sourceSha256": "4983846dd5ed4e236d8886f15ff9580e1ca859640d1121aaf8e53bc5c98c6714",
       "examples": [
         {
           "expectedCount": 1,
@@ -55060,8 +55156,44 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:require-server-keep-alive-timeout": {
+      "sourceSha256": "8369713ac3c6a65a89d05a7cd28050db1c1a671c85e8df788f4a04320556e6ca",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/main.py",
+              "source": "import uvicorn\n\nuvicorn.run(\"app.web:app\", host=\"0.0.0.0\", port=8080, timeout_keep_alive=65)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/main.py",
+          "id": "configured-keep-alive",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Keep-alive outlives upstream proxy idle reuse"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/main.py",
+              "source": "import uvicorn\n\nuvicorn.run(\"app.web:app\", host=\"0.0.0.0\", port=8080)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/main.py",
+          "id": "default-keep-alive",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Default five-second keep-alive races upstream proxy pools"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:require-server-shutdown-timeout": {
-      "sourceSha256": "3810f307c6354c36cd1dc1c23fc6142d40247f80c2d07c845d5cd71b2c166db4",
+      "sourceSha256": "b0a6cc267a7cde26cd5910e4105718e97bb5a7cee54c498f4bb84f0174fe3268",
       "examples": [
         {
           "expectedCount": 0,
@@ -56900,7 +57032,7 @@
       "optionsSchemaSource": null
     },
     "sql:invalid-concurrent-ddl": {
-      "sourceSha256": "b0f85a6daa0c0341a48f68749e16c4f2041c939df0786cbef434ecc1e6ecf820",
+      "sourceSha256": "79ac6c067d2695afb754d8ced8801d18442fa07edee5de193668c23ba559af5e",
       "examples": [
         {
           "expectedCount": 1,
@@ -61314,6 +61446,42 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "The apply workflow installs the pinned Terraform"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "text:wrangler-opennext-html-handling": {
+      "sourceSha256": "13d6ab18f639f604cbaac3485d1b2397aaf29dc490973d87278c24dff097c58b",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "apps/web/wrangler.jsonc",
+              "source": "{\n  \"name\": \"web\",\n  \"main\": \".open-next/worker.js\",\n  \"assets\": {\n    \"directory\": \".open-next/assets\",\n    \"binding\": \"ASSETS\",\n    \"run_worker_first\": true,\n    \"html_handling\": \"none\",\n    \"not_found_handling\": \"none\"\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "apps/web/wrangler.jsonc",
+          "id": "explicit-none-html-handling",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "OpenNext worker disables static HTML rewriting with html_handling: \"none\""
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "apps/web/wrangler.jsonc",
+              "source": "{\n  \"name\": \"web\",\n  \"main\": \".open-next/worker.js\",\n  \"assets\": {\n    \"directory\": \".open-next/assets\",\n    \"binding\": \"ASSETS\",\n    \"run_worker_first\": true\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "apps/web/wrangler.jsonc",
+          "id": "missing-html-handling",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "OpenNext worker enables run_worker_first without html_handling"
         }
       ],
       "optionsSchemaSource": null

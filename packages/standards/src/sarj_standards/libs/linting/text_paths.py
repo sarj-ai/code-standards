@@ -26,7 +26,7 @@ TEXT_SUFFIXES: Final = frozenset(
         ".zsh",
     }
 )
-TEXT_NAMES: Final = frozenset({".gitattributes", "dockerfile", "gnumakefile", "justfile", "makefile"})
+TEXT_NAMES: Final = frozenset({".gitattributes", "dockerfile", "gnumakefile", "justfile", "makefile", "wrangler.json"})
 OPERATIONAL_ROOTS: Final = frozenset(
     {"cloudbuild", "deploy", "deployments", "iac", "infra", "k8s", "scripts", "terraform", "tools"}
 )

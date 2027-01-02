@@ -150,7 +150,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-contradictory-type-guard": RulePrefilter(None, ((False, ("TypeGuard", "TypeIs")),)),
         "no-copied-enum-members": RulePrefilter("prod"),
         "no-correlated-conditional-arguments": RulePrefilter("prod"),
-        "no-cors-wildcard-with-credentials": RulePrefilter(None, ((False, ("allow_credentials",)),)),
+        "no-cors-wildcard-with-credentials": RulePrefilter(None, ((False, ("CORSMiddleware",)),)),
         "no-create-verb-in-post-path": RulePrefilter(
             None, ((False, ("FastAPI", "APIRouter")), (False, ("post", "api_route")), (False, ("@",)))
         ),
@@ -213,7 +213,11 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-false-default-in-patch-model": RulePrefilter("prod", ((False, ("False",)),)),
         "no-fastapi-http-exception-handler": RulePrefilter(
             None,
-            ((False, ("exception_handler",)), (False, ("HTTPException",)), (False, ("fastapi",))),
+            (
+                (False, ("HTTPException",)),
+                (False, ("fastapi",)),
+                (False, ("exception_handler", "except", "isinstance", "issubclass", "suppress", "match")),
+            ),
         ),
         "no-fastapi-on-event": RulePrefilter(None, ((False, ("on_event",)),)),
         "no-field-by-field-model-copy": RulePrefilter("prod"),
@@ -241,7 +245,9 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-imperative-enum-subset-rejection": RulePrefilter("prod", ((False, ("def", "async")),)),
         "no-import-retention-constant": RulePrefilter(None, ((False, ("import",)),)),
         "no-impossible-pydantic-field-bounds": RulePrefilter(None, ((False, ("Field", "pydantic")),)),
-        "no-impossible-retry-end": RulePrefilter("prod", ((False, ("AssertionError", "assert False", "Retrying")),)),
+        "no-impossible-retry-end": RulePrefilter(
+            "prod", ((False, ("for",)), (False, ("AssertionError", "assert False", "Retrying", "range", "None")))
+        ),
         "no-impure-value-model-or-property": RulePrefilter("prod"),
         "no-injected-dependency-close": RulePrefilter(
             "prod", ((False, ("__init__",)), (False, ("close", "exit", "shutdown")))
@@ -286,7 +292,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-mocked-pydantic-value-object": RulePrefilter("test"),
         "no-json-log-envelope-overwrite": RulePrefilter("prod", ((False, ("json",)), (False, ("severity",)))),
         "no-non-finite-json-log-line": RulePrefilter(
-            "prod", ((False, ("json",)), (False, ("loguru", "logging", "severity")))
+            "prod", ((False, ("json", "serialize")), (False, ("loguru", "logging", "severity")))
         ),
         "no-model-dump-json-default": RulePrefilter(None, ((False, ("model_dump",)),)),
         "no-model-dump-revalidate": RulePrefilter("prod", ((False, ("model_dump",)),)),

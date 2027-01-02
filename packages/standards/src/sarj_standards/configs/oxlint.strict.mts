@@ -1149,6 +1149,7 @@ const RULES = {
   "@sarj/no-typed-doc-sections": "error",
   "@sarj/no-unconsumed-fetch-body": "warn",
   "@sarj/no-unformatted-currency": "warn",
+  "@sarj/no-manual-currency-format": "warn",
   "@sarj/no-union-in-comment": "error",
   "@sarj/no-unlocalized-jsx-attributes": ["error", {"enabled": false}],
   "@sarj/no-unlocalized-jsx-text": ["error", {"enabled": false}],

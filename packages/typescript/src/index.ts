@@ -138,6 +138,7 @@ import noLostErrorCause from "./rules/no-lost-error-cause.js";
 import noMagicArithmetic from "./rules/no-magic-arithmetic.js";
 import noMagicZIndex from "./rules/no-magic-z-index.js";
 import noManualAsyncStateTriplet from "./rules/no-manual-async-state-triplet.js";
+import noManualCurrencyFormat from "./rules/no-manual-currency-format.js";
 import noMapHasThenGet from "./rules/no-map-has-then-get.js";
 import noMessageOriginStringMatching from "./rules/no-message-origin-string-matching.js";
 import noMirroringQueryDataInState from "./rules/no-mirroring-query-data-in-state.js";
@@ -553,6 +554,7 @@ const RULES = {
   "no-magic-arithmetic": noMagicArithmetic,
   "no-magic-z-index": noMagicZIndex,
   "no-manual-async-state-triplet": noManualAsyncStateTriplet,
+  "no-manual-currency-format": noManualCurrencyFormat,
   "no-map-has-then-get": noMapHasThenGet,
   "no-message-origin-string-matching": noMessageOriginStringMatching,
   "no-mirroring-query-data-in-state": noMirroringQueryDataInState,

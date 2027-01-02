@@ -1709,8 +1709,8 @@
       "family": "python",
       "ruleId": "no-fastapi-http-exception-handler",
       "state": "pending",
-      "evidence": "Calibrated across 9,682 Python files in four repositories (three consumer repositories plus code-standards dogfood): 3 findings total (2 missing StarletteHTTPException registrations that miss 400/404/405 errors, 1 redundant stacked fastapi.HTTPException registration over StarletteHTTPException on the same handler), 3/3 inspected true positives, 0 false positives. Verified runtime behavior on FastAPI 0.165 and 21 focused unit tests covering aliases, subpackage imports, curried and imperative registrations, exception_handlers dicts, redundant stacked handlers, intentional split handlers, suppressions, and generated files.",
-      "outcome": "Introduce SARJ892 (no-fastapi-http-exception-handler) at WARNING without autofix because widening an exception handler from fastapi.HTTPException to starlette.exceptions.HTTPException changes 400/404/405 response bodies and headers. Promote only after warning rollout settles."
+      "evidence": "Calibrated across 9,688 Python files in four repositories (three consumer repositories plus code-standards dogfood): 17 findings total (2 missing StarletteHTTPException registrations, 11 narrow except catches, 2 narrow isinstance checks, 2 narrow match/case patterns), 17/17 inspected true positives, 0 false positives; 5-round banking corpus median 2,263.7 ms across 1,461 files. Verified runtime behavior on FastAPI 0.168.3 (ServerErrorMiddleware + isinstance(exc, fastapi.HTTPException) drops StarletteHTTPException to 500) and 43 focused unit tests covering app registrations, except/except*, isinstance/issubclass, contextlib.suppress, match/case, intentional split/narrowing exclusions, test-file skips, suppressions, and generated files.",
+      "outcome": "Keep SARJ892 (no-fastapi-http-exception-handler) at WARNING without autofix while widening coverage to non-test except/except*, isinstance/issubclass, contextlib.suppress, and match/case handling of fastapi.HTTPException. Promote only after warning rollout settles."
     },
     {
       "task": "rule-audit/python/no-fastapi-on-event",
@@ -4426,6 +4426,14 @@
       "outcome": "Ship SARJ642 at WARNING without autofix. Same-file request models and their same-file nested and base models only; an empty default requires only max_length. Continue calibration before promotion."
     },
     {
+      "task": "rule-audit/python/require-server-keep-alive-timeout",
+      "family": "python",
+      "ruleId": "require-server-keep-alive-timeout",
+      "state": "pending",
+      "evidence": "Uvicorn 0.58.0 was run on loopback with a persistent HTTP/1.1 client reusing a socket after 5.3 s idle. With the default 5-second timeout_keep_alive the reused request failed with RemoteDisconnected; with timeout_keep_alive=60 it returned 200 ok. Across 69 Python files mentioning Uvicorn in six repositories, the rule produced 8 findings (100% precision: all non-loopback servers omitting timeout_keep_alive) and 0 false positives on servers setting timeout_keep_alive > 5, loopback tools, and tests.",
+      "outcome": "Introduce at WARNING without autofix, because the right value depends on the upstream reverse proxy or load balancer idle timeout. Promote after consumers upgrade."
+    },
+    {
       "task": "rule-audit/python/require-server-shutdown-timeout",
       "family": "python",
       "ruleId": "require-server-shutdown-timeout",
@@ -5327,6 +5335,14 @@
       "state": "pending",
       "evidence": "Five consumer snapshots (platform 87a78c0, ai 62745d9, banking f7808e5, automations e38fe9e, wiki 5eea7b6) hold 124 setup-action version inputs for tools their root mise file pins. The rule reports three conflicts: a Terraform apply workflow one patch behind the pin its plan job uses, and two Node 22 or 24 jobs under a Node 26 engines floor. Two independent readers labelled all three true. A setup-python conflict that both readers labelled intended (a component image declaring Python 3.11) is why setup-python is out of scope. History: platform#4281 broke CI when 12 setup-uv inputs disagreed with mise.toml.",
       "outcome": "Ship SARJ326 at WARNING with 3/3 agreed precision. Promotion to error needs a wider sample after a warning release."
+    },
+    {
+      "task": "rule-audit/text/wrangler-opennext-html-handling",
+      "family": "text",
+      "ruleId": "wrangler-opennext-html-handling",
+      "state": "pending",
+      "evidence": "Scanned 162 wrangler.jsonc, wrangler.json, and wrangler.toml files across six repositories (including 113 OpenNext apps and 31 OpenNext apps enabling assets.run_worker_first). Found 2 true positives where OpenNext apps set run_worker_first without html_handling: \"none\" (29 conforming OpenNext run_worker_first apps explicitly set html_handling: \"none\"), and 0 false positives across non-OpenNext static Workers, Astro docs Workers, and OpenNext apps without run_worker_first.",
+      "outcome": "Ship SARJ360 at WARNING without autofix, matching OpenNext Cloudflare documentation requiring html_handling: \"none\" when assets.run_worker_first is enabled. Promote after consumers clean up remaining findings."
     },
     {
       "task": "rule-audit/typescript/agree-noun-with-count",
@@ -6348,6 +6364,14 @@
       "state": "complete",
       "evidence": "Consumer snapshot calibration (3 inspected findings, 3 true positives, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
       "outcome": "Promoted no-manual-async-state-triplet from warning to error."
+    },
+    {
+      "task": "rule-audit/typescript/no-manual-currency-format",
+      "family": "typescript",
+      "ruleId": "no-manual-currency-format",
+      "state": "pending",
+      "evidence": "Scanned TypeScript and TSX files across four consumer repositories (~11.6 s wall total across 26,408 files): 0 findings in three product repositories and 57 findings across 22 demo applications (18 prefix sign + missing decimals, 16 prefix sign with explicit decimals or integer rounding, 23 missing fraction digits). Earlier prototypes reported 2 additional findings inside positive logical-AND / inline non-negative guards; supporting non-negative guards silenced them. All 57 remaining findings were inspected and are true positives.",
+      "outcome": "Introduce at WARNING without autofix, because each surface chooses its own locale, currency display and rounding policy. Report toLocaleString() and plain Intl.NumberFormat.format() placed directly beside a currency sign, ISO code or Arabic currency word when a prefix traps minus signs or fraction-digit options are omitted."
     },
     {
       "task": "rule-audit/typescript/no-map-has-then-get",

@@ -1,4 +1,5 @@
 from pathlib import Path
+import sys
 from typing import TYPE_CHECKING
 
 import pytest
@@ -237,12 +238,12 @@ def test_reports_del_zero_and_list_parameter_ops(source: str, line: int, needle:
 @pytest.mark.parametrize(
     "source",
     [
-        "def keep(items: list[str], allowed: list[str]):\n    return [item for item in items if item in allowed]\n",
+        "def keep(items: list[object], allowed: list[object]):\n    return [item for item in items if item in allowed]\n",
         "def drain(queue: list[str]):\n    queue = deque(queue)\n    while queue:\n        queue.pop(0)\n",
         "def drain(rows):\n    queue = list(rows)\n    while queue:\n        del queue[-1]\n",
     ],
     ids=[
-        "membership-on-list-param-stays-out-of-scope",
+        "membership-on-opaque-list-param-stays-out-of-scope",
         "rebound-list-param-skipped",
         "del-tail-is-o1",
     ],
@@ -1068,3 +1069,474 @@ def test_rebuilt_membership_does_not_emit_duplicate_set_op_warning() -> None:
     source = "def f(items, names):\n    return [item for item in items if item in set(names)]\n"
     [finding] = NoQuadraticLookupInLoop().check(_PATH, source)
     assert finding.severity is Severity.ERROR
+
+
+_SEQ_PARAM_CASES = {
+    "sequence-str-comprehension": (
+        (
+            "from collections.abc import Sequence\n"
+            "def f(items: Sequence[str], names: Sequence[str]):\n"
+            "    return [item for item in items if item in names]\n"
+        ),
+        3,
+        "names",
+    ),
+    "list-str-not-in": (
+        "def f(items: list[str], hidden: list[str]):\n    return [item for item in items if item not in hidden]\n",
+        2,
+        "hidden",
+    ),
+    "variadic-tuple-path": (
+        (
+            "from pathlib import Path\n"
+            "def f(roots: tuple[Path, ...]):\n"
+            "    return [path for root in roots for path in sorted(root.iterdir()) if path not in roots]\n"
+        ),
+        3,
+        "roots",
+    ),
+    "optional-sequence-bitor": (
+        (
+            "from collections.abc import Sequence\n"
+            "def f(items, categories: Sequence[str] | None):\n"
+            "    return [item for item in items if not categories or item.category in categories]\n"
+        ),
+        3,
+        "categories",
+    ),
+    "optional-sequence-typing": (
+        (
+            "from typing import Optional, Sequence\n"
+            "def f(items, categories: Optional[Sequence[str]]):\n"
+            "    return [item for item in items if categories is not None and item in categories]\n"
+        ),
+        3,
+        "categories",
+    ),
+    "annotated-sequence": (
+        (
+            "from collections.abc import Sequence\n"
+            "from typing import Annotated\n"
+            "def f(items, names: Annotated[Sequence[str], 'meta']):\n"
+            "    return [item for item in items if item in names]\n"
+        ),
+        4,
+        "names",
+    ),
+    "mutable-sequence-int": (
+        (
+            "from collections.abc import MutableSequence\n"
+            "def f(lines, expected: MutableSequence[int]):\n"
+            "    return [int(line) for line in lines if int(line) in expected]\n"
+        ),
+        3,
+        "expected",
+    ),
+    "decimal-union-element": (
+        (
+            "from collections.abc import Sequence\n"
+            "from decimal import Decimal\n"
+            "def f(days, numbers: Sequence[Decimal | int]):\n"
+            "    return any(Decimal(day) in numbers for day in days)\n"
+        ),
+        4,
+        "numbers",
+    ),
+    "tuple-of-scalars-element": (
+        (
+            "from collections.abc import Sequence\n"
+            "def f(items, pairs: Sequence[tuple[str, int]]):\n"
+            "    return [item for item in items if item in pairs]\n"
+        ),
+        3,
+        "pairs",
+    ),
+    "same-module-newtype": (
+        (
+            "from collections.abc import Sequence\n"
+            "from typing import NewType\n"
+            "UserId = NewType('UserId', str)\n"
+            "def f(users, ids: Sequence[UserId]):\n"
+            "    return [user for user in users if user.id in ids]\n"
+        ),
+        5,
+        "ids",
+    ),
+    "same-module-type-alias": (
+        (
+            "from collections.abc import Sequence\n"
+            "type Key = str\n"
+            "def f(items, keys: Sequence[Key]):\n"
+            "    return [item for item in items if item in keys]\n"
+        ),
+        4,
+        "keys",
+    ),
+    "lower-bound-len-guard-still-unbounded": (
+        (
+            "from collections.abc import Sequence\n"
+            "def f(items, names: Sequence[str]):\n"
+            "    if len(names) < 2:\n"
+            "        return []\n"
+            "    return [item for item in items if item in names]\n"
+        ),
+        5,
+        "names",
+    ),
+    "if-test-with-raise-runs-every-iteration": (
+        (
+            "def f(items, owned: tuple[str, ...]):\n"
+            "    for item in items:\n"
+            "        if item not in owned:\n"
+            "            raise ValueError(item)\n"
+        ),
+        3,
+        "owned",
+    ),
+    "immutable-tuple-unpacked-in-recursive-call": (
+        (
+            "from collections.abc import Sequence\n"
+            "def walk(parents: Sequence[str], seen: tuple[str, ...] = ()):\n"
+            "    for name in parents:\n"
+            "        if name in seen:\n"
+            "            raise ValueError(name)\n"
+            "        walk(children_of(name), (*seen, name))\n"
+        ),
+        4,
+        "seen",
+    ),
+    "outer-for-iter-reads-param-once": (
+        (
+            "from collections.abc import Sequence\n"
+            "def diff(before: Sequence[str], after: Sequence[str]):\n"
+            "    out = []\n"
+            "    for start, stop in spans(before, after):\n"
+            "        out.extend(line for line in before[start:stop] if line not in after)\n"
+            "    return out\n"
+        ),
+        5,
+        "after",
+    ),
+    "break-in-small-inner-loop-keeps-outer-loop": (
+        (
+            "from collections.abc import Sequence\n"
+            "def f(groups: Sequence[object], names: Sequence[str]):\n"
+            "    for group in groups:\n"
+            "        for tag in ('a', 'b'):\n"
+            "            if group.ok:\n"
+            "                if tag in names:\n"
+            "                    use(tag)\n"
+            "                break\n"
+        ),
+        6,
+        "names",
+    ),
+    "grown-local-list-not-treated-as-small": (
+        (
+            "from collections.abc import Sequence\n"
+            "def f(items: Sequence[str], names: Sequence[str]):\n"
+            "    candidates: list[str] = []\n"
+            "    for item in items:\n"
+            "        candidates.append(item)\n"
+            "    return [c for c in candidates if c in names]\n"
+        ),
+        6,
+        "names",
+    ),
+    "shadowed-limit-param-not-module-constant": (
+        (
+            "from collections.abc import Sequence\n"
+            "_LIMIT = 4\n"
+            "def f(items, names: Sequence[str], _LIMIT: int):\n"
+            "    if len(names) <= _LIMIT:\n"
+            "        return [item for item in items if item in names]\n"
+        ),
+        5,
+        "names",
+    ),
+    "try-with-except-handler-can-continue-loop": (
+        (
+            "from collections.abc import Sequence\n"
+            "def f(items: Sequence[str], names: Sequence[str]):\n"
+            "    found = []\n"
+            "    for item in items:\n"
+            "        try:\n"
+            "            if item in names:\n"
+            "                found.append(item)\n"
+            "            might_fail(item)\n"
+            "            return found\n"
+            "        except ValueError:\n"
+            "            pass\n"
+            "    return found\n"
+        ),
+        6,
+        "names",
+    ),
+}
+
+_SAFE_SEQ_PARAM_CASES = {
+    "untyped-param": "def f(items, names):\n    return [item for item in items if item in names]\n",
+    "bare-list-param": "def f(items, names: list):\n    return [item for item in items if item in names]\n",
+    "custom-class-element": (
+        "from collections.abc import Sequence\n"
+        "class Language:\n    pass\n"
+        "def f(items, languages: Sequence[Language]):\n"
+        "    return [item for item in items if item.language in languages]\n"
+    ),
+    "bool-element": (
+        "from collections.abc import Sequence\n"
+        "def f(items, flags: Sequence[bool]):\n"
+        "    return [item for item in items if item in flags]\n"
+    ),
+    "literal-element": (
+        "from collections.abc import Sequence\n"
+        "from typing import Literal\n"
+        "def f(items, modes: Sequence[Literal['a', 'b']]):\n"
+        "    return [item for item in items if item in modes]\n"
+    ),
+    "fixed-length-tuple": (
+        "def f(items, pair: tuple[str, str]):\n    return [item for item in items if item in pair]\n"
+    ),
+    "union-with-set": (
+        "from collections.abc import Sequence\n"
+        "def f(items, allowed: Sequence[str] | set[str]):\n"
+        "    return [item for item in items if item in allowed]\n"
+    ),
+    "collection-param": (
+        "from collections.abc import Collection\n"
+        "def f(items, allowed: Collection[str]):\n"
+        "    return [item for item in items if item in allowed]\n"
+    ),
+    "mutated-list-append": (
+        "from pathlib import Path\n"
+        "def f(candidates, roots: list[Path]):\n"
+        "    for candidate in candidates:\n"
+        "        if candidate not in roots:\n"
+        "            roots.append(candidate)\n"
+    ),
+    "mutated-in-outer-loop": (
+        "def f(groups, roots: list[str]):\n"
+        "    for group in groups:\n"
+        "        for item in group:\n"
+        "            if item in roots:\n"
+        "                use(item)\n"
+        "        roots.append(group[0])\n"
+    ),
+    "passed-to-call-in-loop-mutable": (
+        "def f(items, names: list[str]):\n    for item in items:\n        mutate(names)\n        use(item in names)\n"
+    ),
+    "directly-aliased-mutable": (
+        "def f(items, names: list[str]):\n"
+        "    alias = names\n"
+        "    for item in items:\n"
+        "        alias.append(item)\n"
+        "        use(item in names)\n"
+    ),
+    "captured-by-nested-function-mutable": (
+        "def f(items, names: list[str]):\n"
+        "    def add(value):\n"
+        "        names.append(value)\n"
+        "    for item in items:\n"
+        "        add(item)\n"
+        "        use(item in names)\n"
+    ),
+    "rebound-parameter": (
+        "from collections.abc import Sequence\n"
+        "def f(items, names: Sequence[str]):\n"
+        "    names = set(names)\n"
+        "    return [item for item in items if item in names]\n"
+    ),
+    "early-exit-len-neq-small-const": (
+        "_PAIR = 2\n"
+        "def f(items, names: tuple[str, ...]):\n"
+        "    if len(names) != _PAIR:\n"
+        "        return []\n"
+        "    return [item for item in items if item in names]\n"
+    ),
+    "early-exit-len-gt-8": (
+        "from collections.abc import Sequence\n"
+        "def f(items, names: Sequence[str]):\n"
+        "    if len(names) > 8:\n"
+        "        raise ValueError\n"
+        "    return [item for item in items if item in names]\n"
+    ),
+    "enclosing-if-len-lte-4": (
+        "from collections.abc import Sequence\n"
+        "def f(items, names: Sequence[str]):\n"
+        "    if len(names) <= 4:\n"
+        "        return [item for item in items if item in names]\n"
+        "    return []\n"
+    ),
+    "small-literal-loop": (
+        "from collections.abc import Sequence\n"
+        "def f(names: Sequence[str]):\n"
+        "    return [tag for tag in ('a', 'b') if tag in names]\n"
+    ),
+    "small-local-tuple-loop": (
+        "from collections.abc import Sequence\n"
+        "def f(names: Sequence[str]):\n"
+        "    wanted = ('a', 'b')\n"
+        "    return [tag for tag in wanted if tag in names]\n"
+    ),
+    "unconditional-exit-branch": (
+        "from collections.abc import Sequence\n"
+        "def f(items, names: Sequence[str]):\n"
+        "    for item in items:\n"
+        "        if item.ready:\n"
+        "            if item.name in names:\n"
+        "                return True\n"
+        "            break\n"
+    ),
+    "assert-failure-message": (
+        "from collections.abc import Sequence\n"
+        "def f(items, names: Sequence[str]):\n"
+        "    for item in items:\n"
+        "        assert item.ok, f'{item.name in names}'\n"
+    ),
+    "next-elt-runs-once": (
+        "from collections.abc import Sequence\n"
+        "def f(items, names: Sequence[str]):\n"
+        "    return next((item.name in names for item in items if item.ready), False)\n"
+    ),
+    "outside-loop": (
+        "from collections.abc import Sequence\ndef f(item: str, names: Sequence[str]):\n    return item in names\n"
+    ),
+    "cyclic-type-alias": (
+        "from collections.abc import Sequence\n"
+        "type A = B\n"
+        "type B = A\n"
+        "def f(items, names: Sequence[A]):\n"
+        "    return [item for item in items if item in names]\n"
+    ),
+    "shadowed-sequence-type": (
+        "class Sequence:\n    pass\n"
+        "def f(items, names: Sequence[str]):\n"
+        "    return [item for item in items if item in names]\n"
+    ),
+    "pep695-typevar-shadows-module-alias": (
+        "from collections.abc import Sequence\n"
+        "type T = str\n"
+        "def f[T](items: Sequence[T], xs: Sequence[T]):\n"
+        "    return [item for item in items if item in xs]\n"
+    ),
+    "class-scoped-type-shadows-module-newtype": (
+        "from collections.abc import Sequence\n"
+        "from typing import NewType\n"
+        "Id = NewType('Id', str)\n"
+        "class Wrapper:\n"
+        "    class Id:\n"
+        "        __hash__ = None\n"
+        "    def check(self, items, ids: Sequence[Id]):\n"
+        "        return [item for item in items if item in ids]\n"
+    ),
+    "conditional-module-redefinition-of-alias": (
+        "from collections.abc import Sequence\n"
+        "type Key = str\n"
+        "if True:\n"
+        "    class Key:\n"
+        "        __hash__ = None\n"
+        "def f(items, keys: Sequence[Key]):\n"
+        "    return [item for item in items if item in keys]\n"
+    ),
+    "bound-method-alias-mutates-list": (
+        "def f(items: list[str], names: list[str]):\n"
+        "    add = names.append\n"
+        "    for item in items:\n"
+        "        if item not in names:\n"
+        "            add(item)\n"
+    ),
+    "tuple-unpack-alias-mutates-list": (
+        "def f(items: list[str], names: list[str]):\n"
+        "    alias, _ = names, None\n"
+        "    for item in items:\n"
+        "        if item not in names:\n"
+        "            alias.append(item)\n"
+    ),
+    "container-escape-before-loop": (
+        "def f(items: list[str], names: list[str]):\n"
+        "    box = [names]\n"
+        "    for item in items:\n"
+        "        box[0].append(item)\n"
+        "        if item in names:\n"
+        "            use(item)\n"
+    ),
+    "nested-generator-in-for-iter-mutates": (
+        "def f(items: list[str], names: list[str]):\n"
+        "    out = []\n"
+        "    for _, item in enumerate(names.append(x) or x for x in items):\n"
+        "        if item in names:\n"
+        "            out.append(item)\n"
+        "    return out\n"
+    ),
+    "if-elif-early-exit-len-guard": (
+        "from collections.abc import Sequence\n"
+        "def f(items: Sequence[str], names: Sequence[str]):\n"
+        "    if len(names) > 4:\n"
+        "        return []\n"
+        "    elif not names:\n"
+        "        return []\n"
+        "    return [item for item in items if item in names]\n"
+    ),
+    "with-block-early-exit-len-guard": (
+        "from collections.abc import Sequence\n"
+        "def f(items: Sequence[str], names: Sequence[str]):\n"
+        "    with ctx():\n"
+        "        if len(names) > 4:\n"
+        "            return []\n"
+        "        return [item for item in items if item in names]\n"
+    ),
+    "assert-small-len-guard": (
+        "from collections.abc import Sequence\n"
+        "def f(items: Sequence[str], names: Sequence[str]):\n"
+        "    assert len(names) <= 4\n"
+        "    return [item for item in items if item in names]\n"
+    ),
+    "nested-if-else-both-return": (
+        "from collections.abc import Sequence\n"
+        "def f(items: Sequence[str], names: Sequence[str]):\n"
+        "    for item in items:\n"
+        "        if item.ready:\n"
+        "            if item.name in names:\n"
+        "                return 1\n"
+        "            else:\n"
+        "                return 0\n"
+        "    return -1\n"
+    ),
+}
+
+
+def test_sequence_param_dag_type_aliases_stay_linear() -> None:
+    lines = ["from collections.abc import Sequence", "type T0 = str"]
+    lines.extend(f"type T{i} = tuple[T{i - 1}, T{i - 1}]" for i in range(1, 25))
+    lines.append("def f(items, xs: Sequence[T24]):\n    return [item for item in items if item in xs]\n")
+    [finding] = NoQuadraticLookupInLoop().check(_PATH, "\n".join(lines))
+    assert finding.severity is Severity.WARNING
+
+
+@pytest.mark.skipif(sys.version_info < (3, 15), reason="Dictionary-unpacking comprehensions require Python 3.15")
+def test_dict_unpacking_comprehension_handles_none_value() -> None:
+    source = "def merge(items, allowed: list[str]):\n    return {**item for item in items if item['id'] in allowed}\n"
+    [finding] = NoQuadraticLookupInLoop().check(_PATH, source)
+    assert (finding.line, finding.code, finding.severity) == (2, "SARJ657", Severity.WARNING)
+
+
+def test_warns_on_membership_in_sequence_parameter_in_loop(subtests: pytest.Subtests) -> None:
+    for name, (source, line, param) in _SEQ_PARAM_CASES.items():
+        with subtests.test(name):
+            [finding] = NoQuadraticLookupInLoop().check(_PATH, source)
+            assert (finding.line, finding.code, finding.severity, finding.fixes) == (
+                line,
+                "SARJ657",
+                Severity.WARNING,
+                (),
+            )
+            assert (
+                finding.message == f"`in` scans the sequence parameter `{param}` on every iteration; "
+                "build a set (or frozenset) once before the loop."
+            )
+
+
+def test_ignores_safe_or_unproven_sequence_parameter_membership(subtests: pytest.Subtests) -> None:
+    for name, source in _SAFE_SEQ_PARAM_CASES.items():
+        with subtests.test(name):
+            assert NoQuadraticLookupInLoop().check(_PATH, source) == []

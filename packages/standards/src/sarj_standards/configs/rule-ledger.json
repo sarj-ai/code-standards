@@ -488,6 +488,7 @@
       "require-pydantic-for-structured-payload",
       "require-pydantic-ordinal-lower-bound",
       "require-request-model-length-bounds",
+      "require-server-keep-alive-timeout",
       "require-server-shutdown-timeout",
       "require-total-enum-mapping",
       "restated-test-docstring",
@@ -781,6 +782,7 @@
       "no-magic-arithmetic",
       "no-magic-z-index",
       "no-manual-async-state-triplet",
+      "no-manual-currency-format",
       "no-map-has-then-get",
       "no-message-origin-string-matching",
       "no-mirroring-query-data-in-state",
@@ -1117,7 +1119,8 @@
       "workflow-setup-terraform-wrapper",
       "workflow-stale-pull-request-base",
       "workflow-terraform-plugin-cache",
-      "workflow-tool-version-matches-mise"
+      "workflow-tool-version-matches-mise",
+      "wrangler-opennext-html-handling"
     ]
   },
   "codes": {
@@ -1604,7 +1607,8 @@
       "SARJ891",
       "SARJ892",
       "SARJ895",
-      "SARJ896"
+      "SARJ896",
+      "SARJ897"
     ],
     "sql": [
       "SARJ101",
@@ -1800,7 +1804,8 @@
       "SARJ356",
       "SARJ357",
       "SARJ358",
-      "SARJ359"
+      "SARJ359",
+      "SARJ360"
     ]
   },
   "retired": [
