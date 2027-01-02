@@ -631,6 +631,146 @@ ruleTester().run("prefer-schema-for-api-payload", rule, {
       name: "an unawaited body goes to a parser",
       code: "function f(r: Response) { const body = r.json(); return body.then(MarketSchema.parse); }",
     },
+    {
+      name: "NextResponse.json static factory is not an incoming payload",
+      code: "import { NextResponse } from 'next/server'; export function GET() { const res = NextResponse.json({ ok: true }); return res; }",
+    },
+    {
+      name: "NextResponse.json with a type argument is not an incoming payload",
+      code: "import { NextResponse } from 'next/server'; interface Reply { ok: boolean } export function GET() { return NextResponse.json<Reply>({ ok: true }); }",
+    },
+    {
+      name: "a NextRequest body validated with a schema",
+      code: "import { type NextRequest, NextResponse } from 'next/server'; export async function POST(req: NextRequest) { const body = Schema.parse(await req.json()); return NextResponse.json({ name: body.name }); }",
+    },
+    {
+      name: "a NextRequest body checked by hand",
+      code: "import type { NextRequest } from 'next/server'; export async function POST(req: NextRequest) { const body = await req.json(); if (typeof body.name !== 'string') return null; return body.name; }",
+    },
+    {
+      name: "a NextRequest body returned whole matches Request behavior",
+      code: "import type { NextRequest } from 'next/server'; export async function POST(req: NextRequest) { return req.json<Item>(); }",
+    },
+    {
+      name: "a shadowed local NextRequest type is not next/server NextRequest",
+      code: "type NextRequest = { json(): Promise<{ name: string }> }; export async function POST(req: NextRequest) { const body = await req.json(); return body.name; }",
+    },
+    {
+      name: "a NextRequest imported from another module is not next/server NextRequest",
+      code: "import type { NextRequest } from './next-server'; export async function POST(req: NextRequest) { const body = await req.json(); return body.name; }",
+    },
+    {
+      name: "new NextRequest from a type-only import is not a runtime next/server constructor",
+      code: "import type { NextRequest } from 'next/server'; async function f() { const req = new NextRequest('https://example.com'); const body = await req.json(); return body.id; }",
+    },
+    {
+      name: "new NextRequest from an inline type import is not a runtime next/server constructor",
+      code: "import { type NextRequest } from 'next/server'; async function f() { const req = new NextRequest('https://example.com'); const body = await req.json(); return body.id; }",
+    },
+    {
+      name: "new namespace NextRequest from a type-only namespace import is not a runtime constructor",
+      code: "import type * as nextServer from 'next/server'; async function f() { const req = new nextServer.NextRequest('https://example.com'); const body = await req.json(); return body.id; }",
+    },
+    {
+      name: "a shadowed Readonly wrapper does not prove NextRequest",
+      code: "import type { NextRequest } from 'next/server'; type Readonly<T> = { json(): Promise<{ id: string }> }; async function POST(req: Readonly<NextRequest>) { const body = await req.json(); return body.id; }",
+    },
+    {
+      name: "a generic alias of NextRequest is not followed",
+      code: "import type { NextRequest } from 'next/server'; type AppRequest<T> = NextRequest; async function POST(req: AppRequest<string>) { const body = await req.json(); return body.id; }",
+    },
+    {
+      name: "a cyclic local type alias terminates cleanly",
+      code: "type A = B; type B = A; async function POST(req: A) { const body = await req.json(); return body.id; }",
+    },
+    {
+      name: "clone with arguments or on an opaque object is not a proven response",
+      code: "async function f(req: Request, model: CustomModel) { const a = await req.clone(opts).json(); const b = await model.clone().json(); return [a.id, b.id]; }",
+    },
+    {
+      name: "a let response reassigned from an opaque source stays silent",
+      code: "async function f() { let res: Response; res = await getOpaque(); const body = await res.json(); return body.id; }",
+    },
+    {
+      name: "a conditional or nullish fallback with a non-empty alternative stays silent",
+      code: "async function f(r: Response) { const a = r.ok ? await r.json() : cached; const b = (await r.json()) ?? fallback; return [a.id, b.id]; }",
+    },
+    {
+      name: "a ternary narrowing an existing payload stays safe",
+      code: "async function f(r: Response) { const raw = await r.json(); const items = Array.isArray(raw) ? raw : []; const user = isUser(raw) ? raw : null; return [items.length, user?.name]; }",
+    },
+    {
+      name: "Array.isArray allows array properties and methods in an if branch",
+      code: "async function f(r: Response) { const d = await r.json(); if (Array.isArray(d)) return d.length + d.map(String).length; if (Array.isArray(d.rows)) return d.rows.length; return 0; }",
+    },
+    {
+      name: "a shadowed Boolean helper can act as a local guard",
+      code: "async function f(r: Response) { const Boolean = (v: unknown): v is { id: string } => typeof v === 'object' && v !== null; const body = await r.json(); if (Boolean(body)) return body.id; return null; }",
+    },
+    {
+      name: "a write after the read in a plain validated branch does not invalidate it",
+      code: "async function f(r: Response) { const d = await r.json(); if (typeof d.a === 'string') { seek(d.a); d.a = other(); } }",
+    },
+    {
+      name: "Array.isArray allows bare element access and computed length",
+      code: "async function f(r: Response) { const value = await r.json(); const first = Array.isArray(value) ? value[0] : value; const len = Array.isArray(value) ? value['length'] : 0; return [first, len]; }",
+    },
+    {
+      name: "catch-block safe reassignment validates reads inside the same catch clause",
+      code: "async function f(req: Request) { let body: unknown; try { body = await req.json(); return Schema.parse(body).id; } catch { body = { id: 'x' }; return (body as { id: string }).id; } }",
+    },
+    {
+      name: "catch-block fallback parse validates reads inside the same catch clause",
+      code: "async function f(req: Request) { let body = await req.json(); try { return Strict.parse(body).id; } catch { body = Fallback.parse(body); return (body as { id: string }).id; } }",
+    },
+    {
+      name: "alias created after a dominating guard inherits guard dominance",
+      code: "async function f(r: Response) { const raw = await r.json(); if (!isUser(raw)) return null; const user = raw; return user.id; }",
+    },
+    {
+      name: "nullish-coalesced alias created after a dominating guard inherits guard dominance",
+      code: "async function f(r: Response) { const raw = await r.json(); if (!isUser(raw)) return null; const user = raw ?? {}; return user.id; }",
+    },
+    {
+      name: "NextRequest union with a non-Request custom type stays silent",
+      code: "import type { NextRequest } from 'next/server'; type Custom = { json(): Promise<{ id: string }> }; export async function POST(req: NextRequest | Custom) { const body = await req.json(); return body.id; }",
+    },
+    {
+      name: "NextRequest union with a shadowed Request type stays silent",
+      code: "import type { NextRequest } from 'next/server'; type Request = { json(): Promise<{ id: string }> }; export async function POST(req: NextRequest | Request) { const body = await req.json(); return body.id; }",
+    },
+    {
+      name: "let response assigned only nullish literals is not a proven response",
+      code: "async function f() { let res: Response | null = null; res = undefined; const body = await res!.json(); return body.id; }",
+    },
+    {
+      name: "self-assignment of a validated member in an if branch stays valid",
+      code: "async function f(r: Response) { const body = await r.json(); if (typeof body.name === 'string') { body.name = body.name.trim(); } }",
+    },
+    {
+      name: "self-assignment of a validated member after a rejecting guard stays valid",
+      code: "async function f(r: Response) { const body = await r.json(); if (typeof body.name !== 'string') return null; body.name = body.name.trim(); }",
+    },
+    {
+      name: "self-assignment of an array element after Array.isArray stays valid",
+      code: "async function f(r: Response) { const d = await r.json(); if (Array.isArray(d)) { d[0] = String(d[0]); } }",
+    },
+    {
+      name: "array element mutation does not invalidate Array.isArray for array properties or methods",
+      code: "async function f(r: Response) { const d = await r.json(); if (Array.isArray(d)) { d[0] = 'fixed'; return d.length; } return 0; }",
+    },
+    {
+      name: "array normalization loop after Array.isArray stays valid",
+      code: "async function f(r: Response) { const d = await r.json(); if (Array.isArray(d)) { for (let i = 0; i < d.length; i++) { d[i] = String(d[i]); } return d.map((x) => x); } return []; }",
+    },
+    {
+      name: "writing an unrelated sibling field does not invalidate a checked field",
+      code: "async function f(r: Response) { const body = await r.json(); if (typeof body.name === 'string' && typeof body.other === 'number') { body.other = 1; return body.name.trim(); } return null; }",
+    },
+    {
+      name: "catch fallback clears taint when the try block unconditionally terminates",
+      code: "async function f(req: Request) { let data: { id: string } = { id: 'init' }; try { data = await req.json(); if (isUser(data)) return data.id; return 'invalid'; } catch { data = { id: 'fallback' }; } return data.id; }",
+    },
   ],
   invalid: [
     {
@@ -1401,6 +1541,266 @@ ruleTester().run("prefer-schema-for-api-payload", rule, {
     {
       name: "a handler typed with a local alias of Hono's Context",
       code: "import type { Context } from 'hono'; type Ctx = Context<{ Bindings: Env }>; export async function save(c: Ctx) { let body: Payload; try { body = await c.req.json<Payload>(); } catch { return c.text('bad', 400); } return c.json(body.name); }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a NextRequest parameter with a named import",
+      code: "import { NextRequest } from 'next/server'; export async function POST(req: NextRequest) { const body = await req.json(); return body.name; }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a NextRequest parameter with a type-only import",
+      code: "import type { NextRequest } from 'next/server'; export async function POST(req: NextRequest) { const body = await req.json(); return body.name; }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a NextRequest parameter with an inline type import",
+      code: "import { type NextRequest } from 'next/server'; export async function POST(req: NextRequest) { const body = await req.json(); return body.name; }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a NextRequest parameter with an aliased import",
+      code: "import { NextRequest as Req } from 'next/server'; export async function POST(req: Req) { const body = await req.json(); return body.name; }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a NextRequest parameter with a namespace import",
+      code: "import * as nextServer from 'next/server'; export async function POST(req: nextServer.NextRequest) { const body = await req.json(); return body.name; }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a NextRequest parameter with a type-only namespace import",
+      code: "import type * as nextServer from 'next/server'; export async function POST(req: nextServer.NextRequest) { const body = await req.json(); return body.name; }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a Readonly and parenthesized NextRequest parameter",
+      code: "import type { NextRequest } from 'next/server'; export async function POST(req: Readonly<(NextRequest)>) { const body = await req.json(); return body.name; }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a NextRequest parameter through a local non-generic type alias",
+      code: "import type { NextRequest } from 'next/server'; type AppRequest = NextRequest; type WrappedRequest = Readonly<AppRequest>; export async function POST(req: WrappedRequest) { const body = await req.json(); return body.name; }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "new NextRequest value construction",
+      code: "import { NextRequest } from 'next/server'; async function f() { const req = new NextRequest('https://example.com'); const body = await req.json(); return body.id; }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "new namespace NextRequest value construction",
+      code: "import * as nextServer from 'next/server'; async function f() { const req = new nextServer.NextRequest('https://example.com'); const body = await req.json(); return body.id; }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "clone() on a NextRequest, Request, and Response",
+      code: "import type { NextRequest } from 'next/server'; export async function POST(req: NextRequest) { const body = await req.clone().json(); return body.name; }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "clone() stored in a local variable before json()",
+      code: "async function f(res: Response) { const copy = res.clone(); const body = await copy.json(); return body.id; }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "typed json return through res.clone()",
+      code: "async function load(res: Response) { return res.clone().json<Item>(); }",
+      errors: [{ messageId: "assertedResponseReturn" }],
+    },
+    {
+      name: "catch fallback assignment does not clear try-block payload taint",
+      code: "async function f(req: Request) { let body: { name?: string }; try { body = await req.json(); } catch { body = {}; } return body.name; }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "let response assigned inside try from fetch",
+      code: "async function f() { let res: Response; try { res = await fetch('/items'); } catch { return null; } const body = await res.json(); return body.id; }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "let response initialized to null and assigned from fetch",
+      code: "async function f() { let res: Response | null = null; res = await fetch('/items'); const body = await res.json(); return body.id; }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "never-reassigned let response from fetch",
+      code: "async function f() { let res = await fetch('/items'); const body = await res.json(); return body.id; }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "nullish coalescing empty-object fallback preserves unvalidated payload",
+      code: "async function f(req: Request) { const body = (await req.json()) ?? {}; return body.name; }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "logical-or empty-object fallback preserves unvalidated payload",
+      code: "async function f(req: Request) { const body = (await req.json()) || {}; return body.name; }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "conditional expression with null alternate preserves unvalidated payload",
+      code: "async function f(r: Response) { const body = r.ok ? await r.json() : null; return body?.name; }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "conditional expression with null consequent preserves unvalidated payload",
+      code: "async function f(r: Response) { const body = !r.ok ? null : await r.json(); return body?.name; }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "nullish fallback on an already-tracked payload alias preserves taint",
+      code: "async function f(r: Response) { const raw = await r.json(); const body = raw ?? {}; return body.name; }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "Boolean() coercion does not validate a payload",
+      code: "async function f(r: Response) { const body = await r.json(); if (Boolean(body)) return body.id; }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "Object() coercion does not validate a payload",
+      code: "async function f(r: Response) { const body = await r.json(); if (Object(body)) return body.id; }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "String() coercion does not validate a payload",
+      code: "async function f(r: Response) { const body = await r.json(); if (String(body)) return body.id; }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "Array.isArray in an if branch does not validate element access",
+      code: "async function f(r: Response) { const d = await r.json(); if (Array.isArray(d)) return d[0].name; }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "Array.isArray early-return guard does not validate element access",
+      code: "async function f(r: Response) { const d = await r.json(); if (!Array.isArray(d)) return; return d[0].name; }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "Array.isArray on a field in an if branch does not validate element access",
+      code: "async function f(r: Response) { const d = await r.json(); if (Array.isArray(d.rows)) return d.rows[0].name; }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "plain if check on a shadowed outer variable does not validate inner payload",
+      code: "async function f(r: Response) { const d: unknown = 'x'; if (typeof d === 'string') { const d = await r.json(); seek(d.count); } }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "plain if check on a shadowed outer field does not validate inner payload field",
+      code: "async function f(r: Response) { const d = load(); if (typeof d.a === 'string') { const d = await r.json(); seek(d.a); } }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "intervening variable write invalidates a plain if branch check",
+      code: "async function f(r: Response) { let d = await r.json(); if (typeof d === 'string') { d = await r.json(); seek(d.count); } }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "intervening member write invalidates a plain if branch check",
+      code: "async function f(r: Response) { const d = await r.json(); if (typeof d.a === 'string') { d.a = other(); seek(d.a); } }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "intervening member write invalidates a preceding rejecting guard",
+      code: "async function f(r: Response) { const d = await r.json(); if (typeof d.a !== 'string') return; d.a = other(); seek(d.a); }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "typeof === undefined in a plain if branch proves no shape",
+      code: "async function f(r: Response) { const d = await r.json(); if (typeof d.a === 'undefined') seek(d.a.b); }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "typeof !== undefined in a plain if branch proves no shape",
+      code: "async function f(r: Response) { const d = await r.json(); if (typeof d.a !== 'undefined') seek(d.a); }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "negated typeof === undefined proves no shape",
+      code: "async function f(r: Response) { const d = await r.json(); if (!(typeof d.a === 'undefined')) seek(d.a); }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "Array.isArray does not validate calling an element",
+      code: "async function f(r: Response) { const d = await r.json(); if (Array.isArray(d)) return d[0](); }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "Array.isArray does not validate destructuring an element",
+      code: "async function f(r: Response) { const d = await r.json(); if (Array.isArray(d)) { const { name } = d[0]; return name; } }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "destructuring followed by member read on a tracked payload reports only once",
+      code: "async function f(r: Response) { const body = await r.json(); const { a } = body; return [a, body.b]; }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "assignment destructuring followed by member read on a tracked payload reports only once",
+      code: "async function f(r: Response) { const body = await r.json(); let a; ({ a } = body); return [a, body.b]; }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "alias created outside a non-dominating guard branch remains unvalidated",
+      code: "async function f(r: Response) { const raw = await r.json(); if (isUser(raw)) consume(raw); const user = raw; return user.id; }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "direct property access on nullish-coalesced raw payload expression",
+      code: "async function f(req: Request) { return ((await req.json().catch(() => null)) ?? {}).id; }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "direct property access on conditional JSON.parse expression",
+      code: "function f(text: string) { return (text ? JSON.parse(text) : null)?.error; }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "let response with null assignment in catch still tracks fetch provenance",
+      code: "async function f() { let res: Response | null = null; try { res = await fetch('/items'); } catch { res = null; } if (!res) return null; const body = await res.json(); return body.id; }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "NextRequest intersection type is recognized",
+      code: "import type { NextRequest } from 'next/server'; export async function POST(req: NextRequest & { userId: string }) { const body = await req.json(); return body.name; }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "NextRequest union with Request is recognized",
+      code: "import type { NextRequest } from 'next/server'; export async function POST(req: NextRequest | Request) { const body = await req.json(); return body.name; }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "NextRequest union with undefined is recognized",
+      code: "import type { NextRequest } from 'next/server'; export async function POST(req: NextRequest | undefined) { if (!req) return null; const body = await req.json(); return body.name; }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "parseInt does not register as a payload validator",
+      code: "async function f(r: Response) { const body = await r.json(); if (parseInt(body)) return body.id; }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "parseFloat does not register as a payload validator",
+      code: "async function f(r: Response) { const body = await r.json(); parseFloat(body); return body.id; }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "decodeURIComponent does not register as a payload validator",
+      code: "async function f(r: Response) { const body = await r.json(); decodeURIComponent(body); return body.id; }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "isNaN and isFinite do not register as payload validators",
+      code: "async function f(r: Response) { const body = await r.json(); if (!isNaN(body) && isFinite(body)) return body.id; }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "parseInt on a payload field is not a validation read",
+      code: "async function f(r: Response) { const body = await r.json(); return parseInt(body.count, 10); }",
       errors: [{ messageId: "unparsedJsonAccess" }],
     },
   ],
