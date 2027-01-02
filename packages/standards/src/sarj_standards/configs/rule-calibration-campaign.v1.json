@@ -6316,8 +6316,8 @@
       "family": "typescript",
       "ruleId": "no-month-shift-overflow",
       "state": "pending",
-      "evidence": "A scan of four consumer repositories covered every TypeScript file, without tests. Eight places outside a fixed day count a month from getMonth() and keep the day. The rule reported seven, all read: the start of an account statement, a case history or a price chart is set some months before today or before the last entry, and falls on the wrong day at the end of a long month. Six can go wrong today. The seventh is a shared function whose only caller outside tests asks for whole years. The eighth starts from text that ends in the first of the month and is rightly not reported. Calendar views that pass day 1 or day 0 are not reported either.",
-      "outcome": "Publish as a warning without autofix, because only the author knows whether the day or only the month matters. Trust a date whose day is chosen with a setter in time, that visibly starts on a day every month has, or that is named after a month. Whole years stay outside the matcher."
+      "evidence": "A scan of four consumer repositories covered every TypeScript file without tests before and after widening to year shifts (setFullYear/setUTCFullYear, Date/Date.UTC year shifts and whole-year setMonth moves) and month shifts passed to setFullYear. Original month-shift findings remained 7; widening added 13 leap-day overflow findings (1 in a web client RFC 850 50-year cutoff, cleared in the paired fix; 12 across renewal, warranty, retention and date-parsing code in a second repository; 0 in the other two repositories). Non-February literal dates, inclusive one-year ends subtracting a day, and pre-shift clamps stay silent.",
+      "outcome": "Keep as a warning without autofix, because only the author knows whether the day or only the month/year matters."
     },
     {
       "task": "rule-audit/typescript/no-mutating-container-transform",
