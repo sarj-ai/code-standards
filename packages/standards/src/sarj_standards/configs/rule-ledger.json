@@ -493,6 +493,7 @@
       "require-server-keep-alive-timeout",
       "require-server-shutdown-timeout",
       "require-total-enum-mapping",
+      "require-websocket-heartbeat",
       "restated-test-docstring",
       "server-proxied-file-upload",
       "service-singleton-delegates-to-bulk",
@@ -1620,7 +1621,8 @@
       "SARJ894",
       "SARJ895",
       "SARJ896",
-      "SARJ897"
+      "SARJ897",
+      "SARJ898"
     ],
     "sql": [
       "SARJ101",

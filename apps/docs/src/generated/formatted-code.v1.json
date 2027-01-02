@@ -55791,6 +55791,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:require-websocket-heartbeat": {
+      "sourceSha256": "298f3d8fe14e0787b9035bcdaab73f88c919407f6a1a0a26a454667c24da7e9d",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/prices.py",
+              "source": "import aiohttp\n\n\nasync def follow_prices(session: aiohttp.ClientSession, url: str, publish) -> None:\n    async with session.ws_connect(url, heartbeat=20) as ws:\n        async for message in ws:\n            publish(message.data)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/prices.py",
+          "id": "pinged-peer",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A missing answer ends the connection after about 30 seconds"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/prices.py",
+              "source": "import aiohttp\n\n\nasync def follow_prices(session: aiohttp.ClientSession, url: str, publish) -> None:\n    async with session.ws_connect(url) as ws:\n        async for message in ws:\n            publish(message.data)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/prices.py",
+          "id": "silent-peer",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The loop waits forever after the peer vanished"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:restated-test-docstring": {
       "sourceSha256": "d783745d2f7c956adc7e354031bf3f74068631bc01569aed645d8485daa51b4a",
       "examples": [
