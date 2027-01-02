@@ -177,6 +177,7 @@ import noProductionBrowserSourceMaps from "./rules/no-production-browser-source-
 import noProhibitedAriaLabel from "./rules/no-prohibited-aria-label.js";
 import noQuadraticLookupInLoop from "./rules/no-quadratic-lookup-in-loop.js";
 import noQueryErrorBeforeData from "./rules/no-query-error-before-data.js";
+import noRawContentTypeComparison from "./rules/no-raw-content-type-comparison.js";
 import noRawEnv from "./rules/no-raw-env.js";
 import noRawFetchOutsideClients from "./rules/no-raw-fetch-outside-clients.js";
 import noRawHistorySearchManipulation from "./rules/no-raw-history-search-manipulation.js";
@@ -599,6 +600,7 @@ const RULES = {
   "no-prohibited-aria-label": noProhibitedAriaLabel,
   "no-quadratic-lookup-in-loop": noQuadraticLookupInLoop,
   "no-query-error-before-data": noQueryErrorBeforeData,
+  "no-raw-content-type-comparison": noRawContentTypeComparison,
   "no-raw-env": noRawEnv,
   "no-raw-fetch-outside-clients": noRawFetchOutsideClients,
   "no-raw-history-search-manipulation": noRawHistorySearchManipulation,

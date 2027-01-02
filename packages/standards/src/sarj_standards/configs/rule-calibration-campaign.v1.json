@@ -6742,6 +6742,14 @@
       "outcome": "Promoted from warning to error, without autofix: every finding was a true early exit, no false positive was found, tests that fail only the first load cannot see the fault, and a warning does not fail a check. The consumer fixed its sites, so a later scan has 0 findings in five consumer repositories and this repository. What a failed refresh should show belongs to the feature. Parameters with a hand-written type, negated conditions and a `switch` on `status` remain known false negatives."
     },
     {
+      "task": "rule-audit/typescript/no-raw-content-type-comparison",
+      "family": "typescript",
+      "ruleId": "no-raw-content-type-comparison",
+      "state": "pending",
+      "evidence": "Scanned private TypeScript files across four repositories (27,058 files: 27 findings across 18 distinct modules — 18 in demo applications and 9 across three product repositories; 27/27 inspected true positives, 0 false positives) and code-standards (1,663 files: 0 findings). Normalized media types (`split(\";\", 1)[0]?.trim().toLowerCase()`), case-insensitive regular expressions, parameter/boundary extractions, and non-HTTP maps stay silent.",
+      "outcome": "Stage as warning without autofix. Collect field evidence across consumers before promoting to error."
+    },
+    {
       "task": "rule-audit/typescript/no-raw-env",
       "family": "typescript",
       "ruleId": "no-raw-env",

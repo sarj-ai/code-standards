@@ -827,6 +827,7 @@
       "no-prohibited-aria-label",
       "no-quadratic-lookup-in-loop",
       "no-query-error-before-data",
+      "no-raw-content-type-comparison",
       "no-raw-env",
       "no-raw-fetch-outside-clients",
       "no-raw-history-search-manipulation",

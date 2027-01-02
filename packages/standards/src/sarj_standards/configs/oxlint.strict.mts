@@ -1109,6 +1109,7 @@ const RULES = {
   "@sarj/no-positional-regex-capture": "warn",
   "@sarj/no-positional-tuple-return": "error",
   "@sarj/no-production-browser-source-maps": "error",
+  "@sarj/no-raw-content-type-comparison": "warn",
   "@sarj/no-raw-env": "error",
   "@sarj/no-raw-fetch-outside-clients": ["error", {}],
   "@sarj/no-readonly-prop-state": "warn",
