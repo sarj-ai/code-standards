@@ -27,7 +27,7 @@ from urllib.parse import quote
 
 from packaging.version import InvalidVersion, Version
 from pathspec import PathSpec
-from pydantic import AliasPath, BaseModel, Field, StringConstraints, ValidationError
+from pydantic import AliasPath, BaseModel, Field, PositiveInt, StringConstraints, ValidationError
 from repo_standards.core.pull_request_body import missing_required_body_sections
 from repo_standards.repository import (
     load_manifest as load_repository_manifest,
@@ -2691,7 +2691,7 @@ def _apply_one(  # ruff: ignore[too-many-locals] - one transaction binds verific
             raise RolloutError(msg)
         reviewed_next = repository_baseline.read_next(repo)
         preserved = snapshot_consumer_baselines(repo, consumer, preserve_baselines=preserve_baselines)
-        required_body_sections = _require_success(rollout_body_sections(repo))
+        body_policy = _require_success(rollout_body_policy(repo))
         preparation = prepare_branch(repo, version, base_sha, runner)
         branch = preparation.branch
         previous_react_doctor_policy = react_doctor_policy_snapshot(repo)
@@ -2932,7 +2932,8 @@ def _apply_one(  # ruff: ignore[too-many-locals] - one transaction binds verific
         pushed_head_sha=pushed_head_sha,
         branch_paths=branch_paths,
         verification_failure=verification_failure,
-        required_body_sections=required_body_sections,
+        required_body_sections=body_policy.required_sections,
+        maximum_body_characters=body_policy.maximum_body_characters,
     )
 
 
@@ -3691,6 +3692,7 @@ def _publish_rollout_pull(
     branch_paths: tuple[str, ...],
     verification_failure: str,
     required_body_sections: tuple[str, ...] = (),
+    maximum_body_characters: int | None = None,
     sleep: Callable[[float], None] = time.sleep,
 ) -> Outcome:
     pull = pull_request(consumer, version, runner)
@@ -3726,6 +3728,7 @@ def _publish_rollout_pull(
         branch_paths=branch_paths,
         verification_failure=verification_failure,
         required_body_sections=required_body_sections,
+        maximum_body_characters=maximum_body_characters,
     )
     title = f"{BOT_COMMIT_PREFIX}{version} [NO-TICKET]"
     if pull is None:
@@ -3835,17 +3838,46 @@ def _enable_auto_merge(consumer: Consumer, runner: CommandRunner, url: PullReque
         progress(consumer, "auto-merge was not enabled: " + verification_detail(merge))
 
 
-def rollout_body_sections(repo: Path) -> Result[tuple[str, ...], str]:
+@dataclass(frozen=True, slots=True)
+class RolloutBodyPolicy:
+    required_sections: tuple[str, ...] = ()
+    maximum_body_characters: PositiveInt | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class _RolloutBodyEnvelope:
+    prefix: str
+    suffix: str
+
+
+_VERIFICATION_BLOCKED_LEAD = "Checks blocked; later checks may be unrun."
+_FAILURE_TRUNCATION_MARKER = "... (truncated; see rollout log)\n"
+
+
+def rollout_body_policy(repo: Path) -> Result[RolloutBodyPolicy, str]:
     path = repo / ".repo-standards/repository.toml"
     if not path.is_file():
-        return Success(())
+        return Success(RolloutBodyPolicy())
     try:
         pull_request = load_repository_manifest(path).pull_request
     except OSError, ValueError:
         return Failure("could not read the consumer's pull-request body policy")
     if pull_request is None or pull_request.review_policy is None:
-        return Success(())
-    return Success(pull_request.review_policy.required_body_sections)
+        return Success(RolloutBodyPolicy())
+    policy = pull_request.review_policy
+    return Success(
+        RolloutBodyPolicy(
+            required_sections=policy.required_body_sections,
+            maximum_body_characters=policy.maximum_body_characters,
+        )
+    )
+
+
+def rollout_body_sections(repo: Path) -> Result[tuple[str, ...], str]:
+    loaded = rollout_body_policy(repo)
+    if isinstance(loaded, Failure):
+        return loaded
+    return Success(loaded.value.required_sections)
 
 
 def rollout_pull_body(
@@ -3856,22 +3888,49 @@ def rollout_pull_body(
     branch_paths: tuple[str, ...],
     verification_failure: str,
     required_body_sections: tuple[str, ...] = (),
+    maximum_body_characters: int | None = None,
 ) -> str:
-    markers = f"{pr_marker(consumer, version)}\n{desired_marker(version)}\n"
+    envelope = _rollout_body_envelope(
+        consumer,
+        version,
+        pushed_head_sha=pushed_head_sha,
+        branch_paths=branch_paths,
+        has_failure=bool(verification_failure),
+        required_body_sections=required_body_sections,
+    )
     if verification_failure:
-        if (marker := controller_marker()) is not None:
-            markers += f"{marker}\n"
-        markers += f"{VERIFICATION_FAILED_MARKER}\n"
-        longest_backticks = max(
-            (match.end() - match.start() for match in re.finditer(r"`+", verification_failure)), default=0
+        evidence_budget = (
+            None
+            if maximum_body_characters is None
+            else maximum_body_characters - len(envelope.prefix) - len(envelope.suffix)
         )
-        fence = "`" * max(3, longest_backticks + 1)
-        evidence = f"Checks blocked; later checks may be unrun.\n\n{fence}text\n{verification_failure}\n{fence}"
+        evidence = _bounded_failure_evidence(verification_failure, max_chars=evidence_budget)
     elif consumer.verify:
         evidence = "Selected checks passed for tree/base."
     else:
         evidence = "No local checks configured."
-    verification = "decent 👀" if consumer.verify and not verification_failure else "poor ⚠️"
+    body = f"{envelope.prefix}{evidence}{envelope.suffix}"
+    if missing := missing_required_body_sections(body, required_body_sections):
+        msg = f"generated rollout body cannot satisfy required sections: {', '.join(missing)}"
+        raise RolloutError(msg)
+    return body
+
+
+def _rollout_body_envelope(
+    consumer: Consumer,
+    version: str,
+    *,
+    pushed_head_sha: str,
+    branch_paths: tuple[str, ...],
+    has_failure: bool,
+    required_body_sections: tuple[str, ...],
+) -> _RolloutBodyEnvelope:
+    markers = f"{pr_marker(consumer, version)}\n{desired_marker(version)}\n"
+    if has_failure:
+        if (marker := controller_marker()) is not None:
+            markers += f"{marker}\n"
+        markers += f"{VERIFICATION_FAILED_MARKER}\n"
+    verification = "decent 👀" if consumer.verify and not has_failure else "poor ⚠️"
     reading_order = "How to read this PR" in required_body_sections
     summary = "" if reading_order else f"## Summary\n\nAdopt `code-standards=={version}`.\n\n"
     purpose = f"Adopt `code-standards=={version}`." if not summary else "Sync published tooling."
@@ -3889,24 +3948,63 @@ def rollout_pull_body(
     )
     if reading_order:
         risk_sections = risk_sections[::-1]
-    body = (
+    prefix = (
         f"{markers}\n{summary}"
         f"## What & why\n\n{purpose}\n\n"
         f"## {scope_heading}\n\n{scope_order}Head: `{pushed_head_sha}`.\n\n"
         f"[{len(branch_paths)} paths](https://github.com/{consumer.repository}/commit/{pushed_head_sha}).\n\n"
         f"{''.join(risk_sections)}"
-        f"## Test evidence\n\n{evidence}\n\n"
-        "CI, approvals and product QA remain.\n\nGenerated by `make rollout`.\n\n"
+        "## Test evidence\n\n"
+    )
+    suffix = (
+        "\n\nCI, approvals and product QA remain.\n\nGenerated by `make rollout`.\n\n"
         "## Merge Risk\n\n"
         "Merge Risk: medium\nAlignment: good ✅\nImpact: medium 👀\n"
         f"Verification: {verification}\nRollback cost: low ✅\nError detection: decent 👀"
     )
     if reading_order and any(path.startswith(".github/workflows/") for path in branch_paths):
-        body += "\n\n## Promotion prerequisites\n\nNone."
-    if missing := missing_required_body_sections(body, required_body_sections):
-        msg = f"generated rollout body cannot satisfy required sections: {', '.join(missing)}"
-        raise RolloutError(msg)
-    return body
+        suffix += "\n\n## Promotion prerequisites\n\nNone."
+    return _RolloutBodyEnvelope(prefix=prefix, suffix=suffix)
+
+
+def _bounded_failure_evidence(verification_failure: str, *, max_chars: int | None) -> str:
+    full = _format_failure_evidence(verification_failure)
+    if max_chars is None or len(full) <= max_chars:
+        return full
+    normalized = verification_failure.rstrip()
+    if not normalized:
+        return _VERIFICATION_BLOCKED_LEAD
+    block_budget = max_chars - len(_VERIFICATION_BLOCKED_LEAD) - 2
+    minimum_fence = len("```text\n\n```")
+    if block_budget <= minimum_fence:
+        return _VERIFICATION_BLOCKED_LEAD
+    room = block_budget - minimum_fence
+    snippet = _tail_snippet(normalized, room)
+    while snippet:
+        candidate = _format_failure_evidence(snippet)
+        if len(candidate) <= max_chars:
+            return candidate
+        overflow = len(candidate) - max_chars
+        room -= overflow
+        if room <= 0:
+            break
+        snippet = _tail_snippet(normalized, room)
+    return _VERIFICATION_BLOCKED_LEAD
+
+
+def _tail_snippet(text: str, room: int) -> str:
+    candidate = (
+        f"{_FAILURE_TRUNCATION_MARKER}{text[-(room - len(_FAILURE_TRUNCATION_MARKER)) :]}"
+        if room > len(_FAILURE_TRUNCATION_MARKER)
+        else text[-room:]
+    )
+    return candidate if candidate.strip() else ""
+
+
+def _format_failure_evidence(snippet: str) -> str:
+    longest_backticks = max((match.end() - match.start() for match in re.finditer(r"`+", snippet)), default=0)
+    fence = "`" * max(3, longest_backticks + 1)
+    return f"{_VERIFICATION_BLOCKED_LEAD}\n\n{fence}text\n{snippet}\n{fence}"
 
 
 def _wait_for_pushed_pull_head(

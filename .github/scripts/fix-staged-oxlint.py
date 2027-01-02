@@ -51,6 +51,9 @@ def fix_staged(root: Path) -> int:
         raise ValueError(msg)
     paths = tuple(Path(name) for name in selected)
     transaction.validate_targets(root, paths)
+    if missing := _missing_installs(root, paths):
+        sys.stderr.write(f"error: {_not_installed(missing)}\n")
+        return _EXECUTION_ERROR
     preimages = {path: path.read_bytes() for path in paths}
     status = 0
     try:
@@ -68,6 +71,24 @@ def fix_staged(root: Path) -> int:
         if postimages.issues:
             status = 2
     return status
+
+
+def _missing_installs(root: Path, paths: Sequence[Path]) -> tuple[Path, ...]:
+    owners = {
+        next(
+            (folder for folder in path.relative_to(root).parents if (root / folder / "package-lock.json").is_file()),
+            _PACKAGE,
+        )
+        for path in paths
+    }
+    return tuple(folder for folder in sorted({_PACKAGE, *owners}) if not (root / folder / "node_modules").is_dir())
+
+
+def _not_installed(folders: Sequence[Path]) -> str:
+    installs = " && ".join(f"npm ci --ignore-scripts --prefix {folder}" for folder in folders)
+    return (
+        f"Not checked: npm packages are missing, so your code was not judged. Run '{installs}', then retry the commit."
+    )
 
 
 def _selected_sources(root: Path, policy: Policy) -> tuple[str, ...]:
@@ -104,8 +125,7 @@ def _fix_commands(root: Path, commands: Sequence[lifecycle.Command], policy: Pol
     for command in commands:
         argv = command.argv[next(i for i, value in enumerate(command.argv) if Path(value).name == "oxlint") + 1 :]
         if (binary := oxlint.local_binary("oxlint", command.cwd, root)) is None:
-            msg = "the source repository's installed Oxlint is required"
-            raise RuntimeError(msg)
+            raise RuntimeError(_not_installed((_PACKAGE,)))
         local.append(
             lifecycle.Command(
                 command.label,

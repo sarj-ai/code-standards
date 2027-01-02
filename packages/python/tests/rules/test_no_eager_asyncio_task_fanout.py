@@ -1432,3 +1432,18 @@ def test_diagnostic_points_to_task_creation() -> None:
 )
 def test_test_sources_are_excluded(path: Path) -> None:
     assert NoEagerAsyncioTaskFanout().check(path, _EAGER) == []
+
+
+def test_root_validation_caps_attribute_comprehension_source() -> None:
+    source = (
+        "import asyncio\n\n"
+        "async def process(req, send):\n"
+        "    sem = asyncio.Semaphore(4)\n"
+        "    validate(req)\n"
+        "    items = [x for x in req.items]\n"
+        "    async def work(x):\n"
+        "        async with sem:\n"
+        "            await send(x)\n"
+        "    await asyncio.gather(*(work(x) for x in items))\n"
+    )
+    assert NoEagerAsyncioTaskFanout().check(_CASE_PATH, source) == []
