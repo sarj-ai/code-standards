@@ -20,10 +20,11 @@ import { liveKitExport } from "./_live-kit-export.js";
 const NAME = "no-unchecked-user-media-ref";
 const EFFECT_HOOKS = ["useEffect", "useLayoutEffect"] as const;
 const FUNCTION_HOOKS = ["useCallback", "useRef"] as const;
-const MEDIA_SOURCE = /getUserMedia|getDisplayMedia|livekit-client/u;
+const MEDIA_SOURCE = /getUserMedia|getDisplayMedia|livekit-client|\bdisconnect/u;
 const MEDIA_REQUEST = /^(?:(?:window|globalThis|self)\.)?navigator\.mediaDevices\.get(?:User|Display)Media$/u;
 const TRACK_FACTORIES: ReadonlySet<string | null> = new Set(["createLocalAudioTrack", "createLocalVideoTrack", "createLocalTracks"]);
-const RELEASE_METHODS: ReadonlySet<string | null> = new Set(["getTracks", "stop", "disconnect"]);
+const DISCONNECT_NAME = /^disconnect(?:[A-Z]\w*)?$/u;
+const RELEASE_NAME = /^(?:getTracks|stop|disconnect(?:[A-Z]\w*)?)$/u;
 const MAX_CLEANUP_FUNCTIONS = 16;
 
 type FunctionNode = ESTree.Function | ESTree.ArrowFunctionExpression;
@@ -56,10 +57,10 @@ interface Publication {
   readonly assignment: ESTree.AssignmentExpression;
 }
 
-/** A resource that must be released: the `await` that yields it, or `new Room(...)`. */
+/** A resource that must be released: the `await` that yields it, or `new Room(...)`. A connection comes from any other function. */
 interface Acquisition {
   readonly value: ESTree.AwaitExpression | ESTree.NewExpression;
-  readonly kind: "room" | "stream" | "track";
+  readonly kind: "connection" | "room" | "stream" | "track";
 }
 
 export default defineRule({
@@ -91,6 +92,7 @@ export default defineRule({
         if (call.type !== "CallExpression") return;
         if (isMediaRequest(scan.source, call)) scan.acquisitions.push({ value: node, kind: "stream" });
         else if (TRACK_FACTORIES.has(liveKitExport(scan.source, call.callee))) scan.acquisitions.push({ value: node, kind: "track" });
+        else scan.acquisitions.push({ value: node, kind: "connection" });
       },
       NewExpression(node) {
         if (liveKitExport(scan.source, node.callee) === "Room") scan.acquisitions.push({ value: node, kind: "room" });
@@ -110,14 +112,14 @@ export default defineRule({
         for (const { value, kind } of acquisitions) {
           const acquirer = enclosingFunction(value);
           if (acquirer === null) continue;
-          const published = publication(scan, value, acquirer);
+          const published = publication(scan, { kind, value }, acquirer);
           if (published === null) continue;
           const { assignment, receiver, slot } = published;
           const pending = awaits.filter((node) => enclosingFunction(node) === acquirer &&
             node.range[1] <= assignment.range[1] && reaches(node, assignment));
           const last = value.type === "AwaitExpression" && isHeldElsewhere(receiver, acquirer) ? value : pending.at(-1);
           if (last === undefined) continue;
-          const state = { ...scan, acquirer, last, stored: [] };
+          const state = { ...scan, acquirer, last, stored: [], kind };
           if (pending.some((node) => (kind === "room" || node.range[1] >= value.range[1]) &&
             takesCancellation(state, node.argument)) || isGuarded(state, published) ||
             tries.some((attempt) => releasesFinally(scan, attempt, published)) ||
@@ -244,21 +246,30 @@ function isInCatch(node: Node): boolean {
  * An `await` that is a race, or is handed an abort signal, its controller or a function that observes a cancellation, may
  * end early, so the code after it is not a late start. A handler that releases the resource is no such function.
  */
-function takesCancellation(state: Cancellation, node: Node): boolean {
+function takesCancellation(state: Cancellation, node: Node, seen: Set<Node> = new Set()): boolean {
+  if (seen.has(node)) return false;
+  seen.add(node);
   const parent = parentOf(node);
   const isHanded = parent?.type === "Property" || parent?.type === "CallExpression" && parent.callee !== node;
   const local = isHanded ? localFunction(state.source, node) : null;
-  if (local !== null && !releases(state, local) && observesCancellation({ ...state, isStrict: true }, local)) return true;
-  if (node.type === "Property") return takesCancellation(state, node.value);
-  if (node.type === "MemberExpression" && node.object.type === "Identifier") return takesCancellation(state, node.property);
-  if (node.type !== "Identifier" && node.type !== "PrivateIdentifier") return forEachOwnAstChild(node, (child) => takesCancellation(state, child));
+  if (local !== null && (state.kind !== "connection" || answers(state, local)) && (containsThrow(local) || !releases(state, local)) && observesCancellation({ ...state, isStrict: true }, local)) return true;
+  if (node.type === "Property") return takesCancellation(state, node.value, seen);
+  if (node.type === "MemberExpression" && node.object.type === "Identifier") return takesCancellation(state, node.property, seen);
+  if (node.type !== "Identifier" && node.type !== "PrivateIdentifier") return forEachOwnAstChild(node, (child) => takesCancellation(state, child, seen));
   const value = node.type === "Identifier" ? stableConstInitializer(state.source, node)?.value : undefined;
   return value === undefined ? /^race$|signal$|^AbortController$|cancell?able/iu.test(node.name)
-    : takesCancellation(state, value);
+    : takesCancellation(state, value, seen);
+}
+
+// A callback that returns nothing and never throws can't tell its caller about a cancellation.
+function answers({ returns }: Scan, local: FunctionNode): boolean {
+  return local.body?.type !== "BlockStatement" || containsThrow(local.body) ||
+    returns.some((node) => node.argument !== null && enclosingFunction(node) === local);
 }
 
 interface Cancellation extends Scan {
   readonly acquirer: FunctionNode;
+  readonly kind: Acquisition["kind"];
   /** The last `await` before the store: a value computed before it is an old snapshot. */
   readonly last: ESTree.AwaitExpression;
   /** The mentions of the slot and variable that hold the stored resource: after the store they prove nothing. */
@@ -290,7 +301,7 @@ function observesCancellation(state: Cancellation, input: Node, seen: Set<Node> 
     case "AwaitExpression": {
       const call = unwrapExpression(node.argument);
       const local = call.type === "CallExpression" ? localFunction(source, call.callee) : null;
-      return local !== null && recurse(local);
+      return local !== null && observesCancellation({ ...state, isStrict: state.isStrict === true || state.kind === "connection" }, local, seen);
     }
     default:
       return forEachOwnAstChild(node, recurse);
@@ -361,9 +372,9 @@ function containsThrow(node: Node): boolean {
 }
 
 /** A store of the resource itself in a slot, or of the variable that receives the resource, in the same function. */
-function publication(scan: Scan, resource: Acquisition["value"], acquirer: FunctionNode): Publication | null {
+function publication(scan: Scan, { kind, value: resource }: Acquisition, acquirer: FunctionNode): Publication | null {
   const receiver = receiverOf(scan.source, resource);
-  const [store] = [carrier(resource), ...receiver].flatMap((node) => enclosingFunction(node) === acquirer ? storeOf(scan, node) ?? [] : []);
+  const [store] = [carrier(resource), ...receiver].flatMap((node) => enclosingFunction(node) === acquirer ? (kind === "connection" ? connectionStoreOf : storeOf)(scan, node) ?? [] : []);
   return store === undefined ? null : { ...store, isRoom: resource.type === "NewExpression", receiver };
 }
 
@@ -393,6 +404,18 @@ function storeOf(scan: Scan, value: Node): Pick<Publication, "assignment" | "slo
   if (current?.type !== "AssignmentExpression") return null;
   const slot = slotOf(scan, current.left);
   return slot === null ? null : { slot, assignment: current };
+}
+
+// A store of a connection, or of a property of it, in a ref that the file disconnects: `ref.current = room`, `ref.current = call.room`.
+// An argument isn't one.
+function connectionStoreOf(scan: Scan, value: Node): Pick<Publication, "assignment" | "slot"> | null {
+  const whole = outerExpression(value);
+  const member = parentOf(whole);
+  const part = member?.type === "MemberExpression" && member.object === whole ? outerExpression(member) : whole;
+  const assignment = parentOf(part);
+  if (assignment?.type !== "AssignmentExpression" || assignment.right !== part) return null;
+  const slot = slotOf(scan, assignment.left);
+  return slot?.isRef === true && isDisconnected(scan, slot) ? { slot, assignment } : null;
 }
 
 function slotOf({ selves, source }: Scan, target: Node): Slot | null {
@@ -521,11 +544,26 @@ function methodOf(source: SourceCode, access: ESTree.MemberExpression): Function
 function releases(scan: Scan, code: Node, held?: readonly Node[]): boolean {
   const closure = closureOf(scan, code);
   const within = (node: Node) => closure.some((part) => contains(part, node));
-  return scan.calls.some((call) => within(call) && RELEASE_METHODS.has(getPropertyName(unwrapExpression(call.callee)))) &&
+  return scan.calls.some((call) => within(call) && RELEASE_NAME.test(calledName(call))) &&
     (held === undefined || held.some((mention) => {
       const member = mention.type === "MemberExpression" ? mention : parentOf(outerExpression(mention));
       return within(mention) && !(member?.type === "MemberExpression" && isWrittenOrDeleted(member));
     }));
+}
+
+function calledName(call: ESTree.CallExpression): string {
+  const callee = unwrapExpression(call.callee);
+  return (callee.type === "Identifier" ? callee.name : getPropertyName(callee)) ?? "";
+}
+
+// `ref.current?.disconnect()` or `disconnectRoom(ref.current)`.
+function isDisconnected(scan: Scan, { mentions }: Slot): boolean {
+  const isRead = (node: Node) => node.type === "MemberExpression" && !isWrittenOrDeleted(node) && mentions.includes(unwrapExpression(node.object));
+  return scan.calls.some((call) => {
+    const callee = unwrapExpression(call.callee);
+    const held = callee.type === "MemberExpression" ? [callee.object, ...call.arguments] : call.arguments;
+    return DISCONNECT_NAME.test(calledName(call)) && held.some((value) => comesFrom(scan.source, unwrapExpression(value), isRead));
+  });
 }
 
 /** The code and the local functions it calls or passes on, transitively, up to a fixed bound. */
