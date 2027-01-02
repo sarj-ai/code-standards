@@ -7069,6 +7069,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-canceled-effect-guard": {
+      "sourceSha256": "2d468c622f247daf3d94d7e4b162d60b514df4eb2ec96947732dbae5421c99d5",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/auto-start.tsx",
+              "source": "import { useEffect, useRef, useState } from \"react\";\n\nexport function DelayedWelcome() {\n  const [shown, setShown] = useState(false);\n  const started = useRef(false);\n\n  useEffect(() => {\n    if (started.current) return;\n    started.current = true;\n    const timer = window.setTimeout(() => {\n      setShown(true);\n    }, 300);\n\n    return () => {\n      window.clearTimeout(timer);\n    };\n  }, []);\n\n  return <div>{shown ? \"Welcome\" : \"Loading\"}</div>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/auto-start.tsx",
+          "id": "latched-ref-with-canceled-timeout",
+          "outcome": "reject",
+          "scenarioId": "effect-guard-cleanup",
+          "title": "Setting a ref guard before a timeout that cleanup cancels leaves the effect stalled"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/auto-start.tsx",
+              "source": "import { useEffect, useRef, useState } from \"react\";\n\nexport function DelayedWelcome() {\n  const [shown, setShown] = useState(false);\n  const started = useRef(false);\n\n  useEffect(() => {\n    if (started.current) return;\n    started.current = true;\n    let done = false;\n    const timer = window.setTimeout(() => {\n      done = true;\n      setShown(true);\n    }, 300);\n\n    return () => {\n      window.clearTimeout(timer);\n      if (!done) started.current = false;\n    };\n  }, []);\n\n  return <div>{shown ? \"Welcome\" : \"Loading\"}</div>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/auto-start.tsx",
+          "id": "reset-ref-guard-when-canceled-before-completion",
+          "outcome": "accept",
+          "scenarioId": "effect-guard-cleanup",
+          "title": "Resetting the ref in cleanup when deferred work has not finished"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-check-then-update": {
       "sourceSha256": "61b18805d5457aa9a32e954c2ba390c9bcb672ae146ff286f2cf592fce3581e3",
       "examples": [

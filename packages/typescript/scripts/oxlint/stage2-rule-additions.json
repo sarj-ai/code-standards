@@ -1345,6 +1345,9 @@
     "@sarj/no-browser-read-in-state-init": {
       "level": "warn"
     },
+    "@sarj/no-canceled-effect-guard": {
+      "level": "warn"
+    },
     "@sarj/no-copied-before-clipboard-write": {
       "level": "warn"
     },

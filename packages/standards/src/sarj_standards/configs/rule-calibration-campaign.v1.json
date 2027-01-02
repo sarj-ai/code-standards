@@ -5700,6 +5700,14 @@
       "outcome": "Introduce at WARNING with no autofix because dialog close timing and error handling belong to the component. Evaluate error promotion after consumers are clean."
     },
     {
+      "task": "rule-audit/typescript/no-canceled-effect-guard",
+      "family": "typescript",
+      "ruleId": "no-canceled-effect-guard",
+      "state": "pending",
+      "evidence": "Focused unit and executable documentation tests cover boolean latches, value-equality guards, pre-write aliases, guarded branches, inverted latches, timer/RAF/Web Animation/AbortController/subscription cancellations, multi-ref guards, debounced abortable fetches, and helper-mediated resets.",
+      "outcome": "Introduce at warning severity without autofix so canceled deferred work resets its guard ref or writes the guard ref only on completion."
+    },
+    {
       "task": "rule-audit/typescript/no-check-then-update",
       "family": "typescript",
       "ruleId": "no-check-then-update",
