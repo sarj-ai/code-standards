@@ -8604,7 +8604,7 @@
       "family": "typescript",
       "ruleId": "require-csv-byte-order-mark",
       "state": "pending",
-      "evidence": "Run alone on 30,563 TypeScript and JavaScript files of seven consumer repositories: 9 findings in 9 files of 6 applications, all read, none wrong. More than 20 other downloads in the same repositories already start with the mark and are not reported. Microsoft documents that Excel opens a UTF-8 CSV file normally only with the mark.",
+      "evidence": "Run alone on 30,899 TypeScript and JavaScript files of seven consumer repositories: 9 findings in 9 files of 7 applications, all read, none wrong. More than 20 other downloads in the same repositories already start with the mark and are not reported. Microsoft documents that Excel opens a UTF-8 CSV file normally only with the mark.",
       "outcome": "Introduce at WARNING without autofix for CSV downloads whose text is built in the same file."
     },
     {
