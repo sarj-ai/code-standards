@@ -342,6 +342,7 @@ import preferStrictRequestSchema from "./rules/prefer-strict-request-schema.js";
 import preferStubEnvInTests from "./rules/prefer-stub-env-in-tests.js";
 import preferSwitchForRepeatedEquality from "./rules/prefer-switch-for-repeated-equality.js";
 import preferTailwindShorthand from "./rules/prefer-tailwind-shorthand.js";
+import preferTailwindVarSyntax from "./rules/prefer-tailwind-var-syntax.js";
 import preferTestFixtureReuse from "./rules/prefer-test-fixture-reuse.js";
 import preferTotalUnionRecord from "./rules/prefer-total-union-record.js";
 import preferTypedCli from "./rules/prefer-typed-cli.js";
@@ -748,6 +749,7 @@ const RULES = {
   "prefer-stub-env-in-tests": preferStubEnvInTests,
   "prefer-switch-for-repeated-equality": preferSwitchForRepeatedEquality,
   "prefer-tailwind-shorthand": preferTailwindShorthand,
+  "prefer-tailwind-var-syntax": preferTailwindVarSyntax,
   "prefer-test-fixture-reuse": preferTestFixtureReuse,
   "prefer-total-union-record": preferTotalUnionRecord,
   "prefer-typed-cli": preferTypedCli,

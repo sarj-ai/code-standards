@@ -1249,6 +1249,9 @@
     "@sarj/prefer-tailwind-shorthand": {
       "level": "warn"
     },
+    "@sarj/prefer-tailwind-var-syntax": {
+      "level": "warn"
+    },
     "@sarj/no-deprecated-tailwind-classes": {
       "level": "warn"
     },

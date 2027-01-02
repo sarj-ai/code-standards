@@ -1211,6 +1211,7 @@ const RULES = {
   "@sarj/prefer-some-or-find-over-filter": "warn",
   "@sarj/prefer-switch-for-repeated-equality": "error",
   "@sarj/prefer-tailwind-shorthand": "warn",
+  "@sarj/prefer-tailwind-var-syntax": "warn",
   "@sarj/prefer-test-fixture-reuse": "error",
   "@sarj/prefer-total-union-record": "error",
   "@sarj/prefer-typed-cli": "error",
