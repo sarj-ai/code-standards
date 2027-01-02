@@ -60131,6 +60131,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "text:credential-in-arguments": {
+      "sourceSha256": "599692805bc158c04dc6864c8b262716c4fc5f2c7d54fe53fd4767a4a78eef9d",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "list-calls.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\ncurl -fsS -H \"Authorization: Bearer $API_TOKEN\" https://api.example.com/calls\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "list-calls.sh",
+          "id": "argument",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The token is visible in the process list"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "list-calls.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\nprintf 'Authorization: Bearer %s\\n' \"$API_TOKEN\" | curl -fsS -H @- https://api.example.com/calls\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "list-calls.sh",
+          "id": "private-pipe",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "curl reads the header from a private pipe"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "text:cronjob-deadline": {
       "sourceSha256": "5f9c647880447a86ea42e954667d87ed5681d2de0af4e0067fe7d00861833212",
       "examples": [

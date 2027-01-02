@@ -5035,6 +5035,14 @@
       "outcome": "Ship SARJ357 at warning, without autofix, because the start period depends on how long the service needs to start and a faster Postgres check must go over TCP. Promote to error after a warning release."
     },
     {
+      "task": "rule-audit/text/credential-in-arguments",
+      "family": "text",
+      "ruleId": "credential-in-arguments",
+      "state": "pending",
+      "evidence": "Two merged fixes moved a token out of the process arguments: a curl header in a Terraform heredoc and a --header option in a Makefile. Replayed on the commit before each fix, the rule reports both, and is silent after it. On the shell scripts, Makefiles and Terraform files of eight repositories it reports 14 places; all were read, and 13 expose a credential. The other sends a made-up token that is partly variable. On 5,256 such files of 14 public repositories it reports 188 places; the 42 outside the largest repository and a sample from its 146 were read, and each passes a credential header.",
+      "outcome": "Ship SARJ363 at warning, without autofix, because the private form depends on the shell, on sudo and on what already uses standard input. Promote to error after a warning release."
+    },
+    {
       "task": "rule-audit/text/cronjob-deadline",
       "family": "text",
       "ruleId": "cronjob-deadline",
