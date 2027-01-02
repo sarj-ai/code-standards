@@ -2,7 +2,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
+from sarj_rule_contracts import RuleId
 
+from sarj_python_lint.rules._rule_prefilter import filter_applicable_rule_ids
 from sarj_python_lint.rules.no_cors_wildcard_with_credentials import (
     NoCorsWildcardWithCredentials,
 )
@@ -259,3 +261,391 @@ def test_line_and_col_indented_call():
     [diag] = _check(src)
     assert diag.line == 3
     assert diag.col == 12
+
+
+def test_flags_middleware_wrapper_and_positional_cors_calls(subtests: pytest.Subtests) -> None:
+    cases = (
+        (
+            "starlette-app-middleware",
+            (
+                "from starlette.applications import Starlette\n"
+                "from starlette.middleware import Middleware\n"
+                "from starlette.middleware.cors import CORSMiddleware\n"
+                'app = Starlette(middleware=[Middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=True)])\n'
+            ),
+        ),
+        (
+            "starlette-middleware",
+            (
+                "from starlette.middleware import Middleware\n"
+                "from starlette.middleware.cors import CORSMiddleware\n"
+                'mw = Middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=True)\n'
+            ),
+        ),
+        (
+            "fastapi-middleware-cls-kwarg",
+            (
+                "from fastapi.middleware import Middleware\n"
+                "from fastapi.middleware.cors import CORSMiddleware\n"
+                'mw = Middleware(cls=CORSMiddleware, allow_origins=["*"], allow_credentials=True)\n'
+            ),
+        ),
+        (
+            "aliased-middleware-regex",
+            (
+                "from fastapi.middleware import Middleware as Mw\n"
+                "from fastapi.middleware.cors import CORSMiddleware as Cors\n"
+                'mw = Mw(Cors, allow_origin_regex=r"https?://.*", allow_credentials=True)\n'
+            ),
+        ),
+        (
+            "add-middleware-kwarg",
+            (
+                "from fastapi.middleware.cors import CORSMiddleware\n"
+                'app.add_middleware(middleware_class=CORSMiddleware, allow_origins=["*"], allow_credentials=True)\n'
+            ),
+        ),
+        (
+            "positional-cors-direct",
+            'from fastapi.middleware.cors import CORSMiddleware\nCORSMiddleware(app, ["*"], ["GET"], ["*"], True)\n',
+        ),
+        (
+            "positional-middleware-wrapper",
+            (
+                "from starlette.middleware import Middleware\n"
+                "from starlette.middleware.cors import CORSMiddleware\n"
+                'Middleware(CORSMiddleware, ["*"], ["GET"], ["*"], True)\n'
+            ),
+        ),
+        (
+            "positional-add-middleware-regex",
+            (
+                "from fastapi.middleware.cors import CORSMiddleware\n"
+                'app.add_middleware(CORSMiddleware, (), ("GET",), (), True, r"https?://.+")\n'
+            ),
+        ),
+    )
+    for case_name, source in cases:
+        with subtests.test(case=case_name):
+            diags = NoCorsWildcardWithCredentials().check(Path("app.py"), source)
+            assert len(diags) == 1
+            assert diags[0].code == "SARJ028"
+
+
+def test_allows_middleware_wrapper_without_credentials() -> None:
+    source = (
+        "from starlette.middleware import Middleware\n"
+        "from starlette.middleware.cors import CORSMiddleware\n"
+        'mw = Middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"])\n'
+    )
+    assert NoCorsWildcardWithCredentials().check(Path("app.py"), source) == []
+
+
+def test_allows_unimported_middleware_wrapper() -> None:
+    source = (
+        "from starlette.middleware.cors import CORSMiddleware\n"
+        'mw = Middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=True)\n'
+    )
+    assert NoCorsWildcardWithCredentials().check(Path("app.py"), source) == []
+
+
+def test_allows_locally_shadowed_cors_or_middleware() -> None:
+    source = (
+        "from starlette.middleware import Middleware\n"
+        "from starlette.middleware.cors import CORSMiddleware\n"
+        "def build(CORSMiddleware):\n"
+        '    return Middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=True)\n'
+        "def build_mw():\n"
+        "    Middleware = CustomMiddleware\n"
+        '    return Middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=True)\n'
+    )
+    assert NoCorsWildcardWithCredentials().check(Path("app.py"), source) == []
+
+
+def test_allows_starred_positional_args_before_credentials() -> None:
+    src = 'CORSMiddleware(app, *extra, ["*"], ["GET"], ["*"], True)\n'
+    assert _check(src) == []
+
+
+def test_flags_constant_bindings_and_dict_unpacks(subtests: pytest.Subtests) -> None:
+    cases = (
+        (
+            "module-constants",
+            (
+                'ORIGINS = ["*"]\n'
+                "CREDS = True\n"
+                "app.add_middleware(CORSMiddleware, allow_origins=ORIGINS, allow_credentials=CREDS)\n"
+            ),
+        ),
+        (
+            "star-element-constant",
+            (
+                'STAR = "*"\n'
+                'ORIGINS = ["https://app.example.com", STAR]\n'
+                "app.add_middleware(CORSMiddleware, allow_origins=ORIGINS, allow_credentials=True)\n"
+            ),
+        ),
+        (
+            "starred-origin-tuple",
+            (
+                'EXTRA = ("*",)\n'
+                'app.add_middleware(CORSMiddleware, allow_origins=["https://app.example.com", *EXTRA], allow_credentials=True)\n'
+            ),
+        ),
+        (
+            "list-concat",
+            (
+                'BASE = ["https://app.example.com"]\n'
+                'WILDCARD = ["*"]\n'
+                "app.add_middleware(CORSMiddleware, allow_origins=BASE + WILDCARD, allow_credentials=True)\n"
+            ),
+        ),
+        (
+            "frozenset-origin",
+            'app.add_middleware(CORSMiddleware, allow_origins=frozenset({"*"}), allow_credentials=True)\n',
+        ),
+        (
+            "list-concat-builtin",
+            'app.add_middleware(CORSMiddleware, allow_origins=["https://app.example.com"] + list("*"), allow_credentials=True)\n',
+        ),
+        (
+            "const-dict-literal",
+            (
+                'CORS_OPTS = {"allow_origins": ["*"], "allow_credentials": True}\n'
+                "app.add_middleware(CORSMiddleware, **CORS_OPTS)\n"
+            ),
+        ),
+        (
+            "const-dict-call",
+            (
+                'CORS_OPTS = dict(allow_origins=["*"], allow_credentials=True)\n'
+                "app.add_middleware(CORSMiddleware, **CORS_OPTS)\n"
+            ),
+        ),
+        (
+            "dict-call-base-merge",
+            (
+                'BASE_OPTS = {"allow_origins": ["*"]}\n'
+                "app.add_middleware(CORSMiddleware, **dict(BASE_OPTS, allow_credentials=True))\n"
+            ),
+        ),
+        (
+            "local-function-constants",
+            (
+                "def configure(app):\n"
+                '    origins = ["*"]\n'
+                "    creds = True\n"
+                "    app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=creds)\n"
+            ),
+        ),
+        (
+            "aliased-cors-class",
+            'cors_cls = CORSMiddleware\napp.add_middleware(cors_cls, allow_origins=["*"], allow_credentials=True)\n',
+        ),
+    )
+    for case_name, source in cases:
+        with subtests.test(case=case_name):
+            assert _count(source) == 1
+
+
+def test_allows_reassigned_mutated_shadowed_or_non_wildcard_bindings(subtests: pytest.Subtests) -> None:
+    cases = (
+        (
+            "reassigned-origins",
+            (
+                'ORIGINS = ["*"]\n'
+                'ORIGINS = ["https://app.example.com"]\n'
+                "app.add_middleware(CORSMiddleware, allow_origins=ORIGINS, allow_credentials=True)\n"
+            ),
+        ),
+        (
+            "mutated-origins-direct",
+            (
+                'ORIGINS = ["*"]\n'
+                "ORIGINS.clear()\n"
+                "app.add_middleware(CORSMiddleware, allow_origins=ORIGINS, allow_credentials=True)\n"
+            ),
+        ),
+        (
+            "mutated-origins-nested",
+            (
+                'ORIGINS = ["*"]\n'
+                "def reset():\n"
+                "    ORIGINS.clear()\n"
+                "app.add_middleware(CORSMiddleware, allow_origins=ORIGINS, allow_credentials=True)\n"
+            ),
+        ),
+        (
+            "mutated-dict-subscript",
+            (
+                'CORS_OPTS = {"allow_origins": ["*"], "allow_credentials": True}\n'
+                'CORS_OPTS["allow_credentials"] = False\n'
+                "app.add_middleware(CORSMiddleware, **CORS_OPTS)\n"
+            ),
+        ),
+        (
+            "shadowed-in-function",
+            (
+                'ORIGINS = ["*"]\n'
+                "def configure(app):\n"
+                '    ORIGINS = ["https://app.example.com"]\n'
+                "    app.add_middleware(CORSMiddleware, allow_origins=ORIGINS, allow_credentials=True)\n"
+            ),
+        ),
+        (
+            "string-concat-not-wildcard",
+            'app.add_middleware(CORSMiddleware, allow_origins="https://" + "*", allow_credentials=True)\n',
+        ),
+        (
+            "shadowed-dict-builtin",
+            (
+                "dict = custom_dict\n"
+                'app.add_middleware(CORSMiddleware, **dict(allow_origins=["*"], allow_credentials=True))\n'
+            ),
+        ),
+        (
+            "class-scope-does-not-enclose-method",
+            (
+                'ORIGINS = ["https://app.example.com"]\n'
+                "class Config:\n"
+                '    ORIGINS = ["*"]\n'
+                "    def configure(self, app):\n"
+                "        app.add_middleware(CORSMiddleware, allow_origins=ORIGINS, allow_credentials=True)\n"
+            ),
+        ),
+        (
+            "lexical-scope-outer-constant-not-dynamically-shadowed",
+            (
+                'DEFAULT_ORIGIN = "https://app.example.com"\n'
+                "ORIGINS = [DEFAULT_ORIGIN]\n"
+                "def configure(app):\n"
+                '    DEFAULT_ORIGIN = "*"\n'
+                "    app.add_middleware(CORSMiddleware, allow_origins=ORIGINS, allow_credentials=True)\n"
+            ),
+        ),
+        (
+            "comprehension-target-shadows-outer-constant",
+            (
+                "from starlette.middleware import Middleware\n"
+                'ORIGINS = ["*"]\n'
+                "middlewares = [\n"
+                "    Middleware(CORSMiddleware, allow_origins=ORIGINS, allow_credentials=True)\n"
+                '    for ORIGINS in [["https://app.example.com"]]\n'
+                "]\n"
+            ),
+        ),
+        (
+            "match-capture-rebinds-constant",
+            (
+                'ORIGINS = ["*"]\n'
+                "match get_config():\n"
+                '    case {"origins": ORIGINS}:\n'
+                "        app.add_middleware(CORSMiddleware, allow_origins=ORIGINS, allow_credentials=True)\n"
+            ),
+        ),
+        (
+            "nested-container-mutating-method",
+            (
+                'CORS_OPTS = {"allow_origins": ["*"], "allow_credentials": True}\n'
+                'CORS_OPTS["allow_origins"].clear()\n'
+                "app.add_middleware(CORSMiddleware, **CORS_OPTS)\n"
+            ),
+        ),
+        (
+            "nested-container-subscript-write",
+            (
+                'CORS_OPTS = {"allow_origins": ["*"], "allow_credentials": True}\n'
+                'CORS_OPTS["allow_origins"][0] = "https://app.example.com"\n'
+                "app.add_middleware(CORSMiddleware, **CORS_OPTS)\n"
+            ),
+        ),
+    )
+    for case_name, source in cases:
+        with subtests.test(case=case_name):
+            assert _check(source) == []
+
+
+def test_flags_broader_universal_origin_regexes(subtests: pytest.Subtests) -> None:
+    patterns = (
+        ".+",
+        "^.+$",
+        "(?:.+)",
+        "(?s:.+)",
+        r"\A.+\Z",
+        "(.*)",
+        "^(.*)$",
+        "^(?:.*)$",
+        "https?://.*",
+        "^https?://.*$",
+        "https?://.+",
+        "^https?://.+$",
+        "https://.*",
+        "^https://.*$",
+        "https://.+",
+        r"\Ahttps?://.+\Z",
+        "(?i)^https?://.*$",
+        "^(?i)https?://.*$",
+        "(?i:^https?://.*$)",
+        "https?://(?:.*)",
+        "https?://[^/]+",
+        "^https://[^/]+$",
+        "(http|https)://.*",
+        "(?:http|https)://.+",
+    )
+    for pattern in patterns:
+        with subtests.test(pattern=pattern):
+            src = f'CORSMiddleware(app, allow_origin_regex=r"{pattern}", allow_credentials=True)\n'
+            assert _count(src) == 1
+
+
+def test_flags_constant_compiled_and_branched_universal_origin_regex(subtests: pytest.Subtests) -> None:
+    cases = (
+        (
+            "constant-regex",
+            (
+                'ANY_ORIGIN = r"^https?://.+$"\n'
+                "app.add_middleware(CORSMiddleware, allow_origin_regex=ANY_ORIGIN, allow_credentials=True)\n"
+            ),
+        ),
+        (
+            "re-compile",
+            (
+                "import re\n"
+                'app.add_middleware(CORSMiddleware, allow_origin_regex=re.compile(r"https?://.*"), allow_credentials=True)\n'
+            ),
+        ),
+        (
+            "ifexp-branch",
+            'app.add_middleware(CORSMiddleware, allow_origin_regex=trusted_re if enforce else r".+", allow_credentials=True)\n',
+        ),
+        (
+            "boolop-fallback",
+            'app.add_middleware(CORSMiddleware, allow_origin_regex=trusted_re or r"https://.*", allow_credentials=True)\n',
+        ),
+    )
+    for case_name, source in cases:
+        with subtests.test(case=case_name):
+            assert _count(source) == 1
+
+
+def test_allows_restricted_or_non_universal_origin_regexes(subtests: pytest.Subtests) -> None:
+    patterns = (
+        r"[^/]+",
+        r"https://.*[.]example[.]com",
+        r"https://.*\.example\.com",
+        r"https://[^/]+\.example\.com",
+        r"http://localhost(:\d+)?",
+        r"(?!https://evil\.example).*",
+        r"(?:https://a\.example\.com)|(?:https://b\.example\.com)",
+        r"^\$",
+    )
+    for pattern in patterns:
+        with subtests.test(pattern=pattern):
+            src = f'CORSMiddleware(app, allow_origin_regex=r"{pattern}", allow_credentials=True)\n'
+            assert _check(src) == []
+
+
+def test_prefilter_retains_positional_cors_file() -> None:
+    source = 'from fastapi.middleware.cors import CORSMiddleware\nCORSMiddleware(app, ["*"], ["GET"], ["*"], True)\n'
+    kept = filter_applicable_rule_ids([RuleId("no-cors-wildcard-with-credentials")], {Path("app.py"): source})
+    assert kept == [RuleId("no-cors-wildcard-with-credentials")]
