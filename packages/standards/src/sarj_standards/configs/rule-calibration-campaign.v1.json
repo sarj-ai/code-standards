@@ -8600,6 +8600,14 @@
       "outcome": "Promote to ERROR under the reviewed source policy. Enforce the existing finite native props contract, stable single-use alias convention or explicit limit/version field-domain policy. Preserve partial type-information abstentions, valid sentinels and existing safe-fix boundaries. Broader field calibration retains its existing state."
     },
     {
+      "task": "rule-audit/typescript/require-csv-byte-order-mark",
+      "family": "typescript",
+      "ruleId": "require-csv-byte-order-mark",
+      "state": "pending",
+      "evidence": "Run alone on 30,563 TypeScript and JavaScript files of seven consumer repositories: 9 findings in 9 files of 6 applications, all read, none wrong. More than 20 other downloads in the same repositories already start with the mark and are not reported. Microsoft documents that Excel opens a UTF-8 CSV file normally only with the mark.",
+      "outcome": "Introduce at WARNING without autofix for CSV downloads whose text is built in the same file."
+    },
+    {
       "task": "rule-audit/typescript/require-dialog-accessible-name",
       "family": "typescript",
       "ruleId": "require-dialog-accessible-name",
