@@ -12708,7 +12708,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-magic-arithmetic": {
-      "sourceSha256": "753f3b373c56d2603222821b17345e07fd1509f7fc3514ba2e1bf16e793c23b8",
+      "sourceSha256": "cc6f880e3d669cf5e84e8a3404c5d3daecce4df89f4ca6c1655c23473f1c1187",
       "examples": [
         {
           "expectedCount": 0,
@@ -29014,7 +29014,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:stepdown": {
-      "sourceSha256": "b670fd18795e92663b34cf9d865cd8bc328ced44d58c8e3382139933ebc5af22",
+      "sourceSha256": "e5a39e7d209a56dd321abba65fcc46a63569f98ccddd97c31f23991bd35d69d8",
       "examples": [
         {
           "expectedCount": 0,

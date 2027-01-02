@@ -8,10 +8,10 @@ export const NO_MAGIC_ARITHMETIC_DOCUMENTATION = {
   remediation: "Extract a constant or use validated configuration. Reuse an existing name for the same factor or interval. Preserve multiplication order when the input can be fractional.",
   category: "maintainability",
   limitations: [
-    "Checks numeric delays in source-resolved timers and chained clock products used in a Date constructor inside production functions.",
+    "Checks numeric delays in source-resolved timers and timing arithmetic inside production functions and module top-level code.",
     "A product gets its report on the amount, such as 30 in 30 * 24 * 60 * 60 * 1000. Standard time factors (24, 60, 1000, 3600, 60_000, 86_400, 3_600_000 and 86_400_000) are accepted beside an amount, and beside an operand whose name has its unit, such as hours or OFFSET_H. A constant for the unit itself, such as HOUR_MS or MINUTES_PER_HOUR, names no amount, and neither does a name beside another number, such as days - 30. Otherwise the first one is reported.",
-    "Also checks products with 86_400_000 in offsets from direct Date.parse or Date.now calls, and 86_400_000 as the divisor of a difference between those calls. It does not infer timestamps from variable names.",
-    "Named constants, const-asserted tables, defaults and the trivial numbers -2, -1, 0, 1 and 2 are accepted.",
+    "Also checks millisecond offsets, elapsed divisions, elapsed comparisons, and timestamp steps anchored on Date.now, Date.parse, Date.UTC, .getTime(), or local immutable const bindings initialized from them or their differences. It does not infer timestamps from variable names.",
+    "Named constants, const-asserted tables, class declarations, defaults and the trivial numbers -2, -1, 0, 1 and 2 are accepted.",
   ],
   examples: [
     { id: "unnamed-clock-scale", title: "The amount has no name", outcome: "match", files: [{ path: "clock.ts", source: "function expired(now: Date): Date { return new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000); }" }], focusPath: "clock.ts", expectedCount: 1, public: true },

@@ -172,6 +172,34 @@ ruleTester().run("no-magic-arithmetic", rule, {
     "function shift(Date, now, since) { return new Date(Math.min(now - 3_600_000, since)); }",
     "function shift(now, since, hours) { return new Date(Math.min(now - hours * 3_600_000, since)); }",
     "function clamp(now, since) { return Math.min(now - 3_600_000, since); }",
+    "function elapsed(startedAt) { let now = Date.now(); return (now - startedAt) / 86_400_000; }",
+    "function elapsed(startedAt) { let diff = Date.now() - startedAt; return diff > 300_000; }",
+    "function expiry() { let now = Date.now(); return now + 15 * 60_000; }",
+    "function elapsed(diffMs) { return Math.floor(diffMs / 60_000); }",
+    "function elapsed(diffMs) { return diffMs > 300_000; }",
+    "import { now } from './clock'; function expiry() { return now + 15 * 60_000; }",
+    "function check() { const now = Date.now(); return now < 60_000; }",
+    "const START = Date.now(); function elapsed(ts) { return (START - ts) / 86_400_000; }",
+    "function bad(ts) { const x = (now - ts) / 86_400_000; const now = Date.now(); return x; }",
+    "function deep(ts) { const a = Date.now(); const b = a; const c = b; const d = c; return (d - ts) / 86_400_000; }",
+    "function deepSub(ts) { const a = Date.now() - ts; const b = a; const c = b; const d = c; return d > 60_000; }",
+    "function writtenConst(ts) { const now = Date.now(); if (false) now = 0; return (now - ts) / 86_400_000; }",
+    "function bucket() { const now = Date.now(); return now % 1000; }",
+    "function scaled(ts) { const elapsed = Date.now() - ts; return elapsed * 2; }",
+    "function negated() { const now = Date.now(); return 60_000 - now; }",
+    "function secOffset() { const now = Date.now(); return now + 14 * 1000; }",
+    "function explained(ts) { const elapsed = Date.now() - ts; const TIMEOUT_MS = 60_000; return elapsed > TIMEOUT_MS; }",
+    "function explainedOffset(days) { const now = Date.now(); return now + days * 86_400_000; }",
+    "function nonSub(date) { const diffMs = Date.now() - date.getTime(); const diffMins = Math.floor(diffMs / MS_PER_MIN); return diffMins < 60; }",
+    "function shadowed(ts) { const elapsed = Date.now() - ts; { const elapsed = 42; return elapsed > 60_000; } }",
+    "const TIMEOUT_MS = 15_000;",
+    "const CUTOFF = new Date(Date.now() - 7 * 86_400_000);",
+    "const REQUEST_SIGNAL = AbortSignal.timeout(15_000);",
+    "const config = { cutoff: new Date(Date.now() - 7 * 86_400_000) } as const;",
+    "const config = { timeoutMs: 5000 };",
+    "const timeout = 5 * 60_000;",
+    "class Poller { timer = setTimeout(tick, 5000); }",
+    "const wait = (ms = Date.now() + 60_000) => ms;",
     { filename: "src/clock.test.ts", code: "function run() { return AbortSignal.timeout(3000); }" },
   ],
   invalid: [
@@ -244,6 +272,106 @@ ruleTester().run("no-magic-arithmetic", rule, {
     {
       code: "function step(start) { let t = start.getTime(); t += 3 * 3_600_000; return t; }",
       errors: [{ messageId: "nameNumericFactor", line: 1, column: 54, endColumn: 55 }],
+    },
+    {
+      code: "function span(startedAt) { const now = Date.now(); return (now - startedAt) / 86_400_000; }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function bucket() { const now = Date.now(); return Math.floor(now / 60_000); }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function mins(startedAt) { const elapsed = Date.now() - startedAt; return Math.floor(elapsed / 60_000); }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function relative(date) { const now = new Date(); const diffMs = now.getTime() - date.getTime(); return Math.floor(diffMs / (1000 * 60)); }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function chain(startedAt) { const now = Date.now(); const elapsed = now - startedAt; return Math.floor(elapsed / 60_000); }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function absDiv(startedAt) { const diff = Math.abs(Date.now() - startedAt); return Math.floor(diff / 60_000); }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function depth3(ts) { const a = Date.now(); const b = a; const c = b; return (c - ts) / 86_400_000; }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function stale(lastSeen) { const elapsed = Date.now() - lastSeen; return elapsed > 300_000; }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function stale2(ts) { const now = Date.now(); const ageMs = now - ts; return ageMs >= 60_000; }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function stale3(ts) { const now = Date.now(); return now - ts >= 60_000; }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function absDiff(a, b) { const diff = Math.abs(a.getTime() - b.getTime()); return diff < 60_000; }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function absWrap(ts) { const diff = Date.now() - ts; return Math.abs(diff) < 60_000; }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function expiry() { const now = Date.now(); return now + 15 * 60_000; }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function cutoff() { const now = Date.now(); return new Date(now - 7 * 86_400_000); }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function fromParse(s) { const start = Date.parse(s); return start + 3_600_000; }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function fromGetTime(d) { const t = d.getTime(); return t - 60_000; }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function stepViaConst(s) { const start = Date.parse(s); let t = start; t += 86_400_000; return t; }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "fetch(url, { signal: AbortSignal.timeout(15_000) });",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "setTimeout(tick, 5000);",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "setInterval(tick, 2000);",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "const cutoff = new Date(Date.now() - 7 * 86_400_000);",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "let CUTOFF = new Date(Date.now() - 7 * 86_400_000);",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "const now = Date.now(); const expiry = now + 15 * 60_000;",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "const started = Date.now(); if (Date.now() - started > 300_000) stop();",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "import { setTimeout as delay } from 'node:timers/promises'; await delay(5000);",
+      errors: [{ messageId: "nameNumericFactor" }],
     },
     ...[
       ["new Date(at - 30 * 24 * 60 * 60 * 1000)", "30"],
