@@ -1309,6 +1309,9 @@
     "@sarj/no-stale-effect-answer": {
       "level": "warn"
     },
+    "@sarj/no-browser-read-in-state-init": {
+      "level": "warn"
+    },
     "@sarj/no-copied-before-clipboard-write": {
       "level": "warn"
     },

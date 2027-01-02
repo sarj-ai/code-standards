@@ -5572,6 +5572,14 @@
       "outcome": "Promoted no-browser-blocking-dialogs from warning to error."
     },
     {
+      "task": "rule-audit/typescript/no-browser-read-in-state-init",
+      "family": "typescript",
+      "ruleId": "no-browser-read-in-state-init",
+      "state": "pending",
+      "evidence": "52 focused unit and executable documentation tests pass (24 of 30 mutation probes killed). Snapshot scans across demo applications produced 53 findings in 36 applications and 2 findings in one product web application, with an independent 32-finding audit verified at 32/32 true positives, zero findings across two other product repositories, and 0/15 false alarms on adversarial valid snippets.",
+      "outcome": "Introduce at warning severity without autofix so SSR-breaking and hydration-mismatching browser reads in client state initializers are moved to useSyncExternalStore or synced in useEffect."
+    },
+    {
       "task": "rule-audit/typescript/no-busy-label-in-closing-action",
       "family": "typescript",
       "ruleId": "no-busy-label-in-closing-action",

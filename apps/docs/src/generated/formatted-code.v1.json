@@ -6962,6 +6962,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-browser-read-in-state-init": {
+      "sourceSha256": "c563c4c4f20d5fa70dfe5282e4601d7ecb3abb707588af1dc14bc25356a998d2",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/theme-picker.tsx",
+              "source": "\"use client\";\n\nimport { useEffect, useState } from \"react\";\n\nexport function ThemePicker() {\n  const [theme, setTheme] = useState(\"light\");\n  useEffect(() => {\n    const saved = localStorage.getItem(\"theme\");\n    if (saved) setTheme(saved);\n  }, []);\n  return <span>{theme}</span>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/theme-picker.tsx",
+          "id": "deterministic-default-synced-in-effect",
+          "outcome": "accept",
+          "scenarioId": "theme-init",
+          "title": "Starting with a deterministic default and syncing in useEffect"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/theme-picker.tsx",
+              "source": "\"use client\";\n\nimport { useState } from \"react\";\n\nexport function ThemePicker() {\n  const [theme] = useState(() =>\n    typeof window !== \"undefined\"\n      ? (localStorage.getItem(\"theme\") ?? \"light\")\n      : \"light\",\n  );\n  return <span>{theme}</span>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/theme-picker.tsx",
+          "id": "local-storage-in-state-init",
+          "outcome": "reject",
+          "scenarioId": "theme-init",
+          "title": "Reading localStorage inside useState causes a hydration mismatch"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-busy-label-in-closing-action": {
       "sourceSha256": "ca791ff58473e312fc3de314ff7de6ffec134390b481ba94095f36222b2e7970",
       "examples": [
