@@ -1273,6 +1273,7 @@ const RULES = {
   "@sarj/timestamp-order-requires-tiebreaker": "error",
   "@sarj/no-boolean-state-soup": "error",
   "@sarj/no-manual-async-state-triplet": "error",
+  "@sarj/no-state-dependent-nullable": "warn",
   "@sarj/no-state-update-before-transition-await": "error",
   "@sarj/no-unguarded-async-transition": "error",
   "@sarj/no-unguarded-browser-storage": "warn",

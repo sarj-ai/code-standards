@@ -224,6 +224,7 @@ import noSpyOutlivingTest from "./rules/no-spy-outliving-test.js";
 import noStaleEffectAnswer from "./rules/no-stale-effect-answer.js";
 import noStaleSearchParamsInTimer from "./rules/no-stale-search-params-in-timer.js";
 import noStaleSelectedSnapshot from "./rules/no-stale-selected-snapshot.js";
+import noStateDependentNullable from "./rules/no-state-dependent-nullable.js";
 import noStateUpdateBeforeTransitionAwait from "./rules/no-state-update-before-transition-await.js";
 import noStaticFileParserImport from "./rules/no-static-file-parser-import.js";
 import noStaticHeavyClientImport from "./rules/no-static-heavy-client-import.js";
@@ -633,6 +634,7 @@ const RULES = {
   "no-stale-effect-answer": noStaleEffectAnswer,
   "no-stale-search-params-in-timer": noStaleSearchParamsInTimer,
   "no-stale-selected-snapshot": noStaleSelectedSnapshot,
+  "no-state-dependent-nullable": noStateDependentNullable,
   "no-state-update-before-transition-await": noStateUpdateBeforeTransitionAwait,
   "no-static-file-parser-import": noStaticFileParserImport,
   "no-static-heavy-client-import": noStaticHeavyClientImport,

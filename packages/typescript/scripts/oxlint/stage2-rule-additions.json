@@ -1267,6 +1267,9 @@
     "@sarj/no-prohibited-aria-label": {
       "level": "warn"
     },
+    "@sarj/no-state-dependent-nullable": {
+      "level": "warn"
+    },
     "@sarj/no-zod-state-dependent-nullable": {
       "level": "warn"
     },
