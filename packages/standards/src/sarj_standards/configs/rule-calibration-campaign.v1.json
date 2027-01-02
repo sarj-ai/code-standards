@@ -1468,6 +1468,14 @@
       "outcome": "Renamed the canonical selector to no-docstring-type-restatement, retained no-typed-doc-sections as a compatibility alias with code-ledger history, and staged SARJ092 as a warning. Replaced whitespace deletion with syntax-aware Python type parsing, preserved optional qualifiers, unwrapped string forward annotations, compared Yields sections with generator element types, ignored fenced Markdown, reStructuredText literal blocks, and doctest bodies, narrowed runtime decorator matching to terminal decorator names, and excluded property, cached-property, abstract, overload, and Protocol contract docstrings. Collapsed all repeated labels in one docstring to one diagnostic and rewrote the UI to remove only type labels while preserving behavioral prose. Sixty-six focused and precedence cases pass. The primary fleet now reports six exact convention findings instead of per-parameter noise; the SQLFluff sample reports 53 docstring-level warnings instead of 113 per-label diagnostics, with the rule explicitly remaining advisory because projects may select the opposite convention. Promotion follow-up 2026-10-12: Enable the supported default at ERROR in Python 1.33.0 / TypeScript 16.8.0 / Standards 8.52.0. A fully typed signature and a parsed matching docstring type label duplicate one owner; remove only the label, keep behavior, and support genuine exact-code comments at the declaration or closing quote. No unsafe autofix or universal semantic-precision claim; preserve required contracts with the documented alternative or reasoned exact-code exception."
     },
     {
+      "task": "rule-audit/python/no-double-encoded-json-log-field",
+      "family": "python",
+      "ruleId": "no-double-encoded-json-log-field",
+      "state": "pending",
+      "evidence": "Loguru 0.8 runtime probe confirmed keyword arguments (including kwargs referenced in message placeholders) are stored in record['extra'] and serialized a second time by JSON log sinks. Across 432 matching Python files in six current repositories, the rule produced 2 live true positives before sarj-ai/banking#4697 (0 after) and 0 false positives; across 187 matching files in five historical snapshots spanning three product repositories, it produced 19 true positives and 0 false positives.",
+      "outcome": "Introduce SARJ852 at WARNING without autofix because remediation requires choosing between model_dump(mode='json'), passing the underlying mapping directly, or projecting explicit safe fields. Promote after consumers upgrade."
+    },
+    {
       "task": "rule-audit/python/no-dual-shape-model-field-reader",
       "family": "python",
       "ruleId": "no-dual-shape-model-field-reader",

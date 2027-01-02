@@ -346,6 +346,7 @@ from sarj_python_lint.rules.no_default_only_field import NoDefaultOnlyField
 from sarj_python_lint.rules.no_defaulted_environment_setting import NoDefaultedEnvironmentSetting
 from sarj_python_lint.rules.no_dict_literal_from_dict import NoDictLiteralFromDict
 from sarj_python_lint.rules.no_discarded_tagged_outcome import NoDiscardedTaggedOutcome
+from sarj_python_lint.rules.no_double_encoded_json_log_field import NoDoubleEncodedJsonLogField
 from sarj_python_lint.rules.no_duplicate_enum_subset import NoDuplicateEnumSubset
 from sarj_python_lint.rules.no_duplicate_field_validator_body import NoDuplicateFieldValidatorBody
 from sarj_python_lint.rules.no_duplicate_record_class import NoDuplicateRecordClass
@@ -566,6 +567,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoDoubleEncodedJsonLogField.id: NoDoubleEncodedJsonLogField,
         NoUvicornDefaultLogConfig.id: NoUvicornDefaultLogConfig,
         NoFastapiDefaultParameterMarker.id: NoFastapiDefaultParameterMarker,
         NoFastapiHttpExceptionHandler.id: NoFastapiHttpExceptionHandler,
