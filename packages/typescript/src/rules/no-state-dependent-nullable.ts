@@ -3,12 +3,13 @@
  *
  * Type-aware: detects two consumer patterns on flat (non-discriminated-union) subjects where
  * TypeScript still types a payload field as nullable or optional even after narrowing a closed
- * string/number/bigint literal tag on the same subject:
+ * string/number/bigint literal tag (or both polarities of a non-nullish boolean flag) on the same subject:
  * 1. Tag-gated built-in error throws (`if (x.tag === "a" && x.field == null) throw new Error(...)`,
  *    `if (x.tag !== "a" || x.field == null) throw new Error(...)`, nested `if`/early-exit/`switch` throws).
- * 2. Multi-tag nullable payload dispatches (`if / else if`, sibling `if` statements, or
- *    `switch (x.tag)`) where at least two distinct literal tag values guard distinct nullable
- *    or optional payload fields of the same subject.
+ * 2. Multi-tag nullable payload dispatches (`if / else if / else`, sibling `if` statements,
+ *    early-exit continuations, or `switch (x.tag)`) where at least two distinct literal tag values
+ *    (or both polarities of a non-nullish boolean flag) guard or unwrap (`if`, `??`, `?.`, or
+ *    explicit nullish ternary) distinct nullable or optional payload fields of the same subject.
  */
 
 import type { Type } from "tsrs/sync";
@@ -64,6 +65,16 @@ interface ThrowCandidate {
   readonly explicitNullish: boolean;
 }
 
+interface DispatchTagTest {
+  readonly subject: SubjectPath;
+  readonly tagField: string;
+  readonly tagNode: ESTree.Expression;
+  readonly literalKey: string;
+  readonly literalLabel: string;
+  readonly equal: boolean;
+  readonly booleanTag: boolean;
+}
+
 interface DispatchBranch {
   readonly subjectNode: Node;
   readonly tagNode: Node;
@@ -77,8 +88,11 @@ interface DispatchBranch {
 interface DispatchCandidate {
   readonly kind: "dispatch";
   readonly reportNode: Node;
+  readonly dispatchKey: string;
   readonly subjectLabel: string;
   readonly tagField: string;
+  readonly booleanTag: boolean;
+  readonly coveredNodes: readonly Node[];
   readonly branches: readonly DispatchBranch[];
 }
 
@@ -91,9 +105,19 @@ interface ReportData {
 
 interface SiblingDispatchGroup {
   readonly head: ESTree.IfStatement;
+  readonly subjectKey: string;
   readonly subjectLabel: string;
+  readonly subjectNode: Node;
   readonly tagField: string;
+  readonly tagNode: Node;
   readonly root: string;
+  readonly booleanTag: boolean;
+  allPureExits: boolean;
+  hasNegatedEqualityGuard: boolean;
+  complementKey: string;
+  complementLabel: string;
+  readonly seenTagKeys: Set<string>;
+  readonly coveredNodes: Node[];
   readonly branches: DispatchBranch[];
 }
 
@@ -152,9 +176,25 @@ export default defineRule({
         if (tsrs === null || candidates.length === 0) return;
         const results = tsrs.run((file) => evaluateCandidates(file, candidates));
         if (results === null) return;
+        const suppressedDispatch = new Map<Node, Set<string>>();
+        const markSuppressed = (node: Node, dispatchKey: string): void => {
+          let keys = suppressedDispatch.get(node);
+          if (keys === undefined) {
+            keys = new Set();
+            suppressedDispatch.set(node, keys);
+          }
+          keys.add(dispatchKey);
+        };
         candidates.forEach((candidate, index) => {
           const report = results[index];
           if (report == null) return;
+          if (candidate.kind === "dispatch") {
+            if (suppressedDispatch.get(candidate.reportNode)?.has(candidate.dispatchKey) === true) return;
+            markSuppressed(candidate.reportNode, candidate.dispatchKey);
+            for (const covered of candidate.coveredNodes) {
+              markSuppressed(covered, candidate.dispatchKey);
+            }
+          }
           context.report({
             node: candidate.reportNode,
             messageId: report.messageId,
@@ -256,26 +296,157 @@ function collectIfChainDispatch(
   candidates: Candidate[],
 ): void {
   if (head.alternate === null) return;
-  const branches: DispatchBranch[] = [];
-  let targetKey: string | null = null;
-  let subjectLabel = "";
-  let tagField = "";
+  const state = walkIfChainBranches(head, source);
+  if (state.targetKey === null) return;
+  const coveredNodes: Node[] = [...state.coveredNodes];
+  if (
+    state.tail !== null &&
+    state.allPureTagTests &&
+    (!state.booleanTag || state.seenTagKeys.size === 1)
+  ) {
+    const tailScan = collectBranchPayloadChecks(
+      asStatementList(state.tail),
+      state.subjectKey,
+      state.tagField,
+      state.root,
+      source,
+    );
+    appendComplementaryBranches(tailScan.presences, state);
+    coveredNodes.push(...tailScan.coveredNodes);
+  }
+  if (hasDistinctTagPayloads(state.branches)) {
+    candidates.push({
+      kind: "dispatch",
+      reportNode: head,
+      dispatchKey: `${state.subjectKey}::${state.tagField}`,
+      subjectLabel: state.subjectLabel,
+      tagField: state.tagField,
+      booleanTag: state.booleanTag,
+      coveredNodes,
+      branches: state.branches,
+    });
+  }
+}
+
+interface IfChainState {
+  targetKey: string | null;
+  subjectKey: string;
+  subjectLabel: string;
+  subjectNode: Node;
+  tagField: string;
+  tagNode: Node;
+  root: string;
+  booleanTag: boolean;
+  allPureTagTests: boolean;
+  hasNegatedTag: boolean;
+  complementKey: string;
+  complementLabel: string;
+  readonly seenTagKeys: Set<string>;
+  readonly coveredNodes: Node[];
+  readonly branches: DispatchBranch[];
+  tail: ESTree.Statement | null;
+}
+
+function walkIfChainBranches(head: ESTree.IfStatement, source: SourceCode): IfChainState {
+  const state: IfChainState = {
+    targetKey: null,
+    subjectKey: "",
+    subjectLabel: "",
+    subjectNode: head,
+    tagField: "",
+    tagNode: head,
+    root: "",
+    booleanTag: false,
+    allPureTagTests: true,
+    hasNegatedTag: false,
+    complementKey: "else",
+    complementLabel: "else",
+    seenTagKeys: new Set(),
+    coveredNodes: [],
+    branches: [],
+    tail: head,
+  };
   let current: ESTree.Statement | null = head;
   while (current?.type === "IfStatement") {
-    const matched = extractBranchPresences(current, source);
-    if (matched !== null) {
-      const key = `${matched.subject.key}::${matched.tagField}`;
-      if (targetKey === null) {
-        targetKey = key;
-        subjectLabel = matched.subject.label;
-        tagField = matched.tagField;
-      }
-      if (key === targetKey) branches.push(...matched.branches);
-    }
+    stepIfChainBranch(current, state, source);
     current = current.alternate;
   }
-  if (targetKey !== null && hasDistinctTagPayloads(branches)) {
-    candidates.push({ kind: "dispatch", reportNode: head, subjectLabel, tagField, branches });
+  state.tail = current;
+  return state;
+}
+
+function stepIfChainBranch(stmt: ESTree.IfStatement, state: IfChainState, source: SourceCode): void {
+  const pureTag = matchDispatchTag(stmt.test, source);
+  const matched = extractBranchPresences(stmt, source);
+  if (matched !== null) {
+    const key = `${matched.subject.key}::${matched.tagField}::${String(matched.booleanTag)}`;
+    if (state.targetKey === null) {
+      initIfChainTarget(state, key, matched);
+    }
+    if (
+      key !== state.targetKey ||
+      (pureTag !== null && !pureTag.equal && (state.branches.length > 0 || state.hasNegatedTag || state.seenTagKeys.size > 0))
+    ) {
+      state.allPureTagTests = false;
+      return;
+    }
+    state.branches.push(...matched.branches);
+    state.coveredNodes.push(...matched.coveredNodes);
+    recordPureTagStep(stmt.test, pureTag, state);
+    return;
+  }
+  if (pureTag !== null && state.targetKey !== null) {
+    const key = `${pureTag.subject.key}::${pureTag.tagField}::${String(pureTag.booleanTag)}`;
+    if (key === state.targetKey && !mutatesOrShadowsRoot(stmt.test, state.root) && pureTag.equal) {
+      state.seenTagKeys.add(pureTag.literalKey);
+      if (!state.booleanTag) {
+        state.complementKey = "else";
+        state.complementLabel = "else";
+      }
+      return;
+    }
+  }
+  state.allPureTagTests = false;
+}
+
+function initIfChainTarget(
+  state: IfChainState,
+  key: string,
+  matched: NonNullable<ReturnType<typeof extractBranchPresences>>,
+): void {
+  state.targetKey = key;
+  state.subjectKey = matched.subject.key;
+  state.subjectLabel = matched.subject.label;
+  state.subjectNode = matched.subject.expr;
+  state.tagField = matched.tagField;
+  state.tagNode = matched.tagNode;
+  state.root = matched.subject.root;
+  state.booleanTag = matched.booleanTag;
+}
+
+function recordPureTagStep(test: ESTree.Expression, pureTag: DispatchTagTest | null, state: IfChainState): void {
+  if (pureTag === null || mutatesOrShadowsRoot(test, state.root)) {
+    state.allPureTagTests = false;
+    return;
+  }
+  if (!pureTag.equal) state.hasNegatedTag = true;
+  state.seenTagKeys.add(pureTag.literalKey);
+  const comp = complementOfTag(pureTag);
+  state.complementKey = state.seenTagKeys.size === 1 ? comp.key : (state.booleanTag ? comp.key : "else");
+  state.complementLabel = state.seenTagKeys.size === 1 ? comp.label : (state.booleanTag ? comp.label : "else");
+}
+
+function appendComplementaryBranches(presences: readonly PresenceTest[], state: IfChainState): void {
+  for (const presence of presences) {
+    state.branches.push({
+      subjectNode: state.subjectNode,
+      tagNode: state.tagNode,
+      literalKey: state.complementKey,
+      literalLabel: state.complementLabel,
+      field: presence.field,
+      fieldNode: presence.fieldNode,
+      explicitNullish: presence.explicitNullish,
+    });
   }
 }
 
@@ -316,8 +487,11 @@ function collectSiblingDispatchIfs(
       candidates.push({
         kind: "dispatch",
         reportNode: group.head,
+        dispatchKey: `${group.subjectKey}::${group.tagField}`,
         subjectLabel: group.subjectLabel,
         tagField: group.tagField,
+        booleanTag: group.booleanTag,
+        coveredNodes: group.coveredNodes,
         branches: group.branches,
       });
     }
@@ -328,25 +502,171 @@ function collectSiblingDispatchIfs(
     for (const [key, group] of activeGroups) {
       if (mutatesOrShadowsRoot(stmt, group.root)) flushGroup(key);
     }
-    if (stmt.type !== "IfStatement" || stmt.alternate !== null) continue;
-    const matched = extractBranchPresences(stmt, source);
-    if (matched === null) continue;
-    const key = `${matched.subject.key}::${matched.tagField}`;
-    const existing = activeGroups.get(key);
-    if (existing === undefined) {
-      activeGroups.set(key, {
-        head: stmt,
-        subjectLabel: matched.subject.label,
-        tagField: matched.tagField,
-        root: matched.subject.root,
-        branches: [...matched.branches],
-      });
-    } else {
-      existing.branches.push(...matched.branches);
+    const handledGroupKey = processSiblingIfStatement(stmt, activeGroups, flushGroup, source);
+    for (const [key, group] of activeGroups) {
+      if (key === handledGroupKey || !group.allPureExits || group.branches.length === 0) continue;
+      collectContinuationStatementChecks(stmt, group, source);
     }
-    if (mutatesOrShadowsRoot(stmt.consequent, matched.subject.root)) flushGroup(key);
+    if (unconditionallyExits(stmt)) {
+      for (const key of [...activeGroups.keys()]) flushGroup(key);
+    }
   }
   for (const key of [...activeGroups.keys()]) flushGroup(key);
+}
+
+function processSiblingIfStatement(
+  stmt: ESTree.Statement,
+  activeGroups: Map<string, SiblingDispatchGroup>,
+  flushGroup: (key: string) => void,
+  source: SourceCode,
+): string | null {
+  if (stmt.type !== "IfStatement" || stmt.alternate !== null) return null;
+  const pureTag = matchDispatchTag(stmt.test, source);
+  const matched = extractBranchPresences(stmt, source);
+  if (matched !== null) {
+    return registerMatchedSiblingBranch(stmt, matched, pureTag, activeGroups, flushGroup);
+  }
+  return advanceUnmatchedPureExit(stmt, pureTag, activeGroups);
+}
+
+function registerMatchedSiblingBranch(
+  stmt: ESTree.IfStatement,
+  matched: NonNullable<ReturnType<typeof extractBranchPresences>>,
+  pureTag: DispatchTagTest | null,
+  activeGroups: Map<string, SiblingDispatchGroup>,
+  flushGroup: (key: string) => void,
+): string | null {
+  const isPureExit =
+    pureTag !== null &&
+    !mutatesOrShadowsRoot(stmt.test, matched.subject.root) &&
+    unconditionallyExits(stmt.consequent);
+  if (pureTag !== null && !pureTag.equal && !isPureExit) return null;
+  const key = `${matched.subject.key}::${matched.tagField}::${String(matched.booleanTag)}`;
+  const existing = activeGroups.get(key);
+  if (existing === undefined) {
+    activeGroups.set(key, createSiblingGroup(stmt, matched, pureTag, isPureExit));
+  } else {
+    updateSiblingGroup(existing, matched, pureTag, isPureExit);
+  }
+  if (mutatesOrShadowsRoot(stmt.consequent, matched.subject.root)) flushGroup(key);
+  return key;
+}
+
+function createSiblingGroup(
+  stmt: ESTree.IfStatement,
+  matched: NonNullable<ReturnType<typeof extractBranchPresences>>,
+  pureTag: DispatchTagTest | null,
+  isPureExit: boolean,
+): SiblingDispatchGroup {
+  const comp = pureTag !== null ? complementOfTag(pureTag) : { key: "else", label: "else" };
+  return {
+    head: stmt,
+    subjectKey: matched.subject.key,
+    subjectLabel: matched.subject.label,
+    subjectNode: matched.subject.expr,
+    tagField: matched.tagField,
+    tagNode: matched.tagNode,
+    root: matched.subject.root,
+    booleanTag: matched.booleanTag,
+    allPureExits: isPureExit,
+    hasNegatedEqualityGuard: pureTag !== null && !pureTag.booleanTag && !pureTag.equal,
+    complementKey: comp.key,
+    complementLabel: comp.label,
+    seenTagKeys: new Set(pureTag !== null ? [pureTag.literalKey] : []),
+    coveredNodes: [...matched.coveredNodes],
+    branches: [...matched.branches],
+  };
+}
+
+function advanceUnmatchedPureExit(
+  stmt: ESTree.IfStatement,
+  pureTag: DispatchTagTest | null,
+  activeGroups: Map<string, SiblingDispatchGroup>,
+): string | null {
+  if (
+    pureTag === null ||
+    !pureTag.equal ||
+    mutatesOrShadowsRoot(stmt.test, pureTag.subject.root) ||
+    !unconditionallyExits(stmt.consequent)
+  ) {
+    return null;
+  }
+  const key = `${pureTag.subject.key}::${pureTag.tagField}::${String(pureTag.booleanTag)}`;
+  const existing = activeGroups.get(key);
+  if (existing === undefined) return null;
+  advancePureExitGroup(existing, pureTag);
+  return key;
+}
+
+function updateSiblingGroup(
+  group: SiblingDispatchGroup,
+  matched: NonNullable<ReturnType<typeof extractBranchPresences>>,
+  pureTag: DispatchTagTest | null,
+  isPureExit: boolean,
+): void {
+  if (pureTag !== null && !pureTag.equal) {
+    group.allPureExits = false;
+    return;
+  }
+  group.branches.push(...matched.branches);
+  group.coveredNodes.push(...matched.coveredNodes);
+  if (!isPureExit || pureTag === null) {
+    group.allPureExits = false;
+    return;
+  }
+  advancePureExitGroup(group, pureTag);
+}
+
+function advancePureExitGroup(group: SiblingDispatchGroup, pureTag: DispatchTagTest): void {
+  group.seenTagKeys.add(pureTag.literalKey);
+  if (group.booleanTag && group.seenTagKeys.size >= 2) {
+    group.allPureExits = false;
+  } else if (!group.booleanTag) {
+    group.complementKey = "else";
+    group.complementLabel = "else";
+  }
+}
+
+function collectContinuationStatementChecks(
+  stmt: ESTree.Statement,
+  group: SiblingDispatchGroup,
+  source: SourceCode,
+): void {
+  const presences: PresenceTest[] = [];
+  if (stmt.type === "IfStatement" && !mutatesOrShadowsRoot(stmt.test, group.root)) {
+    const presence = parsePresenceTest(stmt.test, group.subjectKey, group.tagField, source);
+    const skipForEarlyExitThrow =
+      stmt.alternate === null && throwsBuiltinError(stmt.consequent) && !group.booleanTag && group.hasNegatedEqualityGuard;
+    if (
+      presence !== null &&
+      !skipForEarlyExitThrow &&
+      (presence.present || stmt.alternate !== null || unconditionallyExits(stmt.consequent))
+    ) {
+      presences.push(presence);
+    }
+  }
+  scanStatementForNullishUnwraps(stmt, {
+    subjectKey: group.subjectKey,
+    tagField: group.tagField,
+    root: group.root,
+    names: new Set([group.root]),
+    source,
+    record: (presence) => {
+      presences.push(presence);
+    },
+    coveredNodes: group.coveredNodes,
+  });
+  for (const presence of presences) {
+    group.branches.push({
+      subjectNode: group.subjectNode,
+      tagNode: group.tagNode,
+      literalKey: group.complementKey,
+      literalLabel: group.complementLabel,
+      field: presence.field,
+      fieldNode: presence.fieldNode,
+      explicitNullish: presence.explicitNullish,
+    });
+  }
 }
 
 function collectSwitchCandidates(
@@ -374,7 +694,8 @@ function collectSwitchCandidates(
       equal: true,
     };
     scanBlockForAbsenceThrows(stmts, tag, source, candidates, reportedNodes);
-    for (const presence of collectBranchPayloadChecks(stmts, disc.subject.key, disc.field, disc.subject.root, source)) {
+    for (const presence of collectBranchPayloadChecks(stmts, disc.subject.key, disc.field, disc.subject.root, source)
+      .presences) {
       dispatchBranches.push(toDispatchBranch(tag, presence));
     }
   }
@@ -382,8 +703,11 @@ function collectSwitchCandidates(
     candidates.push({
       kind: "dispatch",
       reportNode: node,
+      dispatchKey: `${disc.subject.key}::${disc.field}`,
       subjectLabel: disc.subject.label,
       tagField: disc.field,
+      booleanTag: false,
+      coveredNodes: [],
       branches: dispatchBranches,
     });
   }
@@ -431,17 +755,37 @@ function scanBlockForAbsenceThrows(
 function extractBranchPresences(
   ifStmt: ESTree.IfStatement,
   source: SourceCode,
-): { readonly subject: SubjectPath; readonly tagField: string; readonly branches: readonly DispatchBranch[] } | null {
+): {
+  readonly subject: SubjectPath;
+  readonly tagField: string;
+  readonly tagNode: ESTree.Expression;
+  readonly booleanTag: boolean;
+  readonly coveredNodes: readonly Node[];
+  readonly branches: readonly DispatchBranch[];
+} | null {
   const test = unwrapExpression(ifStmt.test);
   const inline = extractConjunctionBranchPresences(test, source);
-  if (inline !== null) return inline;
-  const tag = matchTagComparison(test, source);
-  if (tag === null || !tag.equal) return null;
+  if (inline !== null) return { ...inline, coveredNodes: [] };
+  const tag = matchDispatchTag(test, source);
+  if (tag === null) return null;
   const stmts = ifStmt.consequent.type === "BlockStatement" ? ifStmt.consequent.body : [ifStmt.consequent];
-  const presences = collectBranchPayloadChecks(stmts, tag.subject.key, tag.tagField, tag.subject.root, source);
+  const { presences, coveredNodes } = collectBranchPayloadChecks(
+    stmts,
+    tag.subject.key,
+    tag.tagField,
+    tag.subject.root,
+    source,
+  );
   return presences.length === 0
     ? null
-    : { subject: tag.subject, tagField: tag.tagField, branches: presences.map((presence) => toDispatchBranch(tag, presence)) };
+    : {
+        subject: tag.subject,
+        tagField: tag.tagField,
+        tagNode: tag.tagNode,
+        booleanTag: tag.booleanTag,
+        coveredNodes,
+        branches: presences.map((presence) => toDispatchBranch(tag, presence)),
+      };
 }
 
 interface UnwrapScanContext {
@@ -451,6 +795,12 @@ interface UnwrapScanContext {
   readonly names: ReadonlySet<string>;
   readonly source: SourceCode;
   readonly record: (presence: PresenceTest) => void;
+  readonly coveredNodes: Node[];
+}
+
+interface BranchPayloadScan {
+  readonly presences: readonly PresenceTest[];
+  readonly coveredNodes: readonly Node[];
 }
 
 function collectBranchPayloadChecks(
@@ -459,8 +809,9 @@ function collectBranchPayloadChecks(
   tagField: string,
   root: string,
   source: SourceCode,
-): readonly PresenceTest[] {
+): BranchPayloadScan {
   const found: PresenceTest[] = [];
+  const coveredNodes: Node[] = [];
   const leading = findLeadingPresenceGuard(statements, subjectKey, tagField, root, source);
   if (leading !== null) found.push(leading);
   collectNullishUnwrapsInStatements(statements, {
@@ -472,8 +823,9 @@ function collectBranchPayloadChecks(
     record: (presence) => {
       found.push(presence);
     },
+    coveredNodes,
   });
-  return found;
+  return { presences: found, coveredNodes };
 }
 
 function collectNullishUnwrapsInStatements(statements: readonly ESTree.Statement[], ctx: UnwrapScanContext): boolean {
@@ -518,6 +870,7 @@ function scanStatementForNullishUnwraps(stmt: ESTree.Statement, ctx: UnwrapScanC
 
 function scanIfStatementForUnwraps(stmt: ESTree.IfStatement, ctx: UnwrapScanContext): boolean {
   if (scanExprForNullishUnwraps(stmt.test, ctx)) return true;
+  ctx.coveredNodes.push(stmt);
   const consMutated = collectNullishUnwrapsInStatements(asStatementList(stmt.consequent), ctx);
   const altMutated = stmt.alternate !== null && collectNullishUnwrapsInStatements(asStatementList(stmt.alternate), ctx);
   return consMutated || altMutated;
@@ -541,6 +894,9 @@ function asStatementList(stmt: ESTree.Statement): readonly ESTree.Statement[] {
 function scanExprForNullishUnwraps(node: Node, ctx: UnwrapScanContext): boolean {
   if (isNestedScopeBoundary(node)) return false;
   if (mutatesOrShadowsNode(node, ctx)) return true;
+  if (node.type === "IfStatement" || node.type === "SwitchStatement") {
+    ctx.coveredNodes.push(node);
+  }
   const unwrap = matchNullishUnwrapNode(node, ctx);
   if (unwrap !== null) ctx.record(unwrap);
   return forEachOwnAstChild(node, (child) => scanExprForNullishUnwraps(child, ctx));
@@ -567,6 +923,11 @@ function mutatesOrShadowsNode(node: Node, ctx: UnwrapScanContext): boolean {
 }
 
 function matchNullishUnwrapNode(node: Node, ctx: UnwrapScanContext): PresenceTest | null {
+  if (node.type === "ConditionalExpression") {
+    if (mutatesOrShadowsRoot(node.test, ctx.root)) return null;
+    const presence = parsePresenceTest(node.test, ctx.subjectKey, ctx.tagField, ctx.source);
+    return presence !== null && presence.explicitNullish ? presence : null;
+  }
   let target: Node | null = null;
   if (node.type === "LogicalExpression" && node.operator === "??") {
     target = node.left;
@@ -583,10 +944,16 @@ function matchNullishUnwrapNode(node: Node, ctx: UnwrapScanContext): PresenceTes
 function extractConjunctionBranchPresences(
   test: Node,
   source: SourceCode,
-): { readonly subject: SubjectPath; readonly tagField: string; readonly branches: readonly DispatchBranch[] } | null {
+): {
+  readonly subject: SubjectPath;
+  readonly tagField: string;
+  readonly tagNode: ESTree.Expression;
+  readonly booleanTag: boolean;
+  readonly branches: readonly DispatchBranch[];
+} | null {
   if (test.type !== "LogicalExpression" || test.operator !== "&&") return null;
   const [first, ...rest] = flattenLogical(test, "&&");
-  const tag = first !== undefined ? matchTagComparison(first, source) : null;
+  const tag = first !== undefined ? matchDispatchTag(first, source) : null;
   if (tag === null || !tag.equal) return null;
   const branches: DispatchBranch[] = [];
   for (const part of rest) {
@@ -595,7 +962,15 @@ function extractConjunctionBranchPresences(
       branches.push(toDispatchBranch(tag, presence));
     }
   }
-  return branches.length === 0 ? null : { subject: tag.subject, tagField: tag.tagField, branches };
+  return branches.length === 0
+    ? null
+    : {
+        subject: tag.subject,
+        tagField: tag.tagField,
+        tagNode: tag.tagNode,
+        booleanTag: tag.booleanTag,
+        branches,
+      };
 }
 
 function findLeadingPresenceGuard(
@@ -607,6 +982,7 @@ function findLeadingPresenceGuard(
 ): PresenceTest | null {
   for (const stmt of statements) {
     if (stmt.type === "IfStatement") {
+      if (mutatesOrShadowsRoot(stmt.test, root)) return null;
       const presence = parsePresenceTest(stmt.test, subjectKey, tagField, source);
       if (
         presence !== null &&
@@ -697,6 +1073,64 @@ function matchTagComparison(node: Node, source: SourceCode): TagTest | null {
     }
   }
   return null;
+}
+
+function matchDispatchTag(node: Node, source: SourceCode): DispatchTagTest | null {
+  const expr = unwrapExpression(node);
+  const literal = matchTagComparison(expr, source);
+  if (literal !== null) {
+    return {
+      ...literal,
+      literalKey: literal.equal ? literal.literalKey : `!${literal.literalKey}`,
+      booleanTag: false,
+    };
+  }
+  if (expr.type === "BinaryExpression") return matchBooleanComparisonTag(expr, source);
+  if (expr.type === "UnaryExpression" && expr.operator === "!") {
+    return toBooleanDispatchTag(readMemberOf(expr.argument, source), false);
+  }
+  return toBooleanDispatchTag(readMemberOf(expr, source), true);
+}
+
+function matchBooleanComparisonTag(
+  expr: Extract<Node, { type: "BinaryExpression" }>,
+  source: SourceCode,
+): DispatchTagTest | null {
+  if (expr.operator !== "===" && expr.operator !== "!==") return null;
+  const equal = expr.operator === "===";
+  for (const [side, other] of [[expr.left, expr.right], [expr.right, expr.left]] as const) {
+    const otherExpr = unwrapExpression(other);
+    if (otherExpr.type !== "Literal" || typeof otherExpr.value !== "boolean") continue;
+    const tag = toBooleanDispatchTag(readMemberOf(side, source), equal ? otherExpr.value : !otherExpr.value);
+    if (tag !== null) return tag;
+  }
+  return null;
+}
+
+function toBooleanDispatchTag(
+  member: ReturnType<typeof readMemberOf>,
+  truthy: boolean,
+): DispatchTagTest | null {
+  if (member === null) return null;
+  return {
+    subject: member.subject,
+    tagField: member.field,
+    tagNode: member.expr,
+    literalKey: truthy ? "b:true" : "b:false",
+    literalLabel: truthy ? "true" : "false",
+    equal: true,
+    booleanTag: true,
+  };
+}
+
+function complementOfTag(tag: DispatchTagTest): { readonly key: string; readonly label: string } {
+  if (tag.booleanTag) {
+    return tag.literalKey === "b:true" ? { key: "b:false", label: "false" } : { key: "b:true", label: "true" };
+  }
+  if (!tag.equal) {
+    return { key: tag.literalKey.slice(1), label: tag.literalLabel };
+  }
+  return { key: "else", label: "else" };
 }
 
 function parsePresenceTest(
@@ -1027,7 +1461,7 @@ function checkDispatchCandidate(
     subjectType === undefined ||
     tagType === undefined ||
     isAlreadyDiscriminatedUnion(subjectType, candidate.tagField, native) ||
-    !isFiniteLiteralTagType(tagType, native)
+    !(candidate.booleanTag ? isStrictBooleanTagType(tagType, native) : isFiniteLiteralTagType(tagType, native))
   ) {
     return null;
   }
@@ -1059,7 +1493,7 @@ function isAlreadyDiscriminatedUnion(subjectType: Type, tagField: string, native
   for (const variant of variants) {
     const tagPropType = native.checker.getTypeOfPropertyOfType(variant, tagField);
     if (tagPropType === undefined) return false;
-    const keys = finiteTagLiteralKeys(tagPropType, native);
+    const keys = finiteTagLiteralKeys(tagPropType, native, { allowBoolean: true });
     if (keys === null || keys.length === 0) return false;
     for (const key of keys) {
       if (seenKeys.has(key)) return false;
@@ -1069,7 +1503,11 @@ function isAlreadyDiscriminatedUnion(subjectType: Type, tagField: string, native
   return seenKeys.size >= MIN_TAG_MEMBERS;
 }
 
-function finiteTagLiteralKeys(type: Type, native: NativeTypes): readonly string[] | null {
+function finiteTagLiteralKeys(
+  type: Type,
+  native: NativeTypes,
+  options: { readonly allowBoolean: boolean },
+): readonly string[] | null {
   const flags = native.sync.TypeFlags;
   const nullishMask = flags.Null | flags.Undefined;
   const members = unionMembers(type);
@@ -1079,13 +1517,43 @@ function finiteTagLiteralKeys(type: Type, native: NativeTypes): readonly string[
     if (member.isStringLiteralType()) keys.push(`s:${member.value}`);
     else if (member.isNumberLiteralType()) keys.push(`n:${String(member.value)}`);
     else if (member.isBigIntLiteralType()) keys.push(`bi:${String(member.value)}`);
-    else return null;
+    else if (options.allowBoolean) {
+      const boolKey = booleanLiteralTypeKey(member, native);
+      if (boolKey === null) return null;
+      keys.push(boolKey);
+    } else return null;
   }
   return keys;
 }
 
+function booleanLiteralTypeKey(member: Type, native: NativeTypes): "b:false" | "b:true" | null {
+  if ((member.flags & native.sync.TypeFlags.BooleanLiteral) === 0) return null;
+  const text = native.checker.typeToString(member);
+  if (text === "true") return "b:true";
+  if (text === "false") return "b:false";
+  return null;
+}
+
+function isStrictBooleanTagType(type: Type, native: NativeTypes): boolean {
+  const flags = native.sync.TypeFlags;
+  const nullishMask = flags.Null | flags.Undefined;
+  const members = unionMembers(type);
+  if (members.length === 0 || members.some((member) => (member.flags & nullishMask) !== 0)) return false;
+  const [only, extra] = members;
+  if (only !== undefined && extra === undefined && (only.flags & flags.Boolean) !== 0) return true;
+  let hasTrue = false;
+  let hasFalse = false;
+  for (const member of members) {
+    const key = booleanLiteralTypeKey(member, native);
+    if (key === null) return false;
+    if (key === "b:true") hasTrue = true;
+    else hasFalse = true;
+  }
+  return hasTrue && hasFalse;
+}
+
 function isFiniteLiteralTagType(type: Type, native: NativeTypes): boolean {
-  const keys = finiteTagLiteralKeys(type, native);
+  const keys = finiteTagLiteralKeys(type, native, { allowBoolean: false });
   return keys !== null && keys.length >= MIN_TAG_MEMBERS && keys.length <= MAX_TAG_MEMBERS;
 }
 
