@@ -56430,7 +56430,7 @@
       "optionsSchemaSource": null
     },
     "sql:index-concurrently": {
-      "sourceSha256": "4dac6bc1ce6e4e175f920a249498b3d1ef5714b2fb471c72b7c2292570c44c98",
+      "sourceSha256": "6b0966144faf4902ce6de49e8bfe2cfb9547b63a6de744a01b92dc15ec7a47f3",
       "examples": [
         {
           "expectedCount": 1,
@@ -56448,6 +56448,36 @@
           "title": "Blocking index build on an existing table"
         },
         {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "migrations/003_drop_email_index.sql",
+              "source": "DROP INDEX IF EXISTS users_email_idx;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "migrations/003_drop_email_index.sql",
+          "id": "blocking-index-drop",
+          "outcome": "reject",
+          "scenarioId": "drop-index",
+          "title": "Blocking index drop on an existing table"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "migrations/004_reindex_email.sql",
+              "source": "REINDEX INDEX users_email_idx;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "migrations/004_reindex_email.sql",
+          "id": "blocking-reindex",
+          "outcome": "reject",
+          "scenarioId": "reindex",
+          "title": "Blocking REINDEX on an existing index"
+        },
+        {
           "expectedCount": 0,
           "files": [
             {
@@ -56461,6 +56491,36 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Concurrent index build"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "migrations/003_drop_email_index.sql",
+              "source": "DROP INDEX CONCURRENTLY IF EXISTS users_email_idx;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "migrations/003_drop_email_index.sql",
+          "id": "concurrent-index-drop",
+          "outcome": "accept",
+          "scenarioId": "drop-index",
+          "title": "Concurrent index drop"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "migrations/004_reindex_email.sql",
+              "source": "REINDEX INDEX CONCURRENTLY users_email_idx;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "migrations/004_reindex_email.sql",
+          "id": "concurrent-reindex",
+          "outcome": "accept",
+          "scenarioId": "reindex",
+          "title": "Concurrent REINDEX"
         },
         {
           "expectedCount": 1,
