@@ -336,6 +336,7 @@
 {"code":"SARJ423","family":"python","id":"no-restated-closed-domain-description","source":"packages/python/src/sarj_python_lint/rules/no_redundant_literal_description.py","test":"packages/python/tests/rules/test_no_redundant_literal_description.py"},
 {"code":"SARJ049","family":"python","id":"no-restated-comment","source":"packages/python/src/sarj_python_lint/rules/no_restated_comment.py","test":"packages/python/tests/rules/test_no_restated_comment.py"},
 {"code":"SARJ594","family":"python","id":"no-retained-feature-flag","source":"packages/python/src/sarj_python_lint/rules/no_retained_feature_flag.py","test":"packages/python/tests/rules/test_no_retained_feature_flag.py"},
+{"code":"SARJ899","family":"python","id":"no-reused-iterable-parameter","source":"packages/python/src/sarj_python_lint/rules/no_reused_iterable_parameter.py","test":"packages/python/tests/rules/test_no_reused_iterable_parameter.py"},
 {"code":"SARJ012","family":"python","id":"no-secret-in-log","source":"packages/python/src/sarj_python_lint/rules/no_secret_in_log.py","test":"packages/python/tests/rules/test_no_secret_in_log.py"},
 {"code":"SARJ021","family":"python","id":"no-select-star","source":"packages/python/src/sarj_python_lint/rules/no_select_star.py","test":"packages/python/tests/rules/test_no_select_star.py"},
 {"code":"SARJ441","family":"python","id":"no-service-behavior-in-settings","source":"packages/python/src/sarj_python_lint/rules/no_service_behavior_in_settings.py","test":"packages/python/tests/rules/test_no_service_behavior_in_settings.py"},

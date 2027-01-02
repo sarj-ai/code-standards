@@ -2680,6 +2680,14 @@
       "outcome": "Promoted to error after consumer corpus calibration (0 findings on platform across 2,138 files; 2/2 true positives in configured service corpus, 0 false positives)."
     },
     {
+      "task": "rule-audit/python/no-reused-iterable-parameter",
+      "family": "python",
+      "ruleId": "no-reused-iterable-parameter",
+      "state": "pending",
+      "evidence": "Run on the production Python files of three consumer repositories that mention Iterable: 11 findings, all read, all a parameter read twice or once per round of a loop. Every caller found passes a list, tuple or mapping today, so the findings are weak contracts, not failures seen at run time.",
+      "outcome": "Introduce at WARNING without autofix, because a narrower parameter type can break an override. Iterator, Generator, AsyncIterable and calls of functions in other files remain open."
+    },
+    {
       "task": "rule-audit/python/no-secret-in-log",
       "family": "python",
       "ruleId": "no-secret-in-log",
