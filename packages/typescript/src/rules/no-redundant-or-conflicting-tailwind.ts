@@ -245,6 +245,7 @@ const FONT_SIZE_AND_LEADING_GROUPS: readonly string[] = ["font-size", "line-heig
 const LINE_CLAMP_RE = /^line-clamp-(?:0|[1-9]\d*|\[.+\]|\((?:[\w-]+:)?--.+\))$/u;
 const LINE_CLAMP_RESET_GROUPS: readonly string[] = ["line-clamp"];
 const LINE_CLAMP_GROUPS: readonly string[] = ["line-clamp", "display"];
+const TRUNCATE_GROUPS: readonly string[] = ["overflow", "text-overflow", "whitespace"];
 const NON_HTML_CLASS_WHITESPACE_RE = /[^\S\t\n\f\r ]/u;
 const CLASS_WHITESPACE_RE = /[\t\n\f\r ]/u;
 const CLASS_ATTRIBUTE_SELECTOR_RE = /\[_*(?:(?:\*|[\w-]+)?\|)?class[_\s]*[*^$~|]?=/iu;
@@ -312,6 +313,7 @@ export function conflictGroupsFor(token: string): readonly string[] {
   if (FONT_SIZE_RE.test(base)) {
     return base.includes("/") ? FONT_SIZE_AND_LEADING_GROUPS : ["font-size"];
   }
+  if (base === "truncate") return TRUNCATE_GROUPS;
   if (base === "line-clamp-none") return LINE_CLAMP_RESET_GROUPS;
   if (LINE_CLAMP_RE.test(base)) return LINE_CLAMP_GROUPS;
   if (ROUNDED_ALL_RE.test(base)) return ["border-radius"];
