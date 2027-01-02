@@ -15,6 +15,7 @@ from sarj_python_lint.rule_base import (
 from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._ast_names import terminal_name
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
+from sarj_python_lint.rules._unguarded_awaits import catches_every_error
 
 
 if TYPE_CHECKING:
@@ -42,7 +43,6 @@ _GATHERED = (
 )
 _CLOSE_VERBS = frozenset({"aclose", "cleanup", "close", "disconnect", "shutdown", "stop", "teardown", "terminate"})
 _CALL_WRAPPERS = frozenset({"create_task", "ensure_future", "shield", "wait_for"})
-_EVERY_ERROR = frozenset({"BaseException", "Exception"})
 _EXITS = (ast.Break, ast.Continue, ast.Raise, ast.Return)
 _SUSPENSIONS = (ast.Await, ast.AsyncFor, ast.AsyncWith)
 _THREAD_RUNNERS = MappingProxyType({"run_in_executor": 1, "run_in_threadpool": 0, "run_sync": 0, "to_thread": 0})
@@ -165,26 +165,14 @@ def _handles_every_error(statement: ast.stmt) -> bool:
     match statement:
         case ast.Try(handlers=handlers, orelse=[], finalbody=last):
             return (
-                any(_catches_every_error(handler.type) for handler in handlers)
+                any(catches_every_error(handler.type) for handler in handlers)
                 and not _suspends(*handlers, *last)
                 and not any(isinstance(item, ast.Raise) for handler in handlers for item in walk_ast(handler))
             )
         case ast.With(items=[ast.withitem(context_expr=ast.Call(func=function, args=caught))]):
-            return terminal_name(function) == "suppress" and any(
-                terminal_name(error) in _EVERY_ERROR for error in caught
-            )
+            return terminal_name(function) == "suppress" and any(map(catches_every_error, caught))
         case _:
             return False
-
-
-def _catches_every_error(caught: ast.expr | None) -> bool:
-    match caught:
-        case ast.Tuple(elts=types):
-            return any(map(_catches_every_error, types))
-        case ast.expr():
-            return terminal_name(caught) in _EVERY_ERROR
-        case None:
-            return True
 
 
 def _skipped_closes(body: Sequence[ast.stmt], quiet: AbstractSet[str]) -> list[_SkippedClose]:
