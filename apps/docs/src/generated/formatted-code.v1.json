@@ -41277,7 +41277,7 @@
       "optionsSchemaSource": null
     },
     "python:no-raw-redirect-target-check": {
-      "sourceSha256": "f157dcbaaf12f432f76da63deb40b4b5f0851a7122714a2b573b109ba5fd2149",
+      "sourceSha256": "e971a185674a93b1fe964016c11c339991a26f6a2aebb69db03becf2ebae3da0",
       "examples": [
         {
           "expectedCount": 1,
