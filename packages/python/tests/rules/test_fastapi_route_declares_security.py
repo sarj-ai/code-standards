@@ -1241,6 +1241,7 @@ _SCHEMES = (
     ("dependencies", "expected"),
     [
         ("[Security(HTTPBearer(auto_error=False))]", 1),
+        ("[Security(HTTPBearer(auto_error=0))]", 1),
         ("[Security(optional)]", 1),
         ("[Security(dependency=optional)]", 1),
         ("[Depends(optional)]", 1),
@@ -1287,3 +1288,325 @@ def test_imported_scheme_on_an_include_keeps_its_auto_error(tmp_path: Path, *, a
     )
 
     assert len(analyze([FastapiRouteDeclaresSecurity.id], [tmp_path])) == expected
+
+
+@pytest.mark.parametrize(
+    ("setup", "signature", "body", "expected", "param_name"),
+    [
+        (
+            "",
+            "_token: Annotated[Token | None, Security(HTTPBearer(auto_error=False))]",
+            "return {'ok': True}",
+            1,
+            "_token",
+        ),
+        (
+            "",
+            "_token: Annotated[Token | None, Depends(HTTPBearer(auto_error=False))]",
+            "return {'ok': True}",
+            1,
+            "_token",
+        ),
+        (
+            "",
+            "_token: Token | None = Security(HTTPBearer(auto_error=False))",
+            "return {'ok': True}",
+            1,
+            "_token",
+        ),
+        (
+            "",
+            "_token: Token | None = Depends(HTTPBearer(auto_error=False))",
+            "return {'ok': True}",
+            1,
+            "_token",
+        ),
+        (
+            "chained = optional\n",
+            "_token: Annotated[Token | None, Security(chained)]",
+            "return {'ok': True}",
+            1,
+            "_token",
+        ),
+        (
+            "_Creds = Annotated[Token | None, Security(HTTPBearer(auto_error=False))]\n",
+            "_token: _Creds",
+            "return {'ok': True}",
+            1,
+            "_token",
+        ),
+        (
+            "type _Creds = Annotated[Token | None, Security(HTTPBearer(auto_error=False))]\n",
+            "_token: _Creds",
+            "return {'ok': True}",
+            1,
+            "_token",
+        ),
+        (
+            "AUTO_ERROR = False\n",
+            "_token: Annotated[Token | None, Security(HTTPBearer(auto_error=AUTO_ERROR))]",
+            "return {'ok': True}",
+            1,
+            "_token",
+        ),
+        (
+            "",
+            "_token: Annotated[Token | None, Security(HTTPBearer(auto_error=0))]",
+            "return {'ok': True}",
+            1,
+            "_token",
+        ),
+        (
+            "",
+            "_token: Annotated[Token | None, Security(HTTPBearer(auto_error=None))]",
+            "return {'ok': True}",
+            1,
+            "_token",
+        ),
+        (
+            "",
+            "token: Annotated[Token | None, Security(HTTPBearer(auto_error=False))]",
+            "token = None\n    return {'ok': True}",
+            1,
+            "token",
+        ),
+        (
+            "",
+            "token: Annotated[Token | None, Security(HTTPBearer(auto_error=False))]",
+            "del token\n    return {'ok': True}",
+            1,
+            "token",
+        ),
+        (
+            "",
+            "token: Annotated[Token | None, Security(HTTPBearer(auto_error=False))]",
+            "def inner(token): return token\n    return inner(1)",
+            1,
+            "token",
+        ),
+        (
+            "",
+            "token: Annotated[Token | None, Security(HTTPBearer(auto_error=False))]",
+            "def inner():\n        global token\n        return token\n    return inner()",
+            1,
+            "token",
+        ),
+        (
+            "",
+            "token: Annotated[Token | None, Security(HTTPBearer(auto_error=False))]",
+            "def inner():\n        nonlocal token\n        return token\n    return inner()",
+            0,
+            None,
+        ),
+        (
+            "",
+            "token: Annotated[Token | None, Security(HTTPBearer(auto_error=False))]",
+            "return [token for token in items]",
+            1,
+            "token",
+        ),
+        (
+            "",
+            "token: Annotated[Token | None, Security(HTTPBearer(auto_error=False))]",
+            "return verify(token)",
+            0,
+            None,
+        ),
+        (
+            "",
+            "token: Annotated[Token | None, Security(HTTPBearer(auto_error=False))]",
+            "def inner(): return token\n    return inner()",
+            0,
+            None,
+        ),
+        (
+            "",
+            "token: Annotated[Token | None, Security(HTTPBearer(auto_error=False))]",
+            "def inner():\n        labels = [token for token in items]\n        return verify(token)\n    return inner()",
+            0,
+            None,
+        ),
+        (
+            "",
+            "token: Annotated[Token | None, Security(HTTPBearer(auto_error=False))]",
+            "def inner():\n        return [token := item for item in items]\n    return inner()",
+            1,
+            "token",
+        ),
+        (
+            "",
+            "token: Annotated[Token | None, Security(HTTPBearer(auto_error=False))]",
+            "return [token for _ in items]",
+            0,
+            None,
+        ),
+        (
+            "",
+            "token: Annotated[Token | None, Security(HTTPBearer(auto_error=False))]",
+            "return [x for x in token]",
+            0,
+            None,
+        ),
+        (
+            "",
+            "token: Annotated[Token | None, Security(HTTPBearer(auto_error=False))]",
+            "def inner(value=token): return value\n    return inner()",
+            0,
+            None,
+        ),
+        (
+            "",
+            "token: Annotated[Token | None, Security(HTTPBearer(auto_error=False))]",
+            "return inspect(locals())",
+            0,
+            None,
+        ),
+        (
+            "",
+            "_token: Annotated[Token | None, Security(HTTPBearer(auto_error=False))]",
+            "pass",
+            0,
+            None,
+        ),
+        (
+            "",
+            "_token: Annotated[Token | None, Security(HTTPBearer(auto_error=False))]",
+            '"""Stub docstring."""\n    ...',
+            0,
+            None,
+        ),
+        (
+            "",
+            "_token: Annotated[Token | None, Security(HTTPBearer(auto_error=False))]",
+            "raise HTTPException(status_code=401)",
+            0,
+            None,
+        ),
+        (
+            "",
+            (
+                "_token: Annotated[Token | None, Security(HTTPBearer(auto_error=False))], "
+                "user: Annotated[User, Security(require_user)]"
+            ),
+            "return {'ok': True}",
+            0,
+            None,
+        ),
+        (
+            "",
+            "_token: Annotated[Token | None, Security(optional), Security(require_user)]",
+            "return {'ok': True}",
+            0,
+            None,
+        ),
+        (
+            "",
+            "_token: Annotated[Token | None, Security(HTTPBearer(auto_error=True))]",
+            "return {'ok': True}",
+            0,
+            None,
+        ),
+        (
+            "",
+            "_token: Annotated[Token | None, Security(chosen)]",
+            "return {'ok': True}",
+            0,
+            None,
+        ),
+        (
+            "flag = False\nflag = True\n",
+            "_token: Annotated[Token | None, Security(HTTPBearer(auto_error=flag))]",
+            "return {'ok': True}",
+            0,
+            None,
+        ),
+    ],
+)
+def test_optional_scheme_parameter_must_be_read_in_non_stub_handler(
+    setup: str, signature: str, body: str, expected: int, param_name: str | None
+) -> None:
+    source = (
+        "from __future__ import annotations\n"
+        + _SCHEMES
+        + setup
+        + "@router.post('/items')\n"
+        + f"def create({signature}):\n    {body}\n"
+    )
+
+    findings = _check(source)
+
+    assert len(findings) == expected
+    expected_fragment = (
+        () if param_name is None else (f"never reads its `auto_error=False` security parameter `{param_name}`",)
+    )
+    assert all(fragment in findings[0].message for fragment in expected_fragment)
+
+
+def test_depends_target_with_unused_optional_scheme_parameter_does_not_guard(subtests: pytest.Subtests) -> None:
+    for dep_body, expected in (
+        ("return None", 1),
+        ("verify(token)", 0),
+        ("...", 0),
+        ("raise HTTPException(status_code=401)", 0),
+    ):
+        with subtests.test(dep_body):
+            source = (
+                _SCHEMES
+                + "def require_token(token: Annotated[Token | None, Security(HTTPBearer(auto_error=False))]) -> None:\n"
+                + f"    {dep_body}\n"
+                + "@router.post('/items', dependencies=[Depends(require_token)])\n"
+                + "def create() -> dict[str, bool]:\n"
+                + "    return {'ok': True}\n"
+            )
+
+            assert len(_check(source)) == expected
+
+
+def test_add_api_route_and_get_route_report_unused_optional_scheme_parameter() -> None:
+    source = (
+        _SCHEMES
+        + "from fastapi import FastAPI\n"
+        + "class Items:\n"
+        + "    def build(self) -> APIRouter:\n"
+        + "        items = APIRouter()\n"
+        + "        items.add_api_route('/items', self.create, methods=['POST'])\n"
+        + "        items.add_api_route('/items', self.list_items, methods=['GET'])\n"
+        + "        return items\n"
+        + "    def create(self, _creds: Annotated[Token | None, Security(optional)]) -> dict[str, bool]:\n"
+        + "        return {'ok': True}\n"
+        + "    def list_items(self, _creds: Annotated[Token | None, Security(optional)]) -> list[str]:\n"
+        + "        return []\n"
+        + "app = FastAPI()\napp.include_router(Items().build())\n"
+    )
+
+    findings = _check(source)
+
+    assert [(finding.severity, "`_creds`" in finding.message) for finding in findings] == [
+        (Severity.ERROR, True),
+        (Severity.WARNING, True),
+    ]
+
+
+@pytest.mark.parametrize(("body", "expected"), [("return {'ok': True}", 1), ("return verify(creds)", 0)])
+def test_imported_optional_scheme_alias_requires_parameter_read(tmp_path: Path, body: str, expected: int) -> None:
+    (tmp_path / "pyproject.toml").write_text('[project]\nname="access-fixture"\nversion="0.0.0"\n')
+    (tmp_path / "auth.py").write_text(
+        "from typing import Annotated\n"
+        "from fastapi import Security\n"
+        "from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer\n"
+        "AUTO = False\n"
+        "OptionalCreds = Annotated[HTTPAuthorizationCredentials | None, Security(HTTPBearer(auto_error=AUTO))]\n"
+    )
+    (tmp_path / "routes.py").write_text(
+        "from fastapi import FastAPI\n"
+        "from auth import OptionalCreds\n"
+        "app = FastAPI()\n"
+        "@app.post('/items')\n"
+        f"def create(creds: OptionalCreds):\n    {body}\n"
+    )
+
+    findings = analyze([FastapiRouteDeclaresSecurity.id], [tmp_path])
+
+    assert [
+        "never reads its `auto_error=False` security parameter `creds`" in finding.message for finding in findings
+    ] == [True] * expected

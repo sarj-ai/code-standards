@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from dataclasses import dataclass
 import re
 from typing import TYPE_CHECKING, ClassVar, NamedTuple, final, override
 
@@ -20,7 +21,7 @@ from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._fastapi import Route
-    from sarj_python_lint.rules._fastapi_access import FastapiAccessGraph
+    from sarj_python_lint.rules._fastapi_access import FastapiAccessGraph, SecurityResolver
 
 
 _FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
@@ -93,9 +94,10 @@ class FastapiRouteDeclaresSecurity(ProjectRule):
                 "`Depends(require_permission(P))` and callable instances do not resolve."
             ),
             (
-                "A FastAPI security scheme built with a literal `auto_error=False` does not count in a "
-                "`dependencies` list, because nothing there reads its result. As a parameter it counts, "
-                "and the rule does not check that the function handles a missing credential."
+                "A FastAPI security scheme built with a falsy `auto_error` (such as `auto_error=False`) does not "
+                "count in a `dependencies` list, because nothing there reads its result, nor as a parameter that "
+                "a non-stub function body never reads. When the parameter is read, the rule does not verify that "
+                "the function rejects a missing credential."
             ),
             (
                 "Follows statically resolved include_router edges to imported routers, routers returned by a "
@@ -156,6 +158,21 @@ class FastapiRouteDeclaresSecurity(ProjectRule):
                     "app = FastAPI()\n"
                     "@app.post('/items', dependencies=[Security(HTTPBearer(auto_error=False))])\n"
                     "def create() -> Item: ...\n"
+                ),
+                outcome=ExampleOutcome.MATCH,
+            ),
+            "unused-optional-scheme-parameter": _example(
+                title="A handler that never reads its `auto_error=False` security parameter",
+                source=(
+                    "from typing import Annotated\n"
+                    "from fastapi import FastAPI, Security\n"
+                    "from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer\n"
+                    "app = FastAPI()\n"
+                    "@app.post('/items')\n"
+                    "def create(\n"
+                    "    _token: Annotated[HTTPAuthorizationCredentials | None, Security(HTTPBearer(auto_error=False))],\n"
+                    ") -> dict[str, bool]:\n"
+                    "    return {'ok': True}\n"
                 ),
                 outcome=ExampleOutcome.MATCH,
             ),
@@ -326,22 +343,36 @@ def _judged_registrations(
     return [registration for registration in by_call.values() if _judged(registration)]
 
 
+@dataclass(frozen=True, slots=True)
+class _ResolvedHandler:
+    resolver: SecurityResolver
+    node: ast.FunctionDef | ast.AsyncFunctionDef
+
+
+def _handler(
+    context: PythonFileContext, registration: _Registration, graph: FastapiAccessGraph
+) -> _ResolvedHandler | None:
+    match registration.node:
+        case ast.Call() as call:
+            if (endpoint := graph.endpoint(context, call)) is None:
+                return None
+            return _ResolvedHandler(graph.resolver(endpoint.context), endpoint.node)
+        case handler:
+            return _ResolvedHandler(graph.resolver(context), handler)
+
+
 def _unprotected(context: PythonFileContext, registration: _Registration, graph: FastapiAccessGraph) -> bool:
     route = registration.route
     if (
         graph.resolver(context).route_declares_security(route)
         or (route.receiver_kind != "FastAPI" and not graph.mounted(context.path, route.receiver))
         or graph.protected(context.path, route.receiver) is not False
+        or (resolved := _handler(context, registration, graph)) is None
     ):
         return False
-    match registration.node:
-        case ast.Call() as call:
-            if (endpoint := graph.endpoint(context, call)) is None:
-                return False
-            resolver, handler = graph.resolver(endpoint.context), endpoint.node
-        case handler:
-            resolver = graph.resolver(context)
-    return not resolver.parameters_declare_security(handler) and not resolver.rejects(handler)
+    return not resolved.resolver.parameters_declare_security(resolved.node) and not resolved.resolver.rejects(
+        resolved.node
+    )
 
 
 def _message(context: PythonFileContext, registration: _Registration, graph: FastapiAccessGraph) -> str:
@@ -350,6 +381,14 @@ def _message(context: PythonFileContext, registration: _Registration, graph: Fas
         return (
             f"{label} only documents its credential: a security scheme with `auto_error=False` lets a caller without "
             "one through; add a dependency that refuses the caller, or remove `auto_error=False`"
+        )
+    if (resolved := _handler(context, registration, graph)) is not None and (
+        unused := resolved.resolver.unused_optional_security_parameter(resolved.node)
+    ) is not None:
+        return (
+            f"{label} never reads its `auto_error=False` security parameter `{unused}`: a security scheme with "
+            "`auto_error=False` lets a caller without a credential through; check the credential or remove "
+            "`auto_error=False`"
         )
     return (
         f"{label} declares no `Security()` dependency; wrap the dependency that admits callers "
