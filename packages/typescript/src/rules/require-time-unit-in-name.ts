@@ -11,8 +11,8 @@ import { docsUrl } from "../utils/docs-url.js";
 import { isSecondsValue } from "../utils/is-seconds-value.js";
 import { isWireProperty } from "../utils/is-wire-property.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
-import { enclosingFunction } from "../utils/stable-value-binding.js";
 import { getPropertyName } from "../utils/static-string.js";
+import { unitStatement } from "../utils/unit-statement.js";
 import { nativeTimerDelay } from "./_native-timer-delay.js";
 import { zodFactory, zodNumberKeys } from "./_zod-schema.js";
 
@@ -45,10 +45,7 @@ const TIMEOUT_STATUSES: ReadonlySet<number> = new Set([408, 504]);
 const FRAMEWORK_EXPORTS: ReadonlySet<string> = new Set(["maxDuration", "streamTimeout"]);
 const STATED_UNIT =
   /\d\s?[smh]\b|\(s\)|(?:\b|\d)(?:m?secs?|seconds?|ms|[uµμ]s|(?:milli|micro|nano)s(?:econds?)?|mins?|minutes?|hrs?|hours?|days?|weeks?|months?|years?|beats|frames|hops|steps|ticks|factor|multiplier)\b/iu;
-const COMMENT_LINE = /^\s*(?:\/\/|\/?\*)/u;
-/** What may stand between a comment and the declaration it describes: more comment, or another constant of the group. */
-const SAME_GROUP = /^\s*(?:\/\/|\/?\*|(?:export )?const \w+ = .*;$)/u;
-const TYPE_MEMBER = /^\s*(?:readonly )?([\w$]+)\??: number\b/u;
+const statesUnit = unitStatement(STATED_UNIT);
 const SNAKE_CASE = /[a-z\d]_[a-z\d]/u;
 
 function hidesUnit(name: string): boolean {
@@ -82,56 +79,6 @@ function isPositiveNumber(input: Node | null): boolean {
 /** A plain number under a name that hides its unit. */
 function isUnitless({ name, typeAnnotation }: ESTree.BindingIdentifier): boolean {
   return hidesUnit(name) && isPlainNumberType(typeAnnotation?.typeAnnotation);
-}
-
-/** Where the comments of a file state a unit. */
-interface StatedUnits {
-  /** Lines with such a comment, and the lines it describes. */
-  readonly lines: ReadonlySet<number>;
-  /** Members of types on those lines. */
-  readonly members: ReadonlySet<string>;
-  /** The comments themselves, by their last line. */
-  readonly comments: ReadonlyMap<number, string>;
-}
-
-/** Whether a string or comment in the declaration, or a comment attached to it, says the unit. */
-function statesUnit(owner: Node, name: string, source: SourceCode): boolean {
-  const stated = statedUnits(source);
-  if (stated.members.has(name)) return true;
-  for (let row = owner.loc.start.line; row <= owner.loc.end.line; row++) if (stated.lines.has(row)) return true;
-  if (source.getTokens(owner).some(({ type, value }) => (type === "String" || type === "Template") && STATED_UNIT.test(value))) return true;
-  const signature = enclosingFunction(owner);
-  const documentation = signature === null ? undefined : stated.comments.get(signature.loc.start.line - 1);
-  return documentation?.split("@param").slice(1).some((text) => text.split(/[^\w$]+/u).includes(name)) ?? false;
-}
-
-/** By syntax tree, because Oxlint reuses one SourceCode for every file. */
-const STATED_UNITS = new WeakMap<Node, StatedUnits>();
-
-function statedUnits(source: SourceCode): StatedUnits {
-  let stated = STATED_UNITS.get(source.ast);
-  if (stated === undefined) {
-    stated = readStatedUnits(source);
-    STATED_UNITS.set(source.ast, stated);
-  }
-  return stated;
-}
-
-function readStatedUnits(source: SourceCode): StatedUnits {
-  const stating = source.getAllComments().filter(({ value }) => STATED_UNIT.test(value));
-  const lines = new Set<number>();
-  for (const { loc: { start, end } } of stating) {
-    if (COMMENT_LINE.test(source.lines[start.line - 1] ?? "")) {
-      // A line that is in the set already led an earlier comment through the rest of this group.
-      for (let row = end.line + 1; !lines.has(row); row++) {
-        lines.add(row);
-        if (!SAME_GROUP.test(source.lines[row - 1] ?? "")) break;
-      }
-    }
-    lines.add(start.line);
-  }
-  const members = [...lines].flatMap((row) => TYPE_MEMBER.exec(source.lines[row - 1] ?? "")?.[1] ?? []);
-  return { lines, members: new Set(members), comments: new Map(stating.map(({ value, loc }) => [loc.end.line, value])) };
 }
 
 function isFrameworkExport(name: string, declarator: Node): boolean {

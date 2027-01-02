@@ -8694,6 +8694,14 @@
       "outcome": "Renamed and narrowed the rule to positively proven module-level Zod contracts, made PascalCase plus Schema the sole canonical spelling, added aliased/namespace/default import provenance and same-file derived-schema/alias tracking, excluded value-returning terminals and local/test/generated code, removed unsafe convention options and autofix, widened the generic global-constant lexical gate to permit PascalCase, and staged the semantic rule as a warning."
     },
     {
+      "task": "rule-audit/typescript/require-percent-in-name",
+      "family": "typescript",
+      "ruleId": "require-percent-in-name",
+      "state": "pending",
+      "evidence": "Run on 29,309 TypeScript files of six repositories: 71 findings, all read, and each name holds a percentage. Product repositories hold four of them. Under the same words these repositories also hold a fraction from 0 to 1 at least 180 times.",
+      "outcome": "Introduce at WARNING without a fixer, because a key may belong to another program and the renamed value has readers in other files. A camelCase key that another program chose remains a known false positive. Fractions computed elsewhere and multiplied later, class fields and keys in snake_case remain known false negatives."
+    },
+    {
       "task": "rule-audit/typescript/require-pg-client-error-listener",
       "family": "typescript",
       "ruleId": "require-pg-client-error-listener",

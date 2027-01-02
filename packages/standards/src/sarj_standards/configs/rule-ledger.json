@@ -1071,6 +1071,7 @@
       "require-openapi-body-required",
       "require-openapi-validation-hook",
       "require-pascal-case-zod-schema-name",
+      "require-percent-in-name",
       "require-pg-client-error-listener",
       "require-port-for-service",
       "require-request-schema-length-bounds",

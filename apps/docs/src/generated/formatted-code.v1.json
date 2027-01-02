@@ -28257,6 +28257,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:require-percent-in-name": {
+      "sourceSha256": "34afe21838f50d4c03aedefad27f2b1757708aa0da95dfda94296c932d4d0469",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/calls.ts",
+              "source": "export function answerRate(answered: number, total: number) {\n  return Math.round((answered / total) * 100);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/calls.ts",
+          "id": "rate-hides-percent",
+          "outcome": "reject",
+          "scenarioId": "rate",
+          "title": "The same word for two scales"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/calls.ts",
+              "source": "export function answerRatePercent(answered: number, total: number) {\n  return Math.round((answered / total) * 100);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/calls.ts",
+          "id": "rate-names-percent",
+          "outcome": "accept",
+          "scenarioId": "rate",
+          "title": "The name says that it counts percent"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:require-pg-client-error-listener": {
       "sourceSha256": "5320ba4e37fd2e5d63346c2586a404c991be2cfe5c2ce1f52543c3326cd22655",
       "examples": [
