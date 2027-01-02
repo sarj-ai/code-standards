@@ -66,7 +66,7 @@ export function stableFunctionDeclaration(source: Readonly<SourceCode>, identifi
   const cached = declarations.get(variable);
   if (cached !== undefined) return cached;
   const definition = variable.defs[0]?.node;
-  const result = variable.defs.length === 1 && definition?.type === "FunctionDeclaration" && stableValueBinding(variable) ? definition : null;
+  const result = variable.defs.length === 1 && definition?.type === "FunctionDeclaration" && definition.id?.name === variable.name && stableValueBinding(variable) ? definition : null;
   declarations.set(variable, result);
   return result;
 }

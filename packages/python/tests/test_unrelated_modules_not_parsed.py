@@ -8,6 +8,7 @@ from sarj_python_lint._analysis_session import AnalysisSession
 from sarj_python_lint.rule_base import ProjectRule, Rule
 from sarj_python_lint.rules import DEFAULT_REGISTRY
 from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit
+from sarj_python_lint.rules.duplicate_module_helper import DuplicateModuleHelper
 from sarj_python_lint.rules.no_copied_error_checks import NoCopiedErrorChecks
 from sarj_python_lint.rules.no_copied_record_expression import NoCopiedRecordExpression
 from sarj_python_lint.rules.no_copied_route_guard import NoCopiedRouteGuard
@@ -173,6 +174,13 @@ def test_checking_one_module_does_not_parse_unrelated_modules(tmp_path: Path) ->
             "    except LoanError as error:\n        raise ValueError(error.reason) from error\n"
             "    except DeskError as error:\n        raise ValueError(error.reason) from error\n",
             id="errors-that-no-other-module-catches",
+        ),
+        pytest.param(
+            DuplicateModuleHelper,
+            "def refuse(loan) -> None:\n"
+            '    if loan.left is None:\n        raise ValueError("The loan needs a left part")\n'
+            '    if loan.right is None:\n        raise ValueError("The loan needs a right part")\n',
+            id="helper-with-the-names-of-another-but-not-its-text",
         ),
         pytest.param(
             NoUnusedPrivateDefault,

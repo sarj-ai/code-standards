@@ -432,6 +432,7 @@ from sarj_python_lint.rules.no_redundant_sql_alias import NoRedundantSqlAlias
 from sarj_python_lint.rules.no_repeated_call_arguments import NoRepeatedCallArguments
 from sarj_python_lint.rules.no_repeated_isinstance_unwrap import NoRepeatedIsinstanceUnwrap
 from sarj_python_lint.rules.no_repeated_route_dependency_annotation import NoRepeatedRouteDependencyAnnotation
+from sarj_python_lint.rules.no_repeated_voice_model_retry import NoRepeatedVoiceModelRetry
 from sarj_python_lint.rules.no_retained_feature_flag import NoRetainedFeatureFlag
 from sarj_python_lint.rules.no_reused_iterable_parameter import NoReusedIterableParameter
 from sarj_python_lint.rules.no_session_advisory_lock_on_pooled_connection import NoSessionAdvisoryLockOnPooledConnection
@@ -569,6 +570,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
         NoDoubleEncodedJsonLogField.id: NoDoubleEncodedJsonLogField,
+        NoRepeatedVoiceModelRetry.id: NoRepeatedVoiceModelRetry,
         NoUvicornDefaultLogConfig.id: NoUvicornDefaultLogConfig,
         NoFastapiDefaultParameterMarker.id: NoFastapiDefaultParameterMarker,
         NoFastapiHttpExceptionHandler.id: NoFastapiHttpExceptionHandler,

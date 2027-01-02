@@ -714,7 +714,7 @@ function matches(held: Held, value: unknown, loose: boolean): boolean | null {
   return same(held.reset) ? false : null;
 }
 
-function classMutation(source: SourceCode, call: ESTree.CallExpression, method: string): { element: Identifier; token: string } | null {
+function classMutation(source: SourceCode, call: ESTree.CallExpression, method: "add" | "contains" | "remove"): { element: Identifier; token: string } | null {
   const callee = unwrapExpression(call.callee);
   if (call.optional || callee.type !== "MemberExpression" || callee.optional || getPropertyName(callee) !== method) return null;
   const list = unwrapExpression(callee.object);

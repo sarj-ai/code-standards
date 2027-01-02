@@ -30,6 +30,7 @@ import { NO_AMBIENT_LOCALE_FORMAT_DOCUMENTATION } from "./no-ambient-locale-form
 import { NO_ARBITRARY_TAILWIND_VALUES_DOCUMENTATION } from "./no-arbitrary-tailwind-values.js";
 import { NO_ASYNC_REDUCE_DOCUMENTATION } from "./no-async-reduce.js";
 import { NO_ASYNC_TAIL_RECURSION_DOCUMENTATION } from "./no-async-tail-recursion.js";
+import { NO_AWAITED_SOUND_BEFORE_MICROPHONE_DOCUMENTATION } from "./no-awaited-sound-before-microphone.js";
 import { NO_BARE_RETURN_FROM_TEST_CATCH_DOCUMENTATION } from "./no-bare-return-from-test-catch.js";
 import { NO_BARREL_ICON_IMPORT_DOCUMENTATION } from "./no-barrel-icon-import.js";
 import { NO_BESPOKE_API_CASE_CONVERSION_DOCUMENTATION } from "./no-bespoke-api-case-conversion.js";
@@ -248,6 +249,7 @@ import { NO_STRING_CONCAT_IN_LOOP_DOCUMENTATION } from "./no-string-concat-in-lo
 import { NO_STUCK_BUSY_FLAG_DOCUMENTATION } from "./no-stuck-busy-flag.js";
 import { NO_SUCCESS_STATUS_FOR_CAUGHT_FAILURE_DOCUMENTATION } from "./no-success-status-for-caught-failure.js";
 import { NO_SUCCESS_STATUS_FOR_INVALID_REQUEST_DOCUMENTATION } from "./no-success-status-for-invalid-request.js";
+import { NO_SUCCESS_STATUS_FOR_MISSING_CONFIGURATION_DOCUMENTATION } from "./no-success-status-for-missing-configuration.js";
 import { NO_SWAP_PRONE_POSITIONAL_PARAMETERS_DOCUMENTATION } from "./no-swap-prone-positional-parameters.js";
 import { NO_TAILWIND_IMPORTANT_DOCUMENTATION } from "./no-tailwind-important.js";
 import { NO_TAUTOLOGICAL_EXPECT_DOCUMENTATION } from "./no-tautological-expect.js";
@@ -320,6 +322,7 @@ import { PREFER_INJECTED_COLLABORATOR_DOCUMENTATION } from "./prefer-injected-co
 import { PREFER_INPUT_GROUP_SEARCH_DOCUMENTATION } from "./prefer-input-group-search.js";
 import { PREFER_INTL_LIST_FORMAT_DOCUMENTATION } from "./prefer-intl-list-format.js";
 import { PREFER_LINK_FOR_NAVIGATION_DOCUMENTATION } from "./prefer-link-for-navigation.js";
+import { PREFER_LITERAL_ARGUMENT_DOMAIN_DOCUMENTATION } from "./prefer-literal-argument-domain.js";
 import { PREFER_LOGICAL_TAILWIND_UTILITIES_DOCUMENTATION } from "./prefer-logical-tailwind-utilities.js";
 import { PREFER_MILLISECOND_CONTROL_DURATION_SCHEMA_DOCUMENTATION } from "./prefer-millisecond-control-duration-schema.js";
 import { PREFER_MINIMAL_PARAMETER_CONTRACT_DOCUMENTATION } from "./prefer-minimal-parameter-contract.js";
@@ -416,6 +419,7 @@ import { REQUIRE_MOTION_BUTTON_TYPE_DOCUMENTATION } from "./require-motion-butto
 import { REQUIRE_OPENAPI_BODY_REQUIRED_DOCUMENTATION } from "./require-openapi-body-required.js";
 import { REQUIRE_OPENAPI_VALIDATION_HOOK_DOCUMENTATION } from "./require-openapi-validation-hook.js";
 import { REQUIRE_PASCAL_CASE_ZOD_SCHEMA_NAME_DOCUMENTATION } from "./require-pascal-case-zod-schema-name.js";
+import { REQUIRE_PERCENT_IN_NAME_DOCUMENTATION } from "./require-percent-in-name.js";
 import { REQUIRE_PG_CLIENT_ERROR_LISTENER_DOCUMENTATION } from "./require-pg-client-error-listener.js";
 import { REQUIRE_PORT_FOR_SERVICE_DOCUMENTATION } from "./require-port-for-service.js";
 import { REQUIRE_REQUEST_SCHEMA_LENGTH_BOUNDS_DOCUMENTATION } from "./require-request-schema-length-bounds.js";
@@ -465,6 +469,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-arbitrary-tailwind-values": NO_ARBITRARY_TAILWIND_VALUES_DOCUMENTATION,
   "no-async-reduce": NO_ASYNC_REDUCE_DOCUMENTATION,
   "no-async-tail-recursion": NO_ASYNC_TAIL_RECURSION_DOCUMENTATION,
+  "no-awaited-sound-before-microphone": NO_AWAITED_SOUND_BEFORE_MICROPHONE_DOCUMENTATION,
   "no-bare-return-from-test-catch": NO_BARE_RETURN_FROM_TEST_CATCH_DOCUMENTATION,
   "no-barrel-icon-import": NO_BARREL_ICON_IMPORT_DOCUMENTATION,
   "no-bespoke-api-case-conversion": NO_BESPOKE_API_CASE_CONVERSION_DOCUMENTATION,
@@ -683,6 +688,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-stuck-busy-flag": NO_STUCK_BUSY_FLAG_DOCUMENTATION,
   "no-success-status-for-caught-failure": NO_SUCCESS_STATUS_FOR_CAUGHT_FAILURE_DOCUMENTATION,
   "no-success-status-for-invalid-request": NO_SUCCESS_STATUS_FOR_INVALID_REQUEST_DOCUMENTATION,
+  "no-success-status-for-missing-configuration": NO_SUCCESS_STATUS_FOR_MISSING_CONFIGURATION_DOCUMENTATION,
   "no-swap-prone-positional-parameters": NO_SWAP_PRONE_POSITIONAL_PARAMETERS_DOCUMENTATION,
   "no-tailwind-important": NO_TAILWIND_IMPORTANT_DOCUMENTATION,
   "no-tautological-expect": NO_TAUTOLOGICAL_EXPECT_DOCUMENTATION,
@@ -755,6 +761,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "prefer-input-group-search": PREFER_INPUT_GROUP_SEARCH_DOCUMENTATION,
   "prefer-intl-list-format": PREFER_INTL_LIST_FORMAT_DOCUMENTATION,
   "prefer-link-for-navigation": PREFER_LINK_FOR_NAVIGATION_DOCUMENTATION,
+  "prefer-literal-argument-domain": PREFER_LITERAL_ARGUMENT_DOMAIN_DOCUMENTATION,
   "prefer-logical-tailwind-utilities": PREFER_LOGICAL_TAILWIND_UTILITIES_DOCUMENTATION,
   "prefer-millisecond-control-duration-schema": PREFER_MILLISECOND_CONTROL_DURATION_SCHEMA_DOCUMENTATION,
   "prefer-minimal-parameter-contract": PREFER_MINIMAL_PARAMETER_CONTRACT_DOCUMENTATION,
@@ -851,6 +858,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "require-openapi-body-required": REQUIRE_OPENAPI_BODY_REQUIRED_DOCUMENTATION,
   "require-openapi-validation-hook": REQUIRE_OPENAPI_VALIDATION_HOOK_DOCUMENTATION,
   "require-pascal-case-zod-schema-name": REQUIRE_PASCAL_CASE_ZOD_SCHEMA_NAME_DOCUMENTATION,
+  "require-percent-in-name": REQUIRE_PERCENT_IN_NAME_DOCUMENTATION,
   "require-pg-client-error-listener": REQUIRE_PG_CLIENT_ERROR_LISTENER_DOCUMENTATION,
   "require-port-for-service": REQUIRE_PORT_FOR_SERVICE_DOCUMENTATION,
   "require-request-schema-length-bounds": REQUIRE_REQUEST_SCHEMA_LENGTH_BOUNDS_DOCUMENTATION,

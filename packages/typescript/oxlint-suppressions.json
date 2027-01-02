@@ -1116,7 +1116,7 @@
   },
   "src/rules/prefer-required-private-parameters.ts": {
     "@sarj/no-frontend-comments": {
-      "count": 12
+      "count": 10
     }
   },
   "src/rules/prefer-schema-for-api-payload.ts": {
@@ -1311,7 +1311,7 @@
   },
   "src/rules/require-time-unit-in-name.ts": {
     "@sarj/no-frontend-comments": {
-      "count": 4
+      "count": 3
     }
   },
   "src/rules/require-use-form-default-values.ts": {

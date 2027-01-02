@@ -377,6 +377,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         ),
         "no-repeated-test-body": RulePrefilter("test"),
         "no-repeated-unseeded-stdlib-random-in-test": RulePrefilter("test"),
+        "no-repeated-voice-model-retry": RulePrefilter("prod", ((False, ("livekit.plugins",)), (False, ("client",)))),
         "no-restated-closed-domain-description": RulePrefilter("prod"),
         "no-retained-feature-flag": RulePrefilter("prod"),
         "no-select-star": RulePrefilter("prod", ((True, ("select",)), (False, ("*",)))),

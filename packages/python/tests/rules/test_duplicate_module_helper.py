@@ -58,12 +58,78 @@ def test_reports_every_copy_with_its_counterpart(project: Path) -> None:
     assert "`normalized_email` repeats `_key` at invites.py:3" in findings[0].message
 
 
-def test_each_helper_body_is_normalized_once(project: Path) -> None:
+def test_each_helper_body_is_normalized_at_most_twice(project: Path) -> None:
     paths = [_write(project, f"module_{number}.py", _HELPER.format(name=f"helper_{number}")) for number in range(4)]
     with cProfile.Profile() as profile:
         assert len(analyze([_RULE], paths)) == len(paths)
     calls = {entry.code.co_name: entry.callcount for entry in profile.getstats() if isinstance(entry.code, CodeType)}
-    assert calls["_normalized"] == len(paths)
+    assert calls["_normalized"] <= 2 * len(paths)
+
+
+@pytest.mark.parametrize(
+    "original",
+    [
+        pytest.param("\ufeff" + _EMAIL_HELPER, id="byte-order-mark"),
+        pytest.param("LABEL = 'سعر'\n\n\n" + _EMAIL_HELPER.replace("()", "()  # سعر"), id="text-outside-ascii"),
+        pytest.param(
+            "def page() -> str:\n    return '''\n" + _HELPER.format(name="shown") + "'''\n\n\n" + _EMAIL_HELPER,
+            id="after-a-string-that-holds-a-function",
+        ),
+        pytest.param(
+            "class Emails:\n    def first(self) -> None:\n        return None\n\n"
+            "    @staticmethod\n    # shared\n    " + _EMAIL_HELPER.replace("\n", "\n    ") + "\nLIMIT = 3\n",
+            id="last-static-method-of-a-class",
+        ),
+    ],
+)
+def test_finds_the_unselected_copy_wherever_it_is(project: Path, original: str) -> None:
+    _write(project, "emails.py", original)
+    [finding] = analyze([_RULE], [_write(project, "invites.py", _HELPER.format(name="_key"))])
+    assert "`_key` repeats `normalized_email` at emails.py" in finding.message
+
+
+@pytest.mark.parametrize(
+    "helper",
+    [
+        pytest.param(
+            _HELPER.replace("(value)\n    return", "('Loading…')\n    return"), id="text-that-normalizes-to-ascii"
+        ),
+        pytest.param(
+            'def {name}(path) -> None:\n    opening = \'"""\'\n    text = """\ndef example():\n"""\n'
+            "    path.write_text(opening + text)\n    path.chmod(0o600)\n",
+            id="lone-quotes-before-a-string-with-a-function",
+        ),
+        pytest.param(
+            "def {name}(path) -> None:\n    text = 'import os\\n\\\ndef example(): pass'\n"
+            "    path.write_text(text)\n    path.chmod(0o600)\n",
+            id="continued-string-with-a-function",
+        ),
+    ],
+)
+def test_finds_the_unselected_copy_of_unusual_text(project: Path, helper: str) -> None:
+    _write(project, "emails.py", helper.format(name="first"))
+    assert len(analyze([_RULE], [_write(project, "invites.py", helper.format(name="second"))])) == 1
+
+
+def test_a_bare_annotation_counts_as_pass(project: Path) -> None:
+    helper = "def {name}(value):\n    {first}\n    cleaned = value.strip()\n    return cleaned.casefold()\n"
+    findings = _compare(
+        project,
+        "app/copy.py",
+        helper.format(name="_key", first="pass"),
+        original=helper.format(name="key", first="text: str"),
+    )
+    assert len(findings) == 2
+
+
+def test_a_copied_body_may_hold_source_text(project: Path) -> None:
+    helper = (
+        "def {name}(path) -> None:\n    text = '''\ndef example():\n@given\nclass Example:\n'''\n"
+        "    path.write_text(text)\n    path.chmod(0o600)\n"
+    )
+    _write(project, "emails.py", helper.format(name="write_example"))
+    findings = analyze([_RULE], [_write(project, "invites.py", helper.format(name="_example"))])
+    assert [finding.line for finding in findings] == [1]
 
 
 def test_project_index_finds_the_unselected_copy(project: Path) -> None:

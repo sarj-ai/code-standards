@@ -385,7 +385,6 @@ def test_select_of_more_than_constants_is_reported(subtests: pytest.Subtests) ->
         "SELECT 1 UNION SELECT id FROM job",
         "SELECT 1 INTO held",
         "SELECT finish_job(1)",
-        "SELECT %s",
         "SELECT 1; DELETE FROM job",
         "WITH gone AS (DELETE FROM job RETURNING id) SELECT 1",
     ]:
@@ -464,3 +463,70 @@ async def test_rows(pool: AsyncConnectionPool):
         assert conn.info.transaction_status is IDLE
 """
     assert _check(source) == []
+
+
+@pytest.mark.parametrize("method", ["execute", "executemany"])
+@pytest.mark.parametrize("sql", ["SELECT %s", "SELECT %(a)s, 1"])
+def test_select_of_bound_values_reads_no_stored_data(method: str, sql: str) -> None:
+    assert _check(f"def count(conn, rows):\n    conn.{method}({sql!r}, rows)\n") == []
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT %s FROM jobs",
+        "SELECT %s, id FROM jobs",
+        "SELECT %s WHERE EXISTS (SELECT 1 FROM jobs)",
+        "SELECT finish_job(%s)",
+        "SELECT (SELECT max(id) FROM jobs), %s",
+    ],
+)
+def test_bound_values_beside_stored_data_are_reported(sql: str) -> None:
+    assert len(_check(f"def count(conn, rows):\n    conn.execute({sql!r}, rows)\n")) == 1
+
+
+@pytest.mark.parametrize("method", ["query", "command"])
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT concat('.inner_id.', toString(uuid)) FROM system.tables WHERE database = currentDatabase() AND name = {view:String}",
+        "SELECT count() FROM system.parts WHERE active",
+        "SELECT name FROM system.tables WHERE name IN ('first', 'second')",
+        "SELECT query_id FROM system.processes WHERE query_id IN (SELECT query_id FROM system.query_log)",
+    ],
+)
+def test_clickhouse_catalog_reads_are_accepted(method: str, sql: str) -> None:
+    assert _check(f"def read(client):\n    return client.{method}({sql!r})\n") == []
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT t.name FROM system.tables AS t JOIN jobs ON jobs.name = t.name",
+        "SELECT name FROM system.tables WHERE name IN (SELECT name FROM jobs)",
+        "SELECT name FROM tables",
+        "SELECT name FROM archive.tables",
+        "SELECT name FROM system.jobs",
+        "SELECT dictGet('jobs', 'name', uuid) FROM system.tables",
+        "SELECT name FROM system.tables, remote('host', 'default.jobs')",
+        "SELECT name FROM system.tables UNION ALL SELECT name FROM jobs",
+        "WITH tables AS (SELECT name FROM jobs) SELECT name FROM tables",
+        "INSERT INTO jobs SELECT name FROM system.tables",
+        "SELECT name FROM system.{table:Identifier}",
+        "SELECT name FROM system.tables WHERE name IN jobs",
+        "SELECT name FROM system.tables WHERE name NOT IN default.jobs",
+        "SELECT name FROM system.tables WHERE name GLOBAL IN jobs",
+        "SELECT name FROM system.tables WHERE name IN (jobs)",
+        "SELECT name FROM system.tables WHERE name NOT IN (default.jobs)",
+        "SELECT name FROM system.tables WHERE name GLOBAL IN ((jobs))",
+        "SELECT name FROM system.tables WHERE name IN ({names:Identifier})",
+        "SELECT name IN (jobs) FROM system.tables",
+        "SELECT max(last_success_time) FROM system.view_refreshes",
+    ],
+)
+def test_clickhouse_queries_beyond_the_catalog_are_reported(sql: str) -> None:
+    assert len(_check(f"def read(client):\n    return client.query({sql!r})\n")) == 1
+
+
+def test_system_schema_of_another_database_is_reported() -> None:
+    assert len(_check("def read(conn):\n    conn.execute('SELECT name FROM system.tables')\n")) == 1

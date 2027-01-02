@@ -212,7 +212,7 @@ function methodReceiver(
 function awaitedMethod(
   node: ESTree.Statement | undefined,
   receiver: string,
-  method: string,
+  method: "connect" | "end",
 ): Identifier | null {
   if (
     node?.type !== "ExpressionStatement" ||

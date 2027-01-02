@@ -464,7 +464,7 @@ class FixtureContractParameters:
         model = self._instance(annotation, signature.unit)
         if model is None or self._class_annotation_shadowed(annotation, signature):
             return False
-        return class_identity_stable(model, self.contracts) and contract_accepts(contract, model, self.contracts)
+        return contract_accepts(contract, model, self.contracts) and class_identity_stable(model, self.contracts)
 
     def _instance(self, annotation: ast.expr, unit: SourceUnit | None) -> DeclaredClass | None:
         if unit is None or unit.tree is None:

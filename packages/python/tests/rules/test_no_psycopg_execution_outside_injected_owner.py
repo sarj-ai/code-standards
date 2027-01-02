@@ -1540,3 +1540,48 @@ class Rows:
         return fetch_all(pool, query)
 """
     assert len(_check(source)) == 1
+
+
+_HELPER = """
+from psycopg import Connection, sql
+
+def prepare(conn: Connection, names) -> None:
+    conn.execute({statement})
+"""
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "'TRUNCATE job, job_event;'",
+        'sql.SQL("TRUNCATE {}").format(sql.SQL(", ").join(sql.Identifier(name) for name in names))',
+        "\"SELECT tablename FROM pg_tables WHERE schemaname = %s AND tablename <> 'schema_migrations'\", names",
+        "'SELECT pg_terminate_backend(%s)', names",
+    ],
+)
+def test_test_support_may_empty_tables_and_read_the_server(statement: str) -> None:
+    source = _HELPER.replace("{statement}", statement)
+    assert _check(source, "app/tests/fixtures/database.py") == []
+    assert _check(source, "app/testing/database.py") == []
+    assert len(_check(source, "app/store.py")) == 1
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "'DELETE FROM job'",
+        "'SELECT id FROM job'",
+        "'SELECT 1 FROM pg_tables JOIN job ON job.name = pg_tables.tablename'",
+        "'TRUNCATE job; INSERT INTO job (id) VALUES (1)'",
+        "'CREATE TABLE copied AS SELECT * FROM job'",
+        "sql.SQL('CREATE TABLE copied AS {}').format(sql.SQL('SELECT * FROM job'))",
+        "sql.SQL('TRUNCATE {}').format(sql.SQL('job; DELETE FROM job'))",
+        "f'TRUNCATE job{names}'",
+        "'TRUNCATE {}'.format(names)",
+        "STATEMENT",
+        "names",
+    ],
+)
+def test_test_support_still_needs_an_owner_for_rows(statement: str) -> None:
+    source = "STATEMENT = 'TRUNCATE job'\n" + _HELPER.replace("{statement}", statement)
+    assert len(_check(source, "app/tests/fixtures/database.py")) == 1

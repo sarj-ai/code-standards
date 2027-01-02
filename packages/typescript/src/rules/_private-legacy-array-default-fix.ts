@@ -86,7 +86,7 @@ function readsOnlyAt(sourceCode: SourceCode, specifier: Specifier, first: Identi
 
 function methodReceiver(
   node: Node | null | undefined,
-  method: string,
+  method: "array" | "default" | "optional" | "string",
   argumentCount: number,
 ): ESTree.Expression | null {
   if (
