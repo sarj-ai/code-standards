@@ -56,6 +56,7 @@ import { NO_CORS_WILDCARD_WITH_CREDENTIALS_DOCUMENTATION } from "./no-cors-wildc
 import { NO_CREDENTIAL_IN_BROWSER_STORAGE_DOCUMENTATION } from "./no-credential-in-browser-storage.js";
 import { NO_CROSS_REQUEST_PROMISE_DOCUMENTATION } from "./no-cross-request-promise.js";
 import { NO_DANGEROUSLY_ALLOW_SVG_DOCUMENTATION } from "./no-dangerously-allow-svg.js";
+import { NO_DEAD_BUTTON_DOCUMENTATION } from "./no-dead-button.js";
 import { NO_DECLARATION_COMMENT_WALL_DOCUMENTATION } from "./no-declaration-comment-wall.js";
 import { NO_DEFAULT_BEFORE_COMPARISON_DOCUMENTATION } from "./no-default-before-comparison.js";
 import { NO_DEFAULT_IN_SQL_COALESCE_DOCUMENTATION } from "./no-default-in-sql-coalesce.js";
@@ -458,6 +459,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-credential-in-browser-storage": NO_CREDENTIAL_IN_BROWSER_STORAGE_DOCUMENTATION,
   "no-cross-request-promise": NO_CROSS_REQUEST_PROMISE_DOCUMENTATION,
   "no-dangerously-allow-svg": NO_DANGEROUSLY_ALLOW_SVG_DOCUMENTATION,
+  "no-dead-button": NO_DEAD_BUTTON_DOCUMENTATION,
   "no-declaration-comment-wall": NO_DECLARATION_COMMENT_WALL_DOCUMENTATION,
   "no-default-before-comparison": NO_DEFAULT_BEFORE_COMPARISON_DOCUMENTATION,
   "no-default-in-sql-coalesce": NO_DEFAULT_IN_SQL_COALESCE_DOCUMENTATION,

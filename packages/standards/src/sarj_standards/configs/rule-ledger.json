@@ -694,6 +694,7 @@
       "no-credential-in-browser-storage",
       "no-cross-request-promise",
       "no-dangerously-allow-svg",
+      "no-dead-button",
       "no-declaration-comment-wall",
       "no-default-before-comparison",
       "no-default-in-sql-coalesce",
