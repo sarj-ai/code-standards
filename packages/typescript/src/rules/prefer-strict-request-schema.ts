@@ -7,10 +7,9 @@ import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { stableConstInitializer } from "../utils/stable-value-binding.js";
 import { getPropertyName, staticString } from "../utils/static-string.js";
 import { zodFactory } from "./_zod-schema.js";
+import { REQUEST_PARTS, VALIDATOR_TARGETS } from "./_request-parts.js";
 
 const NAME = "prefer-strict-request-schema";
-const REQUEST_PARTS: ReadonlySet<string> = new Set(["query", "params", "headers", "cookies"]);
-const VALIDATOR_TARGETS: ReadonlySet<string> = new Set(["query", "json", "param", "form", "header", "cookie"]);
 const OPTIONAL_METHODS: ReadonlySet<string> = new Set(["optional", "default", "nullish", "prefault", "catch"]);
 const OPTIONAL_WRAPPER_FACTORIES: ReadonlySet<string> = new Set(["optional", "nullish", "prefault", "catch"]);
 const EXTENSION_METHODS: ReadonlySet<string> = new Set(["extend", "safeExtend"]);

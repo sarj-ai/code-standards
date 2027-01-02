@@ -4,6 +4,7 @@
 
 import { defineRule, type ESTree, type Identifier, type Node, type SourceCode, type TsVariable } from "../types.js";
 import { outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
+import { ARRAY_WRITERS } from "../utils/built-in-names.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
@@ -24,14 +25,6 @@ const ARRAY_CONSUMER_METHODS: ReadonlySet<string> = new Set([
   "find",
   "findIndex",
   "filter",
-]);
-
-const MUTATING_ARRAY_METHODS: ReadonlySet<string> = new Set([
-  "push",
-  "unshift",
-  "splice",
-  "fill",
-  "copyWithin",
 ]);
 
 type CallbackFunction = ESTree.ArrowFunctionExpression | ESTree.Function;
@@ -318,7 +311,7 @@ function hasArrayMutation(variable: TsVariable): boolean {
     if (parent?.type !== "MemberExpression" || parent.object !== ident) continue;
 
     const property = getPropertyName(parent);
-    if (property !== null && MUTATING_ARRAY_METHODS.has(property)) return true;
+    if (property !== null && ARRAY_WRITERS.has(property)) return true;
 
     const memberOuter = outerExpression(parent);
     const grandParent = parentOf(memberOuter);

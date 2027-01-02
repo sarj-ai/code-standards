@@ -4,13 +4,13 @@
 
 import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
 import { unwrapExpression } from "../utils/ast.js";
+import { GLOBAL_RECEIVERS } from "../utils/built-in-names.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
 
 const NAME = "no-browser-blocking-dialogs";
 const BLOCKING_DIALOGS: ReadonlySet<string> = new Set(["alert", "confirm", "prompt"]);
-const GLOBAL_RECEIVERS: ReadonlySet<string> = new Set(["window", "globalThis", "self"]);
 
 function isGlobalReceiver(sourceCode: SourceCode, node: Node): boolean {
   const expr = unwrapExpression(node);

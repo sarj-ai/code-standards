@@ -34,6 +34,12 @@
     "@sarj/no-leaked-media-track": {
       "level": "warn"
     },
+    "@sarj/no-silent-call-room-failure": {
+      "level": "warn"
+    },
+    "@sarj/no-unconfirmed-mute-state": {
+      "level": "warn"
+    },
     "@sarj/require-schema-for-server-action-input": {
       "level": "error"
     },
@@ -1000,6 +1006,9 @@
     "@sarj/no-erased-zod-literal-union": {
       "level": "error"
     },
+    "@sarj/no-duplicate-module-constant": {
+      "level": "warn"
+    },
     "@sarj/no-duplicate-module-function": {
       "level": "warn"
     },
@@ -1095,6 +1104,9 @@
     "@sarj/no-hono-header-before-next": {
       "level": "warn"
     },
+    "@sarj/no-shared-request-and-server-error-status": {
+      "level": "warn"
+    },
     "@sarj/no-unguarded-origin-url-parse": {
       "level": "warn"
     },
@@ -1163,6 +1175,9 @@
       "level": "warn"
     },
     "@sarj/no-unchecked-error-status-in-response": {
+      "level": "warn"
+    },
+    "@sarj/no-word-boundary-beside-non-ascii-letter": {
       "level": "warn"
     },
     "@sarj/no-success-status-for-invalid-request": {

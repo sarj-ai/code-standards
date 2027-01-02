@@ -74,6 +74,7 @@ import noDiscardedTaggedOutcome from "./rules/no-discarded-tagged-outcome.js";
 import noDiscardedValidationResult from "./rules/no-discarded-validation-result.js";
 import noDroppedLoadFailure from "./rules/no-dropped-load-failure.js";
 import noDuplicateLifecycleRefreshListeners from "./rules/no-duplicate-lifecycle-refresh-listeners.js";
+import noDuplicateModuleConstant from "./rules/no-duplicate-module-constant.js";
 import noDuplicateModuleFunction from "./rules/no-duplicate-module-function.js";
 import noDuplicateTestCase from "./rules/no-duplicate-test-case.js";
 import noDuplicateTypeDeclaration from "./rules/no-duplicate-type-declaration.js";
@@ -218,6 +219,8 @@ import noServerFileUploads from "./rules/no-server-file-uploads.js";
 import noServerLocalTime from "./rules/no-server-local-time.js";
 import noServerOnlyMock from "./rules/no-server-only-mock.js";
 import noSharedMutableZodDefault from "./rules/no-shared-mutable-zod-default.js";
+import noSharedRequestAndServerErrorStatus from "./rules/no-shared-request-and-server-error-status.js";
+import noSilentCallRoomFailure from "./rules/no-silent-call-room-failure.js";
 import noSilentPromiseCatch from "./rules/no-silent-promise-catch.js";
 import noSilentZodRecovery from "./rules/no-silent-zod-recovery.js";
 import noSingleValueSearchParams from "./rules/no-single-value-search-params.js";
@@ -256,6 +259,7 @@ import noUnboundedPromiseAllFanout from "./rules/no-unbounded-promise-all-fanout
 import noUncheckedErrorStatusInResponse from "./rules/no-unchecked-error-status-in-response.js";
 import noUncheckedNumericParse from "./rules/no-unchecked-numeric-parse.js";
 import noUncheckedUserMediaRef from "./rules/no-unchecked-user-media-ref.js";
+import noUnconfirmedMuteState from "./rules/no-unconfirmed-mute-state.js";
 import noUnconsumedFetchBody from "./rules/no-unconsumed-fetch-body.js";
 import noUnformattedCurrency from "./rules/no-unformatted-currency.js";
 import noUnguardedAsyncTransition from "./rules/no-unguarded-async-transition.js";
@@ -279,6 +283,7 @@ import noUseClientInPageOrLayout from "./rules/no-use-client-in-page-or-layout.j
 import noUtcDateAsToday from "./rules/no-utc-date-as-today.js";
 import noVagueSuppressionDescription from "./rules/no-vague-suppression-description.js";
 import noWideInterface from "./rules/no-wide-interface.js";
+import noWordBoundaryBesideNonAsciiLetter from "./rules/no-word-boundary-beside-non-ascii-letter.js";
 import noZodAnyUnknownField from "./rules/no-zod-any-unknown-field.js";
 import noZodEmptyStringDefault from "./rules/no-zod-empty-string-default.js";
 import noZodNativeEnum from "./rules/no-zod-native-enum.js";
@@ -491,6 +496,7 @@ const RULES = {
   "no-discarded-validation-result": noDiscardedValidationResult,
   "no-dropped-load-failure": noDroppedLoadFailure,
   "no-duplicate-lifecycle-refresh-listeners": noDuplicateLifecycleRefreshListeners,
+  "no-duplicate-module-constant": noDuplicateModuleConstant,
   "no-duplicate-module-function": noDuplicateModuleFunction,
   "no-duplicate-test-case": noDuplicateTestCase,
   "no-duplicate-type-declaration": noDuplicateTypeDeclaration,
@@ -635,6 +641,8 @@ const RULES = {
   "no-server-local-time": noServerLocalTime,
   "no-server-only-mock": noServerOnlyMock,
   "no-shared-mutable-zod-default": noSharedMutableZodDefault,
+  "no-shared-request-and-server-error-status": noSharedRequestAndServerErrorStatus,
+  "no-silent-call-room-failure": noSilentCallRoomFailure,
   "no-silent-promise-catch": noSilentPromiseCatch,
   "no-silent-zod-recovery": noSilentZodRecovery,
   "no-single-value-search-params": noSingleValueSearchParams,
@@ -673,6 +681,7 @@ const RULES = {
   "no-unchecked-error-status-in-response": noUncheckedErrorStatusInResponse,
   "no-unchecked-numeric-parse": noUncheckedNumericParse,
   "no-unchecked-user-media-ref": noUncheckedUserMediaRef,
+  "no-unconfirmed-mute-state": noUnconfirmedMuteState,
   "no-unconsumed-fetch-body": noUnconsumedFetchBody,
   "no-unformatted-currency": noUnformattedCurrency,
   "no-unguarded-async-transition": noUnguardedAsyncTransition,
@@ -696,6 +705,7 @@ const RULES = {
   "no-utc-date-as-today": noUtcDateAsToday,
   "no-vague-suppression-description": noVagueSuppressionDescription,
   "no-wide-interface": noWideInterface,
+  "no-word-boundary-beside-non-ascii-letter": noWordBoundaryBesideNonAsciiLetter,
   "no-zod-any-unknown-field": noZodAnyUnknownField,
   "no-zod-empty-string-default": noZodEmptyStringDefault,
   "no-zod-native-enum": noZodNativeEnum,

@@ -22,7 +22,7 @@ from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping, Sequence
+    from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -246,6 +246,10 @@ class _ScopeState:
 
 _EMPTY_SCOPE: Final = _ScopeState(frozenset(), frozenset())
 _OCCURRENCES: WeakKeyDictionary[ProjectIndexSet, Mapping[Path, tuple[_UnionSite, ...]]] = WeakKeyDictionary()
+_SEARCHES: WeakKeyDictionary[ProjectIndexSet, int] = WeakKeyDictionary()
+_MOST_SEARCHES: Final = 4
+_MOST_MODULES: Final = 20
+_QUALIFIED_NAME: Final = re.compile(r"(?<![\w.])(?!builtins\.|collections\.abc\.|typing\.)(?:\w+\.)+(\w+)")
 
 
 @final
@@ -338,7 +342,7 @@ class PreferNamedUnionAlias(ProjectRule):
         if project is None or (unit := project.unit(context.path)) is None:
             locations = _single_file_locations(context.tree, context.path, module=None)
         else:
-            locations = _project_locations(project, context.session.first_party).get(unit.path, ())
+            locations = _locations_in(unit, context.tree, project, context.session.first_party)
         return [
             Diagnostic(context.path, item.line, item.column, self.code, item.message, severity=Severity.WARNING)
             for item in locations
@@ -381,17 +385,50 @@ def _single_file_locations(tree: ast.Module, path: Path, *, module: str | None) 
     return tuple(sorted(found.values()))
 
 
-def _project_locations(project: ProjectIndexSet, facts: FirstPartyFacts) -> Mapping[Path, tuple[_UnionSite, ...]]:
+def _locations_in(
+    unit: SourceUnit, tree: ast.Module, project: ProjectIndexSet, facts: FirstPartyFacts
+) -> tuple[_UnionSite, ...]:
     if (cached := _OCCURRENCES.get(project)) is not None:
-        return cached
-    indexed = _index_project_unions(project, facts)
+        return cached.get(unit.path, ())
+    own = _unions_of(tree, unit, project_typevars=frozenset())
+    if not own:
+        return ()
+    searches = _SEARCHES[project] = _SEARCHES.get(project, 0) + 1
+    if searches <= _MOST_SEARCHES:
+        shared = {_ascii_names_to_share(item.arms) for item in own if item.shareable}
+        similar = [item for item in project.source_units if item.path == unit.path or _may_name(item, shared, project)]
+        if len(similar) <= _MOST_MODULES:
+            names = frozenset[str]().union(*map(_names_in, (item.arms for item in own)))
+            return _sites_in(project, facts, similar, typevar_names=names).get(unit.path, ())
+    found = _OCCURRENCES[project] = _sites_in(project, facts, project.source_units, typevar_names=None)
+    return found.get(unit.path, ())
+
+
+def _ascii_names_to_share(arms: Sequence[str]) -> tuple[str, ...]:
+    return tuple(sorted(filter(str.isascii, _names_in(arm for arm in arms if "Literal" not in arm))))
+
+
+def _names_in(arms: Iterable[str]) -> frozenset[str]:
+    return frozenset(name[1] for arm in arms for name in _QUALIFIED_NAME.finditer(arm))
+
+
+def _may_name(unit: SourceUnit, unions: Iterable[tuple[str, ...]], project: ProjectIndexSet) -> bool:
+    return any(project.unit_may_contain_all(unit, names) for names in unions) and _candidate_unit(project, unit)
+
+
+def _sites_in(
+    project: ProjectIndexSet,
+    facts: FirstPartyFacts,
+    units: Iterable[SourceUnit],
+    *,
+    typevar_names: Collection[str] | None,
+) -> Mapping[Path, tuple[_UnionSite, ...]]:
+    indexed = _index_project_unions(project, facts, units, typevar_names)
     by_path_pos: dict[Path, dict[_SitePosition, _UnionSite]] = defaultdict(dict)
     _record_shared_group_sites(indexed.dist_groups, by_path_pos)
     _record_alias_bypass_sites(indexed.all_occurrences, by_path_pos)
     _record_local_group_sites(indexed.local_groups, by_path_pos)
-    result = {path: tuple(sorted(positions.values())) for path, positions in by_path_pos.items()}
-    _OCCURRENCES[project] = result
-    return result
+    return {path: tuple(sorted(positions.values())) for path, positions in by_path_pos.items()}
 
 
 class _IndexedProject(NamedTuple):
@@ -400,18 +437,21 @@ class _IndexedProject(NamedTuple):
     all_occurrences: Sequence[_UnionOccurrence]
 
 
-def _index_project_unions(project: ProjectIndexSet, facts: FirstPartyFacts) -> _IndexedProject:
-    project_typevars = _collect_project_typevars(project)
+def _index_project_unions(
+    project: ProjectIndexSet,
+    facts: FirstPartyFacts,
+    units: Iterable[SourceUnit],
+    typevar_names: Collection[str] | None,
+) -> _IndexedProject:
+    project_typevars = _collect_project_typevars(project, typevar_names)
     local_groups: dict[_GroupKey, list[_UnionOccurrence]] = defaultdict(list)
     dist_groups: dict[_GroupKey, list[_UnionOccurrence]] = defaultdict(list)
     all_occurrences: list[_UnionOccurrence] = []
-    for unit in project.source_units:
+    for unit in units:
         if not _candidate_unit(project, unit) or (tree := unit.tree_without_keeping_it()) is None:
             continue
-        mod_ctx = _build_module_context(tree, unit.path, unit.module, project_typevars=project_typevars)
-        aliases = _collect_module_union_aliases(tree, mod_ctx)
         root = distribution_root(unit.path, facts=facts)
-        for occ in _collect_annotation_unions(tree, mod_ctx, aliases):
+        for occ in _unions_of(tree, unit, project_typevars=project_typevars):
             all_occurrences.append(occ)
             local_groups[_GroupKey(unit.path, occ.arms)].append(occ)
             if occ.shareable and root is not None:
@@ -419,11 +459,17 @@ def _index_project_unions(project: ProjectIndexSet, facts: FirstPartyFacts) -> _
     return _IndexedProject(local_groups, dist_groups, all_occurrences)
 
 
-def _collect_project_typevars(project: ProjectIndexSet) -> frozenset[str]:
+def _unions_of(tree: ast.Module, unit: SourceUnit, *, project_typevars: frozenset[str]) -> tuple[_UnionOccurrence, ...]:
+    mod_ctx = _build_module_context(tree, unit.path, unit.module, project_typevars=project_typevars)
+    return _collect_annotation_unions(tree, mod_ctx, _collect_module_union_aliases(tree, mod_ctx))
+
+
+def _collect_project_typevars(project: ProjectIndexSet, names: Collection[str] | None) -> frozenset[str]:
     qualified: set[str] = set()
     for unit in project.source_units:
         if (
             not _is_typevar_candidate(project, unit)
+            or not (names is None or _may_define_any(names, unit, project))
             or unit.module is None
             or (tree := unit.tree_without_keeping_it()) is None
         ):
@@ -433,6 +479,10 @@ def _collect_project_typevars(project: ProjectIndexSet) -> frozenset[str]:
         definitions = _collect_module_definitions(statements, collected_imports.candidates)
         qualified.update(f"{unit.module}.{name}" for name in definitions.typevar_names)
     return frozenset(qualified)
+
+
+def _may_define_any(names: Collection[str], unit: SourceUnit, project: ProjectIndexSet) -> bool:
+    return any(not name.isascii() for name in names) or project.unit_may_contain_any(unit, tuple(names))
 
 
 def _is_typevar_candidate(project: ProjectIndexSet, unit: SourceUnit) -> bool:

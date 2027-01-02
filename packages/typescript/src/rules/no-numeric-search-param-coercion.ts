@@ -12,6 +12,7 @@
 
 import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
 import { unwrapExpression } from "../utils/ast.js";
+import { GLOBAL_PARSERS, GLOBAL_RECEIVERS } from "../utils/built-in-names.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { isUnshadowedGlobal } from "../utils/static-string.js";
@@ -20,8 +21,6 @@ import { tsrsServices } from "../utils/tsrs-services.js";
 import type { TypeSymbols } from "./no-unchecked-numeric-parse.js";
 
 const NAME = "no-numeric-search-param-coercion";
-const GLOBAL_PARSERS: ReadonlySet<string> = new Set(["parseInt", "parseFloat", "Number"]);
-const GLOBAL_RECEIVERS: ReadonlySet<string> = new Set(["window", "globalThis", "self"]);
 const NUMBER_PARSERS: ReadonlySet<string> = new Set(["parseInt", "parseFloat"]);
 const SEARCH_PARAM_TYPES: ReadonlySet<string> = new Set(["URLSearchParams", "ReadonlyURLSearchParams"]);
 

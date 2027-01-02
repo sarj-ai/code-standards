@@ -4,11 +4,11 @@ import { defineRule, type Context, type Node } from "../types.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { runtimeNamedImport } from "../utils/test-mock-provenance.js";
+import { EQUALITY_MATCHERS } from "../utils/test-vocabulary.js";
 import { assertionShape } from "./repeated-static-call-cases.js";
 
 const NAME = "repeated-single-assertion-tests";
 const MIN_CASES = 3;
-const EQUALITY_MATCHERS: ReadonlySet<string> = new Set(["toBe", "toEqual", "toStrictEqual"]);
 
 interface LiteralCase {
   readonly statement: Node;

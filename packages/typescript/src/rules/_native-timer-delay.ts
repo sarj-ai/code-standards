@@ -2,6 +2,7 @@
 
 import { type ESTree, type Identifier, type Node, type SourceCode, tsReference, type TsReference, type TsVariable } from "../types.js";
 import { isWrittenOrDeleted, outerExpression, parentOf } from "../utils/ast.js";
+import { GLOBAL_OBJECTS } from "../utils/built-in-names.js";
 import { isWireProperty } from "../utils/is-wire-property.js";
 import { stableValueBinding } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName, isUnshadowedGlobal, staticPropertyName } from "../utils/static-string.js";
@@ -9,7 +10,6 @@ import { typeBinding } from "../utils/type-binding.js";
 
 const SNAKE_CASE = /[a-z\d]_[a-z\d]/u;
 const TIMERS: ReadonlySet<string> = new Set(["setTimeout", "setInterval"]);
-const GLOBAL_OBJECTS: ReadonlySet<string> = new Set(["globalThis", "global", "window", "self"]);
 // Oxlint reuses its SourceCode object across files.
 const WRITTEN_GLOBAL_TIMERS = new WeakMap<ESTree.Program, ReadonlySet<string>>();
 

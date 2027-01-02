@@ -8839,6 +8839,58 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-duplicate-module-constant": {
+      "sourceSha256": "e213a29e0aed9ec567f1a7401caef27b1589c26fe7d64136b4efda36aea3ae2c",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{ \"name\": \"shop\" }\n"
+            },
+            {
+              "path": "src/requests/actions.ts",
+              "source": "import { CLOSED_STATUSES } from \"../statuses\";\nexport const isClosed = (status: string) => CLOSED_STATUSES.includes(status);\n"
+            },
+            {
+              "path": "src/statuses.ts",
+              "source": "export const CLOSED_STATUSES = [\"approved\", \"rejected\", \"withdrawn\"];\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/requests/actions.ts",
+          "id": "imported-constant",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Import the list"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{ \"name\": \"shop\" }\n"
+            },
+            {
+              "path": "src/requests/actions.ts",
+              "source": "const CLOSED_STATUSES = [\"approved\", \"rejected\", \"withdrawn\"];\nexport const isClosed = (status: string) => CLOSED_STATUSES.includes(status);\n"
+            },
+            {
+              "path": "src/statuses.ts",
+              "source": "export const CLOSED_STATUSES = [\"approved\", \"rejected\", \"withdrawn\"];\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/requests/actions.ts",
+          "id": "repeated-constant",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not repeat the list in another module"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-duplicate-module-function": {
       "sourceSha256": "4623f51f3a5d657f09b06e7a09147aa910e7300ddf0815b7bd06e8368280074b",
       "examples": [
@@ -17277,6 +17329,78 @@
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"zodMajorVersion\": {\n      \"description\": \"Installed Zod major version whose factory defaults preserve returned identity.\",\n      \"maximum\": 4,\n      \"minimum\": 4,\n      \"type\": \"integer\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
+    "oxlint:no-shared-request-and-server-error-status": {
+      "sourceSha256": "4301994c05873901103abe378bff97d5d8149c49c01298ccb747d4c14a7e6ded",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/app.ts",
+              "source": "import { Hono } from \"hono\";\nimport { z } from \"zod\";\n\nimport { saveOrder } from \"./save-order\";\n\nconst app = new Hono<{ Bindings: { DB: D1Database } }>();\nconst OrderSchema = z.object({ id: z.string() });\n\napp.post(\"/orders\", async (c) => {\n  try {\n    const order = OrderSchema.parse(await c.req.json());\n    await saveOrder(c.env.DB, order);\n    return c.json({ saved: true });\n  } catch {\n    return c.json({ error: \"Invalid order\" }, 400);\n  }\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app.ts",
+          "id": "one-status",
+          "outcome": "reject",
+          "scenarioId": "save-order",
+          "title": "A database outage is answered as an invalid order"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/app.ts",
+              "source": "import { Hono } from \"hono\";\nimport { z } from \"zod\";\n\nimport { saveOrder } from \"./save-order\";\n\nconst app = new Hono<{ Bindings: { DB: D1Database } }>();\nconst OrderSchema = z.object({ id: z.string() });\n\napp.post(\"/orders\", async (c) => {\n  const order = OrderSchema.safeParse(await c.req.json().catch(() => undefined));\n  if (!order.success) return c.json({ error: \"Invalid order\" }, 400);\n  try {\n    await saveOrder(c.env.DB, order.data);\n    return c.json({ saved: true });\n  } catch (error) {\n    console.error(error);\n    return c.json({ error: \"Could not save the order\" }, 500);\n  }\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app.ts",
+          "id": "separate-statuses",
+          "outcome": "accept",
+          "scenarioId": "save-order",
+          "title": "Answer 400 for the body and 500 for the database"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-silent-call-room-failure": {
+      "sourceSha256": "1d849602d67fb71714858ed4cb99b72484ab0238be6540c5251f2a8f305ecda3",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "call.tsx",
+              "source": "import { LiveKitRoom, RoomAudioRenderer } from \"@livekit/components-react\";\nimport { useCallback, useState } from \"react\";\n\ninterface CallProps {\n  readonly onEnd: () => void;\n  readonly serverUrl: string;\n  readonly token: string;\n}\n\nexport function Call({ onEnd, serverUrl, token }: CallProps) {\n  const [failure, setFailure] = useState<Error | null>(null);\n  const keepFirst = useCallback((error: Error) => {\n    setFailure((first) => first ?? error);\n  }, []);\n  if (failure !== null)\n    return <p role=\"alert\">The call could not start: {failure.message}</p>;\n  return (\n    <LiveKitRoom\n      audio\n      onDisconnected={onEnd}\n      onError={keepFirst}\n      serverUrl={serverUrl}\n      token={token}\n    >\n      <RoomAudioRenderer />\n    </LiveKitRoom>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "call.tsx",
+          "id": "accepts-reported-failure",
+          "outcome": "accept",
+          "scenarioId": "refused-microphone",
+          "title": "The page ends the call and says why"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "call.tsx",
+              "source": "import { LiveKitRoom, RoomAudioRenderer } from \"@livekit/components-react\";\n\ninterface CallProps {\n  readonly onEnd: () => void;\n  readonly serverUrl: string;\n  readonly token: string;\n}\n\nexport function Call({ onEnd, serverUrl, token }: CallProps) {\n  return (\n    <LiveKitRoom audio onDisconnected={onEnd} serverUrl={serverUrl} token={token}>\n      <RoomAudioRenderer />\n    </LiveKitRoom>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "call.tsx",
+          "id": "rejects-silent-room",
+          "outcome": "reject",
+          "scenarioId": "refused-microphone",
+          "title": "Nobody hears of a refused microphone"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-silent-promise-catch": {
       "sourceSha256": "0a61e5e68fe663e6002790bf1ed2099342bc2ccd05f1bebee73e3b3488c1dc1b",
       "examples": [
@@ -19315,6 +19439,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-unconfirmed-mute-state": {
+      "sourceSha256": "9861bb538e44c8b089db57a64ec9e2b31f4a2b7402342021953c83331b883841",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "use-mute.ts",
+              "source": "import { useLocalParticipant } from \"@livekit/components-react\";\n\nexport function useMute() {\n  const { isMicrophoneEnabled, localParticipant } = useLocalParticipant();\n  const toggle = async () => {\n    await localParticipant.setMicrophoneEnabled(!isMicrophoneEnabled);\n  };\n  return { muted: !isMicrophoneEnabled, toggle };\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "use-mute.ts",
+          "id": "accepts-state-of-microphone",
+          "outcome": "accept",
+          "scenarioId": "mute-button",
+          "title": "The button shows what the microphone does"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "use-mute.ts",
+              "source": "import type { Room } from \"livekit-client\";\nimport { useState } from \"react\";\n\nexport function useMute(room: Room) {\n  const [muted, setMuted] = useState(false);\n  const toggle = async () => {\n    const next = !muted;\n    setMuted(next);\n    await room.localParticipant.setMicrophoneEnabled(!next);\n  };\n  return { muted, toggle };\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "use-mute.ts",
+          "id": "rejects-button-before-answer",
+          "outcome": "reject",
+          "scenarioId": "mute-button",
+          "title": "The button changes although the microphone may not"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-unconsumed-fetch-body": {
       "sourceSha256": "fd4a658ac648d2e4fa50a66216d510512a482d8e3b14cc27d4b6756755103d4f",
       "examples": [
@@ -20283,6 +20443,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "The operations contract has thirteen methods"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-word-boundary-beside-non-ascii-letter": {
+      "sourceSha256": "1e5554d112325a3ba6e4ce2286dc6ac304a9a3d0e304fc3b712d25c62decb87d",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/is-yes.ts",
+              "source": "export function isYes(reply: string): boolean {\n  return /\\b(?:yes|نعم)\\b/iu.test(reply);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/is-yes.ts",
+          "id": "ascii-boundary",
+          "outcome": "reject",
+          "scenarioId": "arabic-answer",
+          "title": "The Arabic answer is never recognised"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/is-yes.ts",
+              "source": "export function isYes(reply: string): boolean {\n  return /(?<![\\p{L}\\p{N}_]\\p{M}*)(?:yes|نعم)(?!\\p{M}*[\\p{L}\\p{N}_])/iu.test(reply);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/is-yes.ts",
+          "id": "unicode-lookarounds",
+          "outcome": "accept",
+          "scenarioId": "arabic-answer",
+          "title": "Both answers are recognised"
         }
       ],
       "optionsSchemaSource": null
@@ -27662,8 +27858,38 @@
       "optionsSchemaSource": null
     },
     "oxlint:require-time-unit-in-name": {
-      "sourceSha256": "992de10974c4c71de35e3a9fb447c3dfae8b6e4a30b005e272274bbfdb3ed1b2",
+      "sourceSha256": "4ac28097eb6deb8a9a3d88d3188f2ac5e12a934603198bb83886197327415a69",
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/session.ts",
+              "source": "export function isExpired(expiresAtSeconds: number): boolean {\n  const now = Math.floor(Date.now() / 1000);\n  return expiresAtSeconds <= now;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/session.ts",
+          "id": "clock-in-seconds-hides-its-unit",
+          "outcome": "reject",
+          "scenarioId": "clock-seconds",
+          "title": "Everywhere else, `now` is in milliseconds"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/session.ts",
+              "source": "export function isExpired(expiresAtSeconds: number): boolean {\n  const nowSeconds = Math.floor(Date.now() / 1000);\n  return expiresAtSeconds <= nowSeconds;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/session.ts",
+          "id": "clock-in-seconds-names-its-unit",
+          "outcome": "accept",
+          "scenarioId": "clock-seconds",
+          "title": "Both sides of the comparison show their unit"
+        },
         {
           "expectedCount": 2,
           "files": [
@@ -42485,6 +42711,50 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-stdlib-newer-than-target": {
+      "sourceSha256": "9ea1f1805e2d8174a3e0da379b34975a866ccb665e86493dec8bc8a17581dd98",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "client.py",
+              "source": "from typing import Never\n\n\ndef refuse(reason: str) -> Never:\n    raise ValueError(reason)\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"client\"\nversion = \"1.0\"\nrequires-python = \">=3.10\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "client.py",
+          "id": "import-missing-on-oldest",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Python 3.10 may install this package but cannot import it"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "client.py",
+              "source": "from typing import Never\n\n\ndef refuse(reason: str) -> Never:\n    raise ValueError(reason)\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"client\"\nversion = \"1.0\"\nrequires-python = \">=3.11\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "client.py",
+          "id": "oldest-version-has-the-name",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The package asks for the version that added the name"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-string-concat-in-loop": {
       "sourceSha256": "e3472d6873c800617fa0535327932cd62c6fb8ea208a53e9921f9ac944c019ce",
       "examples": [
@@ -55521,6 +55791,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:require-websocket-heartbeat": {
+      "sourceSha256": "298f3d8fe14e0787b9035bcdaab73f88c919407f6a1a0a26a454667c24da7e9d",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/prices.py",
+              "source": "import aiohttp\n\n\nasync def follow_prices(session: aiohttp.ClientSession, url: str, publish) -> None:\n    async with session.ws_connect(url, heartbeat=20) as ws:\n        async for message in ws:\n            publish(message.data)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/prices.py",
+          "id": "pinged-peer",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A missing answer ends the connection after about 30 seconds"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/prices.py",
+              "source": "import aiohttp\n\n\nasync def follow_prices(session: aiohttp.ClientSession, url: str, publish) -> None:\n    async with session.ws_connect(url) as ws:\n        async for message in ws:\n            publish(message.data)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/prices.py",
+          "id": "silent-peer",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The loop waits forever after the peer vanished"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:restated-test-docstring": {
       "sourceSha256": "d783745d2f7c956adc7e354031bf3f74068631bc01569aed645d8485daa51b4a",
       "examples": [
@@ -60763,6 +61069,42 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "The ID is the handler name and stays the same when the path changes"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "text:openapi-private-schema-name": {
+      "sourceSha256": "6d22711320fc7541888f0135a48a6fdf03193a762f6b710f4cb56b2aef5e1631",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "openapi.json",
+              "source": "{\n  \"openapi\": \"3.1.0\",\n  \"components\": {\n    \"schemas\": {\n      \"_RefundRequest\": {\n        \"properties\": { \"reason\": { \"type\": \"string\" } },\n        \"type\": \"object\"\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "openapi.json",
+          "id": "private-model",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A private class name is part of the published API"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "openapi.json",
+              "source": "{\n  \"openapi\": \"3.1.0\",\n  \"components\": {\n    \"schemas\": {\n      \"RefundRequest\": {\n        \"properties\": { \"reason\": { \"type\": \"string\" } },\n        \"type\": \"object\"\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "openapi.json",
+          "id": "public-model",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The model has a public name"
         }
       ],
       "optionsSchemaSource": null

@@ -2,6 +2,7 @@
 
 import type { ESTree, Node, SourceCode, TsVariable } from "../types.js";
 import { forEachAstChild, isFunction, parentOf, unconditionallyTerminates, unwrapExpression } from "./ast.js";
+import { LOG_RECEIVER } from "./built-in-names.js";
 import { findVariable, getPropertyName } from "./static-string.js";
 
 export type Loop =
@@ -28,7 +29,6 @@ interface Write {
 }
 
 const COLLECTION_WRITES: ReadonlySet<string> = new Set(["add", "append", "enqueue", "push", "set", "splice", "unshift"]);
-const LOG_RECEIVER = /^(?:console|log|logger)$/iu;
 
 export function isLoop(node: Node) {
   return node.type === "ForOfStatement" || node.type === "ForStatement" || node.type === "ForInStatement" ||

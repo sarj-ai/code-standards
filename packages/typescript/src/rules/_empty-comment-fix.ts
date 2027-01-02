@@ -2,9 +2,9 @@
  * @fileoverview _empty-comment-fix — remove an isolated empty comment without touching its neighbours.
  */
 
+import { LINE_TERMINATOR } from "../utils/syntax-kinds.js";
 import type { Comment, Fix } from "@oxlint/plugins";
 
-const LINE_TERMINATOR = /[\r\n\u2028\u2029]/u;
 const HORIZONTAL_WHITESPACE = /[^\S\r\n\u2028\u2029]/u;
 
 export function emptyCommentFix(

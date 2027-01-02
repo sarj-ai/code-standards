@@ -438,6 +438,7 @@ from sarj_python_lint.rules.no_singleton_store_call_in_loop import NoSingletonSt
 from sarj_python_lint.rules.no_skip_for_missing_repository_file import NoSkipForMissingRepositoryFile
 from sarj_python_lint.rules.no_slash_collection_root_under_prefix import NoSlashCollectionRootUnderPrefix
 from sarj_python_lint.rules.no_state_dependent_nullable import NoStateDependentNullable
+from sarj_python_lint.rules.no_stdlib_newer_than_target import NoStdlibNewerThanTarget
 from sarj_python_lint.rules.no_swallowed_exception import NoSwallowedException
 from sarj_python_lint.rules.no_sys_path_mutation import NoSysPathMutation
 from sarj_python_lint.rules.no_timedelta_seconds import NoTimedeltaSeconds
@@ -545,6 +546,7 @@ from sarj_python_lint.rules.require_request_model_length_bounds import RequireRe
 from sarj_python_lint.rules.require_server_keep_alive_timeout import RequireServerKeepAliveTimeout
 from sarj_python_lint.rules.require_server_shutdown_timeout import RequireServerShutdownTimeout
 from sarj_python_lint.rules.require_total_enum_mapping import RequireTotalEnumMapping
+from sarj_python_lint.rules.require_websocket_heartbeat import RequireWebsocketHeartbeat
 from sarj_python_lint.rules.server_proxied_file_upload import ServerProxiedFileUpload
 from sarj_python_lint.rules.service_singleton_delegates_to_bulk import ServiceSingletonDelegatesToBulk
 from sarj_python_lint.rules.sip_create_sent_once import SipCreateSentOnce
@@ -566,6 +568,8 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoLegacyHttpStatusName.id: NoLegacyHttpStatusName,
         NoTimedeltaSeconds.id: NoTimedeltaSeconds,
         RequireMaskedMcpErrors.id: RequireMaskedMcpErrors,
+        RequireWebsocketHeartbeat.id: RequireWebsocketHeartbeat,
+        NoStdlibNewerThanTarget.id: NoStdlibNewerThanTarget,
         NoPartialJsonGuard.id: NoPartialJsonGuard,
         NoJsonLogEnvelopeOverwrite.id: NoJsonLogEnvelopeOverwrite,
         NoSplitlinesForJsonLines.id: NoSplitlinesForJsonLines,

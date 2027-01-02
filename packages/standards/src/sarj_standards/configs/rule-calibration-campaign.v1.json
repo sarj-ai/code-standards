@@ -2816,6 +2816,14 @@
       "outcome": "Retain SARJ057 error severity for proven always-passing assertions. Track test-local scalar assignments and aliases using the cached AST index. Calls, other statements, control flow, mutable values and global/nonlocal state invalidate or exclude tracking. Preserve generated files, failing sentinels, runtime oracles and Ruff-owned direct literal comparisons. Conservative exclusions intentionally leave false negatives; no autofix or broad test deletion."
     },
     {
+      "task": "rule-audit/python/no-stdlib-newer-than-target",
+      "family": "python",
+      "ruleId": "no-stdlib-newer-than-target",
+      "state": "pending",
+      "evidence": "Calibrated on 9,841 Python files of five repositories. 567 of them belong to projects whose requires-python allows a version before 3.14, and 5 findings in 4 files were reported, all read and correct: a client package that declares >=3.10 fails to import on a real Python 3.10 interpreter. The table of 109 names was compared with the interpreters 3.10, 3.11, 3.12, 3.13 and 3.14 and matched on each.",
+      "outcome": "Introduce SARJ894 at WARNING without autofix, because raising requires-python and using a backport are both valid."
+    },
+    {
       "task": "rule-audit/python/no-string-concat-in-loop",
       "family": "python",
       "ruleId": "no-string-concat-in-loop",
@@ -4459,6 +4467,14 @@
       "result": "Promoted sparse .get() branch of SARJ600 (require-total-enum-mapping) from WARNING to ERROR after corpus calibration (10/10 true positives, 0 false positives across internal Python codebases)."
     },
     {
+      "task": "rule-audit/python/require-websocket-heartbeat",
+      "family": "python",
+      "ruleId": "require-websocket-heartbeat",
+      "state": "pending",
+      "evidence": "With aiohttp 3.14.5 a loopback server finished the WebSocket handshake and then stopped answering. The default client was still waiting when the 6 second test ended, with autoping=False and with ws_close set too; with heartbeat=1 the read returned an ERROR message after 1.6 seconds. In three product repositories 5 files call ws_connect: 1 finding, a real one, and 4 silent files, all correct. On 15,888 files of 48 public packages 72 files mention ws_connect: 18 findings, all read. None of the 18 sends pings and each has a read without a limit; in one of them the peer runs on the same host, where the risk is low. Some of these files send application keepalives, which the rule does not recognize, but still read without a limit.",
+      "outcome": "Introduce at WARNING without autofix, because the right number depends on how soon the caller must reconnect. Connections read in another file remain open."
+    },
+    {
       "task": "rule-audit/python/restated-test-docstring",
       "family": "python",
       "ruleId": "restated-test-docstring",
@@ -5185,6 +5201,14 @@
       "outcome": "Ship SARJ351 at warning with one report per file. Most IDs in the file must end with their complete path and method in the spelling of the FastAPI default. There is no automatic fix because callers of a published client have to rename their calls."
     },
     {
+      "task": "rule-audit/text/openapi-private-schema-name",
+      "family": "text",
+      "ruleId": "openapi-private-schema-name",
+      "state": "pending",
+      "evidence": "Six of ten repositories hold 24 OpenAPI JSON files. The rule reported 206 names in four of them, each a Python class or type alias with a leading underscore that FastAPI published, and nothing in the other 20. In one file `_Verdict` and `Verdict` had different values. In the largest service such names grew from three to 185 in four weeks. The largest file, 2.2 MB, takes under four seconds on a busy host.",
+      "outcome": "Ship SARJ362 at warning with one report per name. Only the names of component schemas count, not properties or the private part of a longer generic name. There is no automatic fix because the file does not show the Python code and a published client may use the name."
+    },
+    {
       "task": "rule-audit/text/openapi-schema-module-path",
       "family": "text",
       "ruleId": "openapi-schema-module-path",
@@ -5883,6 +5907,14 @@
       "state": "complete",
       "evidence": "Three independent source, test and UI reviews accepted the repair; 21 focused cases pass within the 621-case integrated batch. No corpus findings; fixtures cover reassigned callback identity. Representative calibration used 2,963 parsed files across five local consumers and three installed public packages, not complete upstream repositories, with zero rule crashes.",
       "outcome": "Require stable callback bindings before recommending a shared handler."
+    },
+    {
+      "task": "rule-audit/typescript/no-duplicate-module-constant",
+      "family": "typescript",
+      "ruleId": "no-duplicate-module-constant",
+      "state": "pending",
+      "evidence": "Three product repositories have 28 findings, all read, and the demo apps have 641, of which 45 random ones were read before 31 products of one number and its unit were dropped. Every one is the same value written twice under one name. This package had 118, fixed together with the rule.",
+      "outcome": "Introduce at WARNING without a fixer, because the shared module has to be chosen by a person. The counterpart of SARJ630 in Python. Single numbers, copies under another name and copies across packages are not reported."
     },
     {
       "task": "rule-audit/typescript/no-duplicate-module-function",
@@ -7024,6 +7056,22 @@
       "state": "pending"
     },
     {
+      "task": "rule-audit/typescript/no-shared-request-and-server-error-status",
+      "family": "typescript",
+      "ruleId": "no-shared-request-and-server-error-status",
+      "state": "pending",
+      "evidence": "Ran on the TypeScript files of eleven repositories, four of them only on the files that read a request body: 65 reports in four repositories. In 46, broken JSON or a broken form is answered with a 5xx status; in 19, a failure of the database or another service is answered with 400. A first version reported 66; a reviewer found that one of them, and several synthetic cases, were wrong, because the awaited helper handles its own failures. Handlers that test the error first are not reported. With Hono 4.8.5 and 5.0.5, one catch for both answers the same status for a broken body and for an outage; a separate body check answers 400 and 500.",
+      "outcome": "Publish as a warning without autofix, because callers can depend on the status and the response for a refused body is a choice. For 4xx, require a tagged query, or a call made on or with a binding of the Worker, because a validator of the body looks like any other awaited call."
+    },
+    {
+      "task": "rule-audit/typescript/no-silent-call-room-failure",
+      "family": "typescript",
+      "ruleId": "no-silent-call-room-failure",
+      "state": "pending",
+      "evidence": "34 findings in a repository of demo applications, 3 in 11 public repositories, most of them LiveKit projects, and none in three product repositories. A second reader found 29 where nothing tells the user and 8 where only a muted icon shows. With @livekit/components-react 2.9.26, livekit-client 2.26.3 and a refused microphone, only onConnected ran and the microphone stayed off; with onError the page heard of it.",
+      "outcome": "Introduce at WARNING without an autofix, because what the page tells the user depends on the page."
+    },
+    {
       "task": "rule-audit/typescript/no-silent-promise-catch",
       "family": "typescript",
       "ruleId": "no-silent-promise-catch",
@@ -7325,6 +7373,14 @@
       "outcome": "Promoted no-unchecked-user-media-ref from warning to error."
     },
     {
+      "task": "rule-audit/typescript/no-unconfirmed-mute-state",
+      "family": "typescript",
+      "ruleId": "no-unconfirmed-mute-state",
+      "state": "pending",
+      "evidence": "24 findings in a repository of demo applications, none in three product repositories and none in 11 public repositories, most of them LiveKit projects. All 24 were inspected and are real. With livekit-client 2.26.3 and a fake microphone, a mute before publishing resolves to undefined and the microphone then goes live, and a refused unmute rejects and leaves it off.",
+      "outcome": "Introduce at WARNING without an autofix, because the right source of the state depends on how the page follows the room."
+    },
+    {
       "task": "rule-audit/typescript/no-unconsumed-fetch-body",
       "family": "typescript",
       "ruleId": "no-unconsumed-fetch-body",
@@ -7505,6 +7561,14 @@
       "state": "pending",
       "evidence": "Pinned Oxlint scenarios and a reviewed sample from two fixed consumer snapshots cover the enabled boundary.",
       "outcome": "Stage at warning and retain the focused controls. Broader recall and field performance remain open."
+    },
+    {
+      "task": "rule-audit/typescript/no-word-boundary-beside-non-ascii-letter",
+      "family": "typescript",
+      "ruleId": "no-word-boundary-beside-non-ascii-letter",
+      "state": "pending",
+      "evidence": "A scan of 31,815 TypeScript and JavaScript files in thirteen repositories reported 20 expressions in eight files of two repositories. All 20 were read and none can match the Arabic word it lists. A text search for a word boundary beside an Arabic letter found no other site except a comment that describes the same defect, already repaired there.",
+      "outcome": "Publish as a warning without autofix, because the repaired expression starts to match text that it ignored before. Patterns built from templates with values and expressions with the v flag are not read."
     },
     {
       "task": "rule-audit/typescript/no-zod-any-unknown-field",

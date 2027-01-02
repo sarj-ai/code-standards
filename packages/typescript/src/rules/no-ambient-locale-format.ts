@@ -9,6 +9,7 @@
 
 import { defineRule, type ESTree, type Identifier, type Node, type SourceCode, type TsVariable } from "../types.js";
 import { outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
+import { ARRAY_MUTATORS } from "../utils/built-in-names.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGlobalName, isIntl, neverFormats } from "../utils/intl.js";
 import { isFrontendSource } from "../utils/is-frontend-source.js";
@@ -30,7 +31,6 @@ const NON_NEGATIVE_INT_STRING = /^(?:0|[1-9]\d*)$/u;
 const CALENDAR_PARTS: readonly string[] = ["dateStyle", "era", "year", "month", "day"];
 const CLOCK_PARTS: readonly string[] = ["timeStyle", "dayPeriod", "hour", "minute", "second", "fractionalSecondDigits"];
 const DATE_ONLY_OPTIONS: readonly string[] = ["timeZone", "timeZoneName", "hour12", "hourCycle"];
-const ARRAY_MUTATORS: ReadonlySet<string> = new Set(["copyWithin", "fill", "pop", "push", "reverse", "shift", "sort", "splice", "unshift"]);
 const READONLY_OBJECT_METHODS: ReadonlySet<string> = new Set([
   "entries", "freeze", "getOwnPropertyDescriptor", "getOwnPropertyDescriptors",
   "getOwnPropertyNames", "getOwnPropertySymbols", "getPrototypeOf", "hasOwn", "isFrozen", "isSealed", "keys", "values",

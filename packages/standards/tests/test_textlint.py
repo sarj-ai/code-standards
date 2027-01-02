@@ -1752,6 +1752,7 @@ def test_registry_exposes_complete_neutral_rule_metadata() -> None:
         "no-unsafe-command-argument-interpolation",
         "no-wildcard-secret-read-permission",
         "openapi-operation-id-carries-url",
+        "openapi-private-schema-name",
         "openapi-schema-module-path",
         "install-signature-check-disabled",
         "pipefail-grep-quiet",

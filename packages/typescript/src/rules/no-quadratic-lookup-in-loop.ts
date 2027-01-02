@@ -4,6 +4,7 @@
 
 import { defineRule, type ESTree, type Identifier, type Node, type SourceCode, type TsVariable } from "../types.js";
 import { forEachAstChild, isWrittenOrDeleted, outerExpression, parentOf, unwrapChain } from "../utils/ast.js";
+import { NON_EXPANDING_ARRAY_METHODS, OBJECT_COLLECTION_METHODS } from "../utils/built-in-names.js";
 import { type NativeTypes, nativeTypes } from "../utils/checked-native-source.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
@@ -16,6 +17,7 @@ import {
   writtenMember,
 } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName, staticString } from "../utils/static-string.js";
+import { LOOP_TYPES } from "../utils/syntax-kinds.js";
 import {
   type TsrsFile,
   type TsrsRequest,
@@ -38,16 +40,9 @@ const PREDICATE_LOOKUP_METHODS: ReadonlySet<string> = new Set([
 /** Lookups that only make sense in a list with repeats, which can be long even when its elements are a few literals. */
 const REPEAT_METHODS: ReadonlySet<string> = new Set(["filter", "findLast", "findLastIndex", "lastIndexOf"]);
 const LOOKUP_TEXT_RE = /\.(?:includes|indexOf|lastIndexOf|find|findIndex|findLast|findLastIndex|some|filter)\s*\(/;
-const LOOP_TYPES: ReadonlySet<string> = new Set([
-  "DoWhileStatement", "ForInStatement", "ForOfStatement", "ForStatement", "WhileStatement",
-]);
 const ITERATION_CALLBACK_METHODS: ReadonlySet<string> = new Set([
   "every", "filter", "find", "findIndex", "findLast", "findLastIndex", "flatMap", "forEach", "map", "reduce", "reduceRight", "some", "sort", "toSorted",
 ]);
-const NON_EXPANDING_ARRAY_METHODS: ReadonlySet<string> = new Set([
-  "filter", "map", "slice", "toSorted", "toReversed", "sort", "reverse", "with",
-]);
-const OBJECT_COLLECTION_METHODS: ReadonlySet<string> = new Set(["keys", "values", "entries"]);
 const MUTATING_ARRAY_METHODS: ReadonlySet<string> = new Set([
   "copyWithin", "fill", "pop", "push", "reverse", "shift", "sort", "splice", "unshift",
 ]);

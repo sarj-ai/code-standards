@@ -8,9 +8,12 @@ from sarj_python_lint._analysis_session import AnalysisSession
 from sarj_python_lint.rule_base import ProjectRule, Rule
 from sarj_python_lint.rules import DEFAULT_REGISTRY
 from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit
+from sarj_python_lint.rules.no_copied_error_checks import NoCopiedErrorChecks
 from sarj_python_lint.rules.no_copied_record_expression import NoCopiedRecordExpression
 from sarj_python_lint.rules.no_copied_route_guard import NoCopiedRouteGuard
+from sarj_python_lint.rules.no_unused_private_default import NoUnusedPrivateDefault
 from sarj_python_lint.rules.prefer_existing_factory import PreferExistingFactory
+from sarj_python_lint.rules.prefer_named_union_alias import PreferNamedUnionAlias
 from sarj_python_lint.rules.require_explicit_contract_implementation import RequireExplicitContractImplementation
 
 
@@ -55,6 +58,14 @@ _OTHERS = {
     ),
     "other_parts.py": _UNRELATED.format(number=0),
     "other_reports.py": "from app import clocks\n\nREPORT = clocks.Report\nprint(vars(REPORT))\n",
+    "other_types.py": (
+        "from typing import TypeVar\n\nfrom app.parts import Left, Right\n\n"
+        'Kind = TypeVar("Kind")\n\n\ndef first(kind: Left | Right | bytes) -> Left | Kind | None:\n    return None\n'
+    ),
+    "other_unions.py": (
+        "from app.loans import Loan\nfrom app.parts import Left\n\n\n"
+        "def second(kind: Loan | Left | bytes) -> Loan | int | None:\n    return None\n"
+    ),
     "other_routes.py": _ROUTES.format(name="stock"),
 }
 
@@ -124,6 +135,31 @@ def test_checking_one_module_does_not_parse_unrelated_modules(tmp_path: Path) ->
             "def orders(user: str = Depends(current_user)) -> str:\n    return user\n\n\n"
             'def missing() -> HTTPException:\n    return HTTPException(404, "No order")\n',
             id="route-without-a-check-to-share",
+        ),
+        pytest.param(
+            PreferNamedUnionAlias,
+            "from app.clocks import Report\nfrom app.loans import Loan\n\n\n"
+            "def due(item: Loan | Report | int) -> str | bytes | bool:\n    return str(item)\n",
+            id="union-of-types-that-no-other-module-names-together",
+        ),
+        pytest.param(
+            NoCopiedErrorChecks,
+            "def lend(loan) -> None:\n"
+            '    raise ValueError("The whole needs a left part")\n'
+            '    raise ValueError("A loan needs a desk that is open")\n',
+            id="errors-that-no-other-module-raises",
+        ),
+        pytest.param(
+            NoCopiedErrorChecks,
+            "from app.loans import DeskError, LoanError\n\n\ndef lend(loan) -> None:\n    try:\n        loan.start()\n"
+            "    except LoanError as error:\n        raise ValueError(error.reason) from error\n"
+            "    except DeskError as error:\n        raise ValueError(error.reason) from error\n",
+            id="errors-that-no-other-module-catches",
+        ),
+        pytest.param(
+            NoUnusedPrivateDefault,
+            "def _end(loan, days=1):\n    return loan, days\n\n\nprint(_end('first', 2))\n",
+            id="name-that-other-modules-only-have-inside-longer-names",
         ),
     ],
 )

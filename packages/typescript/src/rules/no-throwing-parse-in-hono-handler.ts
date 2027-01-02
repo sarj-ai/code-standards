@@ -10,7 +10,7 @@ import { stableConstInitializer } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName, staticPropertyName, staticString } from "../utils/static-string.js";
 import { ZOD_SCHEMA_NAME_RE } from "../utils/zod.js";
 import { isHonoContext, isHonoRouter } from "./_http-hono-bindings.js";
-import { zodObjectShape, zodSchemaChain, type ZodSchemaChain } from "./_zod-schema.js";
+import { zodObjectShape, zodSchemaChain, type ZodSchemaChain, ABSENCE_METHODS } from "./_zod-schema.js";
 
 const NAME = "no-throwing-parse-in-hono-handler";
 const THROWING_PARSES: ReadonlySet<string> = new Set(["parse", "parseAsync"]);
@@ -19,7 +19,6 @@ const HARMLESS_METHODS: ReadonlySet<string> = new Set([
   "brand", "default", "describe", "loose", "meta", "normalize", "nullable", "nullish", "openapi", "optional", "partial", "passthrough",
   "prefault", "readonly", "strip", "toLowerCase", "toUpperCase", "transform", "trim",
 ]);
-const ABSENCE_METHODS: ReadonlySet<string> = new Set(["default", "nullish", "optional", "prefault"]);
 
 /** What the client controls, narrowest first: the text only, also whether it is present, or any JSON or form value. */
 const BREADTH = ["text", "optional-text", "payload"] as const;

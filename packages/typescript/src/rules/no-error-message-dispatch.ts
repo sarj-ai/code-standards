@@ -18,6 +18,7 @@ import { nativeTypes, type NativeTypes, unionMembers } from "../utils/checked-na
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { findVariable, getPropertyName, isUnshadowedGlobal, staticString } from "../utils/static-string.js";
+import { EQUALITY_OPERATORS } from "../utils/syntax-kinds.js";
 import { tsrsServices } from "../utils/tsrs-services.js";
 
 const NAME = "no-error-message-dispatch";
@@ -50,7 +51,6 @@ const CANDIDATE_CALL_METHODS: ReadonlySet<string> = new Set([
   "get",
 ]);
 const NORMALIZING_METHODS: ReadonlySet<string> = new Set(["toLowerCase", "toUpperCase", "trim", "trimStart", "trimEnd"]);
-const EQUALITY_OPERATORS: ReadonlySet<string> = new Set(["===", "!==", "==", "!="]);
 const MUTATING_COLLECTION_METHODS: ReadonlySet<string> = new Set([
   "add",
   "set",

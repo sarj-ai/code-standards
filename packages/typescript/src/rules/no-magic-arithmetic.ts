@@ -2,6 +2,7 @@
 
 import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
 import { outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
+import { GLOBAL_RECEIVERS } from "../utils/built-in-names.js";
 import { splitIdentifier } from "../utils/comments.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { hasLocalValueBinding } from "../utils/has-local-value-binding.js";
@@ -14,7 +15,6 @@ const SUMMARY = "Name nontrivial numeric factors and timing limits.";
 const TRIVIAL: ReadonlySet<unknown> = new Set([-2, -1, 0, 1, 2]);
 const NAMED_CONSTANT = /^_?[A-Z][A-Z0-9_]*$/u;
 const TIMER_NAMES: ReadonlySet<string> = new Set(["setTimeout", "setInterval"]);
-const GLOBAL_RECEIVERS: ReadonlySet<string> = new Set(["globalThis", "window", "self"]);
 const MILLISECONDS_PER_DAY = 86_400_000;
 const MS_UNIT_FACTORS: ReadonlySet<unknown> = new Set([60_000, 3_600_000, MILLISECONDS_PER_DAY]);
 const SECOND_UNIT_FACTORS: ReadonlySet<unknown> = new Set([60, 3600, 86_400]);

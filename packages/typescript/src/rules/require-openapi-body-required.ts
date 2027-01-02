@@ -4,12 +4,12 @@
 
 import { defineRule, type ESTree, type Node, type ObjectPropertyNode, type SourceCode } from "../types.js";
 import { docsUrl } from "../utils/docs-url.js";
+import { HONO_ZOD_OPENAPI } from "../utils/module-names.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { staticPropertyName } from "../utils/static-string.js";
 import { objectLiteral, openApiRoute, propertyObject } from "./_openapi-route.js";
 
 const NAME = "require-openapi-body-required";
-const MODULE = "@hono/zod-openapi";
 /** The media types that `@hono/zod-openapi` validates. It only documents the others. */
 const VALIDATED_MEDIA_TYPE = /^(?:application\/(?:[a-z\-.]+\+)?json|multipart\/form-data|application\/x-www-form-urlencoded)\b/u;
 
@@ -52,7 +52,7 @@ export default defineRule({
         reported.clear();
         const source = context.sourceCode;
         const file = { filename: context.filename, cwd: context.cwd };
-        return source.ast.body.some((node) => node.type === "ImportDeclaration" && node.source.value === MODULE) &&
+        return source.ast.body.some((node) => node.type === "ImportDeclaration" && node.source.value === HONO_ZOD_OPENAPI) &&
           !isTestFile(file) && !isGeneratedFile(file, source.text);
       },
       CallExpression(node) {

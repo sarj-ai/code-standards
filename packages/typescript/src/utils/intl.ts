@@ -4,10 +4,10 @@
 
 import type { Node, SourceCode } from "../types.js";
 import { outerExpression, parentOf, unwrapExpression } from "./ast.js";
+import { GLOBAL_RECEIVERS } from "./built-in-names.js";
 import { hasLocalValueBinding } from "./has-local-value-binding.js";
 import { getPropertyName } from "./static-string.js";
 
-const GLOBAL_RECEIVERS: ReadonlySet<string> = new Set(["window", "globalThis", "self"]);
 const INTL: ReadonlySet<string> = new Set(["Intl"]);
 
 export function isGlobalName(source: SourceCode, node: Node, names: ReadonlySet<string>): boolean {

@@ -14,6 +14,7 @@ import { docsUrl } from "../utils/docs-url.js";
 import { importSpecifierName } from "../utils/import-specifier-name.js";
 import { isGeneratedFile, isStoryFile, isTestFile } from "../utils/paths.js";
 import { findVariable, getPropertyName, staticString } from "../utils/static-string.js";
+import { IDENTIFIER_NAME } from "../utils/syntax-kinds.js";
 import { isZodModule } from "../utils/zod.js";
 import { declarationIndex, lineOf } from "./_declaration-index.js";
 import { findPackageRoot, parseModuleSource } from "./_shadcn-project.js";
@@ -36,7 +37,6 @@ const LOCAL_DECLARATION = /^[ \t]*(?:export\s+)?(?:declare\s+)?(?:type|const)\s[
 const NAMED_EXPORT = /(?:^|[;}\s])export(?:\s+type)?\s*\{[^}]*\}(?!\s*from\b)/mu;
 // Unions anywhere in a file that may belong to a field; parsing tells which ones do.
 const UNION = /(?:"[^"\\\n]*"|'[^'\\\n]*')(?:[\s()]*\|[\s()]*(?:"[^"\\\n]*"|'[^'\\\n]*'|null\b|undefined\b))+/gu;
-const IDENTIFIER = /^[A-Za-z_$][\w$]*$/u;
 const CHAR_NEWLINE = 10;
 const CHAR_DQUOTE = 34;
 const CHAR_DOLLAR = 36;
@@ -541,7 +541,7 @@ function memberKey(member: ESTree.TSSignature): string | null {
   return !member.computed && member.key.type === "Identifier" ? member.key.name : staticString(member.key);
 }
 
-const memberPath = (owner: string, key: string, quoted: string): string => IDENTIFIER.test(key) ? `${owner}.${key}` : `${owner}[${quoted}]`;
+const memberPath = (owner: string, key: string, quoted: string): string => IDENTIFIER_NAME.test(key) ? `${owner}.${key}` : `${owner}[${quoted}]`;
 
 // `[...] as const` or a plain `z.enum([...])`. With an annotation or widening `as` cast, their type can be wider than their members.
 function writtenConstant(

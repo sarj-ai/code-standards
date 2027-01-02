@@ -1,12 +1,10 @@
 from collections import defaultdict
-from collections.abc import Mapping
 import re
-from typing import TYPE_CHECKING, ClassVar, Final, final, override
-
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
+from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_standards.libs.linting.text_paths import is_openapi_json_name
 from sarj_standards.libs.linting.text_rule_base import Finding, Rule, RuleMeta
+from sarj_standards.libs.linting.text_rules._openapi_schemas import json_key_line, openapi_schema_names
 from sarj_standards.libs.rules import DefaultLevel, ExpectedOutcome, Language, RuleCategory, RuleExample
 
 
@@ -30,19 +28,6 @@ _SHARED_NAME = """\
 }
 """
 _OWN_NAMES = _SHARED_NAME.replace("shop__orders__", "Order").replace("shop__refunds__", "Refund")
-
-
-class _Components(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
-
-    schemas: Mapping[str, JsonValue] = Field(default_factory=dict)
-
-
-class _OpenApiDocument(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
-
-    openapi: str
-    components: _Components = Field(default_factory=_Components)
 
 
 @final
@@ -101,19 +86,15 @@ class OpenapiSchemaModulePath(Rule):
     def check(self, path: Path, source: str) -> list[Finding]:
         if not is_openapi_json_name(path.name) or "__" not in source:
             return []
-        try:
-            document = _OpenApiDocument.model_validate_json(source)
-        except ValidationError:
-            return []
         schemas_by_class: defaultdict[str, dict[str, str]] = defaultdict(dict)
-        for schema in document.components.schemas:
+        for schema in openapi_schema_names(source):
             if (match := _MODULE_QUALIFIED_RE.fullmatch(schema)) is not None:
                 module = match["module"].replace("__", ".")
                 schemas_by_class[match["class_name"]].setdefault(module, schema)
         return [
             Finding(
                 path,
-                _key_line(source, key=next(iter(schemas.values()))),
+                json_key_line(source, key=next(iter(schemas.values()))),
                 self.documentation.code,
                 f"Classes named `{class_name}` in {' and '.join(f'`{module}`' for module in schemas)} put their module "
                 "paths into the schema names and every generated client. Share one class or give each its own name, "
@@ -122,8 +103,3 @@ class OpenapiSchemaModulePath(Rule):
             for class_name, schemas in schemas_by_class.items()
             if len(schemas) > 1
         ]
-
-
-def _key_line(source: str, *, key: str) -> int:
-    match = re.search(rf'"{re.escape(key)}"\s*:', source)
-    return 1 if match is None else source.count("\n", 0, match.start()) + 1

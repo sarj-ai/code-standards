@@ -9,6 +9,7 @@ import { defineRule, type ESTree, type Node } from "../types.js";
 import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { getPropertyName, staticString } from "../utils/static-string.js";
+import { ANALYTICS_SEGMENTS } from "./_analytics-segments.js";
 
 const NAME = "no-client-side-data-fetching";
 
@@ -24,21 +25,6 @@ const HTTP_METHOD_NAMES: ReadonlySet<string> = new Set([
   "request",
   "head",
   "options",
-]);
-
-// Matched against whole path SEGMENTS (split on `/` and `.`), never as raw
-// substrings — otherwise `/api/login` ("log"), `/blog` ("log"), `/api/events`
-// ("event"), `/catalog` ("log"), and `/api/shipping` ("ping") would be wrongly
-// exempted.
-const ANALYTICS_SEGMENTS: ReadonlySet<string> = new Set([
-  "analytics",
-  "telemetry",
-  "track",
-  "log",
-  "ping",
-  "beacon",
-  "metrics",
-  "event",
 ]);
 
 function isEffectHookCall(node: ESTree.CallExpression): boolean {

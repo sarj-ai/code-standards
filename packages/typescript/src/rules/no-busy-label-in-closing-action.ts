@@ -8,6 +8,7 @@ import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { localValue } from "../utils/stable-value-binding.js";
 import { getPropertyName, staticString, staticValue } from "../utils/static-string.js";
+import { EQUALITY_OPERATORS } from "../utils/syntax-kinds.js";
 
 const NAME = "no-busy-label-in-closing-action";
 const SUMMARY =
@@ -15,7 +16,6 @@ const SUMMARY =
 const ACTION_COMPONENT = "AlertDialogAction";
 const PREVENT_CLOSE_METHODS: ReadonlySet<string> = new Set(["preventBaseUIHandler", "preventDefault"]);
 const USE_CALLBACK = "useCallback";
-const EQUALITY_OPERATORS: ReadonlySet<string> = new Set(["===", "!==", "==", "!="]);
 const IGNORED_IDENTIFIERS: ReadonlySet<string> = new Set(["undefined", "NaN", "Infinity"]);
 const IGNORED_PROPERTIES: ReadonlySet<string> = new Set(["length", "size"]);
 const EXPANDABLE_CONDITION_TYPES: ReadonlySet<string> = new Set([

@@ -3,13 +3,15 @@
 import type { ESTree, Identifier, Node, ObjectPropertyNode, SourceCode } from "../types.js";
 import { parentOf, unwrapChain, unwrapExpression } from "../utils/ast.js";
 import { importSpecifierName } from "../utils/import-specifier-name.js";
+import { HONO_ZOD_OPENAPI } from "../utils/module-names.js";
 import { stableValueBinding } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName, staticPropertyName } from "../utils/static-string.js";
 import { isZodModule } from "../utils/zod.js";
 
-/** Exports the `z` of its installed Zod, next to names of its own. */
-const ZOD_REEXPORT = "@hono/zod-openapi";
-const OBJECT_FACTORIES: ReadonlySet<string> = new Set(["object", "strictObject", "looseObject"]);
+export const ABSENCE_METHODS: ReadonlySet<string> = new Set(["default", "nullish", "optional", "prefault"]);
+export const INTEGER_FACTORIES: ReadonlySet<string> = new Set(["int", "int32", "uint32"]);
+
+export const OBJECT_FACTORIES: ReadonlySet<string> = new Set(["object", "strictObject", "looseObject"]);
 const EXTENSION_METHODS: ReadonlySet<string> = new Set(["extend", "safeExtend"]);
 const NAMESPACED_FACTORIES: ReadonlySet<string> = new Set(["coerce", "iso"]);
 const SCHEMA_FACTORIES: ReadonlySet<string> = new Set([
@@ -80,7 +82,7 @@ export function zodImportName(input: Node, source: Readonly<SourceCode>): string
   if (binding?.defs.length !== 1 || definition === undefined || !stableValueBinding(binding)) return null;
   const declaration = parentOf(definition);
   if (declaration?.type !== "ImportDeclaration" || declaration.importKind === "type") return null;
-  if (declaration.source.value === ZOD_REEXPORT) {
+  if (declaration.source.value === HONO_ZOD_OPENAPI) {
     const exported = definition.type === "ImportSpecifier" && definition.importKind !== "type" ? importSpecifierName(definition) : null;
     return exported === "z" ? exported : null;
   }

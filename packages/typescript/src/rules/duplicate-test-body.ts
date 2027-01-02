@@ -16,6 +16,7 @@ import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { staticString } from "../utils/static-string.js";
 import { acceptedTestFrameworkName } from "../utils/test-mock-provenance.js";
+import { TEST_MODIFIERS } from "../utils/test-vocabulary.js";
 
 type TestFunction = ESTree.Function | ESTree.ArrowFunctionExpression;
 
@@ -27,7 +28,6 @@ export interface DuplicateTestBodyCandidate {
 
 const TEST_CALLERS: ReadonlySet<string> = new Set(["it", "test"]);
 const ASSERTION_NAMES: ReadonlySet<string> = new Set(["assert", "expect"]);
-const TEST_MODIFIERS: ReadonlySet<string> = new Set(["concurrent", "fails", "only", "sequential", "skip"]);
 const INLINE_SNAPSHOT_MATCHERS: ReadonlySet<string> = new Set(["toMatchInlineSnapshot", "toThrowErrorMatchingInlineSnapshot"]);
 const OMITTED_AST_KEYS: ReadonlySet<string> = new Set(["end", "loc", "parent", "range", "raw", "start"]);
 const MIN_STATEMENTS = 3;

@@ -14,6 +14,7 @@ import { defineRule, type ESTree } from "../types.js";
 import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
+import { IDENTIFIER_NAME } from "../utils/syntax-kinds.js";
 import { readSmallFile } from "./_shadcn-project.js";
 
 const NAME = "no-redeclared-zod-brand";
@@ -38,7 +39,6 @@ export interface BrandIndex {
 }
 
 const indexes = new Map<string, BrandIndex>();
-const IDENTIFIER = /^[A-Za-z_$][\w$]*$/u;
 const EXPORT_LIST = /export\s*\{([^}]*)\}(?!\s*from)/gu;
 
 export function declarations(text: string, path: string): Declaration[] {
@@ -134,7 +134,7 @@ function exportAliases(text: string): [string, string][] {
   for (const match of text.matchAll(EXPORT_LIST)) {
     for (const item of (match[1] ?? "").split(",")) {
       const [local, exported = local] = item.trim().replace(/^type\s+/u, "").split(/\s+as\s+/u);
-      if (local !== undefined && exported !== undefined && IDENTIFIER.test(local) && IDENTIFIER.test(exported)) aliases.push([exported, local]);
+      if (local !== undefined && exported !== undefined && IDENTIFIER_NAME.test(local) && IDENTIFIER_NAME.test(exported)) aliases.push([exported, local]);
     }
   }
   return aliases;
@@ -150,7 +150,7 @@ function conflict(own: Declaration, index: BrandIndex): Declaration | null {
 
 /** `Imported.brand<"X">()` over an exported schema that already carries brand X is that schema; compare its base instead. */
 function resolvedBase(declaration: Declaration, index: BrandIndex): string {
-  if (!IDENTIFIER.test(declaration.base)) return declaration.base;
+  if (!IDENTIFIER_NAME.test(declaration.base)) return declaration.base;
   const [source, extra] = (index.byExport.get(declaration.base) ?? []).filter((item) => item.name === declaration.name);
   return source !== undefined && extra === undefined ? source.base : declaration.base;
 }

@@ -7,7 +7,8 @@ import { outerExpression, parentOf, unwrapChain, unwrapExpression } from "../uti
 import { localValue } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName, isUnshadowedGlobal } from "../utils/static-string.js";
 
-const NULL_PROTO_WRAPPER = /^(?:assign|defineProperties|defineProperty|freeze|preventExtensions|seal)$/u;
+export const NULL_PROTO_WRAPPER = /^(?:assign|defineProperties|defineProperty|freeze|preventExtensions|seal)$/u;
+export const PRESERVING_KEY_METHOD = /^(?:filter|reverse|slice|sort|toReversed|toSorted)$/u;
 
 /** Whether `node` refers to the unshadowed `globalThis` identifier. */
 export function isGlobalThis(node: Node, source: SourceCode): boolean {

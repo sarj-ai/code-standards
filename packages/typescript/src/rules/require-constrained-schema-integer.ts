@@ -8,14 +8,13 @@ import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile } from "../utils/paths.js";
 import { getPropertyName } from "../utils/static-string.js";
 import { SCHEMA_INTEGER_FIELD_MINIMUMS } from "../utils/zod.js";
-import { unwrapZodFieldWrappers, zodExtensionShape, zodFactory, zodMethodName, zodObjectShape } from "./_zod-schema.js";
+import { unwrapZodFieldWrappers, zodExtensionShape, zodFactory, zodMethodName, zodObjectShape, INTEGER_FACTORIES } from "./_zod-schema.js";
 
 const NAME = "require-constrained-schema-integer";
 const MAX_PORT = 65_535;
 const MAX_PERCENTAGE = 100;
 
 const NUMBER_FACTORIES: ReadonlySet<string> = new Set(["number", "coerce.number", "int", "int32", "uint32", "float32", "float64"]);
-const INTEGER_FACTORIES: ReadonlySet<string> = new Set(["int", "int32", "uint32"]);
 const LOWER_BOUNDS: ReadonlySet<string> = new Set(["min", "gte", "gt"]);
 const UPPER_BOUNDS: ReadonlySet<string> = new Set(["max", "lte", "lt"]);
 const PRESERVING: ReadonlySet<string> = new Set([

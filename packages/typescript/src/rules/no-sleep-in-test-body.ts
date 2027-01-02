@@ -10,6 +10,7 @@ import { directArgumentCall, outerExpression, unwrapExpression } from "../utils/
 import { docsUrl } from "../utils/docs-url.js";
 import { isTestFile } from "../utils/paths.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
+import { FUNCTION_TYPES } from "../utils/syntax-kinds.js";
 import { runtimeNamedImport, runtimeTestFrameworkName, vitestFixtureTestName } from "../utils/test-mock-provenance.js";
 
 const NAME = "no-sleep-in-test-body";
@@ -28,12 +29,6 @@ const TIMER_PROMISE_MODULES: ReadonlySet<string> = new Set(["node:timers/promise
 
 /** Modules whose `act` runs its callback at once, so a sleep inside it holds up the test itself. */
 const ACT_MODULES: ReadonlySet<string> = new Set(["@testing-library/react", "react", "react-dom/test-utils"]);
-
-const FUNCTION_TYPES: ReadonlySet<string> = new Set([
-  "FunctionDeclaration",
-  "FunctionExpression",
-  "ArrowFunctionExpression",
-]);
 
 function isNonzeroNumericLiteral(node: Node | undefined): boolean {
   node = node === undefined ? undefined : unwrapExpression(node);

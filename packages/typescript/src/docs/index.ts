@@ -73,6 +73,7 @@ import { NO_DISCARDED_TAGGED_OUTCOME_DOCUMENTATION } from "./no-discarded-tagged
 import { NO_DISCARDED_VALIDATION_RESULT_DOCUMENTATION } from "./no-discarded-validation-result.js";
 import { NO_DROPPED_LOAD_FAILURE_DOCUMENTATION } from "./no-dropped-load-failure.js";
 import { NO_DUPLICATE_LIFECYCLE_REFRESH_LISTENERS_DOCUMENTATION } from "./no-duplicate-lifecycle-refresh-listeners.js";
+import { NO_DUPLICATE_MODULE_CONSTANT_DOCUMENTATION } from "./no-duplicate-module-constant.js";
 import { NO_DUPLICATE_MODULE_FUNCTION_DOCUMENTATION } from "./no-duplicate-module-function.js";
 import { NO_DUPLICATE_TEST_CASE_DOCUMENTATION } from "./no-duplicate-test-case.js";
 import { NO_DUPLICATE_TYPE_DECLARATION_DOCUMENTATION } from "./no-duplicate-type-declaration.js";
@@ -217,6 +218,8 @@ import { NO_SERVER_FILE_UPLOADS_DOCUMENTATION } from "./no-server-file-uploads.j
 import { NO_SERVER_LOCAL_TIME_DOCUMENTATION } from "./no-server-local-time.js";
 import { NO_SERVER_ONLY_MOCK_DOCUMENTATION } from "./no-server-only-mock.js";
 import { NO_SHARED_MUTABLE_ZOD_DEFAULT_DOCUMENTATION } from "./no-shared-mutable-zod-default.js";
+import { NO_SHARED_REQUEST_AND_SERVER_ERROR_STATUS_DOCUMENTATION } from "./no-shared-request-and-server-error-status.js";
+import { NO_SILENT_CALL_ROOM_FAILURE_DOCUMENTATION } from "./no-silent-call-room-failure.js";
 import { NO_SILENT_PROMISE_CATCH_DOCUMENTATION } from "./no-silent-promise-catch.js";
 import { NO_SILENT_ZOD_RECOVERY_DOCUMENTATION } from "./no-silent-zod-recovery.js";
 import { NO_SINGLE_VALUE_SEARCH_PARAMS_DOCUMENTATION } from "./no-single-value-search-params.js";
@@ -255,6 +258,7 @@ import { NO_UNBOUNDED_PROMISE_ALL_FANOUT_DOCUMENTATION } from "./no-unbounded-pr
 import { NO_UNCHECKED_ERROR_STATUS_IN_RESPONSE_DOCUMENTATION } from "./no-unchecked-error-status-in-response.js";
 import { NO_UNCHECKED_NUMERIC_PARSE_DOCUMENTATION } from "./no-unchecked-numeric-parse.js";
 import { NO_UNCHECKED_USER_MEDIA_REF_DOCUMENTATION } from "./no-unchecked-user-media-ref.js";
+import { NO_UNCONFIRMED_MUTE_STATE_DOCUMENTATION } from "./no-unconfirmed-mute-state.js";
 import { NO_UNCONSUMED_FETCH_BODY_DOCUMENTATION } from "./no-unconsumed-fetch-body.js";
 import { NO_UNFORMATTED_CURRENCY_DOCUMENTATION } from "./no-unformatted-currency.js";
 import { NO_UNGUARDED_ASYNC_TRANSITION_DOCUMENTATION } from "./no-unguarded-async-transition.js";
@@ -278,6 +282,7 @@ import { NO_USE_CLIENT_IN_PAGE_OR_LAYOUT_DOCUMENTATION } from "./no-use-client-i
 import { NO_UTC_DATE_AS_TODAY_DOCUMENTATION } from "./no-utc-date-as-today.js";
 import { NO_VAGUE_SUPPRESSION_DESCRIPTION_DOCUMENTATION } from "./no-vague-suppression-description.js";
 import { NO_WIDE_INTERFACE_DOCUMENTATION } from "./no-wide-interface.js";
+import { NO_WORD_BOUNDARY_BESIDE_NON_ASCII_LETTER_DOCUMENTATION } from "./no-word-boundary-beside-non-ascii-letter.js";
 import { NO_ZOD_ANY_UNKNOWN_FIELD_DOCUMENTATION } from "./no-zod-any-unknown-field.js";
 import { NO_ZOD_EMPTY_STRING_DEFAULT_DOCUMENTATION } from "./no-zod-empty-string-default.js";
 import { NO_ZOD_NATIVE_ENUM_DOCUMENTATION } from "./no-zod-native-enum.js";
@@ -490,6 +495,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-discarded-validation-result": NO_DISCARDED_VALIDATION_RESULT_DOCUMENTATION,
   "no-dropped-load-failure": NO_DROPPED_LOAD_FAILURE_DOCUMENTATION,
   "no-duplicate-lifecycle-refresh-listeners": NO_DUPLICATE_LIFECYCLE_REFRESH_LISTENERS_DOCUMENTATION,
+  "no-duplicate-module-constant": NO_DUPLICATE_MODULE_CONSTANT_DOCUMENTATION,
   "no-duplicate-module-function": NO_DUPLICATE_MODULE_FUNCTION_DOCUMENTATION,
   "no-duplicate-test-case": NO_DUPLICATE_TEST_CASE_DOCUMENTATION,
   "no-duplicate-type-declaration": NO_DUPLICATE_TYPE_DECLARATION_DOCUMENTATION,
@@ -634,6 +640,8 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-server-local-time": NO_SERVER_LOCAL_TIME_DOCUMENTATION,
   "no-server-only-mock": NO_SERVER_ONLY_MOCK_DOCUMENTATION,
   "no-shared-mutable-zod-default": NO_SHARED_MUTABLE_ZOD_DEFAULT_DOCUMENTATION,
+  "no-shared-request-and-server-error-status": NO_SHARED_REQUEST_AND_SERVER_ERROR_STATUS_DOCUMENTATION,
+  "no-silent-call-room-failure": NO_SILENT_CALL_ROOM_FAILURE_DOCUMENTATION,
   "no-silent-promise-catch": NO_SILENT_PROMISE_CATCH_DOCUMENTATION,
   "no-silent-zod-recovery": NO_SILENT_ZOD_RECOVERY_DOCUMENTATION,
   "no-single-value-search-params": NO_SINGLE_VALUE_SEARCH_PARAMS_DOCUMENTATION,
@@ -672,6 +680,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-unchecked-error-status-in-response": NO_UNCHECKED_ERROR_STATUS_IN_RESPONSE_DOCUMENTATION,
   "no-unchecked-numeric-parse": NO_UNCHECKED_NUMERIC_PARSE_DOCUMENTATION,
   "no-unchecked-user-media-ref": NO_UNCHECKED_USER_MEDIA_REF_DOCUMENTATION,
+  "no-unconfirmed-mute-state": NO_UNCONFIRMED_MUTE_STATE_DOCUMENTATION,
   "no-unconsumed-fetch-body": NO_UNCONSUMED_FETCH_BODY_DOCUMENTATION,
   "no-unformatted-currency": NO_UNFORMATTED_CURRENCY_DOCUMENTATION,
   "no-unguarded-async-transition": NO_UNGUARDED_ASYNC_TRANSITION_DOCUMENTATION,
@@ -695,6 +704,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-utc-date-as-today": NO_UTC_DATE_AS_TODAY_DOCUMENTATION,
   "no-vague-suppression-description": NO_VAGUE_SUPPRESSION_DESCRIPTION_DOCUMENTATION,
   "no-wide-interface": NO_WIDE_INTERFACE_DOCUMENTATION,
+  "no-word-boundary-beside-non-ascii-letter": NO_WORD_BOUNDARY_BESIDE_NON_ASCII_LETTER_DOCUMENTATION,
   "no-zod-any-unknown-field": NO_ZOD_ANY_UNKNOWN_FIELD_DOCUMENTATION,
   "no-zod-empty-string-default": NO_ZOD_EMPTY_STRING_DEFAULT_DOCUMENTATION,
   "no-zod-native-enum": NO_ZOD_NATIVE_ENUM_DOCUMENTATION,

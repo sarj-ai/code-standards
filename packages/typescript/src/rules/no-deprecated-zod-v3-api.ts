@@ -8,7 +8,7 @@ import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
 import { isZodModule } from "../utils/zod.js";
-import { zodFactory, zodSchemaChain, type ZodMethod, type ZodSchemaChain } from "./_zod-schema.js";
+import { zodFactory, zodSchemaChain, type ZodMethod, type ZodSchemaChain, OBJECT_FACTORIES } from "./_zod-schema.js";
 
 const NAME = "no-deprecated-zod-v3-api";
 
@@ -53,7 +53,6 @@ const STRING_SCHEMA_METHODS: ReadonlySet<string> = new Set([
 ]);
 
 const ZOD_V3_MODULE = "zod/v3";
-const OBJECT_FACTORIES: ReadonlySet<string> = new Set(["object", "strictObject", "looseObject"]);
 const NONEMPTY_FACTORIES: ReadonlySet<string> = new Set(["array", "string"]);
 const OBJECT_METHOD_REPLACEMENTS: ReadonlyMap<string, string> = new Map([
   ["strict", "z.strictObject(...)"],

@@ -4,9 +4,9 @@ import type { ESTree, Node, SourceCode } from "../types.js";
 import { forEachOwnAstChild, isFunction, outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
 import { stableConstInitializer } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
+import { EQUALITY_OPERATORS } from "../utils/syntax-kinds.js";
 import { zodExtensionShape, zodFactory, zodObjectFields, zodObjectShape } from "./_zod-schema.js";
 
-const EQUALITY: ReadonlySet<string> = new Set(["===", "!==", "==", "!="]);
 const SHAPE_KEEPING: ReadonlySet<string> = new Set([
   "strict", "strip", "passthrough", "loose", "catchall", "refine", "superRefine", "check", "describe", "meta", "readonly",
 ]);
@@ -311,7 +311,7 @@ export function itemPresenceCheck(node: Node, paramName: string): { readonly pre
     const inner = unwrapExpression(expr.argument);
     return inner.type === "Identifier" && inner.name === paramName ? { present: false, explicit: false } : null;
   }
-  if (expr.type === "BinaryExpression" && EQUALITY.has(expr.operator)) {
+  if (expr.type === "BinaryExpression" && EQUALITY_OPERATORS.has(expr.operator)) {
     const equal = expr.operator === "===" || expr.operator === "==";
     const left = unwrapExpression(expr.left);
     const right = unwrapExpression(expr.right);

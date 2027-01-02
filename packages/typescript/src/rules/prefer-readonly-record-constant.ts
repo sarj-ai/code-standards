@@ -10,18 +10,17 @@ import type { Fixer } from "@oxlint/plugins";
 
 import { defineRule, type ESTree, type Node, type SourceCode, type TsVariable } from "../types.js";
 import { outerExpression, parentOf } from "../utils/ast.js";
+import { COLLECTION_MUTATORS } from "../utils/built-in-names.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { hasLocalValueBinding } from "../utils/has-local-value-binding.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { writtenMember } from "../utils/stable-value-binding.js";
 import { tableTypeStaysLocal } from "../utils/table-type-uses.js";
 import { getPropertyName } from "../utils/static-string.js";
+import { CONSTANT_NAME } from "../utils/syntax-kinds.js";
 import { findTypeBinding } from "../utils/type-binding.js";
 
 const NAME = "prefer-readonly-record-constant";
-
-const CONSTANT_NAME = /^_?[A-Z][A-Z0-9_]*$/;
-const MUTATING_METHODS: ReadonlySet<string> = new Set(["add", "clear", "copyWithin", "delete", "fill", "pop", "push", "reverse", "set", "shift", "sort", "splice", "unshift"]);
 
 /** The `Record<…>` or `Partial<Record<…>>` annotation of a module constant, when those names are the global types. */
 function recordAnnotation(id: ESTree.BindingIdentifier, isGlobalType: (name: ESTree.IdentifierReference) => boolean): ESTree.TSTypeReference | null {
@@ -89,7 +88,7 @@ function memberChainMutates(start: ESTree.MemberExpression): boolean {
   if (parent?.type === "CallExpression" && parent.callee === value) {
     const property = member.property;
     const name = property.type === "Identifier" && !member.computed ? property.name : property.type === "Literal" ? String(property.value) : "";
-    return MUTATING_METHODS.has(name);
+    return COLLECTION_MUTATORS.has(name);
   }
   return writtenMember(member);
 }
