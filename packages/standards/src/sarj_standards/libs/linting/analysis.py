@@ -139,6 +139,12 @@ _FORMER_MESSAGES: Final[Mapping[str, str]] = {
         "This bare `<div>` has no attributes and wraps a single JSX element. Remove the redundant wrapper node or add "
         "the layout/semantic attributes it requires."
     ),
+    "oxlint:@sarj/no-raw-content-type-comparison": (
+        "HTTP `Content-Type` headers can include optional whitespace and parameters such as `; charset=utf-8`. "
+        'Extract, trim, and lowercase the media type first (`(contentType ?? "").split(";", 1)[0]?.trim().toLowerCase() ?? ""`), '
+        "or match with a case-insensitive regular expression allowing optional whitespace before `;` "
+        "(e.g. `/^application\\/json(?:\\s*;|$)/i`)."
+    ),
     "oxlint:@sarj/no-silent-zod-recovery": (
         "Rows that fail this safeParse vanish from the list, so a producer change hides real records. Parse with "
         "`z.array(RowSchema)` and fail the page, or keep each failed row as an explicit unreadable entry."

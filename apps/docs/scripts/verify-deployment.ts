@@ -128,7 +128,7 @@ async function verify() {
   );
   assert.match(
     ruffIndexResponse.headers.get("content-type") ?? "",
-    /^application\/json\b/u,
+    /^application\/json\s*(?:;|$)/iu,
   );
   for (const { indexResponse, indexText, provider, providerPage, providerResponse } of mobileProviders) {
     assert.ok(
@@ -156,7 +156,7 @@ async function verify() {
     );
     assert.match(
       indexResponse.headers.get("content-type") ?? "",
-      /^application\/json\b/u,
+      /^application\/json\s*(?:;|$)/iu,
     );
     assert.ok(page.includes(`href="${siteHref(`/third-party-linters/${provider}/`)}"`));
   }
