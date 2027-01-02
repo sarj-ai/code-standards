@@ -249,6 +249,7 @@ import noStringConcatInLoop from "./rules/no-string-concat-in-loop.js";
 import noStuckBusyFlag from "./rules/no-stuck-busy-flag.js";
 import noSuccessStatusForCaughtFailure from "./rules/no-success-status-for-caught-failure.js";
 import noSuccessStatusForInvalidRequest from "./rules/no-success-status-for-invalid-request.js";
+import noSuccessStatusForMissingConfiguration from "./rules/no-success-status-for-missing-configuration.js";
 import noSwapPronePositionalParameters from "./rules/no-swap-prone-positional-parameters.js";
 import noTailwindImportant from "./rules/no-tailwind-important.js";
 import noTautologicalExpect from "./rules/no-tautological-expect.js";
@@ -685,6 +686,7 @@ const RULES = {
   "no-stuck-busy-flag": noStuckBusyFlag,
   "no-success-status-for-caught-failure": noSuccessStatusForCaughtFailure,
   "no-success-status-for-invalid-request": noSuccessStatusForInvalidRequest,
+  "no-success-status-for-missing-configuration": noSuccessStatusForMissingConfiguration,
   "no-swap-prone-positional-parameters": noSwapPronePositionalParameters,
   "no-tailwind-important": noTailwindImportant,
   "no-tautological-expect": noTautologicalExpect,

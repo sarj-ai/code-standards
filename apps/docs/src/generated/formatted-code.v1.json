@@ -19015,6 +19015,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-success-status-for-missing-configuration": {
+      "sourceSha256": "9d8fc197005a7f20079218c91e7bfe44f9fe74a82b3bcbe1d4c88540a182af4f",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/calls.ts",
+              "source": "import { Hono } from \"hono\";\nimport { startCall } from \"./provider.js\";\n\nexport const calls = new Hono<{ Bindings: Env }>();\n\ncalls.post(\"/\", async (c) => {\n  const apiKey = c.env.PROVIDER_API_KEY;\n  if (!apiKey) return c.json({ ok: false, error: \"not_configured\" });\n  return c.json({ ok: true, call: await startCall(apiKey) });\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/calls.ts",
+          "id": "missing-key-200",
+          "outcome": "reject",
+          "scenarioId": "missing-key",
+          "title": "A missing API key gets status 200"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/calls.ts",
+              "source": "import { Hono } from \"hono\";\nimport { startCall } from \"./provider.js\";\n\nexport const calls = new Hono<{ Bindings: Env }>();\n\ncalls.post(\"/\", async (c) => {\n  const apiKey = c.env.PROVIDER_API_KEY;\n  if (!apiKey) return c.json({ ok: false, error: \"not_configured\" }, 503);\n  return c.json({ ok: true, call: await startCall(apiKey) });\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/calls.ts",
+          "id": "missing-key-503",
+          "outcome": "accept",
+          "scenarioId": "missing-key",
+          "title": "A missing API key gets status 503"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-swap-prone-positional-parameters": {
       "sourceSha256": "ed9561c981fb1060b2a23a7101d97f59e4f06e240bed1e5426d5755021297277",
       "examples": [
