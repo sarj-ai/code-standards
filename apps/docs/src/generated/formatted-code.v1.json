@@ -7884,7 +7884,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-credential-in-browser-storage": {
-      "sourceSha256": "7d4bfe21aaf6f1b54a84b1c02480e637c7b1623ab6d32aaaf7ab3b7e7edd0df6",
+      "sourceSha256": "0c839e57c5eeb40b1d1c1d0294ebddd588153affc782d45145c429117fce75f5",
       "examples": [
         {
           "expectedCount": 0,
