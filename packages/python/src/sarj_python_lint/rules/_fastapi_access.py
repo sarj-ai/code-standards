@@ -6,7 +6,7 @@ from enum import Enum
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from sarj_python_lint.rules._ast_index import walk as walk_ast
+from sarj_python_lint.rules._ast_index import children, walk as walk_ast
 from sarj_python_lint.rules._ast_names import argument_names
 from sarj_python_lint.rules._fastapi import HTTP_METHODS
 from sarj_python_lint.rules._paths import is_test_path
@@ -762,7 +762,7 @@ def _reads_name_in_nodes(nodes: Iterable[ast.AST], name: str, *, allow_dynamic_l
         ):
             return True
         if not isinstance(node, _SCOPED_NODES):
-            stack.extend(ast.iter_child_nodes(node))
+            stack.extend(children(node))
     return False
 
 
