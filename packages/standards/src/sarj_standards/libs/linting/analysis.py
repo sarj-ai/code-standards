@@ -214,7 +214,7 @@ _RATCHET_SEARCH_SPAN = 10_000
 _REPLACED_PORT_EVIDENCE = "is typed directly by production classes and replaced in tests by a subclass or mock spec"
 _MAX_FORMER_PORT_CONSUMERS = 40
 _MAX_FORMER_PORT_DOUBLES = 10
-_IAC_PROJECT_RULES = frozenset(
+IAC_PROJECT_RULES: Final = frozenset(
     {
         "no-dead-environment-input",
         "no-delayed-module-reads",
@@ -442,7 +442,7 @@ def _collect_native_reports(
     overlap_outputs = (
         not revision_only
         and not routed.iac
-        and (iac_rule_ids is None or not _IAC_PROJECT_RULES.isdisjoint(iac_rule_ids))
+        and (iac_rule_ids is None or not IAC_PROJECT_RULES.isdisjoint(iac_rule_ids))
     )
     pool_context = (
         ThreadPoolExecutor(
@@ -1260,13 +1260,13 @@ def _iac_contracts(root: Path, *, staged: bool, enabled: bool, has_sources: bool
 def _iac_outputs_report(
     root: Path, *, staged: bool, rule_ids: frozenset[str] | None, revision_only: bool = False
 ) -> ToolReport | None:
-    if revision_only or (rule_ids is not None and _IAC_PROJECT_RULES.isdisjoint(rule_ids)):
+    if revision_only or (rule_ids is not None and IAC_PROJECT_RULES.isdisjoint(rule_ids)):
         return None
     try:
         return _iac_project_report(
             root,
             staged=staged,
-            rule_ids=_IAC_PROJECT_RULES if rule_ids is None else _IAC_PROJECT_RULES & rule_ids,
+            rule_ids=IAC_PROJECT_RULES if rule_ids is None else IAC_PROJECT_RULES & rule_ids,
             required=rule_ids is not None,
         )
     except Exception as exc:  # ruff: ignore[catch-exception-or-base-exception] -- incomplete consumer evidence must fail this analysis without erasing other engines.
@@ -1275,7 +1275,7 @@ def _iac_outputs_report(
 
 
 def _iac_file_rules(rule_ids: frozenset[str] | None) -> frozenset[str] | None:
-    return None if rule_ids is None else rule_ids - _IAC_PROJECT_RULES
+    return None if rule_ids is None else rule_ids - IAC_PROJECT_RULES
 
 
 def _iac_project_report(root: Path, *, staged: bool, rule_ids: frozenset[str], required: bool) -> ToolReport | None:

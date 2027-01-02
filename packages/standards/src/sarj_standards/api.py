@@ -912,9 +912,7 @@ def _with_unused_exclusions(
 ) -> AnalysisReport:
     if adopted is None:
         return report
-    unused = find_unused_exclusions(
-        policy, adopted.exclusion_overrides, report.tools, checked=(*groups.python, *groups.sql)
-    )
+    unused = find_unused_exclusions(policy, adopted.exclusion_overrides, report.tools, groups=groups)
     if unused is None:
         return report
     return report_from_tools(report.root, (*report.tools, unused), coverage=report.coverage)

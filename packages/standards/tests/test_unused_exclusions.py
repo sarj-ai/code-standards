@@ -7,6 +7,7 @@ from sarj_standards import api
 from sarj_standards.libs.adoption import manifest
 from sarj_standards.libs.diagnostics import Completion, ExecutionIssue, ToolReport
 from sarj_standards.libs.linting.policy import Policy
+from sarj_standards.libs.linting.runner import GroupedPaths
 from sarj_standards.libs.linting.unused_exclusions import find
 
 
@@ -106,6 +107,45 @@ def test_leaves_an_engine_that_did_not_check_the_file(tmp_path: Path, rule: str)
     assert _unused(standards.analyze(["app/load.py"])) == []
 
 
+@pytest.mark.parametrize(
+    ("source", "rule", "reported"),
+    [
+        pytest.param("locals { value = 1 }\n", "iac:SARJ216", 1, id="code-hides-nothing"),
+        pytest.param("locals { value = 1 }\n", "iac:no-terraform-comments", 1, id="name-hides-nothing"),
+        pytest.param("# Why one.\nlocals { value = 1 }\n", "iac:SARJ216", 0, id="hides-a-comment"),
+        pytest.param("locals { value = 1 }\n", "iac:SARJ205", 0, id="code-of-a-rule-that-reads-the-last-commit"),
+        pytest.param(
+            "locals { value = 1 }\n", "iac:no-unused-module-outputs", 0, id="name-of-a-rule-that-reads-the-last-commit"
+        ),
+    ],
+)
+def test_judges_infrastructure_rules_that_read_the_file(tmp_path: Path, source: str, rule: str, reported: int) -> None:
+    standards = _repository(tmp_path, {"iac/main.tf": source}, _entry("iac/main.tf", rule))
+
+    assert len(_unused(standards.analyze(["iac/main.tf"]))) == reported
+
+
+@pytest.mark.parametrize("rule", ["iac:SARJ204", "iac:SARJ254"])
+def test_keeps_an_infrastructure_exclusion_that_another_module_can_make_necessary(tmp_path: Path, rule: str) -> None:
+    caller = 'module "app" {\n  source = "../modules/app"\n  target = terraform.workspace\n}\n'
+    child = 'variable "target" { type = string }\n\nlocals { size = var.target == "prod" ? 1 : 0 }\n'
+    sources = {"live/main.tf": caller, "modules/app/main.tf": child}
+    standards = _repository(tmp_path, sources, _entry("modules/app/main.tf", rule))
+
+    assert _unused(standards.analyze(list(sources))) == []
+
+
+def test_keeps_a_guard_exclusion_that_a_source_comment_cannot_replace(tmp_path: Path) -> None:
+    guard = (
+        'variable "size" {\n  type = number\n'
+        "  validation { # sarj-noqa: SARJ222 -- reviewed\n    condition = var.size > 0\n"
+        '    error_message = "Positive."\n  }\n}\n'
+    )
+    standards = _repository(tmp_path, {"iac/main.tf": guard}, _entry("iac/main.tf", "iac:SARJ222"))
+
+    assert _unused(standards.analyze(["iac/main.tf"])) == []
+
+
 def test_leaves_ruff_when_only_the_built_in_rules_ran(tmp_path: Path) -> None:
     standards = _repository(tmp_path, {"app/load.py": _CLEAN}, _entry("app/load.py", "ruff:S307"))
 
@@ -123,7 +163,7 @@ def test_judges_a_tool_only_when_it_finished(tmp_path: Path, completion: Complet
         Policy.from_manifest(tmp_path, adopted).recording_hidden(),
         adopted.exclusion_overrides,
         (ToolReport("ruff", Completion.COMPLETE), ToolReport("ruff", completion, issues=issues)),
-        checked=(str(tmp_path / "app/load.py"),),
+        groups=GroupedPaths(python=[str(tmp_path / "app/load.py")]),
     )
 
     assert (len(unused.diagnostics) if unused is not None else 0) == reported
