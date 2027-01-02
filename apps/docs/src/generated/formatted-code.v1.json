@@ -19315,6 +19315,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-unconfirmed-mute-state": {
+      "sourceSha256": "17db9cc0a3b1ec3840f63f146a5545edda5c00c76aeee06ee757c810f62eab87",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "use-mute.ts",
+              "source": "import { useLocalParticipant } from \"@livekit/components-react\";\n\nexport function useMute() {\n  const { isMicrophoneEnabled, localParticipant } = useLocalParticipant();\n  const toggle = async () => {\n    await localParticipant.setMicrophoneEnabled(!isMicrophoneEnabled);\n  };\n  return { muted: !isMicrophoneEnabled, toggle };\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "use-mute.ts",
+          "id": "accepts-state-of-microphone",
+          "outcome": "accept",
+          "scenarioId": "mute-button",
+          "title": "The button shows what the microphone does"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "use-mute.ts",
+              "source": "import type { Room } from \"livekit-client\";\nimport { useState } from \"react\";\n\nexport function useMute(room: Room) {\n  const [muted, setMuted] = useState(false);\n  const toggle = async () => {\n    const next = !muted;\n    setMuted(next);\n    await room.localParticipant.setMicrophoneEnabled(!next);\n  };\n  return { muted, toggle };\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "use-mute.ts",
+          "id": "rejects-button-before-answer",
+          "outcome": "reject",
+          "scenarioId": "mute-button",
+          "title": "The button changes although the microphone may not"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-unconsumed-fetch-body": {
       "sourceSha256": "fd4a658ac648d2e4fa50a66216d510512a482d8e3b14cc27d4b6756755103d4f",
       "examples": [

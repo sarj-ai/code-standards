@@ -901,6 +901,7 @@
       "no-unchecked-error-status-in-response",
       "no-unchecked-numeric-parse",
       "no-unchecked-user-media-ref",
+      "no-unconfirmed-mute-state",
       "no-unconsumed-fetch-body",
       "no-unformatted-currency",
       "no-unguarded-async-transition",

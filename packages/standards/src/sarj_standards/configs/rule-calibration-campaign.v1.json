@@ -7309,6 +7309,14 @@
       "outcome": "Promoted no-unchecked-user-media-ref from warning to error."
     },
     {
+      "task": "rule-audit/typescript/no-unconfirmed-mute-state",
+      "family": "typescript",
+      "ruleId": "no-unconfirmed-mute-state",
+      "state": "pending",
+      "evidence": "24 findings in a repository of demo applications, none in three product repositories and none in 11 public repositories, most of them LiveKit projects. All 24 were inspected and are real. With livekit-client 2.26.3 and a fake microphone, a mute before publishing resolves to undefined and the microphone then goes live, and a refused unmute rejects and leaves it off.",
+      "outcome": "Introduce at WARNING without an autofix, because the right source of the state depends on how the page follows the room."
+    },
+    {
       "task": "rule-audit/typescript/no-unconsumed-fetch-body",
       "family": "typescript",
       "ruleId": "no-unconsumed-fetch-body",
