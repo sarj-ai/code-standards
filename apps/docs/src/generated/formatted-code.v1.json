@@ -37578,7 +37578,7 @@
       "optionsSchemaSource": null
     },
     "python:no-non-finite-json-log-line": {
-      "sourceSha256": "e4d0630710a1cd50d3310b40fd5c074f5c18392ebe80652c2c45925cf6363b6a",
+      "sourceSha256": "c314c06bcd1919b9b3acc37b9d4fb2ad0b7a71ddc9ea0b77b217867f692a2e74",
       "examples": [
         {
           "expectedCount": 0,
