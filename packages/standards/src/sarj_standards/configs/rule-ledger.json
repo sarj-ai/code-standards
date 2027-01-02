@@ -706,6 +706,7 @@
       "no-deprecated-zod-v3-api",
       "no-detached-global-fetch",
       "no-dialog-close-while-saving",
+      "no-disabled-react-strict-mode",
       "no-discarded-tagged-outcome",
       "no-discarded-validation-result",
       "no-dropped-load-failure",
