@@ -24110,6 +24110,88 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:prefer-tailwind-var-syntax": {
+      "sourceSha256": "2b65cee6b7cf467427e20939cd920fbda34fb77d8a20c6f3f838b0d31d77680b",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{\n  \"dependencies\": {\n    \"tailwindcss\": \"^4.1.0\"\n  }\n}\n"
+            },
+            {
+              "path": "src/card.tsx",
+              "source": "export function Card() {\n  return (\n    <div className=\"bg-[var(--surface)] text-[var(--ink)] border-[var(--line)]/80\" />\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/card.tsx",
+          "id": "reports-bracket-var-in-tailwind-v4",
+          "outcome": "reject",
+          "scenarioId": "tailwind-v4-var-syntax",
+          "title": "Report verbose bracket var() syntax in Tailwind v4"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{\n  \"dependencies\": {\n    \"tailwindcss\": \"^4.1.0\"\n  }\n}\n"
+            },
+            {
+              "path": "src/heading.tsx",
+              "source": "export function Heading() {\n  return <h2 className=\"text-[length:var(--title-size)] border-[color:var(--line)]\" />;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/heading.tsx",
+          "id": "reports-typed-bracket-var-in-tailwind-v4",
+          "outcome": "reject",
+          "scenarioId": "tailwind-v4-typed-var",
+          "title": "Report typed bracket var() syntax in Tailwind v4"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{\n  \"dependencies\": {\n    \"tailwindcss\": \"^4.1.0\"\n  }\n}\n"
+            },
+            {
+              "path": "src/card.tsx",
+              "source": "export function Card() {\n  return (\n    <div className=\"bg-(--surface) text-(--ink) border-(--line)/80 hover:bg-(--surface-hover)\" />\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/card.tsx",
+          "id": "uses-tailwind-v4-var-shorthand",
+          "outcome": "accept",
+          "scenarioId": "tailwind-v4-var-syntax",
+          "title": "Use Tailwind v4 parenthesized custom property shorthand"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{\n  \"dependencies\": {\n    \"tailwindcss\": \"^4.1.0\"\n  }\n}\n"
+            },
+            {
+              "path": "src/heading.tsx",
+              "source": "export function Heading() {\n  return <h2 className=\"text-(length:--title-size) border-(color:--line)\" />;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/heading.tsx",
+          "id": "uses-typed-tailwind-v4-var-shorthand",
+          "outcome": "accept",
+          "scenarioId": "tailwind-v4-typed-var",
+          "title": "Use Tailwind v4 typed parenthesized custom property syntax"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:prefer-test-fixture-reuse": {
       "sourceSha256": "cae2ba1c95f12931269aa844f5fb65f4689e267501b9325732100443da40fc7e",
       "examples": [

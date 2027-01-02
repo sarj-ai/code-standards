@@ -7908,6 +7908,14 @@
       "outcome": "Introduce at WARNING with safe autofix covering version-universal Tailwind 3.4+ and Tailwind 4 shorthands (`size-*`, `p*`, `m*`, `inset*`, `gap-*`, `overflow-*`, `overscroll-*`, `scale-*`, `scroll-p*`, `scroll-m*`), excluding unsupported viewport/container `size-*` keywords and skipping pairs with same-variant overlapping utilities."
     },
     {
+      "task": "rule-audit/typescript/prefer-tailwind-var-syntax",
+      "family": "typescript",
+      "ruleId": "prefer-tailwind-var-syntax",
+      "state": "pending",
+      "evidence": "Run across 9,090 TSX/JSX files of three consumer repositories in 2.7s (0 errors): 4,355 diagnostics across 211 files in 17 Tailwind v4 demo applications, 0 findings across two product web repositories (already using v4 parenthesized syntax), 0 false positives across all Tailwind v3 projects, and 0 findings in 1,055 files of code-standards dogfood. Verified byte-for-byte Tailwind v4 compiler parity across 52 utility and typed-value prefixes. Single-pass Oxlint --fix resolved all 4,355 diagnostics to 0 remaining in 824ms with 0 parse errors.",
+      "outcome": "Introduce at WARNING with safe autofix gated on nearest package.json declaring tailwindcss >= 4.0, rewriting single-argument `prefix-[var(--name)]` and `prefix-[type:var(--name)]` utilities while preserving fallbacks, CSS functions, arbitrary properties, and glued template interpolations."
+    },
+    {
       "task": "rule-audit/typescript/prefer-test-fixture-reuse",
       "family": "typescript",
       "ruleId": "prefer-test-fixture-reuse",
