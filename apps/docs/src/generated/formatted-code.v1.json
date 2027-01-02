@@ -54554,8 +54554,44 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:require-server-keep-alive-timeout": {
+      "sourceSha256": "e1221b471943fcf288f70768b51e9b9eee32fad479aec901613dca7e917d1089",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/main.py",
+              "source": "import uvicorn\n\nuvicorn.run(\"app.web:app\", host=\"0.0.0.0\", port=8080, timeout_keep_alive=60)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/main.py",
+          "id": "configured-keep-alive",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Keep-alive outlives upstream proxy idle reuse"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/main.py",
+              "source": "import uvicorn\n\nuvicorn.run(\"app.web:app\", host=\"0.0.0.0\", port=8080)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/main.py",
+          "id": "default-keep-alive",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Default five-second keep-alive races upstream proxy pools"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:require-server-shutdown-timeout": {
-      "sourceSha256": "3810f307c6354c36cd1dc1c23fc6142d40247f80c2d07c845d5cd71b2c166db4",
+      "sourceSha256": "b0a6cc267a7cde26cd5910e4105718e97bb5a7cee54c498f4bb84f0174fe3268",
       "examples": [
         {
           "expectedCount": 0,

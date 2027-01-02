@@ -4410,6 +4410,14 @@
       "outcome": "Ship SARJ642 at WARNING without autofix. Same-file request models and their same-file nested and base models only; an empty default requires only max_length. Continue calibration before promotion."
     },
     {
+      "task": "rule-audit/python/require-server-keep-alive-timeout",
+      "family": "python",
+      "ruleId": "require-server-keep-alive-timeout",
+      "state": "pending",
+      "evidence": "Uvicorn 0.58.0 was run on loopback with a persistent HTTP/1.1 client reusing a socket after 5.3 s idle. With the default 5-second timeout_keep_alive the reused request failed with RemoteDisconnected; with timeout_keep_alive=60 it returned 200 ok. Across 69 Python files mentioning Uvicorn in six repositories, the rule produced 8 findings (100% precision: all non-loopback servers omitting timeout_keep_alive) and 0 false positives on servers setting timeout_keep_alive > 5, loopback tools, and tests.",
+      "outcome": "Introduce at WARNING without autofix, because the right value depends on the upstream reverse proxy or load balancer idle timeout. Promote after consumers upgrade."
+    },
+    {
       "task": "rule-audit/python/require-server-shutdown-timeout",
       "family": "python",
       "ruleId": "require-server-shutdown-timeout",

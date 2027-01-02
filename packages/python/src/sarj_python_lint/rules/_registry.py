@@ -539,6 +539,7 @@ from sarj_python_lint.rules.require_masked_mcp_errors import RequireMaskedMcpErr
 from sarj_python_lint.rules.require_none_default_in_override_settings import RequireNoneDefaultInOverrideSettings
 from sarj_python_lint.rules.require_oauth_callback_error_params import RequireOauthCallbackErrorParams
 from sarj_python_lint.rules.require_request_model_length_bounds import RequireRequestModelLengthBounds
+from sarj_python_lint.rules.require_server_keep_alive_timeout import RequireServerKeepAliveTimeout
 from sarj_python_lint.rules.require_server_shutdown_timeout import RequireServerShutdownTimeout
 from sarj_python_lint.rules.require_total_enum_mapping import RequireTotalEnumMapping
 from sarj_python_lint.rules.server_proxied_file_upload import ServerProxiedFileUpload
@@ -738,6 +739,7 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoChainedLoggerBind.id: NoChainedLoggerBind,
         RequireRequestModelLengthBounds.id: RequireRequestModelLengthBounds,
         RequireServerShutdownTimeout.id: RequireServerShutdownTimeout,
+        RequireServerKeepAliveTimeout.id: RequireServerKeepAliveTimeout,
         NoRawRedirectTargetCheck.id: NoRawRedirectTargetCheck,
         RequireOauthCallbackErrorParams.id: RequireOauthCallbackErrorParams,
         NoValidationErrorTextInLog.id: NoValidationErrorTextInLog,
