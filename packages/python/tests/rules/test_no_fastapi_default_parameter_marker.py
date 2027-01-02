@@ -247,6 +247,13 @@ def test_respects_fastapi_version_floor_tests_docs_generated_and_suppressions(tm
     assert _run(tmp_path, source, rel="tests/conftest.py") == []
     assert _run(tmp_path, source, rel="docs_src/deps.py") == []
     assert _run(tmp_path, "# @generated\n" + source) == []
+    assert (
+        NoFastapiDefaultParameterMarker().check(
+            tmp_path / "app/syntax_error.py",
+            "from fastapi import Depends\ndef broken(:\n",
+        )
+        == []
+    )
 
     suppressed = (
         "from fastapi import Depends\n\n"

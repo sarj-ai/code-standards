@@ -193,14 +193,18 @@ def _should_skip_file(context: PythonFileContext) -> bool:
     path = context.path
     if (
         context.generated
-        or context.has_wildcard_import
         or is_test_path(path)
         or is_test_support_path(path)
         or any(part.lower() in _DOCUMENTATION_EXAMPLE_DIR_NAMES for part in path.parts)
     ):
         return True
     source = context.source
-    return "fastapi" not in source or not any(marker in source for marker in _PREFILTER_MARKERS) or context.tree is None
+    return (
+        "fastapi" not in source
+        or not any(marker in source for marker in _PREFILTER_MARKERS)
+        or context.tree is None
+        or context.has_wildcard_import
+    )
 
 
 def _filter_visible_and_suppressed(
