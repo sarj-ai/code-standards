@@ -23,7 +23,7 @@ const extras = ["no-async-promise-finally", "prefer-https", "prefer-switch"];
 const managed = Object.keys(bundled.default.rules)
   .filter((id) => !extras.includes(id))
   .sort();
-assert.equal(managed.length, 96);
+assert.equal(managed.length, 97);
 const root = await mkdtemp(join(tmpdir(), "sarj-unicorn-parity-"));
 const fixture = join(root, "fixture.ts");
 const originalSource = `
@@ -42,6 +42,10 @@ function other(value: number, second: number) { if(value === 1) return 1; else i
 function typeError(value: unknown) { if (typeof value !== "string") throw new Error("Expected a string"); }
 const values = new Array(3); const first = values[values.length - 1];
 const empty = values.filter(Boolean); console.log(parseInt("10"));
+const left = new Set([1, 2]); const right = new Set([2, 3]);
+console.log([...left].every((value) => right.has(value)), [...left].some((value) => right.has(value)));
+const both = new Set([...left, ...right]); const onlyLeft = [...left].filter((value) => !right.has(value));
+const common = new Set([...left].filter((value) => right.has(value)));
 `;
 const UnicornFindingSchema = z.object({
   message: z.string(),
@@ -117,6 +121,11 @@ try {
       `${label}: messages, positions, fixes and post-fix diagnostics must match`,
     );
     assert.ok(results[0]!.diagnostics.length > 0, `${label}: nonvacuous findings`);
+    if (label === "managed94")
+      assert.equal(
+        results[0]!.diagnostics.filter(({ code }) => code === "unicorn-policy(prefer-set-methods)").length,
+        5,
+      );
     if (label === "extras-defaults")
       assert.deepEqual(results[0]!.diagnostics.map((item) => item.code).sort(), [
         "unicorn-policy(prefer-https)",
