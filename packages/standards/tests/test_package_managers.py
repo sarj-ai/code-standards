@@ -355,6 +355,45 @@ def test_ci_keeps_the_image_node_on_github_hosted_linux(tmp_path: Path) -> None:
     assert "check-latest" not in workflow
 
 
+def test_ci_caches_nested_npm_dependencies(tmp_path: Path) -> None:
+    frontend = tmp_path / "frontend"
+    frontend.mkdir()
+    (frontend / "package.json").write_text('{"name":"web"}\n', encoding="utf-8")
+
+    before_lock = scaffold.github_ci_workflow(tmp_path)
+    (frontend / "package-lock.json").write_text('{"lockfileVersion":3}\n', encoding="utf-8")
+    after_lock = scaffold.github_ci_workflow(tmp_path)
+
+    assert before_lock == after_lock
+    assert "          cache: npm\n" in after_lock
+    assert '          cache-dependency-path: "frontend/package-lock.json"\n' in after_lock
+
+
+def test_ci_caches_yarn_berry_dependencies_after_corepack(tmp_path: Path) -> None:
+    ts = tmp_path / "typescript"
+    ts.mkdir()
+    (ts / "package.json").write_text('{"name":"web","packageManager":"yarn@4.19.0"}\n', encoding="utf-8")
+    (ts / "yarn.lock").write_text("# yarn lockfile v1\n", encoding="utf-8")
+
+    workflow = scaffold.github_ci_workflow(tmp_path)
+
+    assert "yarn config get cacheFolder" in workflow
+    assert "actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0" in workflow
+    assert "hashFiles('typescript/yarn.lock')" in workflow
+    assert workflow.index("Cache Yarn cache") < workflow.index("Install JavaScript dependencies")
+
+
+def test_ci_caches_pnpm_store_after_corepack(tmp_path: Path) -> None:
+    _project(tmp_path, "pnpm-lock.yaml")
+
+    workflow = scaffold.github_ci_workflow(tmp_path)
+
+    assert "        shell: bash\n" in workflow
+    assert "pnpm store path --silent" in workflow
+    assert "hashFiles('pnpm-lock.yaml')" in workflow
+    assert workflow.index("Cache pnpm store") < workflow.index("Install JavaScript dependencies")
+
+
 def test_ci_only_runs_locked_uv_sync_for_a_uv_project(tmp_path: Path) -> None:
     (tmp_path / "pyproject.toml").write_text('[project]\nname="demo"\nversion="0.1.0"\n', encoding="utf-8")
 
