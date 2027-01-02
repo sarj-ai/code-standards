@@ -13,6 +13,10 @@ import {
 } from "@eslint/css-tree";
 
 import { createMediaQueryRangeRule, MEDIA_RANGE_NAME } from "./stylelint-media-range.js";
+import {
+  createUnlayeredTailwindBaseRule,
+  UNLAYERED_TAILWIND_BASE_NAME,
+} from "./stylelint-tailwind-base.js";
 
 const SHORTHAND_RESET_NAME = "@sarj/no-modern-shorthand-reset";
 const UNSAFE_OUTLINE_NAME = "@sarj/no-unsafe-outline-none";
@@ -884,6 +888,7 @@ axisShorthandRule.messages = { pair: "One shorthand replaces these two declarati
 axisShorthandRule.meta = { url: DOCS_URL, fixable: true };
 
 const mediaQueryRangeRule = createMediaQueryRangeRule(DOCS_URL);
+const unlayeredTailwindBaseRule = createUnlayeredTailwindBaseRule(DOCS_URL);
 
 export default [
   stylelint.createPlugin(SHORTHAND_RESET_NAME, shorthandResetRule),
@@ -893,4 +898,5 @@ export default [
   stylelint.createPlugin(DEAD_VENDOR_NAME, deadVendorRule),
   stylelint.createPlugin(AXIS_SHORTHAND_NAME, axisShorthandRule),
   stylelint.createPlugin(MEDIA_RANGE_NAME, mediaQueryRangeRule),
+  stylelint.createPlugin(UNLAYERED_TAILWIND_BASE_NAME, unlayeredTailwindBaseRule),
 ];
