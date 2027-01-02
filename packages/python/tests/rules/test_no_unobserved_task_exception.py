@@ -152,6 +152,7 @@ async def heard(frames, stream) -> bool:
         {_JOIN}
 """
 _FEED = "        async for frame in frames:\n            stream.push(frame)\n"
+_QUEUE = "(frames: asyncio.Queue[int], stream)"
 _MANAGERS = """
 
 @contextlib.contextmanager
@@ -949,6 +950,50 @@ JOINED_CASES = (
         Language.PYTHON,
         _SYNC.replace("await self._load()", "with telemetry_guard():\n                await self._read()"),
     ),
+    *(
+        EvaluationCase(
+            f"step-{case_id}",
+            Language.PYTHON,
+            _JOINED.replace(_FEED, f"        {step}\n").replace("(frames, stream)", parameters),
+            expected,
+        )
+        for case_id, parameters, step, expected in (
+            ("queue", _QUEUE, "await frames.put(1)\n        await asyncio.sleep(1)", ExpectedOutcome.NO_MATCH),
+            (
+                "store",
+                "(frames: Store, stream)",
+                "await frames.put(1)\n        await asyncio.sleep(1)",
+                ExpectedOutcome.MATCH,
+            ),
+            ("queue-and-store", _QUEUE, "frames = Store()\n        await frames.put(1)", ExpectedOutcome.MATCH),
+            ("queue-size", _QUEUE, "await frames.close(1)\n        await asyncio.sleep(1)", ExpectedOutcome.MATCH),
+            (
+                "condition",
+                "(frames, stream)",
+                "stream.ready()\n        await frames.wait_for(lambda: frames.idle)",
+                ExpectedOutcome.NO_MATCH,
+            ),
+            (
+                "named-event",
+                "(frames, stream)",
+                "stream.ready()\n        await frames.wait_for('idle')",
+                ExpectedOutcome.MATCH,
+            ),
+            ("future", "(frames, stream)", "stream.ready()\n        await asyncio.Future()", ExpectedOutcome.NO_MATCH),
+            (
+                "disconnect",
+                "(frames, stream)",
+                "while not await frames.is_disconnected():\n            await asyncio.sleep(1)",
+                ExpectedOutcome.NO_MATCH,
+            ),
+            (
+                "forever",
+                "(frames, stream)",
+                "stream.ready()\n        await anyio.sleep_forever()",
+                ExpectedOutcome.NO_MATCH,
+            ),
+        )
+    ),
     EvaluationCase("unknown-coroutine", Language.PYTHON, _JOINED.replace("create_task(feed())", "create_task(send())")),
     EvaluationCase(
         "decorated-coroutine",
@@ -1007,7 +1052,7 @@ def test_shield_cases(case: EvaluationCase) -> None:
 def test_joined_cases(case: EvaluationCase) -> None:
     findings = NoUnobservedTaskException().check(Path("app/transcript.py"), case.source)
     assert [finding.severity for finding in findings] == (
-        [Severity.WARNING] if case.expected is ExpectedOutcome.MATCH else []
+        [Severity.ERROR] if case.expected is ExpectedOutcome.MATCH else []
     )
 
 
@@ -1026,7 +1071,7 @@ def test_joined_cases(case: EvaluationCase) -> None:
 def test_deeply_nested_steps_are_followed(steps: str) -> None:
     source = f"import asyncio\n\n\nasync def run() -> None:\n    await asyncio.wait([asyncio.create_task(work())], timeout=5)\n\n\nasync def work() -> None:\n{steps}"
     [finding] = NoUnobservedTaskException().check(Path("app/steps.py"), source)
-    assert finding.severity is Severity.WARNING
+    assert finding.severity is Severity.ERROR
 
 
 def test_reports_the_creating_call() -> None:

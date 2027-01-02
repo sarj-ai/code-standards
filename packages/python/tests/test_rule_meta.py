@@ -49,7 +49,6 @@ _PUBLIC_MATCH_SEVERITIES: dict[tuple[str, str], Severity] = {
     ("no-state-dependent-nullable", "repeated-accessor"): Severity.WARNING,
     ("no-vague-suppression-description", "edit-story-reason"): Severity.WARNING,
     ("no-nullable-collaborator", "function-always-passed"): Severity.WARNING,
-    ("no-unobserved-task-exception", "gathered-without-reading"): Severity.WARNING,
     ("no-unobserved-task-exception", "shielded-inline-coroutine"): Severity.WARNING,
     ("no-invalid-pydantic-bypass", "unchecked-mapping-payloads"): Severity.WARNING,
     ("no-discarded-validation-result", "discarded-flag"): Severity.WARNING,
