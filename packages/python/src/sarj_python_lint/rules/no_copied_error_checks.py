@@ -2,6 +2,7 @@ import ast
 from collections import defaultdict
 import re
 from typing import TYPE_CHECKING, Final, NamedTuple, final, override
+from unicodedata import normalize
 from weakref import WeakKeyDictionary
 
 from sarj_python_lint.rule_base import (
@@ -20,7 +21,7 @@ from sarj_python_lint.rules._repeated_statements import is_reusable_module
 
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Iterator, Mapping, Sequence
+    from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -32,6 +33,9 @@ _FEWEST_WORDS: Final = 4
 _WORD: Final = re.compile(r"[^\W\d_]+(?:'[^\W\d_]+)?")
 _NAMED_VALUE: Final = re.compile(r"`[^`]*`|\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b")
 _RAISES: Final = re.compile(r"\braise\s+[\w.]+\(.*?\braise\s+[\w.]+\(", re.DOTALL)
+_PLAIN_TEXT: Final = re.compile(r"""[^=]*=(['"])([^\\]*)\1""")
+_ASCII_WORD: Final = re.compile(r"[A-Za-z]+")
+_DUMPED_NAME: Final = re.compile(r"\b(?:id|attr)='(?:\w+\.)*(\w+)'")
 _RAISES_BYTES: Final = re.compile(_RAISES.pattern.encode("ascii"), re.DOTALL)
 _PROJECT: Final = '[project]\nname = "library"\nversion = "1"\n'
 _CHECKS: Final = (
@@ -103,6 +107,9 @@ class _Index(NamedTuple):
 
 
 _INDEXES: Final[WeakKeyDictionary[ProjectIndexSet, _Index]] = WeakKeyDictionary()
+_SEARCHES: Final[WeakKeyDictionary[ProjectIndexSet, int]] = WeakKeyDictionary()
+_MOST_SEARCHES: Final = 4
+_MOST_MODULES: Final = 100
 
 
 @final
@@ -308,21 +315,52 @@ def _count_without_names(errors: Collection[_Error]) -> int:
 def _index_if_any_in(unit: SourceUnit, project: ProjectIndexSet) -> _Index | None:
     if (cached := _INDEXES.get(project)) is not None:
         return cached
-    if (
-        (module := unit.module) is None
-        or (tree := unit.tree_without_keeping_it()) is None
-        or not (any(_checks(tree, unit, module)) or any(_handlers(tree, unit, module)))
-    ):
+    if (module := unit.module) is None or (tree := unit.tree_without_keeping_it()) is None:
         return None
-    return _project_index(project)
+    wanted = [
+        *([_words_of_error(error) for error in found.errors] for found in _checks(tree, unit, module)),
+        *([_words_of_handler(handler) for handler in found.handlers] for found in _handlers(tree, unit, module)),
+    ]
+    if not wanted:
+        return None
+    searches = _SEARCHES[project] = _SEARCHES.get(project, 0) + 1
+    if searches <= _MOST_SEARCHES:
+        similar = [
+            item for item in project.source_units if item.path == unit.path or _may_repeat(item, wanted, project)
+        ]
+        if len(similar) <= _MOST_MODULES:
+            return _index_of(project, similar)
+    index = _INDEXES[project] = _index_of(project, project.source_units)
+    return index
 
 
-def _project_index(project: ProjectIndexSet) -> _Index:
+def _words_of_error(error: _Error) -> tuple[str, ...]:
+    texts = [text[2] for argument in error.arguments if (text := _PLAIN_TEXT.fullmatch(argument)) is not None]
+    return _searchable(
+        [error.raised.rpartition(".")[2], *_ASCII_WORD.findall(normalize("NFKC", " ".join(texts)))],
+    )
+
+
+def _words_of_handler(handler: str) -> tuple[str, ...]:
+    return _searchable(_DUMPED_NAME.findall(handler))
+
+
+def _searchable(words: Iterable[str]) -> tuple[str, ...]:
+    return tuple(sorted({word for word in words if word.isascii()}, key=len, reverse=True))
+
+
+def _may_repeat(unit: SourceUnit, wanted: Iterable[Sequence[tuple[str, ...]]], project: ProjectIndexSet) -> bool:
+    return any(
+        sum(project.unit_may_contain_all(unit, words) for words in repeated) >= _FEWEST_SHARED for repeated in wanted
+    )
+
+
+def _index_of(project: ProjectIndexSet, units: Iterable[SourceUnit]) -> _Index:
     checks: dict[Path, list[_Checks]] = defaultdict(list)
     by_error: dict[_Error, list[_Checks]] = defaultdict(list)
     handlers: dict[Path, list[_Handlers]] = defaultdict(list)
     by_handler: dict[str, list[_Handlers]] = defaultdict(list)
-    for unit in project.source_units:
+    for unit in units:
         if (
             (module := unit.module) is None
             or not is_reusable_module(unit.path)
@@ -339,9 +377,7 @@ def _project_index(project: ProjectIndexSet) -> _Index:
             handlers[unit.path].append(tried)
             for handler in tried.handlers:
                 by_handler[handler].append(tried)
-    index = _Index(checks, by_error, handlers, by_handler)
-    _INDEXES[project] = index
-    return index
+    return _Index(checks, by_error, handlers, by_handler)
 
 
 def _checks(tree: ast.Module, unit: SourceUnit, module: str) -> Iterator[_Checks]:

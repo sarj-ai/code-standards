@@ -587,6 +587,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "require-server-shutdown-timeout": RulePrefilter("prod", ((False, ("uvicorn",)),)),
         "require-tenacity-reraise": RulePrefilter("prod", ((False, ("tenacity",)), (False, ("stop",)))),
         "require-total-enum-mapping": RulePrefilter("prod"),
+        "require-websocket-heartbeat": RulePrefilter("prod", ((False, ("ws_connect",)),)),
         "restated-test-docstring": RulePrefilter("test"),
         "server-proxied-file-upload": RulePrefilter("prod"),
         "service-singleton-delegates-to-bulk": RulePrefilter("prod"),

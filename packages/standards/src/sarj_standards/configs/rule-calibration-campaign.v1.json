@@ -4475,6 +4475,14 @@
       "result": "Promoted sparse .get() branch of SARJ600 (require-total-enum-mapping) from WARNING to ERROR after corpus calibration (10/10 true positives, 0 false positives across internal Python codebases)."
     },
     {
+      "task": "rule-audit/python/require-websocket-heartbeat",
+      "family": "python",
+      "ruleId": "require-websocket-heartbeat",
+      "state": "pending",
+      "evidence": "With aiohttp 3.14.5 a loopback server finished the WebSocket handshake and then stopped answering. The default client was still waiting when the 6 second test ended, with autoping=False and with ws_close set too; with heartbeat=1 the read returned an ERROR message after 1.6 seconds. In three product repositories 5 files call ws_connect: 1 finding, a real one, and 4 silent files, all correct. On 15,888 files of 48 public packages 72 files mention ws_connect: 18 findings, all read. None of the 18 sends pings and each has a read without a limit; in one of them the peer runs on the same host, where the risk is low. Some of these files send application keepalives, which the rule does not recognize, but still read without a limit.",
+      "outcome": "Introduce at WARNING without autofix, because the right number depends on how soon the caller must reconnect. Connections read in another file remain open."
+    },
+    {
       "task": "rule-audit/python/restated-test-docstring",
       "family": "python",
       "ruleId": "restated-test-docstring",
@@ -7054,6 +7062,14 @@
       "state": "pending",
       "evidence": "Ran on the TypeScript files of eleven repositories, four of them only on the files that read a request body: 65 reports in four repositories. In 46, broken JSON or a broken form is answered with a 5xx status; in 19, a failure of the database or another service is answered with 400. A first version reported 66; a reviewer found that one of them, and several synthetic cases, were wrong, because the awaited helper handles its own failures. Handlers that test the error first are not reported. With Hono 4.8.5 and 5.0.5, one catch for both answers the same status for a broken body and for an outage; a separate body check answers 400 and 500.",
       "outcome": "Publish as a warning without autofix, because callers can depend on the status and the response for a refused body is a choice. For 4xx, require a tagged query, or a call made on or with a binding of the Worker, because a validator of the body looks like any other awaited call."
+    },
+    {
+      "task": "rule-audit/typescript/no-silent-call-room-failure",
+      "family": "typescript",
+      "ruleId": "no-silent-call-room-failure",
+      "state": "pending",
+      "evidence": "34 findings in a repository of demo applications, 3 in 11 public repositories, most of them LiveKit projects, and none in three product repositories. A second reader found 29 where nothing tells the user and 8 where only a muted icon shows. With @livekit/components-react 2.9.26, livekit-client 2.26.3 and a refused microphone, only onConnected ran and the microphone stayed off; with onError the page heard of it.",
+      "outcome": "Introduce at WARNING without an autofix, because what the page tells the user depends on the page."
     },
     {
       "task": "rule-audit/typescript/no-silent-promise-catch",

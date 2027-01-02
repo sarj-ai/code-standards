@@ -431,13 +431,25 @@ class NoUnusedPrivateDefault(ProjectRule):
         if project is None:
             return names_used_in_repository(context, names)
         wanted = frozenset(names)
-        return names_reached(context.tree, wanted, attributes_are_known=True).union(
-            *(
-                names_reached(unit.tree, wanted)
-                for unit in project.source_units
-                if unit.path != context.path and project.unit_may_contain_any(unit, names)
-            )
-        )
+        reached = set(names_reached(context.tree, wanted, attributes_are_known=True))
+        whole_word = _whole_word(names)
+        whole_word_bytes = re.compile(whole_word.pattern.encode())
+        for unit in project.source_units:
+            if reached == wanted:
+                break
+            if (
+                unit.path != context.path
+                and project.unit_may_contain_any(unit, names)
+                and project.unit_may_match_regex(unit, whole_word_bytes, whole_word)
+            ):
+                reached |= names_reached(unit.tree, wanted)
+        return frozenset(reached)
+
+
+def _whole_word(names: Sequence[str]) -> re.Pattern[str]:
+    any_name = "|".join(map(re.escape, names))
+    after_an_escape = r"\\\w{1,9}"
+    return re.compile(rf"(?:(?<!\w)|{after_an_escape})(?:{any_name})(?!\w)", re.ASCII)
 
 
 def _unused_defaults(function: Function, context: PythonFileContext) -> _UnusedDefaults | None:

@@ -8,8 +8,10 @@ from sarj_python_lint._analysis_session import AnalysisSession
 from sarj_python_lint.rule_base import ProjectRule, Rule
 from sarj_python_lint.rules import DEFAULT_REGISTRY
 from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit
+from sarj_python_lint.rules.no_copied_error_checks import NoCopiedErrorChecks
 from sarj_python_lint.rules.no_copied_record_expression import NoCopiedRecordExpression
 from sarj_python_lint.rules.no_copied_route_guard import NoCopiedRouteGuard
+from sarj_python_lint.rules.no_unused_private_default import NoUnusedPrivateDefault
 from sarj_python_lint.rules.prefer_existing_factory import PreferExistingFactory
 from sarj_python_lint.rules.prefer_named_union_alias import PreferNamedUnionAlias
 from sarj_python_lint.rules.require_explicit_contract_implementation import RequireExplicitContractImplementation
@@ -139,6 +141,25 @@ def test_checking_one_module_does_not_parse_unrelated_modules(tmp_path: Path) ->
             "from app.clocks import Report\nfrom app.loans import Loan\n\n\n"
             "def due(item: Loan | Report | int) -> str | bytes | bool:\n    return str(item)\n",
             id="union-of-types-that-no-other-module-names-together",
+        ),
+        pytest.param(
+            NoCopiedErrorChecks,
+            "def lend(loan) -> None:\n"
+            '    raise ValueError("The whole needs a left part")\n'
+            '    raise ValueError("A loan needs a desk that is open")\n',
+            id="errors-that-no-other-module-raises",
+        ),
+        pytest.param(
+            NoCopiedErrorChecks,
+            "from app.loans import DeskError, LoanError\n\n\ndef lend(loan) -> None:\n    try:\n        loan.start()\n"
+            "    except LoanError as error:\n        raise ValueError(error.reason) from error\n"
+            "    except DeskError as error:\n        raise ValueError(error.reason) from error\n",
+            id="errors-that-no-other-module-catches",
+        ),
+        pytest.param(
+            NoUnusedPrivateDefault,
+            "def _end(loan, days=1):\n    return loan, days\n\n\nprint(_end('first', 2))\n",
+            id="name-that-other-modules-only-have-inside-longer-names",
         ),
     ],
 )

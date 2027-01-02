@@ -82,6 +82,29 @@ def test_reports_both_copies(tmp_path: Path, renew: str) -> None:
     assert "`renew` raises the same errors as `start` in `app.loans`" in second.message
 
 
+def test_reports_texts_that_are_spelled_differently(tmp_path: Path) -> None:
+    start = (
+        "def start(desk, loan):\n"
+        '    raise ValueError("The desk isn\'t open for \\"new\\" loans\\nTry again")\n'
+        '    raise ValueError("Café loans need a reader’s card")\n'
+    )
+    renew = (
+        "def renew(desk, loan):\n"
+        "    raise ValueError(\n        'The desk isn\\'t open '\n        'for \"new\" loans\\x0aTry again'\n    )\n"
+        "    raise ValueError('Cafe\\u0301 loans need ' 'a reader\\u2019s card')\n"
+    )
+
+    found = _findings(tmp_path, {"app/loans.py": start, "app/renewals.py": renew})
+
+    assert sorted(finding.path.name for finding in found) == ["loans.py", "renewals.py"]
+
+
+def test_reports_every_one_of_many_copies(tmp_path: Path) -> None:
+    modules = {f"app/loans_{number}.py": _IMPORTS + _START for number in range(7)}
+
+    assert sorted(f"app/{finding.path.name}" for finding in _findings(tmp_path, modules)) == sorted(modules)
+
+
 @pytest.mark.parametrize(
     "renew",
     [
