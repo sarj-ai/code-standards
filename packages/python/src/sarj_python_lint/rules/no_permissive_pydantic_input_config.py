@@ -1,5 +1,5 @@
 import ast
-from typing import TYPE_CHECKING, Final, final, override
+from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
@@ -12,7 +12,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._ast_names import terminal_name
-from sarj_python_lint.rules._fastapi import ScopedType, base_model_ancestry, module_alias
+from sarj_python_lint.rules._fastapi import ScopedType, base_model_ancestry
 from sarj_python_lint.rules._model_scope import (
     SPREAD,
     config_entries,
@@ -21,11 +21,10 @@ from sarj_python_lint.rules._model_scope import (
     has_default_factory,
     module_config_constants,
     parent_model_nodes,
-    parse_annotation,
     pydantic_models,
-    union_members,
 )
 from sarj_python_lint.rules._paths import is_test_path
+from sarj_python_lint.rules._request_bodies import request_bodies
 
 
 if TYPE_CHECKING:
@@ -38,10 +37,6 @@ if TYPE_CHECKING:
     from sarj_python_lint.rules._model_scope import ModelClass
 
 
-_BODY_METHODS: Final = frozenset({"post", "put", "patch"})
-_FASTAPI_SOURCES: Final = frozenset({"fastapi", "fastapi.params"})
-_NON_BODY_MARKERS: Final = frozenset({"Cookie", "Depends", "File", "Form", "Header", "Path", "Query", "Security"})
-_BATCH_CONTAINERS: Final = frozenset({"list", "List", "Sequence", "tuple", "Tuple"})
 _PATH = "app/routes.py"
 _BAD = (
     "from fastapi import APIRouter\nfrom pydantic import BaseModel\n\nrouter = APIRouter()\n\n\n"
@@ -278,7 +273,11 @@ def _defaulted(model: ast.ClassDef, models: Mapping[str, ModelClass]) -> bool:
 
 
 def _input_models(context: PythonFileContext, models: Mapping[str, ModelClass]) -> frozenset[str]:
-    bodies = (node.id for _, node in _route_bodies(context) if isinstance(node, ast.Name))
+    bodies = (
+        node.id
+        for _, node in request_bodies(context.fastapi, context.nodes(ast.FunctionDef, ast.AsyncFunctionDef))
+        if isinstance(node, ast.Name)
+    )
     return frozenset(name for name in (*bodies, *_tool_schemas(context)) if name in models)
 
 
@@ -287,7 +286,7 @@ def _imported_model_findings(
 ) -> Iterator[tuple[ast.arg, str]]:
     seen = set(judged)
     modules: dict[Path, ast.Module | None] = {}
-    for parameter, node in _route_bodies(context):
+    for parameter, node in request_bodies(context.fastapi, context.nodes(ast.FunctionDef, ast.AsyncFunctionDef)):
         name = ast.unparse(node)
         if name in seen:
             continue
@@ -324,73 +323,6 @@ def _inherits_configuration(model: ast.ClassDef) -> bool:
 
 def _has_default(field: ast.AnnAssign) -> bool:
     return field.value is not None and (field_default(field.value) is not None or has_default_factory(field.value))
-
-
-def _route_bodies(context: PythonFileContext) -> Iterator[tuple[ast.arg, ast.Name | ast.Attribute]]:
-    for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):
-        if not any(route.method in _BODY_METHODS for route in context.fastapi.routes(function)):
-            continue
-        positional = [*function.args.posonlyargs, *function.args.args]
-        defaults = (None,) * (len(positional) - len(function.args.defaults)) + tuple(function.args.defaults)
-        for argument, default in (
-            *zip(positional, defaults, strict=True),
-            *zip(function.args.kwonlyargs, function.args.kw_defaults, strict=True),
-        ):
-            if default is not None and _is_non_body_marker(default, context):
-                continue
-            if argument.annotation is not None:
-                yield from ((argument, node) for node in _body_annotations(argument.annotation, context))
-
-
-def _body_annotations(annotation: ast.expr, context: PythonFileContext) -> Iterator[ast.Name | ast.Attribute]:
-    pending: list[ast.expr] = [annotation]
-    while pending:
-        current = parse_annotation(pending.pop())
-        match current:
-            case ast.Name() | ast.Attribute():
-                yield current
-            case ast.BinOp(op=ast.BitOr()):
-                pending.extend(union_members(current))
-            case ast.Subscript(value=wrapper, slice=inner):
-                pending.extend(_unwrap_body_subscript(current, wrapper, inner, context))
-            case _:
-                continue
-
-
-def _unwrap_body_subscript(
-    node: ast.Subscript, wrapper: ast.expr, inner: ast.expr, context: PythonFileContext
-) -> tuple[ast.expr, ...]:
-    name = terminal_name(wrapper)
-    if name in {"Optional", "Union"}:
-        return tuple(union_members(node))
-    if name == "Annotated":
-        match inner:
-            case ast.Tuple(elts=[target, *metadata]) if not any(
-                _is_non_body_marker(item, context) for item in metadata
-            ):
-                return (target,)
-            case _:
-                return ()
-    if name in _BATCH_CONTAINERS:
-        match inner:
-            case ast.Tuple(elts=[element, ast.Constant(value=tail)]) if tail is Ellipsis:
-                return (element,)
-            case ast.Tuple():
-                return ()
-            case _:
-                return (inner,)
-    return ()
-
-
-def _is_non_body_marker(node: ast.expr, context: PythonFileContext) -> bool:
-    if isinstance(node, ast.Name):
-        node = module_alias(context.fastapi.tree, node.id) or node
-    if not isinstance(node, ast.Call):
-        return False
-    return (
-        terminal_name(node.func) in _NON_BODY_MARKERS
-        or context.imports.resolved_symbol(node.func, sources=_FASTAPI_SOURCES) in _NON_BODY_MARKERS
-    )
 
 
 def _tool_schemas(context: PythonFileContext) -> Iterator[str]:

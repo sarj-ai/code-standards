@@ -257,6 +257,7 @@ from sarj_python_lint.rules.repeated_kwarg_heavy_call_in_test import RepeatedKwa
 from sarj_python_lint.rules.repeated_static_call_cases import RepeatedStaticCallCases
 from sarj_python_lint.rules.repeated_test_composition import RepeatedTestComposition
 from sarj_python_lint.rules.require_constrained_api_integer import RequireConstrainedApiInteger
+from sarj_python_lint.rules.require_crash_safe_validation_response import RequireCrashSafeValidationResponse
 from sarj_python_lint.rules.require_explicit_contract_implementation import RequireExplicitContractImplementation
 from sarj_python_lint.rules.require_explicit_psycopg_transaction import RequireExplicitPsycopgTransaction
 from sarj_python_lint.rules.require_explicit_service_contract import RequireExplicitServiceContract
@@ -576,6 +577,7 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoFastapiHttpExceptionHandler.id: NoFastapiHttpExceptionHandler,
         NoLegacyHttpStatusName.id: NoLegacyHttpStatusName,
         NoTimedeltaSeconds.id: NoTimedeltaSeconds,
+        RequireCrashSafeValidationResponse.id: RequireCrashSafeValidationResponse,
         RequireMaskedMcpErrors.id: RequireMaskedMcpErrors,
         RequireWebsocketHeartbeat.id: RequireWebsocketHeartbeat,
         NoStdlibNewerThanTarget.id: NoStdlibNewerThanTarget,

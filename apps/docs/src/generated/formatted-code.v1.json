@@ -55394,6 +55394,72 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:require-crash-safe-validation-response": {
+      "sourceSha256": "acadff2c788f7e47242f9d9f40dd3e74c36f981c471b19b94323be78c1599668",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/main.py",
+              "source": "from fastapi import FastAPI, Request\nfrom fastapi.exceptions import RequestValidationError\nfrom fastapi.responses import JSONResponse\nfrom pydantic import BaseModel\n\n\nclass Order(BaseModel):\n    note: str\n\n\napp = FastAPI()\n\n\n@app.post(\"/orders\", status_code=201)\nasync def create_order(order: Order) -> None: ...\n\n\n@app.exception_handler(RequestValidationError)\nasync def invalid_request(\n    request: Request, error: RequestValidationError\n) -> JSONResponse:\n    problems = [\n        {\"type\": e[\"type\"], \"loc\": e[\"loc\"], \"msg\": e[\"msg\"]} for e in error.errors()\n    ]\n    return JSONResponse({\"detail\": problems}, status_code=422)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/main.py",
+          "id": "chosen-fields",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The answer names the field and the problem"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/main.py",
+              "source": "from fastapi import FastAPI\nfrom pydantic import BaseModel\n\n\nclass Order(BaseModel):\n    note: str\n\n\napp = FastAPI()\n\n\n@app.post(\"/orders\", status_code=201)\nasync def create_order(order: Order) -> None: ...\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/main.py",
+          "id": "default-answer",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The application keeps FastAPI's own answer"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/main.py",
+              "source": "from fastapi import FastAPI, Request\nfrom fastapi.exceptions import RequestValidationError\nfrom fastapi.responses import JSONResponse\nfrom pydantic import BaseModel\n\n\nclass Order(BaseModel):\n    note: str\n\n\napp = FastAPI()\n\n\n@app.post(\"/orders\", status_code=201)\nasync def create_order(order: Order) -> None: ...\n\n\n@app.exception_handler(RequestValidationError)\nasync def invalid_request(\n    request: Request, error: RequestValidationError\n) -> JSONResponse:\n    problems = [\n        {\"type\": e[\"type\"], \"loc\": e[\"loc\"], \"msg\": e[\"msg\"]} for e in error.errors()\n    ]\n    return JSONResponse({\"detail\": problems}, status_code=422)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/main.py",
+          "id": "own-handler-chosen-fields",
+          "outcome": "accept",
+          "scenarioId": "own-handler",
+          "title": "The handler returns only what JSON can carry"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/main.py",
+              "source": "from fastapi import FastAPI, Request\nfrom fastapi.exceptions import RequestValidationError\nfrom fastapi.responses import JSONResponse\nfrom pydantic import BaseModel\n\n\nclass Order(BaseModel):\n    note: str\n\n\napp = FastAPI()\n\n\n@app.post(\"/orders\", status_code=201)\nasync def create_order(order: Order) -> None: ...\n\n\n@app.exception_handler(RequestValidationError)\nasync def invalid_request(\n    request: Request, error: RequestValidationError\n) -> JSONResponse:\n    return JSONResponse({\"detail\": error.errors()}, status_code=422)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/main.py",
+          "id": "raw-errors",
+          "outcome": "reject",
+          "scenarioId": "own-handler",
+          "title": "A handler returns the errors with their input"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:require-entry-point-lifecycle": {
       "sourceSha256": "82ffe1c10bd87590980011d5a0a67c73ebbc8cdc832f098a5fccdf6b37c5b9c9",
       "examples": [
