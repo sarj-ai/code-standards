@@ -34,6 +34,18 @@ class _MarkerSpec:
     label: str
 
 
+@dataclass(frozen=True, slots=True)
+class _MethodReceiver:
+    name: str
+    class_methods: Mapping[str, ast.FunctionDef | ast.AsyncFunctionDef | None]
+
+
+@dataclass(frozen=True, slots=True)
+class _ScanFrame:
+    node: ast.AST
+    envs: tuple[Mapping[str, ast.FunctionDef | ast.AsyncFunctionDef | None], ...]
+
+
 _MIN_COPIED: Final = 5
 _ENDPOINT_ARG_COUNT: Final = 2
 _MODELS_SINCE: Final = (0, 115)
@@ -50,11 +62,13 @@ class _MatchedRoute(NamedTuple):
     marker: _MarkerKind
     label: str
     call: ast.Call
+    is_decorated: bool
     registration_calls: tuple[ast.Call, ...]
 
 
 class _RouteLookup(NamedTuple):
     routes: tuple[ast.FunctionDef | ast.AsyncFunctionDef, ...]
+    decorated_ids: frozenset[int]
     registrations: Mapping[int, tuple[ast.Call, ...]]
 
 
@@ -71,65 +85,92 @@ class _RouteCollector:
         combined = {**self._decorated, **self._registered}
         ordered = tuple(sorted(combined.values(), key=lambda fn: (fn.lineno, fn.col_offset)))
         frozen_registrations = {fn_id: tuple(calls) for fn_id, calls in self._registrations.items()}
-        return _RouteLookup(routes=ordered, registrations=frozen_registrations)
+        return _RouteLookup(
+            routes=ordered,
+            decorated_ids=frozenset(self._decorated),
+            registrations=frozen_registrations,
+        )
 
     def _walk_lexical_scope(
         self,
         body: Sequence[ast.stmt],
         params: tuple[str, ...],
         lexical_envs: tuple[Mapping[str, ast.FunctionDef | ast.AsyncFunctionDef | None], ...],
-        enclosing_class: Mapping[str, ast.FunctionDef | ast.AsyncFunctionDef | None] | None,
+        receiver: _MethodReceiver | None,
     ) -> None:
-        child_envs = (*lexical_envs, _direct_scope_bindings(body, params))
+        child_envs = (*lexical_envs, _scope_bindings(body, params))
         for stmt in body:
-            self._visit_statement(stmt, child_envs, enclosing_class)
+            self._visit_statement(stmt, child_envs, receiver, enclosing_class=None)
 
     def _walk_class_scope(
         self,
         body: Sequence[ast.stmt],
         lexical_envs: tuple[Mapping[str, ast.FunctionDef | ast.AsyncFunctionDef | None], ...],
     ) -> None:
-        child_class = _direct_scope_bindings(body, ())
+        class_bindings = _scope_bindings(body, ())
+        class_body_envs = (*lexical_envs, class_bindings)
         for stmt in body:
-            self._visit_statement(stmt, lexical_envs, child_class)
+            self._visit_statement(stmt, class_body_envs, None, enclosing_class=class_bindings, method_envs=lexical_envs)
 
     def _visit_statement(
         self,
         stmt: ast.stmt,
         lexical_envs: tuple[Mapping[str, ast.FunctionDef | ast.AsyncFunctionDef | None], ...],
+        receiver: _MethodReceiver | None,
+        *,
         enclosing_class: Mapping[str, ast.FunctionDef | ast.AsyncFunctionDef | None] | None,
+        method_envs: tuple[Mapping[str, ast.FunctionDef | ast.AsyncFunctionDef | None], ...] | None = None,
     ) -> None:
         match stmt:
             case ast.FunctionDef() | ast.AsyncFunctionDef():
                 if self._index.routes(stmt):
                     self._decorated[id(stmt)] = stmt
-                self._walk_lexical_scope(stmt.body, _parameter_names(stmt.args), lexical_envs, enclosing_class)
+                next_envs = lexical_envs if method_envs is None else method_envs
+                next_receiver = _method_receiver(stmt, enclosing_class) if enclosing_class is not None else None
+                self._walk_lexical_scope(stmt.body, _parameter_names(stmt.args), next_envs, next_receiver)
             case ast.ClassDef():
-                self._walk_class_scope(stmt.body, lexical_envs)
+                self._walk_class_scope(stmt.body, lexical_envs if method_envs is None else method_envs)
             case _:
-                self._scan_add_api_route_calls(stmt, lexical_envs, enclosing_class)
+                self._scan_add_api_route_calls(stmt, lexical_envs, receiver)
                 for child in _nested_statements(stmt):
-                    self._visit_statement(child, lexical_envs, enclosing_class)
+                    self._visit_statement(
+                        child,
+                        lexical_envs,
+                        receiver,
+                        enclosing_class=enclosing_class,
+                        method_envs=method_envs,
+                    )
 
     def _scan_add_api_route_calls(
         self,
         stmt: ast.stmt,
         lexical_envs: tuple[Mapping[str, ast.FunctionDef | ast.AsyncFunctionDef | None], ...],
-        enclosing_class: Mapping[str, ast.FunctionDef | ast.AsyncFunctionDef | None] | None,
+        receiver: _MethodReceiver | None,
     ) -> None:
-        pending: list[ast.AST] = [stmt]
+        pending = [_ScanFrame(child, lexical_envs) for child in children(stmt) if not isinstance(child, ast.stmt)]
         while pending:
-            current = pending.pop()
-            if isinstance(current, ast.Call) and self._index.routes(current):
-                target = _resolve_endpoint(_endpoint_argument(current), lexical_envs, enclosing_class)
-                if target is not None:
-                    self._registered[id(target)] = target
-                    self._registrations.setdefault(id(target), []).append(current)
+            frame = pending.pop()
+            if isinstance(frame.node, ast.Lambda):
+                continue
+            next_envs = _next_scan_envs(frame.node, frame.envs)
+            if isinstance(frame.node, ast.Call):
+                self._record_registration(frame.node, next_envs, receiver)
             pending.extend(
-                child
-                for child in children(current)
-                if not isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+                _ScanFrame(child, next_envs) for child in children(frame.node) if not isinstance(child, ast.stmt)
             )
+
+    def _record_registration(
+        self,
+        call: ast.Call,
+        envs: tuple[Mapping[str, ast.FunctionDef | ast.AsyncFunctionDef | None], ...],
+        receiver: _MethodReceiver | None,
+    ) -> None:
+        if not self._index.routes(call):
+            return
+        target = _resolve_endpoint(_endpoint_argument(call), envs, receiver)
+        if target is not None:
+            self._registered[id(target)] = target
+            self._registrations.setdefault(id(target), []).append(call)
 
 
 @final
@@ -157,7 +198,8 @@ class PreferQueryParameterModel(Rule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             (
-                "Reports a decorated FastAPI route or a same-file `add_api_route` handler when one call, or a "
+                "Reports a decorated FastAPI route or a same-file `add_api_route` handler (when the router/app and the "
+                "referenced function or `self`/`cls` method are defined in the same file) when one call, or a "
                 "dictionary inside its arguments, receives at least five of the route's `Query()` parameters or at "
                 "least five of its `Form()` parameters unchanged: as `name=name`, as a positional argument or as "
                 "`'name': name`."
@@ -320,38 +362,105 @@ class PreferQueryParameterModel(Rule):
 def _should_skip_file(context: PythonFileContext) -> bool:
     if context.generated or is_test_path(context.path) or is_test_support_path(context.path):
         return True
-    source = context.source
-    return "fastapi" not in source or ("Query" not in source and "Form" not in source)
+    symbol_source = context.symbol_source
+    return "fastapi" not in symbol_source or ("Query" not in symbol_source and "Form" not in symbol_source)
 
 
-def _direct_scope_bindings(
+def _scope_bindings(
     body: Sequence[ast.stmt],
     params: tuple[str, ...],
 ) -> Mapping[str, ast.FunctionDef | ast.AsyncFunctionDef | None]:
     counts: Counter[str] = Counter(params)
     functions: dict[str, ast.FunctionDef | ast.AsyncFunctionDef] = {}
-    for stmt in body:
+    pending = list(body)
+    while pending:
+        stmt = pending.pop()
         if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
             counts[stmt.name] += 1
             functions[stmt.name] = stmt
-        else:
-            for name in _bound_names_in_statement(stmt):
-                counts[name] += 1
+            continue
+        for name in _bound_names_in_statement(stmt):
+            counts[name] += 1
+        if not isinstance(stmt, ast.ClassDef):
+            pending.extend(_nested_statements(stmt))
     return {name: (functions[name] if counts[name] == 1 and name in functions else None) for name in counts}
 
 
 def _bound_names_in_statement(stmt: ast.stmt) -> tuple[str, ...]:
+    names = list(_direct_statement_binding_names(stmt))
+    names.extend(_walrus_names(stmt))
+    return tuple(names)
+
+
+def _direct_statement_binding_names(stmt: ast.stmt) -> tuple[str, ...]:
     match stmt:
         case ast.ClassDef(name=class_name):
             return (class_name,)
+        case ast.TypeAlias(name=ast.Name(id=alias_name)):
+            return (alias_name,)
         case ast.Import(names=aliases) | ast.ImportFrom(names=aliases):
             return tuple(alias.asname or alias.name.split(".")[0] for alias in aliases)
-        case ast.Assign(targets=targets):
-            return tuple(name for target in targets for name in _target_names(target))
-        case ast.AnnAssign(target=target) | ast.AugAssign(target=target):
+        case ast.Assign(targets=targets) | ast.Delete(targets=targets):
+            return _targets_names(targets)
+        case (
+            ast.AnnAssign(target=target)
+            | ast.AugAssign(target=target)
+            | ast.For(target=target)
+            | ast.AsyncFor(target=target)
+        ):
             return _target_names(target)
+        case ast.With(items=items) | ast.AsyncWith(items=items):
+            return _with_item_names(items)
+        case ast.Try(handlers=handlers) | ast.TryStar(handlers=handlers):
+            return tuple(handler.name for handler in handlers if handler.name is not None)
+        case ast.Match(cases=cases):
+            return _match_case_names(cases)
         case _:
             return ()
+
+
+def _targets_names(targets: Sequence[ast.expr]) -> tuple[str, ...]:
+    return tuple(name for target in targets for name in _target_names(target))
+
+
+def _with_item_names(items: Sequence[ast.withitem]) -> tuple[str, ...]:
+    return tuple(name for item in items if item.optional_vars is not None for name in _target_names(item.optional_vars))
+
+
+def _match_case_names(cases: Sequence[ast.match_case]) -> tuple[str, ...]:
+    return tuple(name for case in cases for name in _pattern_bound_names(case.pattern))
+
+
+def _walrus_names(stmt: ast.stmt) -> tuple[str, ...]:
+    found: list[str] = []
+    pending: list[ast.AST] = [child for child in children(stmt) if not isinstance(child, ast.stmt)]
+    while pending:
+        current = pending.pop()
+        match current:
+            case ast.FunctionDef() | ast.AsyncFunctionDef() | ast.ClassDef() | ast.Lambda():
+                continue
+            case ast.NamedExpr(target=ast.Name(id=name)):
+                found.append(name)
+            case _:
+                pass
+        pending.extend(child for child in children(current) if not isinstance(child, ast.stmt))
+    return tuple(found)
+
+
+def _pattern_bound_names(pattern: ast.pattern) -> tuple[str, ...]:
+    found: list[str] = []
+    pending: list[ast.AST] = [pattern]
+    while pending:
+        current = pending.pop()
+        match current:
+            case ast.MatchAs(name=str() as name) | ast.MatchStar(name=str() as name):
+                found.append(name)
+            case ast.MatchMapping(rest=str() as rest):
+                found.append(rest)
+            case _:
+                pass
+        pending.extend(children(current))
+    return tuple(found)
 
 
 def _target_names(node: ast.expr) -> tuple[str, ...]:
@@ -373,6 +482,55 @@ def _parameter_names(arguments: ast.arguments) -> tuple[str, ...]:
     if arguments.kwarg is not None:
         params.append(arguments.kwarg)
     return tuple(param.arg for param in params)
+
+
+def _method_receiver(
+    method: ast.FunctionDef | ast.AsyncFunctionDef,
+    class_methods: Mapping[str, ast.FunctionDef | ast.AsyncFunctionDef | None],
+) -> _MethodReceiver | None:
+    if any(isinstance(decorator, ast.Name) and decorator.id == "staticmethod" for decorator in method.decorator_list):
+        return None
+    positional = (*method.args.posonlyargs, *method.args.args)
+    if not positional:
+        return None
+    receiver_name = positional[0].arg
+    is_classmethod = any(
+        isinstance(decorator, ast.Name) and decorator.id == "classmethod" for decorator in method.decorator_list
+    )
+    expected = "cls" if is_classmethod else "self"
+    if receiver_name != expected or _rebinds_name_in_body(method.body, receiver_name):
+        return None
+    return _MethodReceiver(name=receiver_name, class_methods=class_methods)
+
+
+def _next_scan_envs(
+    node: ast.AST,
+    envs: tuple[Mapping[str, ast.FunctionDef | ast.AsyncFunctionDef | None], ...],
+) -> tuple[Mapping[str, ast.FunctionDef | ast.AsyncFunctionDef | None], ...]:
+    if isinstance(node, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
+        comp_names = _comprehension_bound_names(node.generators)
+        if comp_names:
+            return (*envs, dict.fromkeys(comp_names, None))
+    return envs
+
+
+def _rebinds_name_in_body(body: Sequence[ast.stmt], target_name: str) -> bool:
+    pending = list(body)
+    while pending:
+        stmt = pending.pop()
+        if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if stmt.name == target_name:
+                return True
+            continue
+        if target_name in _bound_names_in_statement(stmt):
+            return True
+        if not isinstance(stmt, ast.ClassDef):
+            pending.extend(_nested_statements(stmt))
+    return False
+
+
+def _comprehension_bound_names(generators: Sequence[ast.comprehension]) -> tuple[str, ...]:
+    return tuple(name for generator in generators for name in _target_names(generator.target))
 
 
 def _nested_statements(stmt: ast.stmt) -> tuple[ast.stmt, ...]:
@@ -400,6 +558,8 @@ def _nested_statements(stmt: ast.stmt) -> tuple[ast.stmt, ...]:
 
 def _endpoint_argument(call: ast.Call) -> ast.expr | None:
     if len(call.args) >= _ENDPOINT_ARG_COUNT:
+        if any(isinstance(arg, ast.Starred) for arg in call.args[:_ENDPOINT_ARG_COUNT]):
+            return None
         return call.args[1]
     return next((keyword.value for keyword in call.keywords if keyword.arg == "endpoint"), None)
 
@@ -407,7 +567,7 @@ def _endpoint_argument(call: ast.Call) -> ast.expr | None:
 def _resolve_endpoint(
     endpoint: ast.expr | None,
     lexical_envs: tuple[Mapping[str, ast.FunctionDef | ast.AsyncFunctionDef | None], ...],
-    enclosing_class: Mapping[str, ast.FunctionDef | ast.AsyncFunctionDef | None] | None,
+    receiver: _MethodReceiver | None,
 ) -> ast.FunctionDef | ast.AsyncFunctionDef | None:
     match endpoint:
         case ast.Name(id=name):
@@ -416,8 +576,10 @@ def _resolve_endpoint(
                 None,
             )
             return resolved if isinstance(resolved, (ast.FunctionDef, ast.AsyncFunctionDef)) else None
-        case ast.Attribute(value=ast.Name(id="self" | "cls"), attr=method_name) if enclosing_class is not None:
-            return enclosing_class.get(method_name)
+        case ast.Attribute(value=ast.Name(id=receiver_name), attr=method_name) if (
+            receiver is not None and receiver_name == receiver.name
+        ):
+            return receiver.class_methods.get(method_name)
         case _:
             return None
 
@@ -426,6 +588,7 @@ def _find_matches(lookup: _RouteLookup, index: FastapiIndex) -> list[_MatchedRou
     matches: list[_MatchedRoute] = []
     for route in lookup.routes:
         reg_calls = lookup.registrations.get(id(route), ())
+        is_decorated = id(route) in lookup.decorated_ids
         for spec in _MARKER_SPECS:
             names = _marker_parameters(route, index, spec.marker)
             if len(names) < _MIN_COPIED:
@@ -438,6 +601,7 @@ def _find_matches(lookup: _RouteLookup, index: FastapiIndex) -> list[_MatchedRou
                         marker=spec.marker,
                         label=spec.label,
                         call=call,
+                        is_decorated=is_decorated,
                         registration_calls=reg_calls,
                     )
                 )
@@ -499,6 +663,8 @@ def _is_match_suppressed(match: _MatchedRoute, context: PythonFileContext, code:
     header_end = _signature_end_line(route)
     if any(context.suppressions.is_suppressed(line, code) for line in range(start_line, header_end + 1)):
         return True
+    if match.is_decorated:
+        return False
     for call in match.registration_calls:
         end_line = call.end_lineno or call.lineno
         if any(context.suppressions.is_suppressed(line, code) for line in range(call.lineno, end_line + 1)):
@@ -508,6 +674,8 @@ def _is_match_suppressed(match: _MatchedRoute, context: PythonFileContext, code:
 
 def _signature_end_line(route: ast.FunctionDef | ast.AsyncFunctionDef) -> int:
     end_line = route.lineno
+    if route.body:
+        end_line = max(end_line, route.body[0].lineno - 1)
     for parameter, default in parameters_with_defaults(route.args):
         end_line = max(end_line, parameter.end_lineno or parameter.lineno)
         if parameter.annotation is not None:

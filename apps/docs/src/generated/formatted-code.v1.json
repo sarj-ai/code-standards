@@ -51657,7 +51657,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-query-parameter-model": {
-      "sourceSha256": "114a98efe99126a6db3315dacc86de064834f3fc4b860dbd28db829c873363cd",
+      "sourceSha256": "c92254707c6b65f8620e821dcf4ac77db6f0432be646ae9c1b5f8e4a94aa76db",
       "examples": [
         {
           "expectedCount": 1,

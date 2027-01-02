@@ -178,6 +178,41 @@ def test_reports_copied_form_parameters(tmp_path: Path, source: str) -> None:
             "Query",
             id="decorated-and-add-api-route-deduplicated",
         ),
+        pytest.param(
+            (
+                f"{_ROUTER}"
+                "if True:\n"
+                f"    async def list_orders({_ANNOTATED}):\n"
+                f"        return await find({_KEYWORDS})\n"
+                "    router.add_api_route('/orders', list_orders, methods=['GET'])\n"
+            ),
+            "Query",
+            id="compound-if-add-api-route-query",
+        ),
+        pytest.param(
+            (
+                "from typing import Annotated\n"
+                "from fastapi import APIRouter, Form\n"
+                "class OrderRoutes:\n"
+                "    router = APIRouter()\n"
+                f"    async def create_order({_ANNOTATED_FORM}):\n"
+                f"        return await save({_KEYWORDS})\n"
+                "    router.add_api_route('/orders', create_order, methods=['POST'])\n"
+            ),
+            "Form",
+            id="class-body-direct-add-api-route-form",
+        ),
+        pytest.param(
+            (
+                f"{_ROUTER}"
+                "@router.get('/orders')\n"
+                f"async def list_orders({_ANNOTATED}):\n"
+                f"    return await find({_KEYWORDS})\n"
+                "router.add_api_route('/orders-alias', list_orders, methods=['GET'])  # sarj-noqa: SARJ880 - alias\n"
+            ),
+            "Query",
+            id="decorated-route-not-suppressed-by-add-api-route-comment",
+        ),
     ],
 )
 def test_reports_add_api_route_handlers(tmp_path: Path, source: str, expected_marker: str) -> None:
@@ -263,6 +298,71 @@ def test_reports_add_api_route_handlers(tmp_path: Path, source: str, expected_ma
                 "    router.add_api_route('/orders', create_order, methods=['POST'])\n"
             ),
             id="shadowed-add-api-route-endpoint",
+        ),
+        pytest.param(
+            (
+                f"{_FORM_ROUTER}"
+                f"async def create_order({_ANNOTATED_FORM}):\n"
+                f"    return await save({_KEYWORDS})\n"
+                "def mount(routes) -> None:\n"
+                "    for path, create_order in routes:\n"
+                "        router.add_api_route(path, create_order, methods=['POST'])\n"
+            ),
+            id="for-target-shadows-add-api-route-endpoint",
+        ),
+        pytest.param(
+            (
+                f"{_FORM_ROUTER}"
+                f"async def create_order({_ANNOTATED_FORM}):\n"
+                f"    return await save({_KEYWORDS})\n"
+                "def mount(routes) -> None:\n"
+                "    _ = [router.add_api_route(p, create_order, methods=['POST']) for p, create_order in routes]\n"
+            ),
+            id="comprehension-shadows-add-api-route-endpoint",
+        ),
+        pytest.param(
+            (
+                f"{_FORM_ROUTER}"
+                f"async def create_order({_ANNOTATED_FORM}):\n"
+                f"    return await save({_KEYWORDS})\n"
+                "register = lambda create_order: router.add_api_route('/orders', create_order, methods=['POST'])\n"
+            ),
+            id="lambda-shadows-add-api-route-endpoint",
+        ),
+        pytest.param(
+            (
+                f"{_FORM_ROUTER}"
+                f"async def create_order({_ANNOTATED_FORM}):\n"
+                f"    return await save({_KEYWORDS})\n"
+                "router.add_api_route(*args, create_order, methods=['POST'])\n"
+            ),
+            id="starred-first-arg-in-add-api-route",
+        ),
+        pytest.param(
+            (
+                "from typing import Annotated\n"
+                "from fastapi import APIRouter, Form\n"
+                "class OrderRoutes:\n"
+                f"    async def create_order(self, {_ANNOTATED_FORM}):\n"
+                f"        return await save({_KEYWORDS})\n"
+                "    @staticmethod\n"
+                "    def build(self) -> APIRouter:\n"
+                "        router = APIRouter()\n"
+                "        router.add_api_route('/orders', self.create_order, methods=['POST'])\n"
+                "        return router\n"
+            ),
+            id="staticmethod-self-not-class-receiver",
+        ),
+        pytest.param(
+            (
+                f"{_ROUTER}"
+                "@router.get('/orders')\n"
+                "async def list_orders(\n"
+                f"    {_ANNOTATED},\n"
+                "):  # sarj-noqa: SARJ880 - reason\n"
+                f"    return await find({_KEYWORDS})\n"
+            ),
+            id="suppressed-on-closing-signature-line",
         ),
         pytest.param(
             (
