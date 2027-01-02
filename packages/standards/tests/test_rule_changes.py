@@ -20,7 +20,7 @@ from sarj_standards.libs.release.process import (
     run_binary_process,
     run_process,
 )
-from sarj_standards.libs.repository import rule_changes
+from sarj_standards.libs.repository import immutable_git, rule_changes
 from sarj_standards.libs.rules import DefaultLevel
 
 
@@ -1196,6 +1196,28 @@ def test_python_only_comparison_does_not_require_authoring_parser_metadata(repos
 
     result = rule_changes.compare(repository, before=before, after=after, parser_runner=forbidden_parser)
     assert result["changedSelectors"] == ["python:alpha"]
+
+
+def test_combined_immutable_object_cache_limit_enforced_across_revisions(repository: Path) -> None:
+    assert immutable_git.MAX_OBJECT_BYTES >= 256 * 1024 * 1024
+    assert immutable_git.MAX_MODULES >= 8192
+    _write(repository / "packages/python/src/rules/alpha.py", f"VALUE = {'1' * 4096}\n")
+    before = _write_revision(repository, [_rule("alpha")], "Cache budget baseline")
+    _write(repository / "packages/python/src/rules/alpha.py", f"VALUE = {'2' * 4096}\n")
+    after = _write_revision(repository, [_rule("alpha")], "Cache budget updated")
+
+    objects: dict[str, bytes] = {}
+    immutable_git.ImmutableGit(repository, before, runner=run_binary_process, objects=objects)
+    single_rev_bytes = sum(map(len, objects.values()))
+    with pytest.raises(ValueError, match="combined immutable object cache exceeds byte limit"):
+        immutable_git.ImmutableGit(
+            repository, after, runner=run_binary_process, objects=objects, max_object_bytes=single_rev_bytes + 512
+        )
+
+    immutable_git.ImmutableGit(
+        repository, after, runner=run_binary_process, objects=objects, max_object_bytes=single_rev_bytes + 16_384
+    )
+    assert len(objects) >= 2
 
 
 def _change_rule_comparison_parser_metadata(repository: Path, case: str) -> None:

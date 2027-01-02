@@ -16,8 +16,8 @@ if TYPE_CHECKING:
 
     from sarj_standards.libs.release.process import ProcessBinaryRunner
 
-MAX_MODULES: Final = 4096
-MAX_OBJECT_BYTES: Final = 64 * 1024 * 1024
+MAX_MODULES: Final = 8192
+MAX_OBJECT_BYTES: Final = 256 * 1024 * 1024
 MAX_BLOB_BYTES: Final = 8 * 1024 * 1024
 _OID_LENGTH: Final = 40
 _BATCH_HEADER_FIELDS: Final = 3
@@ -47,11 +47,20 @@ class _PythonSourceEncodingError(ValueError):  # sarj-noqa: SARJ542 -- Reject in
 
 
 class ImmutableGit:
-    def __init__(self, root: Path, sha: str, *, runner: ProcessBinaryRunner, objects: dict[str, bytes]) -> None:
+    def __init__(
+        self,
+        root: Path,
+        sha: str,
+        *,
+        runner: ProcessBinaryRunner,
+        objects: dict[str, bytes],
+        max_object_bytes: int = MAX_OBJECT_BYTES,
+    ) -> None:
         self.root = root
         self.sha = sha
         self.runner = runner
         self.objects = objects
+        self._max_object_bytes = max_object_bytes
         tree_argv = git_argv("ls-tree", "-r", "-z", "--long", sha)
         result = runner(tree_argv, cwd=root)
         if result.returncode != 0:
@@ -62,7 +71,7 @@ class ImmutableGit:
             for path in self.entries
             if ("/src/" in path or "/tests/" in path) and PurePosixPath(path).suffix in _CODE_SUFFIXES
         ]
-        if len(modules) > MAX_MODULES or sum(self.entries[path].size for path in modules) > MAX_OBJECT_BYTES:
+        if len(modules) > MAX_MODULES or sum(self.entries[path].size for path in modules) > self._max_object_bytes:
             msg = "immutable module snapshot exceeds file/byte limits"
             raise ValueError(msg)
         self._read_objects([*modules, _INVENTORY, _CATALOG])
@@ -85,7 +94,7 @@ class ImmutableGit:
                 raise ValueError(msg)
             if oid not in self.objects:
                 new_sizes[oid] = size
-        if sum(map(len, self.objects.values())) + sum(new_sizes.values()) > MAX_OBJECT_BYTES:
+        if sum(map(len, self.objects.values())) + sum(new_sizes.values()) > self._max_object_bytes:
             msg = "combined immutable object cache exceeds byte limit"
             raise ValueError(msg)
         oids = tuple(new_sizes)
@@ -96,7 +105,7 @@ class ImmutableGit:
         if result.returncode != 0:
             raise ProcessFailureError(argv, result.returncode)
         self.objects.update(_batch_blobs(result.stdout, oids))
-        if sum(map(len, self.objects.values())) > MAX_OBJECT_BYTES:
+        if sum(map(len, self.objects.values())) > self._max_object_bytes:
             msg = "combined immutable object cache exceeds byte limit"
             raise ValueError(msg)
 
