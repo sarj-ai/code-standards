@@ -18,6 +18,11 @@ import { isImportedCall } from "./_import-binding.js";
 const REACT_COMPONENT_WRAPPERS: ReadonlySet<string> = new Set(["memo", "forwardRef"]);
 const REACT_MODULES: ReadonlySet<string> = new Set(["react"]);
 const PURE_UNARY_OPERATORS: ReadonlySet<string> = new Set(["-", "+", "!", "~", "void"]);
+const PURE_BINARY_OPERATORS: ReadonlySet<string> = new Set([
+  "+", "-", "*", "/", "%", "**",
+  "|", "^", "&", "<<", ">>", ">>>",
+  "==", "!=", "===", "!==", "<", "<=", ">", ">=",
+]);
 
 type FunctionNode = ESTree.ArrowFunctionExpression | ESTree.Function;
 type ReportFix = (fixer: Fixer) => Fix;
@@ -460,7 +465,7 @@ function declarationScope(state: FileState, program: DeclarationScope): void {
     definition.callerOnly !== true && !exported.has(definition.name) && !overloadNames.has(definition.name));
   const { calls, pinned } = moduleCallGraph(state, scopeDefinitions);
   const statementIndexes = new Map<Node, number>(program.body.map((statement, index) => [statement, index]));
-  const runtimeBarrierPrefix = barrierRuns(program.body, (statement) => !isDeferredModuleStatement(statement));
+  const runtimeBarrierPrefix = barrierRuns(program.body, (statement) => !isDeferredModuleStatement(state.sourceCode, statement));
   const canMove = (helper: Definition, caller: Definition): boolean => {
     if (helper.node.type === "FunctionDeclaration") return true;
     // Non-hoisted callers whose bodies are deferred cannot invoke `helper` before `caller` initializes.
@@ -584,7 +589,7 @@ function hasStaticAccessor(classNode: ESTree.Class, propertyName: string): boole
     methodName(member) === propertyName);
 }
 
-function isDeferredModuleStatement(statement: ScopeStatement): boolean {
+function isDeferredModuleStatement(sourceCode: SourceCode, statement: ScopeStatement): boolean {
   const node = statement.type === "ExportNamedDeclaration" || statement.type === "ExportDefaultDeclaration"
     ? statement.declaration : statement;
   if (node === null || node.type === "FunctionDeclaration" || node.type === "TSDeclareFunction" ||
@@ -598,44 +603,149 @@ function isDeferredModuleStatement(statement: ScopeStatement): boolean {
       declaration.id.type === "Identifier" && (
         declaration.init === null ||
         isFunction(unwrapExpression(declaration.init)) ||
-        isPureLiteralExpression(declaration.init)
+        isPureLiteralExpression(sourceCode, declaration.init)
       ));
 }
 
 // Side-effect-free literal expressions that cannot invoke any function during module evaluation.
-function isPureLiteralExpression(node: Node): boolean {
+function isPureLiteralExpression(sourceCode: SourceCode, node: Node): boolean {
   const expression = unwrapExpression(node);
   if (expression.type === "Literal") return true;
   if (expression.type === "TemplateLiteral") return expression.expressions.length === 0;
   if (expression.type === "UnaryExpression") {
-    return PURE_UNARY_OPERATORS.has(expression.operator) && isPureUnaryArgument(expression.argument);
+    return PURE_UNARY_OPERATORS.has(expression.operator) && isPureUnaryArgument(sourceCode, expression.argument);
+  }
+  if (expression.type === "BinaryExpression") {
+    return isPureBinaryExpression(sourceCode, expression);
   }
   if (expression.type === "ArrayExpression") {
     return expression.elements.every((element) =>
-      element === null || (element.type !== "SpreadElement" && isPureLiteralExpression(element)));
+      element === null || (element.type !== "SpreadElement" && isPureLiteralExpression(sourceCode, element)));
   }
   if (expression.type === "ObjectExpression") {
-    return expression.properties.every((property) => isPureObjectProperty(property));
+    return expression.properties.every((property) => isPureObjectProperty(sourceCode, property));
+  }
+  if (expression.type === "NewExpression") {
+    return isPureNewExpression(sourceCode, expression);
+  }
+  if (expression.type === "CallExpression") {
+    return isPureObjectFreezeCall(sourceCode, expression);
   }
   return false;
 }
 
-function isPureUnaryArgument(node: Node): boolean {
+function isPureUnaryArgument(sourceCode: SourceCode, node: Node): boolean {
   const expression = unwrapExpression(node);
   if (expression.type === "Literal") return true;
   if (expression.type === "TemplateLiteral") return expression.expressions.length === 0;
+  if (expression.type === "BinaryExpression") return isPureBinaryExpression(sourceCode, expression);
   return expression.type === "UnaryExpression" &&
     PURE_UNARY_OPERATORS.has(expression.operator) &&
-    isPureUnaryArgument(expression.argument);
+    isPureUnaryArgument(sourceCode, expression.argument);
 }
 
-function isPureObjectProperty(property: ESTree.ObjectExpression["properties"][number]): boolean {
+function isPureBinaryExpression(
+  sourceCode: SourceCode,
+  expression: Extract<Node, { type: "BinaryExpression" }>,
+): boolean {
+  return PURE_BINARY_OPERATORS.has(expression.operator) &&
+    isPureLiteralExpression(sourceCode, expression.left) &&
+    isPureLiteralExpression(sourceCode, expression.right);
+}
+
+function isPureObjectProperty(sourceCode: SourceCode, property: ESTree.ObjectExpression["properties"][number]): boolean {
   return property.type === "Property" &&
     property.kind === "init" &&
     !property.computed &&
     !property.method &&
     !property.shorthand &&
-    isPureLiteralExpression(property.value);
+    isPureLiteralExpression(sourceCode, property.value);
+}
+
+// Built-in Set, Map, and RegExp constructors over pure literal arguments cannot execute user code.
+function isPureNewExpression(sourceCode: SourceCode, expression: ESTree.NewExpression): boolean {
+  const callee = unwrapExpression(expression.callee);
+  if (callee.type !== "Identifier" || !isUnshadowedGlobal(sourceCode, callee)) return false;
+  if (callee.name === "Set") return isPureSetArguments(sourceCode, expression.arguments);
+  if (callee.name === "Map") return isPureMapArguments(sourceCode, expression.arguments);
+  if (callee.name === "RegExp") return isPureRegExpArguments(expression.arguments);
+  return false;
+}
+
+function isPureSetArguments(sourceCode: SourceCode, args: ESTree.NewExpression["arguments"]): boolean {
+  if (args.length === 0) return true;
+  if (args.length !== 1) return false;
+  const [argument] = args;
+  if (argument === undefined || argument.type === "SpreadElement") return false;
+  const unwrapped = unwrapExpression(argument);
+  return unwrapped.type === "ArrayExpression" &&
+    unwrapped.elements.every((element) =>
+      element === null || (element.type !== "SpreadElement" && isPureLiteralExpression(sourceCode, element)));
+}
+
+function isPureMapArguments(sourceCode: SourceCode, args: ESTree.NewExpression["arguments"]): boolean {
+  if (args.length === 0) return true;
+  if (args.length !== 1) return false;
+  const [argument] = args;
+  if (argument === undefined || argument.type === "SpreadElement") return false;
+  const unwrapped = unwrapExpression(argument);
+  return unwrapped.type === "ArrayExpression" &&
+    unwrapped.elements.every((entry) => isPureMapEntry(sourceCode, entry));
+}
+
+function isPureMapEntry(sourceCode: SourceCode, entry: ESTree.ArrayExpression["elements"][number]): boolean {
+  if (entry === null || entry.type === "SpreadElement") return false;
+  const pair = unwrapExpression(entry);
+  if (pair.type !== "ArrayExpression" || pair.elements.length !== 2) return false;
+  const [key, value] = pair.elements;
+  return key != null && key.type !== "SpreadElement" &&
+    value != null && value.type !== "SpreadElement" &&
+    isPureLiteralExpression(sourceCode, key) && isPureLiteralExpression(sourceCode, value);
+}
+
+function isPureRegExpArguments(args: ESTree.NewExpression["arguments"]): boolean {
+  if (args.length === 0 || args.length > 2) return false;
+  const [pattern, flags] = args;
+  if (
+    pattern === undefined ||
+    pattern.type === "SpreadElement" ||
+    (!isPureStringExpression(pattern) && !isRegexLiteral(pattern))
+  ) return false;
+  return flags === undefined || (flags.type !== "SpreadElement" && isPureStringExpression(flags));
+}
+
+function isPureStringExpression(node: Node): boolean {
+  const expression = unwrapExpression(node);
+  if (expression.type === "Literal") return typeof expression.value === "string";
+  if (expression.type === "TemplateLiteral") return expression.expressions.length === 0;
+  return expression.type === "BinaryExpression" &&
+    expression.operator === "+" &&
+    isPureStringExpression(expression.left) &&
+    isPureStringExpression(expression.right);
+}
+
+function isRegexLiteral(node: Node): boolean {
+  const expression = unwrapExpression(node);
+  return expression.type === "Literal" && "regex" in expression && expression.regex !== undefined;
+}
+
+// Unshadowed Object.freeze over a single fresh pure literal value freezes no pre-existing object and runs no user code.
+function isPureObjectFreezeCall(sourceCode: SourceCode, call: ESTree.CallExpression): boolean {
+  if (call.arguments.length !== 1) return false;
+  const [argument] = call.arguments;
+  if (argument === undefined || argument.type === "SpreadElement") return false;
+  const callee = unwrapExpression(call.callee);
+  if (
+    callee.type !== "MemberExpression" ||
+    callee.computed ||
+    callee.property.type !== "Identifier" ||
+    callee.property.name !== "freeze"
+  ) {
+    return false;
+  }
+  const object = unwrapExpression(callee.object);
+  return object.type === "Identifier" && object.name === "Object" &&
+    isUnshadowedGlobal(sourceCode, object) && isPureLiteralExpression(sourceCode, argument);
 }
 
 function exportedNames(program: ESTree.Program): Set<string> {
@@ -681,7 +791,7 @@ function moduleDefinitions(state: FileState, program: DeclarationScope): Definit
         methodFunctions: classMethodFunctions(node),
         bindingNode: node,
         callerOnly: true,
-        nonHoistedDeferred: isDeferredClassDeclaration(node),
+        nonHoistedDeferred: isDeferredClassDeclaration(state.sourceCode, node),
       });
     } else if (node?.type === "VariableDeclaration" && node.kind === "const" && node.declarations.length === 1) {
       definitions.push(...node.declarations.flatMap((declarator) => constFunctionDefinition(state, declarator)));
@@ -711,7 +821,7 @@ function classMethodFunctions(node: ESTree.Class): readonly FunctionNode[] {
 }
 
 // A class without decorators, computed keys, static blocks, or non-pure static initializers executes no user code on definition.
-function isDeferredClassDeclaration(node: ESTree.Class): boolean {
+function isDeferredClassDeclaration(sourceCode: SourceCode, node: ESTree.Class): boolean {
   if (node.decorators.length > 0) return false;
   for (const member of node.body.body) {
     if (member.type === "StaticBlock") return false;
@@ -721,7 +831,7 @@ function isDeferredClassDeclaration(node: ESTree.Class): boolean {
       if (
         member.computed ||
         member.decorators.length > 0 ||
-        (member.static && member.value !== null && !isPureLiteralExpression(member.value))
+        (member.static && member.value !== null && !isPureLiteralExpression(sourceCode, member.value))
       ) {
         return false;
       }
