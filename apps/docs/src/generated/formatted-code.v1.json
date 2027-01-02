@@ -18706,6 +18706,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-unconsumed-fetch-body": {
+      "sourceSha256": "fd4a658ac648d2e4fa50a66216d510512a482d8e3b14cc27d4b6756755103d4f",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/server/upstream.ts",
+              "source": "export async function fetchProfile(url: string): Promise<string | null> {\n  const res = await fetch(url, { signal: AbortSignal.timeout(5000) });\n  if (!res.ok) {\n    await res.body?.cancel();\n    return null;\n  }\n  return await res.text();\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/server/upstream.ts",
+          "id": "cancel-before-early-return",
+          "outcome": "accept",
+          "scenarioId": "upstream-fetch",
+          "title": "Cancel the response body before returning early"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/server/upstream.ts",
+              "source": "export async function fetchProfile(url: string): Promise<string | null> {\n  const res = await fetch(url, { signal: AbortSignal.timeout(5000) });\n  if (!res.ok) return null;\n  return await res.text();\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/server/upstream.ts",
+          "id": "early-return-without-cancel",
+          "outcome": "reject",
+          "scenarioId": "upstream-fetch",
+          "title": "Early return leaves the upstream response body open"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-unformatted-currency": {
       "sourceSha256": "93fabbde227059ed4333674b63f74b47dcac5b782fe711ec73d8b81074f84d63",
       "examples": [
