@@ -175,7 +175,8 @@ def _attribute_edits(
     found: RedundantEntry, redundant: Sequence[str], lines: Sequence[str], offsets: Sequence[int]
 ) -> list[TextEdit]:
     first, last = found.attribute.line, found.last_line
-    kept = [entry for entry in found.entries if entry not in redundant]
+    dropped = frozenset(redundant)
+    kept = [entry for entry in found.entries if entry not in dropped]
     if kept and first == last:
         return _single_line_edit(lines[first - 1], offsets[first - 1], kept)
     if kept:

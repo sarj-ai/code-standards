@@ -10,6 +10,7 @@ from sarj_python_lint.rules.no_fastapi_http_exception_handler import NoFastapiHt
 
 def _check(tmp_path: Path, source: str, *, filename: str = "app.py") -> list[Diagnostic]:
     path = tmp_path / filename
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(source, encoding="utf-8")
     return analyze([NoFastapiHttpExceptionHandler.id], [path])
 
@@ -128,9 +129,268 @@ def test_documented_examples() -> None:
             "misses Starlette HTTP exceptions",
             id="different-app-targets-still-flagged",
         ),
+        pytest.param(
+            "from fastapi import HTTPException\n"
+            "def call(fn):\n"
+            "    try:\n"
+            "        return fn()\n"
+            "    except HTTPException:\n"
+            "        raise\n",
+            5,
+            "Catching `fastapi.HTTPException` misses",
+            id="except-single-fastapi",
+        ),
+        pytest.param(
+            "from fastapi import HTTPException\n"
+            "def call(fn):\n"
+            "    try:\n"
+            "        return fn()\n"
+            "    except (HTTPException, ValueError):\n"
+            "        raise\n",
+            5,
+            "Catching `fastapi.HTTPException` misses",
+            id="except-tuple-fastapi",
+        ),
+        pytest.param(
+            "from fastapi import HTTPException\n"
+            "def call(fn):\n"
+            "    try:\n"
+            "        return fn()\n"
+            "    except* HTTPException:\n"
+            "        raise\n",
+            5,
+            "Catching `fastapi.HTTPException` misses",
+            id="except-star-fastapi",
+        ),
+        pytest.param(
+            "from fastapi import HTTPException\n"
+            "from starlette.exceptions import HTTPException as StarletteHTTPException\n"
+            "def call(fn):\n"
+            "    try:\n"
+            "        return fn()\n"
+            "    except (StarletteHTTPException, HTTPException):\n"
+            "        raise\n",
+            6,
+            "Redundant `fastapi.HTTPException` in `except`",
+            id="except-redundant-same-tuple",
+        ),
+        pytest.param(
+            "from fastapi import HTTPException\n"
+            "from starlette.exceptions import HTTPException as StarletteHTTPException\n"
+            "def call(fn):\n"
+            "    try:\n"
+            "        return fn()\n"
+            "    except StarletteHTTPException:\n"
+            "        raise\n"
+            "    except HTTPException:\n"
+            "        raise\n",
+            8,
+            "Redundant `fastapi.HTTPException` in `except`",
+            id="except-redundant-after-starlette",
+        ),
+        pytest.param(
+            "from fastapi import HTTPException\n"
+            "def guard(exc: Exception) -> bool:\n"
+            "    return isinstance(exc, HTTPException)\n",
+            3,
+            "Checking `isinstance(..., fastapi.HTTPException)` misses",
+            id="isinstance-fastapi",
+        ),
+        pytest.param(
+            "from fastapi import HTTPException\n"
+            "def guard(exc: Exception) -> bool:\n"
+            "    return isinstance(exc, HTTPException | ValueError)\n",
+            3,
+            "Checking `isinstance(..., fastapi.HTTPException)` misses",
+            id="isinstance-union-fastapi",
+        ),
+        pytest.param(
+            "from fastapi import HTTPException\n"
+            "from starlette.exceptions import HTTPException as StarletteHTTPException\n"
+            "def guard(exc: Exception) -> bool:\n"
+            "    return isinstance(exc, (StarletteHTTPException, HTTPException))\n",
+            4,
+            "Redundant `fastapi.HTTPException` in type check",
+            id="isinstance-redundant-tuple",
+        ),
+        pytest.param(
+            "from fastapi import HTTPException\n"
+            "def guard(exc_cls: type[Exception]) -> bool:\n"
+            "    return issubclass(exc_cls, HTTPException)\n",
+            3,
+            "Checking `issubclass(..., fastapi.HTTPException)` misses",
+            id="issubclass-fastapi",
+        ),
+        pytest.param(
+            "from contextlib import suppress\n"
+            "from fastapi import HTTPException\n"
+            "def ignore(fn):\n"
+            "    with suppress(HTTPException):\n"
+            "        fn()\n",
+            4,
+            "Suppressing `fastapi.HTTPException` misses",
+            id="contextlib-suppress-fastapi",
+        ),
+        pytest.param(
+            "from contextlib import suppress\n"
+            "from fastapi import HTTPException\n"
+            "from starlette.exceptions import HTTPException as StarletteHTTPException\n"
+            "def ignore(fn):\n"
+            "    with suppress(StarletteHTTPException, HTTPException):\n"
+            "        fn()\n",
+            5,
+            "Redundant `fastapi.HTTPException` in `contextlib.suppress`",
+            id="contextlib-suppress-redundant",
+        ),
+        pytest.param(
+            "from fastapi import HTTPException\n"
+            "def classify(exc: BaseException) -> str:\n"
+            "    match exc:\n"
+            "        case HTTPException(detail=str() as detail):\n"
+            "            return detail\n"
+            "        case _:\n"
+            '            return "other"\n',
+            4,
+            "Matching `fastapi.HTTPException` misses",
+            id="match-case-fastapi",
+        ),
+        pytest.param(
+            "from fastapi import HTTPException\n"
+            "from starlette.exceptions import HTTPException as StarletteHTTPException\n"
+            "def classify(exc: BaseException) -> str:\n"
+            "    match exc:\n"
+            "        case StarletteHTTPException():\n"
+            '            return "starlette"\n'
+            "        case HTTPException():\n"
+            '            return "fastapi"\n',
+            7,
+            "Redundant `fastapi.HTTPException` case",
+            id="match-case-redundant-after-starlette",
+        ),
+        pytest.param(
+            "from fastapi import HTTPException\n"
+            "from starlette.exceptions import HTTPException as StarletteHTTPException\n"
+            "def call(fn) -> str:\n"
+            "    try:\n"
+            "        return fn()\n"
+            "    except (StarletteHTTPException, KeyError) as error:\n"
+            "        return error.detail if isinstance(error, HTTPException) else str(error)\n",
+            7,
+            "Checking `isinstance(..., fastapi.HTTPException)` misses",
+            id="except-tuple-with-starlette-not-narrowed",
+        ),
+        pytest.param(
+            "from fastapi import HTTPException\n"
+            "from starlette.exceptions import HTTPException as StarletteHTTPException\n"
+            "def call(fn) -> bool:\n"
+            "    try:\n"
+            "        return fn()\n"
+            "    except* StarletteHTTPException as eg:\n"
+            "        return isinstance(eg, HTTPException)\n",
+            7,
+            "Checking `isinstance(..., fastapi.HTTPException)` misses",
+            id="except-star-exception-group-not-narrowed",
+        ),
+        pytest.param(
+            "from fastapi import HTTPException\n"
+            "from starlette.exceptions import HTTPException as StarletteHTTPException\n"
+            "def handle(exc: StarletteHTTPException | ValueError) -> bool:\n"
+            "    return isinstance(exc, HTTPException)\n",
+            4,
+            "Checking `isinstance(..., fastapi.HTTPException)` misses",
+            id="union-annotation-with-starlette-not-narrowed",
+        ),
+        pytest.param(
+            "from fastapi import HTTPException\n"
+            "from starlette.exceptions import HTTPException as StarletteHTTPException\n"
+            "def classify(exc: Exception) -> str:\n"
+            "    if isinstance(exc, StarletteHTTPException):\n"
+            '        return "starlette"\n'
+            "    elif isinstance(exc, HTTPException):\n"
+            '        return "fastapi"\n'
+            '    return "other"\n',
+            6,
+            "Redundant `fastapi.HTTPException` in type check",
+            id="elif-isinstance-redundant-after-starlette",
+        ),
+        pytest.param(
+            "from fastapi import HTTPException\n"
+            "from starlette.exceptions import HTTPException as StarletteHTTPException\n"
+            "def classify(exc: Exception) -> str:\n"
+            "    if isinstance(exc, HTTPException):\n"
+            '        return "fastapi"\n'
+            "    elif not isinstance(exc, StarletteHTTPException):\n"
+            '        return "other"\n'
+            '    return "starlette"\n',
+            4,
+            "Checking `isinstance(..., fastapi.HTTPException)` misses",
+            id="negated-elif-starlette-does-not-suppress",
+        ),
+        pytest.param(
+            "from fastapi import HTTPException\n"
+            "from starlette.exceptions import HTTPException as StarletteHTTPException\n"
+            "def classify(exc: Exception) -> str:\n"
+            "    if isinstance(exc, HTTPException):\n"
+            '        return "fastapi"\n'
+            "    elif isinstance(exc, StarletteHTTPException) and exc.status_code == 404:\n"
+            '        return "not-found"\n'
+            '    return "other"\n',
+            4,
+            "Checking `isinstance(..., fastapi.HTTPException)` misses",
+            id="guarded-elif-starlette-does-not-suppress",
+        ),
+        pytest.param(
+            "from fastapi import HTTPException\n"
+            "from starlette.exceptions import HTTPException as StarletteHTTPException\n"
+            "def classify(exc: BaseException) -> str:\n"
+            "    match exc:\n"
+            "        case StarletteHTTPException(status_code=404):\n"
+            '            return "not-found"\n'
+            "        case HTTPException():\n"
+            '            return "fastapi"\n',
+            7,
+            "Matching `fastapi.HTTPException` misses",
+            id="constrained-starlette-case-does-not-make-fastapi-redundant",
+        ),
+        pytest.param(
+            "from fastapi import HTTPException\n"
+            "from starlette.exceptions import HTTPException as StarletteHTTPException\n"
+            "def classify(exc: BaseException) -> str:\n"
+            "    match exc:\n"
+            "        case StarletteHTTPException() if exc.status_code == 404:\n"
+            '            return "not-found"\n'
+            "        case HTTPException():\n"
+            '            return "fastapi"\n',
+            7,
+            "Matching `fastapi.HTTPException` misses",
+            id="guarded-starlette-case-does-not-make-fastapi-redundant",
+        ),
+        pytest.param(
+            "from fastapi import HTTPException\n"
+            "from starlette.exceptions import HTTPException as StarletteHTTPException\n"
+            "def classify(exc: BaseException) -> str:\n"
+            "    match exc:\n"
+            "        case HTTPException():\n"
+            '            return "fastapi"\n'
+            "        case StarletteHTTPException(status_code=404):\n"
+            '            return "not-found"\n',
+            5,
+            "Matching `fastapi.HTTPException` misses",
+            id="later-constrained-starlette-case-does-not-suppress",
+        ),
+        pytest.param(
+            "from fastapi import HTTPException\n"
+            "def classify(exc: BaseException) -> str:\n"
+            "    match exc:\n"
+            "        case(HTTPException()):\n"
+            '            return "fastapi"\n',
+            4,
+            "Matching `fastapi.HTTPException` misses",
+            id="match-case-without-space-after-case",
+        ),
     ],
 )
-def test_reports_fastapi_http_exception_registrations(
+def test_reports_fastapi_http_exception_handlers(
     tmp_path: Path, source: str, expected_line: int, expected_substring: str
 ) -> None:
     (finding,) = _check(tmp_path, source)
@@ -211,10 +471,133 @@ def test_reports_fastapi_http_exception_registrations(
             "    return None\n",
             id="suppressed-line",
         ),
+        pytest.param(
+            "from fastapi import HTTPException\n"
+            "from starlette.exceptions import HTTPException as StarletteHTTPException\n"
+            "def call(fn):\n"
+            "    try:\n"
+            "        return fn()\n"
+            "    except HTTPException:\n"
+            '        return "fastapi"\n'
+            "    except StarletteHTTPException:\n"
+            '        return "starlette"\n',
+            id="intentional-split-except-order",
+        ),
+        pytest.param(
+            "from fastapi import HTTPException\n"
+            "from starlette.exceptions import HTTPException as StarletteHTTPException\n"
+            "def handle(exc: StarletteHTTPException) -> str:\n"
+            "    if isinstance(exc, HTTPException):\n"
+            '        return "fastapi"\n'
+            '    return "starlette"\n',
+            id="narrowing-starlette-param-with-isinstance",
+        ),
+        pytest.param(
+            "from fastapi import HTTPException\n"
+            "from starlette.exceptions import HTTPException as StarletteHTTPException\n"
+            "def call(fn) -> str:\n"
+            "    try:\n"
+            "        return fn()\n"
+            "    except StarletteHTTPException as exc:\n"
+            "        if isinstance(exc, HTTPException):\n"
+            '            return "fastapi"\n'
+            '        return "starlette"\n',
+            id="narrowing-except-starlette-var-with-isinstance",
+        ),
+        pytest.param(
+            "from fastapi import HTTPException\n"
+            "from starlette.exceptions import HTTPException as StarletteHTTPException\n"
+            "def classify(exc: Exception) -> str:\n"
+            "    if isinstance(exc, HTTPException):\n"
+            '        return "fastapi"\n'
+            "    elif isinstance(exc, StarletteHTTPException):\n"
+            '        return "starlette"\n'
+            '    return "other"\n',
+            id="intentional-split-if-elif-isinstance",
+        ),
+        pytest.param(
+            "from fastapi import HTTPException\n"
+            "from starlette.exceptions import HTTPException as StarletteHTTPException\n"
+            "def classify(exc: Exception) -> str:\n"
+            "    if isinstance(exc, HTTPException) and isinstance(exc.detail, dict):\n"
+            '        return "fastapi-dict"\n'
+            "    elif isinstance(exc, StarletteHTTPException):\n"
+            '        return "starlette"\n'
+            '    return "other"\n',
+            id="intentional-guarded-split-if-elif-isinstance",
+        ),
+        pytest.param(
+            "from fastapi import HTTPException\n"
+            "from starlette.exceptions import HTTPException as StarletteHTTPException\n"
+            "def classify(exc_cls: type[Exception]) -> str:\n"
+            "    if issubclass(exc_cls, HTTPException):\n"
+            '        return "fastapi"\n'
+            "    elif issubclass(exc_cls, StarletteHTTPException):\n"
+            '        return "starlette"\n'
+            '    return "other"\n',
+            id="intentional-split-if-elif-issubclass",
+        ),
+        pytest.param(
+            "from fastapi import HTTPException\n"
+            "from starlette.exceptions import HTTPException as StarletteHTTPException\n"
+            "def classify(exc: Exception) -> str:\n"
+            "    match exc:\n"
+            "        case HTTPException():\n"
+            '            return "fastapi"\n'
+            "        case StarletteHTTPException():\n"
+            '            return "starlette"\n'
+            "        case _:\n"
+            '            return "other"\n',
+            id="intentional-split-match-cases",
+        ),
+        pytest.param(
+            "from fastapi import HTTPException\n"
+            "from starlette.exceptions import HTTPException as StarletteHTTPException\n"
+            "def classify(exc: StarletteHTTPException) -> str:\n"
+            "    match exc:\n"
+            "        case HTTPException():\n"
+            '            return "fastapi"\n'
+            "        case _:\n"
+            '            return "starlette"\n',
+            id="narrowing-starlette-param-with-match",
+        ),
+        pytest.param(
+            "from http.client import HTTPException\n"
+            "def call(fn):\n"
+            "    try:\n"
+            "        return fn()\n"
+            "    except HTTPException:\n"
+            "        raise\n",
+            id="stdlib-http-client-exception-ignored",
+        ),
+        pytest.param(
+            "from fastapi import HTTPException\n"
+            "def call(fn):\n"
+            "    try:\n"
+            "        return fn()\n"
+            "    except HTTPException:  # sarj-noqa: SARJ892 -- intentional narrow catch\n"
+            "        raise\n",
+            id="suppressed-except-line",
+        ),
     ],
 )
 def test_accepts_valid_and_near_miss_cases(tmp_path: Path, source: str) -> None:
     assert _check(tmp_path, source) == []
+
+
+def test_ignores_runtime_checks_in_test_files(tmp_path: Path) -> None:
+    source = (
+        "from contextlib import suppress\n"
+        "from fastapi import HTTPException\n"
+        "def test_dep(fn):\n"
+        "    with suppress(HTTPException):\n"
+        "        fn()\n"
+        "    try:\n"
+        "        fn()\n"
+        "    except HTTPException as exc:\n"
+        "        assert isinstance(exc, HTTPException)\n"
+    )
+    assert _check(tmp_path, source, filename="tests/test_dep.py") == []
 
 
 def test_ignores_generated_file(tmp_path: Path) -> None:

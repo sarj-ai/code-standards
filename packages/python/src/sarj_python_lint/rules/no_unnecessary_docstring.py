@@ -1805,8 +1805,9 @@ def _metadata_call_options(call: ast.Call, names: tuple[str, ...]) -> dict[str, 
     if len(call.args) > len(names) or any(isinstance(argument, ast.Starred) for argument in call.args):
         return None
     options = dict(zip(names, call.args, strict=False))
+    allowed = frozenset(names)
     for keyword in call.keywords:
-        if keyword.arg is None or keyword.arg not in names or keyword.arg in options:
+        if keyword.arg is None or keyword.arg not in allowed or keyword.arg in options:
             return None
         options[keyword.arg] = keyword.value
     return options

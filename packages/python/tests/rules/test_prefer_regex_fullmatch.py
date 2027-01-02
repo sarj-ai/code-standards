@@ -242,3 +242,105 @@ def test_native_normalized_match_names_preserve_validation_contract(call: str, s
 def test_match_spelling_inside_data_does_not_prove_a_validation_call() -> None:
     source = "label = 'ｍａｔｃｈ'\ndef validate(value):\n    return value\n"
     assert PreferRegexFullmatch().check(Path("app/validation.py"), source) == []
+
+
+def _severities(source: str) -> list[Severity]:
+    diagnostics = PreferRegexFullmatch().check(Path("app/validation.py"), source)
+    assert all(isinstance(diagnostic.severity, Severity) for diagnostic in diagnostics)
+    return [Severity(diagnostic.severity) for diagnostic in diagnostics]
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        "re.match(r'^a$', value.strip())",
+        "re.match(r'^a$', value.rstrip())",
+        "re.match(r'^a$', value.strip(), 0)",
+        "re.match(r'^a$', value.strip().lower())",
+        "re.match(r'^a$', value.strip().upper())",
+        "re.match(r'^a$', value.strip().casefold())",
+        "re.match(r'^a$', string=value.strip())",
+        "re.compile(r'^a$').match(value.strip())",
+    ],
+)
+def test_stripped_subject_is_accepted(call: str) -> None:
+    assert not _severities(_guard(call))
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        "re.match(r'^a$', value.lstrip())",
+        "re.match(r'^a$', value.strip(' '))",
+        "re.match(r'^a$', value.strip(chars))",
+        "re.match(r'^a$', value.strip().replace('a', 'b'))",
+        "re.match(r'^a$', strip())",
+        "re.match(r'^a$', value.lower())",
+    ],
+)
+def test_subject_that_can_keep_its_newline_is_reported(call: str) -> None:
+    assert _severities(_guard(call)) == [Severity.ERROR]
+
+
+@pytest.mark.parametrize(
+    ("binding", "subject"),
+    [
+        ("text = value.strip()", "text"),
+        ("text: str = value.rstrip()", "text"),
+        ("if value:\n        text = value.strip()", "text"),
+        ("use(text := value.strip())", "text"),
+        ("value = value.strip()", "value"),
+    ],
+)
+def test_name_bound_to_stripped_text_is_accepted(binding: str, subject: str) -> None:
+    source = _guard(f"re.match(r'^a$', {subject})").replace("    if not", f"    {binding}\n    if not")
+    assert not _severities(source)
+
+
+@pytest.mark.parametrize(
+    ("binding", "subject"),
+    [
+        ("text = value", "text"),
+        ("text = value.strip()\n    text = text + suffix", "text"),
+        ("text = value.strip()\n    text += suffix", "text"),
+        ("text, other = value.strip()", "text"),
+        ("for text in value.strip():\n        pass", "text"),
+        ("global text\n    text = value.strip()", "text"),
+        ("if strict:\n        value = value.strip()", "value"),
+        ("value = value.lower()", "value"),
+        ("value = value.strip()\n    value = value + suffix", "value"),
+        ("def clean():\n        text = value.strip()", "text"),
+    ],
+)
+def test_name_that_can_hold_other_text_is_reported(binding: str, subject: str) -> None:
+    source = _guard(f"re.match(r'^a$', {subject})").replace("    if not", f"    {binding}\n    if not")
+    assert _severities(source) == [Severity.ERROR]
+
+
+def test_parameter_stripped_after_the_check_is_reported() -> None:
+    source = _guard("re.match(r'^a$', value)").replace(
+        "    return value", "    value = value.strip()\n    return value"
+    )
+    assert _severities(source) == [Severity.ERROR]
+
+
+def test_module_name_bound_to_stripped_text_is_reported() -> None:
+    source = "import re\ntext = read().strip()\nif not re.match(r'^a$', text):\n    raise ValueError(text)\n"
+    assert _severities(source) == [Severity.ERROR]
+
+
+@pytest.mark.parametrize(
+    ("pattern", "expected"),
+    [
+        (r"^a\s*$", []),
+        (r"^a\s+$", []),
+        (r"^a\\\s*$", []),
+        (r"^a\\s*$", [Severity.ERROR]),
+        (r"^a\s$", [Severity.ERROR]),
+        (r"^\s*a$", [Severity.ERROR]),
+        (r"^a\S*$", [Severity.ERROR]),
+        (r"^[a\s]+$", [Severity.ERROR]),
+    ],
+)
+def test_trailing_whitespace_atom_takes_the_newline(pattern: str, expected: list[Severity]) -> None:
+    assert _severities(_guard(f"re.match(r'{pattern}', value)")) == expected

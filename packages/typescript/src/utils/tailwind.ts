@@ -3,6 +3,7 @@
  */
 
 import type { ESTree, Node, ObjectPropertyNode, SourceCode } from "../types.js";
+import { unwrapExpression } from "./ast.js";
 import { localValue } from "./stable-value-binding.js";
 
 /** Call expressions whose string arguments hold Tailwind className fragments. */
@@ -86,6 +87,12 @@ export function isVariantBuilderCall(node: ESTree.CallExpression): boolean {
   return node.callee.type === "Identifier" && VARIANT_BUILDERS.has(node.callee.name);
 }
 
+interface ClassVisitContext {
+  readonly onFragment: (value: string, fragmentNode: Node) => void;
+  readonly resolveIdentifier: ((identifier: ESTree.IdentifierReference) => Node | null) | undefined;
+  readonly active: Set<Node>;
+}
+
 /** Visit every static className string fragment inside a className expression, leaving nested calls to the CallExpression visitor. */
 export function visitClassExpression(
   node: Node | null | undefined,
@@ -93,50 +100,7 @@ export function visitClassExpression(
   objectKeys = false,
   resolveIdentifier?: (identifier: ESTree.IdentifierReference) => Node | null,
 ): void {
-  if (node == null) return;
-  switch (node.type) {
-    case "Literal":
-      if (typeof node.value === "string") onFragment(node.value, node);
-      break;
-    case "Identifier": {
-      const resolved = resolveIdentifier?.(node as ESTree.IdentifierReference);
-      if (resolved != null) visitClassExpression(resolved, onFragment, objectKeys, resolveIdentifier);
-      break;
-    }
-    case "TemplateLiteral":
-      visitTemplateLiteral(node, onFragment, objectKeys, resolveIdentifier);
-      break;
-    case "ArrayExpression":
-      for (const element of node.elements) {
-        if (element !== null && element.type !== "SpreadElement") {
-          visitClassExpression(element, onFragment, objectKeys, resolveIdentifier);
-        }
-      }
-      break;
-    case "ObjectExpression":
-      visitClassObject(node, onFragment, objectKeys, resolveIdentifier);
-      break;
-    case "ConditionalExpression":
-      visitClassExpression(node.consequent, onFragment, objectKeys, resolveIdentifier);
-      visitClassExpression(node.alternate, onFragment, objectKeys, resolveIdentifier);
-      break;
-    case "LogicalExpression":
-      visitClassExpression(node.right, onFragment, objectKeys, resolveIdentifier);
-      break;
-    case "JSXExpressionContainer":
-      if (node.expression.type !== "JSXEmptyExpression") {
-        visitClassExpression(node.expression, onFragment, objectKeys, resolveIdentifier);
-      }
-      break;
-    case "TSAsExpression":
-    case "TSSatisfiesExpression":
-    case "TSNonNullExpression":
-    case "ChainExpression":
-      visitClassExpression(node.expression, onFragment, objectKeys, resolveIdentifier);
-      break;
-    default:
-      break;
-  }
+  visitClassNode(node, objectKeys, { onFragment, resolveIdentifier, active: new Set() });
 }
 
 /** Visit className string fragments passed to `cn`, `clsx`, `cva`, `tv`, etc. */
@@ -158,12 +122,8 @@ export function visitClassCompositorArgs(
 export function resolveLocalClassConst(
   identifier: ESTree.IdentifierReference,
   sourceCode: Readonly<SourceCode>,
-  seen: Set<Node>,
 ): Node | null {
-  const value = localValue(sourceCode, identifier);
-  if (value === null || seen.has(value)) return null;
-  seen.add(value);
-  return value;
+  return localValue(sourceCode, identifier);
 }
 
 /** Read the static string name of an ObjectExpression property key, if statically known. */
@@ -173,14 +133,68 @@ export function staticPropertyKey(key: ObjectPropertyNode["key"], computed: bool
   return null;
 }
 
+// Recursively visit className fragments while tracking active bindings to prevent cycles without blocking sibling reads.
+function visitClassNode(node: Node | null | undefined, objectKeys: boolean, context: ClassVisitContext): void {
+  if (node == null) return;
+  switch (node.type) {
+    case "Literal":
+      if (typeof node.value === "string") context.onFragment(node.value, node);
+      break;
+    case "Identifier": {
+      const resolved = context.resolveIdentifier?.(node as ESTree.IdentifierReference);
+      if (resolved != null && !context.active.has(resolved)) {
+        context.active.add(resolved);
+        visitClassNode(resolved, objectKeys, context);
+        context.active.delete(resolved);
+      }
+      break;
+    }
+    case "MemberExpression":
+      visitClassMember(node, objectKeys, context);
+      break;
+    case "TemplateLiteral":
+      visitTemplateLiteral(node, objectKeys, context);
+      break;
+    case "ArrayExpression":
+      for (const element of node.elements) {
+        if (element !== null && element.type !== "SpreadElement") {
+          visitClassNode(element, objectKeys, context);
+        }
+      }
+      break;
+    case "ObjectExpression":
+      visitClassObject(node, objectKeys, context);
+      break;
+    case "ConditionalExpression":
+      visitClassNode(node.consequent, objectKeys, context);
+      visitClassNode(node.alternate, objectKeys, context);
+      break;
+    case "LogicalExpression":
+      visitClassNode(node.right, objectKeys, context);
+      break;
+    case "JSXExpressionContainer":
+      if (node.expression.type !== "JSXEmptyExpression") {
+        visitClassNode(node.expression, objectKeys, context);
+      }
+      break;
+    case "TSAsExpression":
+    case "TSSatisfiesExpression":
+    case "TSNonNullExpression":
+    case "ChainExpression":
+      visitClassNode(node.expression, objectKeys, context);
+      break;
+    default:
+      break;
+  }
+}
+
 function visitTemplateLiteral(
   node: ESTree.TemplateLiteral,
-  onFragment: (value: string, fragmentNode: Node) => void,
   objectKeys: boolean,
-  resolveIdentifier?: (identifier: ESTree.IdentifierReference) => Node | null,
+  context: ClassVisitContext,
 ): void {
   for (const quasi of node.quasis) {
-    onFragment(quasi.value.cooked ?? "", quasi);
+    context.onFragment(quasi.value.cooked ?? "", quasi);
   }
   node.expressions.forEach((expression, index) => {
     const before = node.quasis[index]?.value.cooked ?? "";
@@ -192,18 +206,18 @@ function visitTemplateLiteral(
       boundedAfter &&
       (expression.type === "ConditionalExpression" ||
         expression.type === "LogicalExpression" ||
-        (resolveIdentifier !== undefined && expression.type === "Identifier"))
+        (context.resolveIdentifier !== undefined &&
+          (expression.type === "Identifier" || expression.type === "MemberExpression")))
     ) {
-      visitClassExpression(expression, onFragment, objectKeys, resolveIdentifier);
+      visitClassNode(expression, objectKeys, context);
     }
   });
 }
 
 function visitClassObject(
   node: ESTree.ObjectExpression,
-  onFragment: (value: string, fragmentNode: Node) => void,
   objectKeys: boolean,
-  resolveIdentifier?: (identifier: ESTree.IdentifierReference) => Node | null,
+  context: ClassVisitContext,
 ): void {
   for (const property of node.properties) {
     if (property.type !== "Property") continue;
@@ -216,16 +230,148 @@ function visitClassObject(
         continue;
       }
       if (!property.computed && property.key.type === "Literal") {
-        visitClassExpression(property.key, onFragment, false, resolveIdentifier);
-      } else if (property.computed && resolveIdentifier !== undefined && property.key.type === "Identifier") {
-        visitClassExpression(property.key, onFragment, false, resolveIdentifier);
+        visitClassNode(property.key, false, context);
+      } else if (property.computed && context.resolveIdentifier !== undefined && property.key.type === "Identifier") {
+        visitClassNode(property.key, false, context);
       }
       continue;
     }
     const keyName = staticPropertyKey(property.key, property.computed);
     if (keyName === "defaultVariants") continue;
-    visitClassExpression(property.value, onFragment, false, resolveIdentifier);
+    visitClassNode(property.value, false, context);
   }
+}
+
+// Visit candidate property values produced by a non-optional member access on local const class maps.
+function visitClassMember(
+  node: ESTree.MemberExpression,
+  objectKeys: boolean,
+  context: ClassVisitContext,
+): void {
+  if (context.resolveIdentifier === undefined || node.optional || context.active.has(node)) return;
+  context.active.add(node);
+  for (const value of resolveMemberValues(node, context.resolveIdentifier, context.active)) {
+    visitClassNode(value, objectKeys, context);
+  }
+  context.active.delete(node);
+}
+
+// Resolve candidate property values from a non-optional member access on local const objects.
+function resolveMemberValues(
+  node: ESTree.MemberExpression,
+  resolveIdentifier: (identifier: ESTree.IdentifierReference) => Node | null,
+  active: Set<Node>,
+): readonly Node[] {
+  if (node.optional) return [];
+  const staticKey = staticMemberKey(node);
+  if (!node.computed && staticKey === null) return [];
+  const objects = resolveMemberObjects(node.object, resolveIdentifier, active);
+  if (objects.length === 0) return [];
+  const values: Node[] = [];
+  const seen = new Set<Node>();
+  for (const object of objects) {
+    if (staticKey !== null) {
+      const matched = staticObjectPropertyValue(object, staticKey);
+      if (matched !== null && !seen.has(matched)) {
+        seen.add(matched);
+        values.push(matched);
+      }
+    } else {
+      for (const property of object.properties) {
+        if (property.type === "Property" && property.kind === "init" && !property.method && !seen.has(property.value)) {
+          seen.add(property.value);
+          values.push(property.value);
+        }
+      }
+    }
+  }
+  return values;
+}
+
+// Extract the statically known property name from a non-optional MemberExpression.
+function staticMemberKey(node: ESTree.MemberExpression): string | null {
+  if (!node.computed) return node.property.type === "Identifier" ? node.property.name : null;
+  if (
+    node.property.type === "Literal" &&
+    (typeof node.property.value === "string" || typeof node.property.value === "number")
+  ) {
+    return String(node.property.value);
+  }
+  if (node.property.type === "TemplateLiteral" && node.property.expressions.length === 0) {
+    return node.property.quasis[0]?.value.cooked ?? null;
+  }
+  return null;
+}
+
+// Resolve the object side of a member access to candidate ObjectExpressions without cycling.
+function resolveMemberObjects(
+  node: Node,
+  resolveIdentifier: (identifier: ESTree.IdentifierReference) => Node | null,
+  active: Set<Node>,
+): readonly ESTree.ObjectExpression[] {
+  const results: ESTree.ObjectExpression[] = [];
+  const seenObjects = new Set<ESTree.ObjectExpression>();
+  const collect = (target: Node): void => {
+    const unwrapped = unwrapExpression(target);
+    switch (unwrapped.type) {
+      case "ObjectExpression":
+        if (!seenObjects.has(unwrapped)) {
+          seenObjects.add(unwrapped);
+          results.push(unwrapped);
+        }
+        break;
+      case "Identifier": {
+        const resolved = resolveIdentifier(unwrapped as ESTree.IdentifierReference);
+        if (resolved !== null && !active.has(resolved)) {
+          active.add(resolved);
+          collect(resolved);
+          active.delete(resolved);
+        }
+        break;
+      }
+      case "MemberExpression":
+        if (!unwrapped.optional && !active.has(unwrapped)) {
+          active.add(unwrapped);
+          for (const value of resolveMemberValues(unwrapped, resolveIdentifier, active)) {
+            collect(value);
+          }
+          active.delete(unwrapped);
+        }
+        break;
+      case "ConditionalExpression":
+        collect(unwrapped.consequent);
+        collect(unwrapped.alternate);
+        break;
+      default:
+        break;
+    }
+  };
+  collect(node);
+  return results;
+}
+
+// Find the last statically matching `init` property value on an object, bailing out on a later spread or dynamic key.
+function staticObjectPropertyValue(object: ESTree.ObjectExpression, keyName: string): Node | null {
+  for (let index = object.properties.length - 1; index >= 0; index -= 1) {
+    const property = object.properties[index];
+    if (property === undefined || property.type === "SpreadElement") return null;
+    const propKey = objectPropertyKey(property);
+    if (propKey === null) return null;
+    if (propKey === keyName) {
+      return property.kind === "init" && !property.method ? property.value : null;
+    }
+  }
+  return null;
+}
+
+// Read a static property key name, including numeric literal keys so they are not treated as dynamic.
+function objectPropertyKey(property: ObjectPropertyNode): string | null {
+  const key = staticPropertyKey(property.key, property.computed);
+  if (key !== null) return key;
+  if (property.key.type === "Literal" && typeof property.key.value === "number") {
+    return String(property.key.value);
+  }
+  return null;
 }
 
 export function isFalsyLiteralValue(

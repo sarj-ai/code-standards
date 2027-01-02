@@ -17,11 +17,18 @@ const TIMER_NAMES: ReadonlySet<string> = new Set(["setTimeout", "setInterval"]);
 const GLOBAL_RECEIVERS: ReadonlySet<string> = new Set(["globalThis", "window", "self"]);
 const MILLISECONDS_PER_DAY = 86_400_000;
 const MS_UNIT_FACTORS: ReadonlySet<unknown> = new Set([60_000, 3_600_000, MILLISECONDS_PER_DAY]);
+const SECOND_UNIT_FACTORS: ReadonlySet<unknown> = new Set([60, 3600, 86_400]);
 const UNIT_FACTORS: ReadonlySet<unknown> = new Set([24, 60, 1000, 3600, 60_000, 86_400, 3_600_000, MILLISECONDS_PER_DAY]);
-const UNIT_WORD = /(?:^|_)(?:secs|seconds|mins|minutes|hrs|hours|days|weeks)(?:_|$)/u;
+const MATH_TIMING_METHODS: ReadonlySet<string> = new Set(["min", "max", "floor", "ceil", "round"]);
 const UNIT_SUFFIX = /_(?:S|SEC|MIN|H|HR)$/u;
-/** `SECONDS` and `MINUTES_PER_HOUR` name a unit, not an amount. */
-const UNIT_CONSTANT = /^[A-Z]+$|(?:_|[a-z])(?:PER|IN|Per|In)(?:_|[A-Z])/u;
+// Single uppercase words like `SECONDS` name a unit, not an amount.
+const ALL_CAPS_WORD = /^[A-Z]+$/u;
+const FULL_UNIT_WORD = /^(?:hours?|minutes?|seconds|days?|weeks?|hrs|mins|secs)$/u;
+const TIME_MODIFIER = /^(?:ago|later|earlier)$/u;
+const DURATION_PREFIX =
+  /^(?:age|backoff|break|buffer|cache|cadence|call|check|close|cooldown|cutoff|debounce|delay|drain|drift|duration|elapsed|end|expire|expiry|flush|from|grace|heartbeat|hold|idle|interval|keepalive|lag|lead|lease|lock|lockout|lookback|mute|notice|offset|open|pause|poll|prep|quiet|ramp|refresh|reminder|reply|response|retention|retry|ring|seen|session|settle|shift|since|skew|sla|sleep|slot|snooze|soak|span|stale|start|step|sync|talk|thaw|throttle|timeout|to|travel|ttl|turnaround|visit|wait|warmup|warning|window|work)$/u;
+const MS_UNIT_SUFFIX = /^(?:ms|msec|milliseconds?)$/u;
+const DIGITS_ONLY = /^\d+$/u;
 /** `days - 30` still holds an amount without a name. */
 const OTHER_NUMBER = /(?<![\w$.])(?![012](?![\w.]))\d/u;
 const NUMERIC_CALL = /^(?:Number|Math\.\w+)$/u;
@@ -43,9 +50,7 @@ function isExplainedUnit(unit: Node, product: readonly Node[], source: Readonly<
 function namesUnit(input: Node, source: Readonly<SourceCode>): boolean {
   const node = unwrapExpression(input);
   const name = node.type === "Identifier" ? node.name : getPropertyName(node);
-  if (name !== null) {
-    return !UNIT_CONSTANT.test(name) && (UNIT_SUFFIX.test(name) || UNIT_WORD.test(splitIdentifier(name).join("_")));
-  }
+  if (name !== null) return isUnitName(name);
   switch (node.type) {
     case "ChainExpression":
       return namesUnit(node.expression, source);
@@ -62,61 +67,159 @@ function namesUnit(input: Node, source: Readonly<SourceCode>): boolean {
   }
 }
 
-function timingExpression(expression: Node, product: readonly Node[], source: Readonly<SourceCode>): boolean {
+function isUnitName(name: string): boolean {
+  if (ALL_CAPS_WORD.test(name)) return false;
+  const parts = splitIdentifier(name);
+  if (
+    parts.length === 0 ||
+    parts[0] === "one" ||
+    parts.some((part, index) =>
+      MS_UNIT_SUFFIX.test(part) || part === "per" || (part === "in" && index > 0 && index < parts.length - 1)
+    )
+  ) {
+    return false;
+  }
+  if (UNIT_SUFFIX.test(name)) return true;
+  let end = parts.length;
+  while (end > 0 && DIGITS_ONLY.test(parts[end - 1] ?? "")) end -= 1;
+  const last = parts[end - 1];
+  if (last === undefined) return false;
+  const prev = parts[end - 2];
+  return (
+    parts.some((part) => FULL_UNIT_WORD.test(part)) ||
+    last === "second" ||
+    last === "sec" ||
+    last === "hr" ||
+    (last === "min" && prev !== undefined && DURATION_PREFIX.test(prev)) ||
+    parts.some((part, index) => {
+      const next = parts[index + 1];
+      return next !== undefined && (part === "second" || part === "sec" || part === "min" || part === "hr") && TIME_MODIFIER.test(next);
+    })
+  );
+}
+
+function timingExpression(expression: Node, whole: Node, product: readonly Node[], source: Readonly<SourceCode>): boolean {
+  if (isTimerDelayExpression(expression, source)) return true;
+  const parent = parentOf(whole);
+  if (parent?.type !== "BinaryExpression") return false;
+  return elapsedUnitDivision(whole, product, parent, source) || timestampOffset(whole, product, parent, source);
+}
+
+// Walks outward from a numeric literal to an enclosing timer delay argument, including arithmetic and Math helpers.
+function isTimerDelayExpression(expression: Node, source: Readonly<SourceCode>): boolean {
   let value = expression;
   let parent = parentOf(value);
-  let conditional = false;
   while (parent !== null) {
-    const step = timingBranchStep(parent, value);
-    if (step === "stop") break;
-    if (step === "invalid") return false;
-    if (step === "branch") conditional = true;
+    if (parent.type === "CallExpression" && timerDelay(parent, source) === value) return true;
+    if (!isTimerDelayParent(parent, value, source)) return false;
     value = outerExpression(parent);
     parent = parentOf(value);
   }
-  if (parent?.type === "CallExpression") {
-    return (!conditional || parent.arguments[0]?.type !== "SpreadElement") && timerDelay(parent, source) === value;
-  }
-  if (conditional || parent?.type !== "BinaryExpression") return false;
-  if (product.some((factor) => factor.type === "Literal" && factor.value === MILLISECONDS_PER_DAY) &&
-    dayConversion(expression, value, parent, source)) return true;
-  return dateOffset(value, product, parent, source);
+  return false;
 }
 
-function timingBranchStep(parent: Node, value: Node): "branch" | "invalid" | "multiply" | "stop" {
-  if (parent.type === "ConditionalExpression") return parent.test === value ? "invalid" : "branch";
-  if (parent.type === "LogicalExpression" && (parent.operator === "??" || parent.operator === "||")) {
-    return parent.right === value ? "branch" : "invalid";
+function isTimerDelayParent(parent: Node, value: Node, source: Readonly<SourceCode>): boolean {
+  if (parent.type === "ConditionalExpression") return parent.test !== value;
+  if (parent.type === "LogicalExpression") {
+    return (parent.operator === "??" || parent.operator === "||") && parent.right === value;
   }
-  return multiplication(parent) ? "multiply" : "stop";
+  if (parent.type === "BinaryExpression") {
+    return parent.operator === "*" || parent.operator === "+" || parent.operator === "-" || parent.operator === "/";
+  }
+  return parent.type === "CallExpression" && isMathTimingCall(parent, value, source);
 }
 
-function dateOffset(
+function isMathTimingCall(call: ESTree.CallExpression, value: Node, source: Readonly<SourceCode>): boolean {
+  if (call.optional || call.callee === value) return false;
+  const callee = unwrapExpression(call.callee);
+  if (callee.type !== "MemberExpression" || callee.optional) return false;
+  const method = getPropertyName(callee);
+  if (method === null || !MATH_TIMING_METHODS.has(method)) return false;
+  const owner = unwrapExpression(callee.object);
+  return owner.type === "Identifier" && owner.name === "Math" && !hasLocalValueBinding(source, owner);
+}
+
+function elapsedUnitDivision(
+  whole: Node,
+  product: readonly Node[],
+  parent: Extract<Node, { type: "BinaryExpression" }>,
+  source: Readonly<SourceCode>,
+): boolean {
+  if (
+    parent.operator !== "/" ||
+    parent.right !== whole ||
+    !product.every((factor) => factor.type === "Literal" && typeof factor.value === "number") ||
+    !hasMsUnitConversion(product)
+  ) {
+    return false;
+  }
+  const elapsed = unwrapExpression(parent.left);
+  return elapsed.type === "BinaryExpression" && elapsed.operator === "-" &&
+    (timestampCall(elapsed.left, source) || timestampCall(elapsed.right, source));
+}
+
+function timestampOffset(
   value: Node,
   product: readonly Node[],
   parent: Extract<Node, { type: "BinaryExpression" }>,
   source: Readonly<SourceCode>,
 ): boolean {
   if ((parent.operator !== "+" && parent.operator !== "-") || (parent.operator === "-" && parent.left === value)) return false;
-  const hasMsUnit = product.some((factor) => factor.type === "Literal" && MS_UNIT_FACTORS.has(factor.value));
-  const isNestedProduct = value.type === "BinaryExpression" &&
-    (multiplication(unwrapExpression(value.left)) || multiplication(unwrapExpression(value.right)));
-  if (!hasMsUnit && !isNestedProduct) return false;
-  const timestamp = outerExpression(parent);
-  const date = parentOf(timestamp);
-  return date?.type === "NewExpression" && date.arguments[0] === timestamp &&
+  const unwrapped = unwrapExpression(value);
+  const isNestedProduct = unwrapped.type === "BinaryExpression" &&
+    (multiplication(unwrapExpression(unwrapped.left)) || multiplication(unwrapExpression(unwrapped.right)));
+  if (!hasMsUnitConversion(product) && !isNestedProduct) return false;
+  let chainRoot = outerExpression(parent);
+  let subtractedAfter = false;
+  for (
+    let enclosing = parentOf(chainRoot);
+    enclosing?.type === "BinaryExpression" && (enclosing.operator === "+" || enclosing.operator === "-");
+    enclosing = parentOf(chainRoot)
+  ) {
+    if (enclosing.operator === "-" && enclosing.left === chainRoot && leftmostAdditiveTerm(chainRoot) === value) {
+      subtractedAfter = true;
+    }
+    chainRoot = outerExpression(enclosing);
+  }
+  if (hasPositiveTimestampCall(chainRoot, value, source)) return true;
+  if (subtractedAfter) return false;
+  const date = parentOf(chainRoot);
+  return date?.type === "NewExpression" && date.arguments.length === 1 && date.arguments[0] === chainRoot &&
     date.callee.type === "Identifier" && date.callee.name === "Date" && !hasLocalValueBinding(source, date.callee);
 }
 
-function dayConversion(expression: Node, value: Node, parent: Extract<Node, { type: "BinaryExpression" }>, source: Readonly<SourceCode>): boolean {
-  if (parent.operator === "/" && parent.right === expression) {
-    const elapsed = unwrapExpression(parent.left);
-    return elapsed.type === "BinaryExpression" && elapsed.operator === "-" &&
-      timestampCall(elapsed.left, source) && timestampCall(elapsed.right, source);
+function hasMsUnitConversion(product: readonly Node[]): boolean {
+  let hasThousand = false;
+  let hasSeconds = false;
+  for (const factor of product) {
+    if (factor.type !== "Literal") continue;
+    if (MS_UNIT_FACTORS.has(factor.value)) return true;
+    if (factor.value === 1000) hasThousand = true;
+    else if (SECOND_UNIT_FACTORS.has(factor.value)) hasSeconds = true;
   }
-  if (parent.operator !== "+" && parent.operator !== "-") return false;
-  if (parent.right === value) return timestampCall(parent.left, source);
-  return parent.operator === "+" && timestampCall(parent.right, source);
+  return hasThousand && hasSeconds;
+}
+
+function leftmostAdditiveTerm(node: Node): Node {
+  let current = node;
+  let unwrapped = unwrapExpression(current);
+  while (unwrapped.type === "BinaryExpression" && (unwrapped.operator === "+" || unwrapped.operator === "-")) {
+    current = unwrapped.left;
+    unwrapped = unwrapExpression(current);
+  }
+  return current;
+}
+
+function hasPositiveTimestampCall(node: Node, excluded: Node, source: Readonly<SourceCode>): boolean {
+  if (node === excluded) return false;
+  const unwrapped = unwrapExpression(node);
+  if (timestampCall(unwrapped, source)) return true;
+  if (unwrapped.type !== "BinaryExpression") return false;
+  if (unwrapped.operator === "+") {
+    return hasPositiveTimestampCall(unwrapped.left, excluded, source) ||
+      hasPositiveTimestampCall(unwrapped.right, excluded, source);
+  }
+  return unwrapped.operator === "-" && hasPositiveTimestampCall(unwrapped.left, excluded, source);
 }
 
 function timestampCall(input: Node, source: Readonly<SourceCode>): boolean {
@@ -124,9 +227,10 @@ function timestampCall(input: Node, source: Readonly<SourceCode>): boolean {
   if (call.type !== "CallExpression" || call.optional) return false;
   const callee = unwrapExpression(call.callee);
   if (callee.type !== "MemberExpression" || callee.optional) return false;
+  const method = getPropertyName(callee);
+  if (method === "getTime") return call.arguments.length === 0;
   const owner = unwrapExpression(callee.object);
   if (owner.type !== "Identifier" || owner.name !== "Date" || hasLocalValueBinding(source, owner)) return false;
-  const method = getPropertyName(callee);
   return method === "now" && call.arguments.length === 0 ||
     method === "parse" && call.arguments.length === 1 && call.arguments[0]?.type !== "SpreadElement";
 }
@@ -140,13 +244,23 @@ function timerDelay(call: ESTree.CallExpression, source: Readonly<SourceCode>): 
   const callee = unwrapExpression(call.callee);
   if (callee.type === "Identifier") {
     const index = timerArgument(callee, source);
-    return index === undefined ? undefined : call.arguments[index];
+    return index === undefined ? undefined : positionalArgument(call.arguments, index);
   }
   if (callee.type !== "MemberExpression" || callee.optional) return undefined;
   const method = getPropertyName(callee);
-  if (method === "timeout" && isAbortSignalConstructor(callee.object, source)) return call.arguments[0];
-  if (method !== null && TIMER_NAMES.has(method) && isGlobalReceiver(unwrapExpression(callee.object), source)) return call.arguments[1];
+  if (method === "timeout" && isAbortSignalConstructor(callee.object, source)) return positionalArgument(call.arguments, 0);
+  if (method !== null && TIMER_NAMES.has(method) && isGlobalReceiver(unwrapExpression(callee.object), source)) {
+    return positionalArgument(call.arguments, 1);
+  }
   return undefined;
+}
+
+function positionalArgument(argumentsList: readonly Node[], index: number): Node | undefined {
+  for (let i = 0; i < index; i += 1) {
+    if (argumentsList[i]?.type === "SpreadElement") return undefined;
+  }
+  const argument = argumentsList[index];
+  return argument?.type === "SpreadElement" ? undefined : argument;
 }
 
 function timerArgument(callee: Extract<Node, { type: "Identifier" }>, source: Readonly<SourceCode>): 0 | 1 | undefined {
@@ -224,7 +338,7 @@ export default defineRule({
         for (let parent = parentOf(whole); parent !== null && multiplication(parent); parent = parentOf(whole)) whole = outerExpression(parent);
         const product = factors(whole);
         if (UNIT_FACTORS.has(node.value) && isExplainedUnit(node, product, context.sourceCode)) return;
-        if (timingExpression(expression, product, context.sourceCode) && runtimeUse(expression)) {
+        if (timingExpression(expression, whole, product, context.sourceCode) && runtimeUse(expression)) {
           context.report({ node: expression, messageId: "nameNumericFactor" });
         }
       },
