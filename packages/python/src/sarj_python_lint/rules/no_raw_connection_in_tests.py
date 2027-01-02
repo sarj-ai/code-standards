@@ -16,14 +16,9 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
+from sarj_python_lint.rules._ownerless_sql import containing_scope, has_no_store_owner, literal_sql, query_argument
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
-from sarj_python_lint.rules._postgres_server_reads import (
-    only_ages_rows,
-    only_locks_rows,
-    selects_only_constants,
-    uses_only_server_state,
-)
-from sarj_python_lint.rules._sql import sql_string_value, strip_sql_noise
+from sarj_python_lint.rules._sql import strip_sql_noise
 from sarj_python_lint.rules.no_psycopg_execution_outside_injected_owner import psycopg_execution_calls
 
 
@@ -47,14 +42,10 @@ _SQL_METHODS = frozenset(
         "command",
     }
 )
-_QUERY_KEYWORDS = frozenset({"query", "sql", "statement", "command", "operation"})
 _SQL_START = re.compile(
     r"\A\s*(?:SELECT\b|WITH\s+\S+[\s\S]*?\bAS\s*\(|INSERT\s+INTO\b|"
     r"UPDATE\s+\S+[\s\S]*?\bSET\b|DELETE\s+FROM\b|LOCK\s+TABLE\b|SET\s+(?:LOCAL|TRANSACTION)\b)",
     re.IGNORECASE,
-)
-_UNOWNED_STATEMENT = re.compile(
-    r"\A\s*(?:CREATE|ALTER|DROP|TRUNCATE|GRANT|REVOKE|SET\s+(?:LOCAL\s+|SESSION\s+)?ROLE)\b", re.IGNORECASE
 )
 
 
@@ -81,7 +72,8 @@ class NoRawConnectionInTests(Rule):
             "Migration tests are not checked: their raw SQL and pre-migration rows are the subject under test.",
             "Schema, isolation and privilege statements (CREATE, ALTER, DROP, TRUNCATE, GRANT, REVOKE, SET [LOCAL|SESSION] ROLE) have no store API and are not reported. A probe's own SQL is checked where it executes, not at execute_test_query call sites.",
             "A SELECT written as one literal in the call, fully parsed, that reads only information_schema or listed PostgreSQL catalogs (such as pg_locks and pg_stat_activity), or asks only for the server clock, database, setting or backend, has no store API and is not reported. The same holds for ending a backend and refreshing the session's statistics. Application tables, unlisted functions and catalogs, quoted relation names, custom operators, advisory locks and composed SQL stay reported.",
-            "A SELECT of number or string literals and nothing else, such as SELECT 1, reads no stored data: it only asks whether the connection works, and is not reported.",
+            "A SELECT of number or string literals or bound values and nothing else, such as SELECT 1 or SELECT %s, reads no stored data: it only asks whether the connection works, and is not reported.",
+            "A SELECT passed as one literal to a query or command method that reads only listed tables of ClickHouse's system database, such as system.tables and system.parts, is not reported either: it describes the server, not the application's rows. system.view_refreshes stays reported, because stores read it to tell how fresh a view is. Application tables, IN followed by anything but literals or a subquery, table functions and functions that are not known to be pure stay reported.",
             "An UPDATE whose every assignment moves a column back by an interval (locked_at = locked_at - INTERVAL '31 minutes', make_interval(...) or %s::interval) is how a test lets time pass for a stored row, which no store API does. It is not reported. Setting a time to a value or to NOW() minus an interval, moving it forward, an amount read from a column, a bare parameter whose type is unknown, any other assignment, FROM, RETURNING, subqueries and function calls keep the finding. A column that itself stores an interval looks the same and is not told apart.",
             "In a function whose SQL is all exempt, a raw connection is still reported when it or its cursor is passed on, returned or yielded, or when it is not bound by `with ... as name`.",
             "A SELECT of one number or string literal that locks rows (FOR UPDATE, FOR SHARE and their variants) only holds or probes a lock, which no store API can do. It is not reported when it is a statement of its own on a name bound by `with ....connection() as name`, because Psycopg returns the rows on a new cursor that is dropped there. A selected column, a kept result, a cursor receiver, a connection passed in, a subquery or a function call keeps the finding.",
@@ -165,6 +157,28 @@ class NoRawConnectionInTests(Rule):
                 expected_count=1,
                 public=True,
             ),
+            "clickhouse-view-storage": RuleExample(
+                scenario="clickhouse-catalog",
+                title="Only ClickHouse's own catalog knows which table stores a view",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "tests/replica.py": "async def storage_of(client, view):\n    return await client.query(\n        'SELECT uuid FROM system.tables WHERE database = currentDatabase() AND name = {view:String}',\n        parameters={'view': view},\n    )\n"
+                },
+                focus_path="tests/replica.py",
+                expected_count=0,
+                public=True,
+            ),
+            "clickhouse-view-rows": RuleExample(
+                scenario="clickhouse-catalog",
+                title="A ClickHouse query that reads the application's rows",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "tests/replica.py": "async def rows_of(client, view):\n    return await client.query(\n        'SELECT id FROM phone_activity WHERE name = {view:String}',\n        parameters={'view': view},\n    )\n"
+                },
+                focus_path="tests/replica.py",
+                expected_count=1,
+                public=True,
+            ),
             "lock-waiters-with-rows": RuleExample(
                 scenario="server-state",
                 title="A catalog query that also reads an application table",
@@ -210,71 +224,16 @@ def _sql_diagnostics(context: PythonFileContext, calls: Sequence[ast.Call], code
             message="test code executes raw SQL; use the owning store/service API or an exact SARJ429 exception for deliberate database-level testing",
         )
         for call in calls
-        if not context.suppressions.is_suppressed(call.lineno, code) and not _unowned_statement(call, context)
+        if not context.suppressions.is_suppressed(call.lineno, code) and not has_no_store_owner(call, context)
     ]
-
-
-def _unowned_statement(call: ast.Call, context: PythonFileContext) -> bool:
-    query = _query_argument(call)
-    sql = _literal_sql(_module_constant(query, context), context)
-    if sql is not None and _UNOWNED_STATEMENT.search(strip_sql_noise(sql)) is not None:
-        return True
-    if (fixed := _fixed_sql(query, context)) is None:
-        return False
-    return (
-        uses_only_server_state(fixed)
-        or selects_only_constants(fixed)
-        or only_ages_rows(fixed)
-        or (only_locks_rows(fixed) and _discards_result(call, context))
-    )
-
-
-def _discards_result(call: ast.Call, context: PythonFileContext) -> bool:
-    match call.func:
-        case ast.Attribute(attr="execute", value=ast.Name(id=name)):
-            nodes = tuple(walk_ast(_containing_scope(context, call)))
-        case _:
-            return False
-    return _is_only_a_connection(name, nodes) and any(
-        isinstance(node, ast.Expr) and (node.value is call or _awaits(node.value, call)) for node in nodes
-    )
-
-
-def _awaits(node: ast.expr, call: ast.Call) -> bool:
-    return isinstance(node, ast.Await) and node.value is call
-
-
-def _is_only_a_connection(name: str, nodes: Sequence[ast.AST]) -> bool:
-    stores = [
-        node for node in nodes if isinstance(node, ast.Name) and node.id == name and isinstance(node.ctx, ast.Store)
-    ]
-    connections = [
-        node.optional_vars
-        for node in nodes
-        if isinstance(node, ast.withitem)
-        and isinstance(node.context_expr, ast.Call)
-        and isinstance(node.context_expr.func, ast.Attribute)
-        and node.context_expr.func.attr == "connection"
-    ]
-    return bool(stores) and all(any(store is connection for connection in connections) for store in stores)
-
-
-def _fixed_sql(node: ast.expr | None, context: PythonFileContext) -> str | None:
-    match node:
-        case ast.Call(func=func, args=[query]) if _is_sql_constructor(func, context):
-            return sql_string_value(query, interpolation_placeholder=None)
-        case ast.expr():
-            return sql_string_value(node, interpolation_placeholder=None)
-        case None:
-            return None
 
 
 def _connection_diagnostics(context: PythonFileContext, calls: Sequence[ast.Call], code: str) -> list[Diagnostic]:
     tree = context.tree
     if tree is None:
         return []
-    sql_scopes = {_containing_scope(context, call) for call in calls}
-    owned_scopes = {_containing_scope(context, call) for call in calls if not _unowned_statement(call, context)}
+    sql_scopes = {containing_scope(context, call) for call in calls}
+    owned_scopes = {containing_scope(context, call) for call in calls if not has_no_store_owner(call, context)}
     diagnostics: list[Diagnostic] = []
     scopes: list[ast.Module | ast.FunctionDef | ast.AsyncFunctionDef] = [
         tree,
@@ -392,62 +351,7 @@ def _direct_execution_calls(context: PythonFileContext) -> list[ast.Call]:
 
 
 def _execution_sql(call: ast.Call, context: PythonFileContext) -> str | None:
-    return _literal_sql(_query_argument(call), context)
-
-
-def _query_argument(call: ast.Call) -> ast.expr | None:
-    if call.args:
-        return call.args[0]
-    return next((keyword.value for keyword in call.keywords if keyword.arg in _QUERY_KEYWORDS), None)
-
-
-def _literal_sql(node: ast.expr | None, context: PythonFileContext) -> str | None:
-    match node:
-        case ast.Call(func=ast.Attribute(attr="format", value=template)):
-            return _literal_sql(template, context)
-        case ast.Call(func=func, args=[query, *_]) if _is_sql_constructor(func, context):
-            return sql_string_value(query)
-        case None:
-            return None
-        case _:
-            return sql_string_value(node)
-
-
-def _module_constant(node: ast.expr | None, context: PythonFileContext) -> ast.expr | None:
-    if not isinstance(node, ast.Name) or context.tree is None:
-        return node
-    values = [
-        statement.value
-        for statement in context.tree.body
-        if isinstance(statement, ast.Assign | ast.AnnAssign)
-        and any(isinstance(target, ast.Name) and target.id == node.id for target in _targets(statement))
-    ]
-    return values[0] if len(values) == 1 else None
-
-
-def _is_sql_constructor(func: ast.expr, context: PythonFileContext) -> bool:
-    return (
-        context.imports.resolves(func, sources=frozenset({"psycopg.sql"}), symbol="SQL")
-        or context.imports.resolves(func, sources=frozenset({"sqlalchemy"}), symbol="text")
-        or (
-            isinstance(func, ast.Attribute)
-            and func.attr == "SQL"
-            and context.imports.resolves(func.value, sources=frozenset({"psycopg"}), symbol="sql")
-        )
-    )
-
-
-def _targets(statement: ast.Assign | ast.AnnAssign) -> list[ast.expr]:
-    return statement.targets if isinstance(statement, ast.Assign) else [statement.target]
-
-
-def _containing_scope(context: PythonFileContext, node: ast.AST) -> ast.AST:
-    current = node
-    while (parent := context.parents.get(current)) is not None:
-        if isinstance(parent, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef)):
-            return parent
-        current = parent
-    return current
+    return literal_sql(query_argument(call), context)
 
 
 def _is_non_collected_test_support(path: Path) -> bool:

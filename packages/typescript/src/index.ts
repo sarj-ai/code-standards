@@ -249,6 +249,7 @@ import noStringConcatInLoop from "./rules/no-string-concat-in-loop.js";
 import noStuckBusyFlag from "./rules/no-stuck-busy-flag.js";
 import noSuccessStatusForCaughtFailure from "./rules/no-success-status-for-caught-failure.js";
 import noSuccessStatusForInvalidRequest from "./rules/no-success-status-for-invalid-request.js";
+import noSuccessStatusForMissingConfiguration from "./rules/no-success-status-for-missing-configuration.js";
 import noSwapPronePositionalParameters from "./rules/no-swap-prone-positional-parameters.js";
 import noTailwindImportant from "./rules/no-tailwind-important.js";
 import noTautologicalExpect from "./rules/no-tautological-expect.js";
@@ -321,6 +322,7 @@ import preferInjectedCollaborator from "./rules/prefer-injected-collaborator.js"
 import preferInputGroupSearch from "./rules/prefer-input-group-search.js";
 import preferIntlListFormat from "./rules/prefer-intl-list-format.js";
 import preferLinkForNavigation from "./rules/prefer-link-for-navigation.js";
+import preferLiteralArgumentDomain from "./rules/prefer-literal-argument-domain.js";
 import preferLogicalTailwindUtilities from "./rules/prefer-logical-tailwind-utilities.js";
 import preferMillisecondControlDurationSchema from "./rules/prefer-millisecond-control-duration-schema.js";
 import preferMinimalParameterContract from "./rules/prefer-minimal-parameter-contract.js";
@@ -417,6 +419,7 @@ import requireMotionButtonType from "./rules/require-motion-button-type.js";
 import requireOpenapiBodyRequired from "./rules/require-openapi-body-required.js";
 import requireOpenapiValidationHook from "./rules/require-openapi-validation-hook.js";
 import requirePascalCaseZodSchemaName from "./rules/require-pascal-case-zod-schema-name.js";
+import requirePercentInName from "./rules/require-percent-in-name.js";
 import requirePgClientErrorListener from "./rules/require-pg-client-error-listener.js";
 import requirePortForService from "./rules/require-port-for-service.js";
 import requireRequestSchemaLengthBounds from "./rules/require-request-schema-length-bounds.js";
@@ -684,6 +687,7 @@ const RULES = {
   "no-stuck-busy-flag": noStuckBusyFlag,
   "no-success-status-for-caught-failure": noSuccessStatusForCaughtFailure,
   "no-success-status-for-invalid-request": noSuccessStatusForInvalidRequest,
+  "no-success-status-for-missing-configuration": noSuccessStatusForMissingConfiguration,
   "no-swap-prone-positional-parameters": noSwapPronePositionalParameters,
   "no-tailwind-important": noTailwindImportant,
   "no-tautological-expect": noTautologicalExpect,
@@ -756,6 +760,7 @@ const RULES = {
   "prefer-input-group-search": preferInputGroupSearch,
   "prefer-intl-list-format": preferIntlListFormat,
   "prefer-link-for-navigation": preferLinkForNavigation,
+  "prefer-literal-argument-domain": preferLiteralArgumentDomain,
   "prefer-logical-tailwind-utilities": preferLogicalTailwindUtilities,
   "prefer-millisecond-control-duration-schema": preferMillisecondControlDurationSchema,
   "prefer-minimal-parameter-contract": preferMinimalParameterContract,
@@ -852,6 +857,7 @@ const RULES = {
   "require-openapi-body-required": requireOpenapiBodyRequired,
   "require-openapi-validation-hook": requireOpenapiValidationHook,
   "require-pascal-case-zod-schema-name": requirePascalCaseZodSchemaName,
+  "require-percent-in-name": requirePercentInName,
   "require-pg-client-error-listener": requirePgClientErrorListener,
   "require-port-for-service": requirePortForService,
   "require-request-schema-length-bounds": requireRequestSchemaLengthBounds,

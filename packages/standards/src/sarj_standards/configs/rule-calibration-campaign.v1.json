@@ -2640,6 +2640,14 @@
       "outcome": "Shipped SARJ786 at WARNING in 9.270.0; promoted to ERROR (18/19 meets the error bar). The one false finding already converts at a single boundary function."
     },
     {
+      "task": "rule-audit/python/no-repeated-livekit-model-retry",
+      "family": "python",
+      "ruleId": "no-repeated-livekit-model-retry",
+      "state": "pending",
+      "evidence": "With livekit-agents 1.9.5 and openai 3.65.0 a loopback server that always answered 503 got 12 requests from an LLM that was given a default client, and 4 when the client had max_retries=0 or when the plugin made its own. With a server that never answered and a limit of 1 second, the failure took 21.7 seconds against 8.3. The OpenAI, Anthropic and Groq plugins of LiveKit set the client's retries to 0 in the clients they make. In three product repositories 73 files import livekit.plugins: 4 findings, all real, in one factory, and the clients that set max_retries are silent. In 58 public files that build an OpenAI client beside LiveKit plugins: 23 findings, all read: each hands a client with default retries to a LiveKit model. One of them lowers LiveKit's retries to 1, so 6 requests instead of 12, and two use an old LiveKit API whose retries were not checked. Of the silent files 18 set max_retries=0 on the client they give to LiveKit.",
+      "outcome": "Introduce at WARNING without autofix, because the project may want the client to retry instead. Clients that come from a function or another file remain open."
+    },
+    {
       "task": "rule-audit/python/no-repeated-route-dependency-annotation",
       "family": "python",
       "ruleId": "no-repeated-route-dependency-annotation",
@@ -7413,6 +7421,14 @@
       "outcome": "Publish as a warning without autofix, because the caller may have to read the body of an error response. Skip handlers below agent, mcp, tool, voice and webhook folders. Answers built by a local response helper or in a function that receives the parsed JSON as an argument are known misses."
     },
     {
+      "task": "rule-audit/typescript/no-success-status-for-missing-configuration",
+      "family": "typescript",
+      "ruleId": "no-success-status-for-missing-configuration",
+      "state": "pending",
+      "evidence": "A separate syntax count of eleven consumer repositories listed every answer in an if that reports a failure with a success status. The rule reports 215 answers, all in one repository of demo applications. The condition of each was read: each tests for an absent database or setting. One is a voice tool in a file outside the skipped names, where the success status may be on purpose. More than 50 answers to the same database check there already use 503. About 5 answers of this kind are missed, such as those that test a list of missing settings.",
+      "outcome": "Publish as a warning without autofix, because the caller may have to read the body of an error response. Skip files and folders named for agents, tools, voice, MCP or webhooks. Functions are recognized by name, so a list of missing settings, a destructured binding and other names are known misses."
+    },
+    {
       "task": "rule-audit/typescript/no-swap-prone-positional-parameters",
       "family": "typescript",
       "ruleId": "no-swap-prone-positional-parameters",
@@ -7980,6 +7996,14 @@
       "state": "pending",
       "evidence": "Two of five product repositories have findings: 57 links passed to the render prop of a Base UI Button and 7 buttons whose handler only calls the router. All 64 were read and are right: the shared Button sets nativeButton={false} for them, so Base UI adds role=button, and none of the handlers does anything else. The other three repositories have none. Focused cases cover other render targets, menu items, disabled, pressed and submit buttons, spread props, extra work in the handler, addresses that depend on the click, query changes on the same page and replace.",
       "outcome": "Introduce at WARNING without a fixer, because the replacement depends on the project's link component. A Button from a module named button that does not set the button role would be a false positive; none was seen. Routers passed as props, table rows that navigate and handlers with a condition remain known false negatives."
+    },
+    {
+      "task": "rule-audit/typescript/prefer-literal-argument-domain",
+      "family": "typescript",
+      "ruleId": "prefer-literal-argument-domain",
+      "state": "pending",
+      "evidence": "Three product repositories have 6 findings and the demo apps have 110, all read. In every one each call passes one of a few fixed words, such as an audit action or an error code. Dropped while calibrating: the name tone, whose values are class names, and error or code without an underscore in any word, which are sentences or locales.",
+      "outcome": "Introduce at WARNING with a suggestion, because the body of the function may compare the input with another word. The counterpart of SARJ627 in Python. Exported functions, names for open text and values that need types are not reported."
     },
     {
       "task": "rule-audit/typescript/prefer-logical-tailwind-utilities",
@@ -8732,6 +8756,14 @@
       "state": "complete",
       "evidence": "Five-agent design review plus a 33-codebase syntax-aware corpus study parsed 957 unique Zod-bearing files without failures and proved 3,951 handwritten production schema bindings. PascalCase was 95.5%; only one binding used a *_SCHEMA name. The broader canonical suffix policy intentionally exposes 2,278 legacy Z-prefixed and 137 camelCase-suffixed bindings for staged migration rather than silently preserving competing conventions.",
       "outcome": "Renamed and narrowed the rule to positively proven module-level Zod contracts, made PascalCase plus Schema the sole canonical spelling, added aliased/namespace/default import provenance and same-file derived-schema/alias tracking, excluded value-returning terminals and local/test/generated code, removed unsafe convention options and autofix, widened the generic global-constant lexical gate to permit PascalCase, and staged the semantic rule as a warning."
+    },
+    {
+      "task": "rule-audit/typescript/require-percent-in-name",
+      "family": "typescript",
+      "ruleId": "require-percent-in-name",
+      "state": "pending",
+      "evidence": "Run on 29,309 TypeScript files of six repositories: 71 findings, all read, and each name holds a percentage. Product repositories hold four of them. Under the same words these repositories also hold a fraction from 0 to 1 at least 180 times.",
+      "outcome": "Introduce at WARNING without a fixer, because a key may belong to another program and the renamed value has readers in other files. A camelCase key that another program chose remains a known false positive. Fractions computed elsewhere and multiplied later, class fields and keys in snake_case remain known false negatives."
     },
     {
       "task": "rule-audit/typescript/require-pg-client-error-listener",

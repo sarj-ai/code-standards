@@ -19015,6 +19015,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-success-status-for-missing-configuration": {
+      "sourceSha256": "9d8fc197005a7f20079218c91e7bfe44f9fe74a82b3bcbe1d4c88540a182af4f",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/calls.ts",
+              "source": "import { Hono } from \"hono\";\nimport { startCall } from \"./provider.js\";\n\nexport const calls = new Hono<{ Bindings: Env }>();\n\ncalls.post(\"/\", async (c) => {\n  const apiKey = c.env.PROVIDER_API_KEY;\n  if (!apiKey) return c.json({ ok: false, error: \"not_configured\" });\n  return c.json({ ok: true, call: await startCall(apiKey) });\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/calls.ts",
+          "id": "missing-key-200",
+          "outcome": "reject",
+          "scenarioId": "missing-key",
+          "title": "A missing API key gets status 200"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/calls.ts",
+              "source": "import { Hono } from \"hono\";\nimport { startCall } from \"./provider.js\";\n\nexport const calls = new Hono<{ Bindings: Env }>();\n\ncalls.post(\"/\", async (c) => {\n  const apiKey = c.env.PROVIDER_API_KEY;\n  if (!apiKey) return c.json({ ok: false, error: \"not_configured\" }, 503);\n  return c.json({ ok: true, call: await startCall(apiKey) });\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/calls.ts",
+          "id": "missing-key-503",
+          "outcome": "accept",
+          "scenarioId": "missing-key",
+          "title": "A missing API key gets status 503"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-swap-prone-positional-parameters": {
       "sourceSha256": "ed9561c981fb1060b2a23a7101d97f59e4f06e240bed1e5426d5755021297277",
       "examples": [
@@ -23062,6 +23098,42 @@
           "outcome": "accept",
           "scenarioId": "router-call",
           "title": "A button may navigate after doing work"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:prefer-literal-argument-domain": {
+      "sourceSha256": "f10477c41babd2385b2eb0948391d4f4c131c64bd18fdb104e94ca0e7866ec61",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/audit.ts",
+              "source": "const rows: { action: string; id: string }[] = [];\nfunction audit(action: string, id: string) {\n  rows.push({ action, id });\n}\nexport const create = (id: string) => audit(\"create\", id);\nexport const remove = (id: string) => audit(\"delete\", id);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/audit.ts",
+          "id": "string",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not hide them behind string"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/audit.ts",
+              "source": "const rows: { action: string; id: string }[] = [];\nfunction audit(action: \"create\" | \"delete\", id: string) {\n  rows.push({ action, id });\n}\nexport const create = (id: string) => audit(\"create\", id);\nexport const remove = (id: string) => audit(\"delete\", id);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/audit.ts",
+          "id": "union",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Name the words"
         }
       ],
       "optionsSchemaSource": null
@@ -28325,6 +28397,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not name a schema like a scalar constant"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:require-percent-in-name": {
+      "sourceSha256": "34afe21838f50d4c03aedefad27f2b1757708aa0da95dfda94296c932d4d0469",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/calls.ts",
+              "source": "export function answerRate(answered: number, total: number) {\n  return Math.round((answered / total) * 100);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/calls.ts",
+          "id": "rate-hides-percent",
+          "outcome": "reject",
+          "scenarioId": "rate",
+          "title": "The same word for two scales"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/calls.ts",
+              "source": "export function answerRatePercent(answered: number, total: number) {\n  return Math.round((answered / total) * 100);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/calls.ts",
+          "id": "rate-names-percent",
+          "outcome": "accept",
+          "scenarioId": "rate",
+          "title": "The name says that it counts percent"
         }
       ],
       "optionsSchemaSource": null
@@ -40748,7 +40856,7 @@
       "optionsSchemaSource": null
     },
     "python:no-psycopg-execution-outside-injected-owner": {
-      "sourceSha256": "3a26c766dfbb6187a4529824ce99d0429d574b62bf4772eaf5eccabc59caca96",
+      "sourceSha256": "8edeb5d5f5ace77e6aa92cdeb111d7fb7699bfeaa9055d73743ceb5fed210198",
       "examples": [
         {
           "expectedCount": 1,
@@ -40779,6 +40887,36 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Execute through an injected persistence owner"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "tests/fixtures/database.py",
+              "source": "from psycopg import AsyncConnection\n\n\nasync def empty(conn: AsyncConnection) -> None:\n    await conn.execute(\"DELETE FROM job WHERE finished\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/fixtures/database.py",
+          "id": "test-cleanup-deletes-rows",
+          "outcome": "reject",
+          "scenarioId": "test-cleanup",
+          "title": "A shared fixture deletes rows of a table that its store owns"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "tests/fixtures/database.py",
+              "source": "from psycopg import AsyncConnection\n\n\nasync def empty(conn: AsyncConnection) -> None:\n    await conn.execute(\"TRUNCATE job, job_event\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/fixtures/database.py",
+          "id": "test-cleanup-truncates",
+          "outcome": "accept",
+          "scenarioId": "test-cleanup",
+          "title": "A shared fixture empties the test database, which no store owns"
         }
       ],
       "optionsSchemaSource": null
@@ -41283,7 +41421,7 @@
       "optionsSchemaSource": null
     },
     "python:no-raw-connection-in-tests": {
-      "sourceSha256": "ad4368d9b350012cf9c32fffd919cc5938a655391643893afea55dd943f32c14",
+      "sourceSha256": "c365f266df359004fe3d3075245ff187f45dead670c38d7b0a1a996135b4a0d0",
       "examples": [
         {
           "expectedCount": 0,
@@ -41314,6 +41452,36 @@
           "outcome": "reject",
           "scenarioId": "time-passes",
           "title": "The same update also rewrites the attempts that the queue owns"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "tests/replica.py",
+              "source": "async def rows_of(client, view):\n    return await client.query(\n        \"SELECT id FROM phone_activity WHERE name = {view:String}\",\n        parameters={\"view\": view},\n    )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/replica.py",
+          "id": "clickhouse-view-rows",
+          "outcome": "reject",
+          "scenarioId": "clickhouse-catalog",
+          "title": "A ClickHouse query that reads the application's rows"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "tests/replica.py",
+              "source": "async def storage_of(client, view):\n    return await client.query(\n        \"SELECT uuid FROM system.tables WHERE database = currentDatabase() AND name = {view:String}\",\n        parameters={\"view\": view},\n    )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/replica.py",
+          "id": "clickhouse-view-storage",
+          "outcome": "accept",
+          "scenarioId": "clickhouse-catalog",
+          "title": "Only ClickHouse's own catalog knows which table stores a view"
         },
         {
           "expectedCount": 0,
@@ -42266,6 +42434,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Retry and cancellation evidence repeatedly unwrap SDK fields"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-repeated-livekit-model-retry": {
+      "sourceSha256": "328add7a4bafa1e4c2b8dec18742649937aa11bb010ad4bf3c154a025a8423f8",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "agent/models.py",
+              "source": "from livekit.plugins import openai\nfrom openai import AsyncOpenAI\n\n\ndef build_llm(api_key: str, base_url: str) -> openai.LLM:\n    client = AsyncOpenAI(api_key=api_key, base_url=base_url)\n    return openai.LLM(model=\"gpt-4.1\", client=client)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "agent/models.py",
+          "id": "both-retry",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The client retries inside each of LiveKit's attempts"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "agent/models.py",
+              "source": "from livekit.plugins import openai\nfrom openai import AsyncOpenAI\n\n\ndef build_llm(api_key: str, base_url: str) -> openai.LLM:\n    client = AsyncOpenAI(api_key=api_key, base_url=base_url, max_retries=0)\n    return openai.LLM(model=\"gpt-4.1\", client=client)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "agent/models.py",
+          "id": "livekit-retries",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Only LiveKit retries"
         }
       ],
       "optionsSchemaSource": null

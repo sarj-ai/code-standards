@@ -130,6 +130,9 @@
     "@sarj/prefer-injected-collaborator": {
       "level": "error"
     },
+    "@sarj/prefer-literal-argument-domain": {
+      "level": "warn"
+    },
     "@sarj/prefer-monotonic-for-elapsed-time": {
       "level": "error"
     },
@@ -1204,6 +1207,9 @@
     "@sarj/no-success-status-for-invalid-request": {
       "level": "warn"
     },
+    "@sarj/no-success-status-for-missing-configuration": {
+      "level": "warn"
+    },
     "@sarj/no-throwing-zod-refinement": {
       "level": "warn"
     },
@@ -1238,6 +1244,9 @@
       "level": "warn"
     },
     "@sarj/require-dialog-role": {
+      "level": "warn"
+    },
+    "@sarj/require-percent-in-name": {
       "level": "warn"
     },
     "@sarj/require-time-unit-in-name": {

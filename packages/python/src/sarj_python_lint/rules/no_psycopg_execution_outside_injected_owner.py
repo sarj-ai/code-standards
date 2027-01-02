@@ -20,6 +20,8 @@ from sarj_python_lint.rule_base import (
 from sarj_python_lint.rules._ast_index import children as child_nodes, comprehension_results, walk as walk_ast
 from sarj_python_lint.rules._ast_names import terminal_name
 from sarj_python_lint.rules._imports import ImportIndex
+from sarj_python_lint.rules._ownerless_sql import empties_tables_or_reads_server
+from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 from sarj_python_lint.rules._sql import is_statement_template
 from sarj_python_lint.rules._suppression_comments import node_is_suppressed as _node_is_suppressed
 
@@ -100,6 +102,7 @@ class NoPsycopgExecutionOutsideInjectedOwner(ProjectRule):
             "A module function that takes both a database and the Template it runs, and uses no module-level database, is not reported: the call that hands them over is the execution. That call is not reported when its Template comes from another function or a conditional expression, or when its pool comes from another module.",
             "Straightforward constructor injection, connection and cursor context managers, aliases, rebindings, and conservative control-flow joins are followed. A function used as a context manager whose first positional argument is an injected pool, connection or cursor is assumed to lend a connection; what it yields is not checked. Classes, tuple targets, keyword arguments and external pools abstain. Mutated module namespaces and class-local annotation shadows abstain. Cursor parameters of class methods have unknown interprocedural ownership and do not establish an external execution origin.",
             "Collected test modules, conftest.py, migrations, generated files, conventional operational-script roots, and literal SELECT 1 probes are excluded. Shared test-support helpers must use an injected owner.",
+            "In shared test-support helpers, a single TRUNCATE written as one literal or a psycopg.sql.SQL literal with formatted names, and a SELECT written as one literal that reads only information_schema, listed PostgreSQL catalogs or server functions, is not reported: no store owns the whole database or the server. Other schema statements, constants, f-strings and every statement that reads or writes rows of an application table stay reported. A semicolon anywhere in the formatted statement keeps the finding; apart from that, what a formatted name holds is not checked.",
         ),
         examples={
             "free-psycopg-helper": RuleExample(
@@ -120,6 +123,28 @@ class NoPsycopgExecutionOutsideInjectedOwner(ProjectRule):
                 },
                 focus_path="app/store.py",
                 expected_count=0,
+                public=True,
+            ),
+            "test-cleanup-truncates": RuleExample(
+                scenario="test-cleanup",
+                title="A shared fixture empties the test database, which no store owns",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "tests/fixtures/database.py": "from psycopg import AsyncConnection\n\nasync def empty(conn: AsyncConnection) -> None:\n    await conn.execute('TRUNCATE job, job_event')\n"
+                },
+                focus_path="tests/fixtures/database.py",
+                expected_count=0,
+                public=True,
+            ),
+            "test-cleanup-deletes-rows": RuleExample(
+                scenario="test-cleanup",
+                title="A shared fixture deletes rows of a table that its store owns",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "tests/fixtures/database.py": "from psycopg import AsyncConnection\n\nasync def empty(conn: AsyncConnection) -> None:\n    await conn.execute('DELETE FROM job WHERE finished')\n"
+                },
+                focus_path="tests/fixtures/database.py",
+                expected_count=1,
                 public=True,
             ),
         },
@@ -153,6 +178,7 @@ class NoPsycopgExecutionOutsideInjectedOwner(ProjectRule):
         lent_queries = (
             _lent_queries(context.tree, context, imported_kinds) if context.tree is not None else frozenset[ast.arg]()
         )
+        test_support = is_test_path(path) or is_test_support_path(path)
         return [
             Diagnostic(
                 path=path,
@@ -168,6 +194,7 @@ class NoPsycopgExecutionOutsideInjectedOwner(ProjectRule):
             for call in sorted(unique.values(), key=lambda item: (item.lineno, item.col_offset))
             if not _node_is_suppressed(source_lines, call, self.code)
             and not _runs_a_parameter(call, lent_queries, context)
+            and not (test_support and empties_tables_or_reads_server(call, context))
         ]
 
 
