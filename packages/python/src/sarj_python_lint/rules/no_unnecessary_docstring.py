@@ -134,7 +134,7 @@ _LONG_HELP_MESSAGE = (
 )
 _CLASS_FIXTURE_MESSAGE = (
     "This fixture only hands over a class, which its name and return type already say. "
-    "Delete the docstring; keep a reason as a comment."
+    "Delete the docstring; put a reason into a name."
 )
 _SUPPRESSION_RE = re.compile(
     r"#\s*sarj-noqa:\s*(?P<codes>SARJ\d+(?:\s*,\s*SARJ\d+)*)\s*(?:—|--)\s*\S",
