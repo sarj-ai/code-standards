@@ -387,8 +387,152 @@ RULE_TESTER.run("stepdown", rule, {
       code: "const load = () => 1;\nconst other = obj.prop;\nfunction run() { return load(); }",
     },
     {
-      name: "does not move a const helper across a new expression before a hoisted function",
-      code: "const load = () => 1;\nconst other = new Map();\nfunction run() { return load(); }",
+      name: "does not move a const helper across a custom new expression before a hoisted function",
+      code: "const load = () => 1;\nconst other = new CustomSet();\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not move a const helper across a shadowed Set constructor before a hoisted function",
+      code: "const Set = CustomSet;\nconst load = () => 1;\nconst other = new Set(['a']);\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not move a const helper across a shadowed Map constructor before a hoisted function",
+      code: "const Map = CustomMap;\nconst load = () => 1;\nconst other = new Map([['a', 1]]);\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not move a const helper across a shadowed RegExp constructor before a hoisted function",
+      code: "const RegExp = CustomRegExp;\nconst load = () => 1;\nconst other = new RegExp('a', 'u');\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not move a const helper across a shadowed Object.freeze call before a hoisted function",
+      code: "const Object = { freeze: <T>(x: T) => x };\nconst load = () => 1;\nconst other = Object.freeze({ a: 1 });\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not move a const helper across new Set with a dynamic iterable before a hoisted function",
+      code: "const load = () => 1;\nconst other = new Set(dynamicArr);\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not move a const helper across new Set with an impure element before a hoisted function",
+      code: "const load = () => 1;\nconst other = new Set([fn()]);\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not move a const helper across new Set with a non-array object literal before a hoisted function",
+      code: "const load = () => 1;\nconst other = new Set({ a: 1 } as never);\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not move a const helper across new Set with extra arguments before a hoisted function",
+      code: "const load = () => 1;\nconst other = new (Set as new (...args: unknown[]) => unknown)(['a'], fn());\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not move a const helper across new Set with a spread element before a hoisted function",
+      code: "const load = () => 1;\nconst other = new Set([...items]);\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not move a const helper across new Map with a non-pair entry before a hoisted function",
+      code: "const load = () => 1;\nconst other = new Map([['a']] as never);\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not move a const helper across new Map with a 3-element entry before a hoisted function",
+      code: "const load = () => 1;\nconst other = new Map([['a', 1, fn()]] as never);\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not move a const helper across new Map with a sparse hole entry before a hoisted function",
+      code: "const load = () => 1;\nconst other = new Map([, ['a', 1]] as never);\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not move a const helper across new Map with an impure value before a hoisted function",
+      code: "const load = () => 1;\nconst other = new Map([['a', fn()]]);\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not move a const helper across new Map with an impure key before a hoisted function",
+      code: "const load = () => 1;\nconst other = new Map([[fn(), 1]]);\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not move a const helper across new Map with extra arguments before a hoisted function",
+      code: "const load = () => 1;\nconst other = new (Map as new (...args: unknown[]) => unknown)([['a', 1]], fn());\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not move a const helper across new Map with a spread element before a hoisted function",
+      code: "const load = () => 1;\nconst other = new Map([...entries]);\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not move a const helper across new Map with a dynamic iterable before a hoisted function",
+      code: "const load = () => 1;\nconst other = new Map(dynamicEntries);\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not move a const helper across new RegExp with a dynamic pattern before a hoisted function",
+      code: "const load = () => 1;\nconst other = new RegExp(pattern, 'u');\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not move a const helper across new RegExp with dynamic flags before a hoisted function",
+      code: "const load = () => 1;\nconst other = new RegExp('a', flags);\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not move a const helper across new RegExp with 3 or more arguments before a hoisted function",
+      code: "const load = () => 1;\nconst other = new (RegExp as new (...args: unknown[]) => unknown)('a', 'u', fn());\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not move a const helper across new RegExp with 0 arguments before a hoisted function",
+      code: "const load = () => 1;\nconst other = new RegExp();\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not move a const helper across new RegExp with spread arguments before a hoisted function",
+      code: "const load = () => 1;\nconst other = new RegExp(...args);\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not move a const helper across new RegExp with a non-string pattern before a hoisted function",
+      code: "const load = () => 1;\nconst other = new RegExp(123 as never);\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not move a const helper across Object.freeze on an identifier before a hoisted function",
+      code: "const load = () => 1;\nconst other = Object.freeze(objVar);\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not move a const helper across Object.freeze with an impure property value before a hoisted function",
+      code: "const load = () => 1;\nconst other = Object.freeze({ a: fn() });\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not move a const helper across Object.freeze with multiple arguments before a hoisted function",
+      code: "const load = () => 1;\nconst other = (Object.freeze as (...args: unknown[]) => unknown)({ a: 1 }, { b: 2 });\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not move a const helper across Object.freeze with no arguments before a hoisted function",
+      code: "const load = () => 1;\nconst other = (Object.freeze as () => unknown)();\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not move a const helper across Object.freeze with spread arguments before a hoisted function",
+      code: "const load = () => 1;\nconst other = Object.freeze(...args);\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not move a const helper across Object.seal before a hoisted function",
+      code: "const load = () => 1;\nconst other = Object.seal({ a: 1 });\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not move a const helper across Custom.freeze before a hoisted function",
+      code: "const load = () => 1;\nconst other = Custom.freeze({ a: 1 });\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not move a const helper across computed Object[void run() || 'freeze'] before a hoisted function",
+      code: "const load = () => 1;\nconst other = Object[void run() || 'freeze']({ a: 1 });\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not move a const helper across computed Object[(run(), 'freeze')] before a hoisted function",
+      code: "const load = () => 1;\nconst other = Object[(run(), 'freeze')]({ a: 1 });\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not move a const helper across an optional Object.freeze?.() call before a hoisted function",
+      code: "const load = () => 1;\nconst other = Object.freeze?.({ a: 1 });\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not move a const helper across an optional Object?.freeze() call before a hoisted function",
+      code: "const load = () => 1;\nconst other = Object?.freeze({ a: 1 });\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not move a const helper across an in binary expression over pure literals before a hoisted function",
+      code: "const load = () => 1;\nconst other = 'a' in {};\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not move a const helper across an instanceof binary expression over pure literals before a hoisted function",
+      code: "const load = () => 1;\nconst other = 1 instanceof ({} as never);\nfunction run() { return load(); }",
     },
     {
       name: "does not move a const helper across an array spread before a hoisted function",
@@ -1320,6 +1464,30 @@ RULE_TESTER.run("stepdown", rule, {
       code: "const load = () => 1;\nlet pinChanges: readonly string[] = [];\nlet empty: string | undefined;\nconst RE = /^a$/u;\nconst MAP = { a: 1, b: -2, c: [true, null, 'x', `y`, !0, void 0] } as const;\nconst CFG = ({ ok: true } satisfies Record<string, boolean>);\nexport function run() { return load(); }",
       output: null,
       errors: [helperAbove({ helper: "load", caller: "run" })],
+    },
+    {
+      name: "reports a const helper above a hoisted function caller across pure binary expressions",
+      code: "const load = () => 1;\nconst RIYADH_OFFSET_MS = 3 * 60 * 60 * 1000;\nconst NEG_OFFSET = -(3 * 60 * 60 * 1000);\nconst MASK = (1 << 4) | 2;\nconst LABEL = 'a' + 'b';\nconst FLAG = 1 < 2;\nexport function run() { return load(); }",
+      output: null,
+      errors: [helperAbove({ helper: "load", caller: "run" })],
+    },
+    {
+      name: "reports a const helper above a hoisted function caller across unshadowed Set, Map, and RegExp constructors",
+      code: "const load = () => 1;\nconst EMPTY_SET = new Set();\nconst TAGS = new Set<string>(['a', 'b']);\nconst CONST_SET = new Set(['a', 'b'] as const);\nconst EMPTY_MAP = new Map();\nconst WEIGHTS = new Map([['a', 1], ['b', 2 * 3]]);\nconst PATTERN_ONE_ARG = new RegExp('a');\nconst PATTERN_TEMPLATE = new RegExp(`a`);\nconst PATTERN_REGEX = new RegExp(/a/, 'u');\nconst PATTERN = new RegExp('a', 'u');\nconst CONCAT_PATTERN = new RegExp('^' + 'a$', 'i');\nexport function run() { return load(); }",
+      output: null,
+      errors: [helperAbove({ helper: "load", caller: "run" })],
+    },
+    {
+      name: "reports a const helper above a hoisted function caller across unshadowed Object.freeze calls",
+      code: "const load = () => 1;\nconst CARD_KIND_AR = Object.freeze({ credit: 'a', debit: 'b' });\nconst LIST = Object.freeze(['a', 'b']);\nconst NESTED = Object.freeze({ offset: 3 * 60, tags: new Set(['a']) });\nexport function run() { return load(); }",
+      output: null,
+      errors: [helperAbove({ helper: "load", caller: "run" })],
+    },
+    {
+      name: "reports a const helper above a deferred class with pure Set, Map, binary, and Object.freeze static fields",
+      code: "const helper = () => 1;\nexport class Service {\n  static OFFSET = 3 * 60 * 60 * 1000;\n  static TAGS = new Set<string>(['a', 'b']);\n  static WEIGHTS = new Map([['a', 1]]);\n  static RE = new RegExp('a', 'u');\n  static CFG = Object.freeze({ a: 1 });\n  run() { return helper(); }\n}",
+      output: null,
+      errors: [helperAbove({ helper: "helper", caller: "Service" })],
     },
     {
       name: "reports a const helper above a hoisted function caller across pure literals in private-band mode",
