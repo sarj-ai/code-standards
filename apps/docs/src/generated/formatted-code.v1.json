@@ -42460,7 +42460,7 @@
       "optionsSchemaSource": null
     },
     "python:no-ungrouped-currency": {
-      "sourceSha256": "e404156ae130508356cb60281a9e6289423be0dd8276a776b7e1f13813cafa85",
+      "sourceSha256": "316a86ce82c30ab2b4c8676b5443aab94e42cf3769ae72adde4c800c614a7471",
       "examples": [
         {
           "expectedCount": 0,
@@ -42476,6 +42476,36 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "The format sets the decimals and the separators"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/receipts.py",
+              "source": "def _plain(amount: float) -> str:\n    return str(int(amount)) if float(amount).is_integer() else str(amount)\n\n\ndef receipt(amount: float) -> str:\n    return f\"Paid SAR {amount:,.2f}\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/receipts.py",
+          "id": "grouped-helper",
+          "outcome": "accept",
+          "scenarioId": "helper",
+          "title": "Grouping the amount directly keeps separators and halalas"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/receipts.py",
+              "source": "def _plain(amount: float) -> str:\n    return str(int(amount)) if float(amount).is_integer() else str(amount)\n\n\ndef receipt(amount: float) -> str:\n    return f\"Paid SAR {_plain(amount)}\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/receipts.py",
+          "id": "plain-helper",
+          "outcome": "reject",
+          "scenarioId": "helper",
+          "title": "A local helper returning str(amount) drops separators and trailing zeros"
         },
         {
           "expectedCount": 1,
