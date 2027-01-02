@@ -144,6 +144,15 @@ def test_direct_starlette_from_import_fixes_only_aliased_form(tmp_path: Path) ->
     assert len(unaliased_diags) == 1
     assert unaliased_diags[0].fixes == ()
 
+    compat_shim = (
+        "try:\n"
+        "    from starlette.status import HTTP_422_UNPROCESSABLE_CONTENT as UNPROC\n"
+        "except ImportError:\n"
+        "    from starlette.status import HTTP_422_UNPROCESSABLE_ENTITY as UNPROC\n\n"
+        "CODE = UNPROC\n"
+    )
+    assert _run(tmp_path, compat_shim, pyproject=_STARLETTE_048_PYPROJECT) == []
+
 
 def test_ignores_near_misses_and_suppressions(tmp_path: Path) -> None:
     source = (

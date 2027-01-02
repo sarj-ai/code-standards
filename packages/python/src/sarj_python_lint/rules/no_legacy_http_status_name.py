@@ -268,13 +268,21 @@ def _starlette_attribute_owner(context: PythonFileContext, node: ast.Attribute) 
 
 
 def _find_starlette_import_hits(context: PythonFileContext, buf: _SourceBuffer, code: str) -> list[_LegacyStatusHit]:
+    if context.tree is None:
+        return []
     hits: list[_LegacyStatusHit] = []
-    for import_node in context.nodes(ast.ImportFrom):
-        if import_node.level != 0 or import_node.module not in _STARLETTE_STATUS_MODULES:
+    for import_node in context.tree.body:
+        if (
+            not isinstance(import_node, ast.ImportFrom)
+            or import_node.level != 0
+            or import_node.module not in _STARLETTE_STATUS_MODULES
+        ):
             continue
         for alias in import_node.names:
-            if (replacement := _STARLETTE_STATUS_RENAMES.get(alias.name)) is None or _is_suppressed_range(
-                context, import_node.lineno, alias.lineno, code
+            if (
+                (replacement := _STARLETTE_STATUS_RENAMES.get(alias.name)) is None
+                or _is_suppressed_range(context, import_node.lineno, alias.lineno, code)
+                or _is_suppressed_range(context, alias.lineno, alias.end_lineno, code)
             ):
                 continue
             fixes = (
