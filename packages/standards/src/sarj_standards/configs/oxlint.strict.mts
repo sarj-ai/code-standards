@@ -1073,6 +1073,7 @@ const RULES = {
   "@sarj/no-hand-rolled-spinner": "error",
   "@sarj/no-impossible-zod-literal-bounds": ["error", {"delegateRealContradictions": true}],
   "@sarj/no-in-operator-on-built-in-collections": "error",
+  "@sarj/no-inherited-in-check": "warn",
   "@sarj/no-inherited-table-handler": "warn",
   "@sarj/no-insecure-random-id": "error",
   "@sarj/no-invalid-typed-mutation": "error",

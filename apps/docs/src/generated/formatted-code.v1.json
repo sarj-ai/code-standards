@@ -10997,6 +10997,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-inherited-in-check": {
+      "sourceSha256": "378fd14d783fe77e203a2855f157cf5d1e69be6e4ae1bc0ede5405496ad96877",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/lookup.ts",
+              "source": "const RATES: Readonly<Record<string, number>> = { standard: 1, express: 2 };\n\nexport function hasRate(tier: string): boolean {\n  return tier in RATES;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/lookup.ts",
+          "id": "inherited-in-check",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Dynamic key in check returns true for constructor"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/lookup.ts",
+              "source": "const RATES: Readonly<Record<string, number>> = { standard: 1, express: 2 };\n\nexport function hasRate(tier: string): boolean {\n  return Object.hasOwn(RATES, tier);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/lookup.ts",
+          "id": "own-key-check",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Check own properties with Object.hasOwn"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-inherited-table-handler": {
       "sourceSha256": "3a3f6c83617ffc5cd86313daba99d661f7699a1ad5a4c0090eb0e78d9d4c2998",
       "examples": [

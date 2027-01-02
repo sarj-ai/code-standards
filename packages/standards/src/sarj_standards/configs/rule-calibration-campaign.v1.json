@@ -6107,6 +6107,12 @@
       "outcome": "Keep as a warning without a fixer until 30 fresh findings outside tests hold at most one wrong one. Consumers delete the old disable comments, or rename them where a loop is still reported. Clients hidden behind a method or a store remain known false positives, and aliases of an object that keeps state are not followed."
     },
     {
+      "task": "rule-audit/typescript/no-inherited-in-check",
+      "family": "typescript",
+      "ruleId": "no-inherited-in-check",
+      "state": "pending"
+    },
+    {
       "task": "rule-audit/typescript/no-inherited-table-handler",
       "family": "typescript",
       "ruleId": "no-inherited-table-handler",
