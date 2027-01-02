@@ -6,19 +6,19 @@ export const NO_QUADRATIC_LOOKUP_IN_LOOP_DOCUMENTATION = {
   defaultLevel: "error",
   summary: "Hoist repeated Array lookups out of loops into a Set or Map.",
   rationale:
-    "Calling `Array.prototype.includes()`, `.indexOf()`, `.lastIndexOf()`, or key-equality `.find()`, `.findIndex()`, `.findLast()`, `.findLastIndex()`, `.some()`, or `.filter()` inside a loop or outer array callback performs a linear scan on every iteration, turning simple joins, grouping, and membership checks into O(n*m) work. Loop-invariant lookups inside an iteration repeat an O(m) scan on every iteration unnecessarily.",
+    "Calling `Array.prototype.includes()`, `.indexOf()`, `.lastIndexOf()`, or key-equality `.find()`, `.findIndex()`, `.findLast()`, `.findLastIndex()`, `.some()`, `.filter()`, or negated `.every()` — as well as `Object.keys(obj).includes()` — inside a loop or outer array callback performs a linear scan on every iteration, turning simple joins, grouping, and membership checks into O(n*m) work. Loop-invariant lookups inside an iteration repeat an O(m) scan on every iteration unnecessarily.",
   remediation:
-    "Build `new Set(items)` before the loop for membership checks, index `items` into a `Map` for keyed or index lookups, pre-group `items` with `Map.groupBy()` for keyed `.filter()` buckets, group by one key of a multi-key predicate and check the other keys within that group, or hoist loop-invariant lookup results before the loop. When the loop itself pushes to the array, keep a `Set` or `Map` of its keys beside it and update both together, or build the `Map` first and read the array from its values.",
+    "Build `new Set(items)` before the loop for membership checks, use `Object.hasOwn(obj, key)` instead of `Object.keys(obj).includes(key)`, index `items` into a `Map` for keyed or index lookups, pre-group `items` with `Map.groupBy()` for keyed `.filter()` buckets, group by one key of a multi-key predicate and check the other keys within that group, or hoist loop-invariant lookup results before the loop. When the loop itself pushes to the array, keep a `Set` or `Map` of its keys beside it and update both together, or build the `Map` first and read the array from its values.",
   category: "performance",
   autofix: "safe",
   limitations: [
-    "Requires type-aware linting (`tsrs`) to prove the lookup receiver is an unbounded `Array`, `ReadonlyArray`, open tuple, or large tuple (including nullable unions via optional chaining), so `string.includes()`, `string.indexOf()`, and custom collections are never reported.",
-    "For predicate methods (`.find()`, `.findIndex()`, `.findLast()`, `.findLastIndex()`, `.some()`, `.filter()`), flags direct key-equality predicates (`(row) => row.id === target`, destructured parameters, static computed keys, and keys with a static string `??` fallback such as `(row.id ?? \"?\") === target`) rather than arbitrary predicate searches.",
-    "A predicate that joins conditions with `&&` is reported when each condition is a key equality and at least one compared value changes with the loop, such as `row.model === model && row.pad === pad`. The lookup stays unreported when a condition is a range check, a computed check, an `||` or a comparison with a literal such as `row.kind === \"text\"`.",
-    "A lookup in an array that the loop pushes to gets its own message, because an index built before the loop would go stale. This includes a named `reduce` accumulator. A lookup stays unreported when its key never changes, or when the loop also removes, moves or replaces elements. Changes are found by the array's name inside the loop, so a change made by a called function is not seen.",
-    "Small static arrays, fixed-length tuples, `Set`/`Map` literals, and `Object.keys`/`values`/`entries` objects (8 elements or fewer, including non-expanding transforms, and not extended by `push`, `unshift`, `add` or `set` in an unbounded loop or with an unbounded spread), loops that count up to a literal of 8 or less, arrays created or reassigned inside the loop body, lookups followed unconditionally by loop exit, test files, and generated files are excluded.",
+    "Requires type-aware linting (`tsrs`) to prove the lookup receiver is an unbounded `Array`, `ReadonlyArray`, open tuple, or large tuple (including nullable unions via optional chaining), so `string.includes()`, `string.indexOf()`, and custom collections are never reported. `Object.keys(obj)` on a stable outer object is also checked and advises `Object.hasOwn(obj, key)` without autofix.",
+    "For predicate methods (`.find()`, `.findIndex()`, `.findLast()`, `.findLastIndex()`, `.some()`, `.filter()`, and negated `.every((row) => row.id !== target)`), flags direct key-equality predicates (`(row) => row.id === target`, destructured parameters, static computed keys, zero-argument `.toLowerCase()`/`.toUpperCase()`/`.trim()` normalization, and keys with a static string `??` fallback such as `(row.id ?? \"?\") === target`) rather than arbitrary predicate searches.",
+    "A predicate that joins conditions with `&&` (or `||` in negated `.every()`) is reported when each condition is a key equality and at least one compared value changes with the loop, such as `row.model === model && row.pad === pad`. The lookup stays unreported when a condition is a range check, a computed check, an `||` in a positive predicate, or a comparison with a literal such as `row.kind === \"text\"`.",
+    "A lookup in an array that the loop pushes to gets its own message, because an index built before the loop would go stale. This includes a named `reduce` accumulator. Growing arrays stay unreported when capped to 8 elements or fewer by an early-exit guard (`if (arr.length >= K) break`), an inline length guard (`arr.length < K && ...` with every `push` also guarded), or a fresh local array where every `push` deduplicates on a key whose TypeScript type has at most 8 literal values. A lookup also stays unreported when its key never changes, or when the loop removes, moves or replaces elements.",
+    "Small static arrays, fixed-length tuples, `Set`/`Map` literals, and `Object.keys`/`values`/`entries` objects (8 elements or fewer, including spreads, non-expanding transforms, forward-referenced module constants, and total pushed elements), `for` loops whose unmodified counter counts up to 8 iterations or fewer, arrays created or reassigned inside the loop body, lookups followed unconditionally by loop exit (unless enclosed by an outer unbounded loop), test files, and generated files are excluded. A small inner loop does not hide an enclosing unbounded outer loop over the same outer receiver.",
     "A list imported from another module counts as small when it is a `const` with 1 to 8 elements written out, no spread, and no `push`, `unshift` or `splice` in its own module or the importing one; a third module that changes it is not seen. A list whose element type has at most 8 literals, such as `readonly Plan[]`, counts as small too, except for lookups that look for repeats (`.filter()`, `.lastIndexOf()`, `.findLast()`, `.findLastIndex()`) and for a column taken directly with `.map()` or `.flatMap()`.",
-    "The autofix covers `.includes()` on a named array inside an inline callback of an array method when only reads run between the new `Set` and the last lookup. Lookups inside loops or nested callbacks, narrowed or reassigned arrays, and statements that call other functions first need a manual change.",
+    "The autofix covers `.includes()` on a named array inside an inline callback of an array method when only reads run between the new `Set` and the last lookup. Lookups inside loops or nested callbacks, `Object.keys(obj)` receivers, narrowed or reassigned arrays, and statements that call other functions first need a manual change.",
   ],
   examples: [
     {
@@ -155,6 +155,40 @@ export const NO_QUADRATIC_LOOKUP_IN_LOOP_DOCUMENTATION = {
         },
       ],
       focusPath: "src/totals.ts",
+      expectedCount: 0,
+    },
+    {
+      id: "object-keys-lookup-before",
+      scenarioId: "object-keys-lookup",
+      title: "Object.keys(obj).includes() allocates and scans on every iteration",
+      outcome: "match",
+      files: [
+        {
+          path: "src/keys.ts",
+          source:
+            "export function knownKeys(keys: readonly string[], config: Readonly<Record<string, unknown>>): string[] {\n" +
+            "  return keys.filter((key) => Object.keys(config).includes(key));\n" +
+            "}\n",
+        },
+      ],
+      focusPath: "src/keys.ts",
+      expectedCount: 1,
+    },
+    {
+      id: "object-keys-lookup-after",
+      scenarioId: "object-keys-lookup",
+      title: "Object.hasOwn() checks own keys in O(1)",
+      outcome: "no-match",
+      files: [
+        {
+          path: "src/keys.ts",
+          source:
+            "export function knownKeys(keys: readonly string[], config: Readonly<Record<string, unknown>>): string[] {\n" +
+            "  return keys.filter((key) => Object.hasOwn(config, key));\n" +
+            "}\n",
+        },
+      ],
+      focusPath: "src/keys.ts",
       expectedCount: 0,
     },
   ],
