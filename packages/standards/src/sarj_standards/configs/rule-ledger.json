@@ -867,6 +867,7 @@
       "no-server-only-mock",
       "no-shared-mutable-zod-default",
       "no-shared-request-and-server-error-status",
+      "no-silent-call-room-failure",
       "no-silent-promise-catch",
       "no-silent-zod-recovery",
       "no-single-value-search-params",

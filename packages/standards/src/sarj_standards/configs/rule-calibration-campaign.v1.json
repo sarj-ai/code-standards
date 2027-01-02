@@ -7048,6 +7048,14 @@
       "outcome": "Publish as a warning without autofix, because callers can depend on the status and the response for a refused body is a choice. For 4xx, require a tagged query, or a call made on or with a binding of the Worker, because a validator of the body looks like any other awaited call."
     },
     {
+      "task": "rule-audit/typescript/no-silent-call-room-failure",
+      "family": "typescript",
+      "ruleId": "no-silent-call-room-failure",
+      "state": "pending",
+      "evidence": "34 findings in a repository of demo applications, 3 in 11 public repositories, most of them LiveKit projects, and none in three product repositories. A second reader found 29 where nothing tells the user and 8 where only a muted icon shows. With @livekit/components-react 2.9.26, livekit-client 2.26.3 and a refused microphone, only onConnected ran and the microphone stayed off; with onError the page heard of it.",
+      "outcome": "Introduce at WARNING without an autofix, because what the page tells the user depends on the page."
+    },
+    {
       "task": "rule-audit/typescript/no-silent-promise-catch",
       "family": "typescript",
       "ruleId": "no-silent-promise-catch",

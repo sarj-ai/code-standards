@@ -17365,6 +17365,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-silent-call-room-failure": {
+      "sourceSha256": "1d849602d67fb71714858ed4cb99b72484ab0238be6540c5251f2a8f305ecda3",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "call.tsx",
+              "source": "import { LiveKitRoom, RoomAudioRenderer } from \"@livekit/components-react\";\nimport { useCallback, useState } from \"react\";\n\ninterface CallProps {\n  readonly onEnd: () => void;\n  readonly serverUrl: string;\n  readonly token: string;\n}\n\nexport function Call({ onEnd, serverUrl, token }: CallProps) {\n  const [failure, setFailure] = useState<Error | null>(null);\n  const keepFirst = useCallback((error: Error) => {\n    setFailure((first) => first ?? error);\n  }, []);\n  if (failure !== null)\n    return <p role=\"alert\">The call could not start: {failure.message}</p>;\n  return (\n    <LiveKitRoom\n      audio\n      onDisconnected={onEnd}\n      onError={keepFirst}\n      serverUrl={serverUrl}\n      token={token}\n    >\n      <RoomAudioRenderer />\n    </LiveKitRoom>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "call.tsx",
+          "id": "accepts-reported-failure",
+          "outcome": "accept",
+          "scenarioId": "refused-microphone",
+          "title": "The page ends the call and says why"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "call.tsx",
+              "source": "import { LiveKitRoom, RoomAudioRenderer } from \"@livekit/components-react\";\n\ninterface CallProps {\n  readonly onEnd: () => void;\n  readonly serverUrl: string;\n  readonly token: string;\n}\n\nexport function Call({ onEnd, serverUrl, token }: CallProps) {\n  return (\n    <LiveKitRoom audio onDisconnected={onEnd} serverUrl={serverUrl} token={token}>\n      <RoomAudioRenderer />\n    </LiveKitRoom>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "call.tsx",
+          "id": "rejects-silent-room",
+          "outcome": "reject",
+          "scenarioId": "refused-microphone",
+          "title": "Nobody hears of a refused microphone"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-silent-promise-catch": {
       "sourceSha256": "0a61e5e68fe663e6002790bf1ed2099342bc2ccd05f1bebee73e3b3488c1dc1b",
       "examples": [

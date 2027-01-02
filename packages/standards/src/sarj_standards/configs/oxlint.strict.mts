@@ -1137,6 +1137,7 @@ const RULES = {
   "@sarj/no-stale-selected-snapshot": "warn",
   "@sarj/no-unchecked-error-status-in-response": "warn",
   "@sarj/no-unchecked-user-media-ref": "error",
+  "@sarj/no-silent-call-room-failure": "warn",
   "@sarj/no-unconfirmed-mute-state": "warn",
   "@sarj/no-unguarded-close-listener": "warn",
   "@sarj/no-string-concat-in-loop": "error",
