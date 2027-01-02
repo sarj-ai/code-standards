@@ -60943,6 +60943,42 @@
         }
       ],
       "optionsSchemaSource": null
+    },
+    "text:wrangler-opennext-html-handling": {
+      "sourceSha256": "13d6ab18f639f604cbaac3485d1b2397aaf29dc490973d87278c24dff097c58b",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "apps/web/wrangler.jsonc",
+              "source": "{\n  \"name\": \"web\",\n  \"main\": \".open-next/worker.js\",\n  \"assets\": {\n    \"directory\": \".open-next/assets\",\n    \"binding\": \"ASSETS\",\n    \"run_worker_first\": true,\n    \"html_handling\": \"none\",\n    \"not_found_handling\": \"none\"\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "apps/web/wrangler.jsonc",
+          "id": "explicit-none-html-handling",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "OpenNext worker disables static HTML rewriting with html_handling: \"none\""
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "apps/web/wrangler.jsonc",
+              "source": "{\n  \"name\": \"web\",\n  \"main\": \".open-next/worker.js\",\n  \"assets\": {\n    \"directory\": \".open-next/assets\",\n    \"binding\": \"ASSETS\",\n    \"run_worker_first\": true\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "apps/web/wrangler.jsonc",
+          "id": "missing-html-handling",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "OpenNext worker enables run_worker_first without html_handling"
+        }
+      ],
+      "optionsSchemaSource": null
     }
   },
   "static": {

@@ -43,6 +43,7 @@ from sarj_standards.libs.linting.text_rules.workflow_runner_image_version import
 from sarj_standards.libs.linting.text_rules.workflow_setup_terraform_wrapper import WorkflowSetupTerraformWrapper
 from sarj_standards.libs.linting.text_rules.workflow_terraform_plugin_cache import WorkflowTerraformPluginCache
 from sarj_standards.libs.linting.text_rules.workflow_tool_version_matches_mise import WorkflowToolVersionMatchesMise
+from sarj_standards.libs.linting.text_rules.wrangler_opennext_html_handling import WranglerOpennextHtmlHandling
 
 
 if TYPE_CHECKING:
@@ -52,6 +53,7 @@ if TYPE_CHECKING:
 
 REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        WranglerOpennextHtmlHandling.id: WranglerOpennextHtmlHandling,
         PollReadEndsWait.id: PollReadEndsWait,
         GcloudSecretOutFile.id: GcloudSecretOutFile,
         PipefailGrepQuiet.id: PipefailGrepQuiet,
