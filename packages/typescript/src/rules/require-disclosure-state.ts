@@ -60,21 +60,6 @@ function resolve(source: SourceCode, node: Node): Node {
   return value.type === "Identifier" ? unwrapExpression(localValue(source, value) ?? value) : value;
 }
 
-/** The function behind an inline handler, a local name or `useCallback`. */
-function handlerOf(source: SourceCode, node: Node): ReturnType<typeof functionNode> {
-  const value = resolve(source, node);
-  const isMemo = value.type === "CallExpression" && reactHook(source, value.callee, "useCallback");
-  return functionNode(isMemo && value.arguments[0] !== undefined ? unwrapExpression(value.arguments[0]) : value);
-}
-
-/** The value an updater returns, when that is all it does. */
-function returned(updater: Node): Node | null {
-  const body = functionNode(updater)?.body;
-  const only = body?.type === "BlockStatement" ? body.body[0] : body;
-  const value = only?.type === "ReturnStatement" ? only.argument : only;
-  return value == null ? null : unwrapExpression(value);
-}
-
 /** Finds what a click flips, in the handler itself and in the local functions it calls. */
 class ToggleFinder {
   readonly #source: SourceCode;
@@ -196,6 +181,21 @@ class ToggleFinder {
     const passed = variable === null ? undefined : given.get(variable);
     return passed === undefined || variable === null ? text : passed + text.slice(variable.name.length);
   }
+}
+
+/** The function behind an inline handler, a local name or `useCallback`. */
+function handlerOf(source: SourceCode, node: Node): ReturnType<typeof functionNode> {
+  const value = resolve(source, node);
+  const isMemo = value.type === "CallExpression" && reactHook(source, value.callee, "useCallback");
+  return functionNode(isMemo && value.arguments[0] !== undefined ? unwrapExpression(value.arguments[0]) : value);
+}
+
+/** The value an updater returns, when that is all it does. */
+function returned(updater: Node): Node | null {
+  const body = functionNode(updater)?.body;
+  const only = body?.type === "BlockStatement" ? body.body[0] : body;
+  const value = only?.type === "ReturnStatement" ? only.argument : only;
+  return value == null ? null : unwrapExpression(value);
 }
 
 /** The id in `open.has(id)` or `open.includes(id)`. */
