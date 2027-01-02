@@ -1522,7 +1522,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-increase-over-log-metric": {
-      "sourceSha256": "7364b540f2822b827d3e043319cfb4b47606b519cae7b9e4892fa6b5de7ac6bd",
+      "sourceSha256": "6f8cd6fd4766d25413dc1a5a631b3caac90048c24b82091659195f873d10fe37",
       "examples": [
         {
           "expectedCount": 1,
