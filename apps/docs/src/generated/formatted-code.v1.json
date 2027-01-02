@@ -17278,7 +17278,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"zodMajorVersion\": {\n      \"description\": \"Installed Zod major version whose factory defaults preserve returned identity.\",\n      \"maximum\": 4,\n      \"minimum\": 4,\n      \"type\": \"integer\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:no-shared-request-and-server-error-status": {
-      "sourceSha256": "38e3e82bb47008089b71649dd7e134f244b766a7a577899320923abccf023549",
+      "sourceSha256": "4301994c05873901103abe378bff97d5d8149c49c01298ccb747d4c14a7e6ded",
       "examples": [
         {
           "expectedCount": 1,

@@ -6,7 +6,7 @@ import { defineRule, type ESTree, type Node, type SourceCode, type TsVariable } 
 import { parentOf, unconditionallyTerminates, unwrapChain } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
-import { behindConstants } from "../utils/stable-value-binding.js";
+import { behindConstants, isConstDeclaration } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName, staticValue } from "../utils/static-string.js";
 import { isHonoContext } from "./_http-hono-bindings.js";
 import { importBinding } from "./_import-binding.js";
@@ -17,7 +17,7 @@ const NAME = "no-shared-request-and-server-error-status";
 const FETCH_READS: ReadonlySet<string> = new Set(["formData", "json"]);
 const HONO_READS: ReadonlySet<string> = new Set(["req.formData", "req.json", "req.parseBody", "req.raw.formData", "req.raw.json"]);
 /** Bindings that configure a check, such as the key that `verify(token, c.env.JWT_SECRET)` gets. */
-const SETTING = /(?:secret|key|token|password|limit|max|min|url|host|origin|issuer|audience)/iu;
+const SETTING = /(?:^|_)(?:secret|key|token|password|limit|max|min|url|host|origin|issuer|audience|env|environment|stage|mode)(?:_|$)/iu;
 /** These pass on the rejection of a promise they are given. */
 const REJECTING: ReadonlySet<string> = new Set(["Promise.all", "Promise.any", "Promise.race"]);
 const RESPONSE_METHODS: ReadonlySet<string | null> = new Set(["body", "html", "json", "text"]);
@@ -87,29 +87,51 @@ function awaitedWork(statement: ESTree.TryStatement, source: SourceCode): { read
 }
 
 function isServerWork(call: Node, request: TsVariable, source: SourceCode): boolean {
-  // Whether a call can fail for a reason of the server: a query, or a call that works with the bindings of the Worker.
+  // A query, or a call that works with a binding of the Worker and fails when that does.
   if (call.type === "TaggedTemplateExpression") return true;
   if (call.type !== "CallExpression" || importBinding(source, unwrapChain(call.callee))?.source.startsWith("hono/") === true) return false;
-  return usesBindings(call, request, source, new Set());
+  return call.arguments.some((argument) => isBinding(argument, request, source)) || isBinding(receiver(call), request, source);
 }
 
-function usesBindings(node: Node, request: TsVariable, source: SourceCode, seen: Set<TsVariable>): boolean {
-  // Whether an expression holds `c.env`, the `env` of a Worker, or a client made from it.
-  return contains(node, (child) => {
-    if (child.type === "MemberExpression") return getPropertyName(child) === "env" && variableOf(child.object, source) === request && !isSetting(child);
-    const variable = variableOf(child, source);
-    if (variable === null || variable === request || seen.has(variable)) return false;
-    seen.add(variable);
-    const definition = variable.defs[0];
-    if (definition?.type === "Parameter") return variable.name === "env" && !isSetting(child);
-    return definition?.type === "Variable" && !SETTING.test(variable.name) && variable.references.some(({ writeExpr }) =>
-      writeExpr != null && writeExpr.type !== "AwaitExpression" && usesBindings(writeExpr, request, source, seen));
-  });
+function receiver(call: ESTree.CallExpression): Node {
+  // The object at the start of `env.DB.prepare(text).bind(id).run()`, unless a part of the chain settles.
+  let node: Node = call;
+  while (node.type === "CallExpression" && !settlesItself(node)) {
+    const callee = unwrapChain(node.callee);
+    if (callee.type !== "MemberExpression") break;
+    node = unwrapChain(callee.object);
+  }
+  return node;
 }
 
-function isSetting(bindings: Node): boolean {
-  const member = parentOf(bindings);
-  return member?.type === "MemberExpression" && member.object === bindings && SETTING.test(getPropertyName(member) ?? "");
+function isBinding(input: Node, request: TsVariable, source: SourceCode): boolean {
+  // `c.env`, `c.env.DB`, a constant that holds one of them, or a client such as `drizzle(c.env.DB)` in a constant.
+  const node = unwrapChain(input);
+  if (isEnvironment(node, request, source)) return true;
+  if (node.type === "MemberExpression") return isEnvironment(unwrapChain(node.object), request, source) && !isSetting(getPropertyName(node));
+  const definition = variableOf(node, source)?.defs[0];
+  const declarator = definition?.type === "Variable" && isConstDeclaration(definition.parent ?? null) ? definition.node : null;
+  if (declarator?.type !== "VariableDeclarator" || declarator.init === null) return false;
+  const value = unwrapChain(declarator.init);
+  if (declarator.id.type === "ObjectPattern") {
+    return isEnvironment(value, request, source) && declarator.id.properties.some((property) =>
+      property.type === "Property" && property.value === definition?.name && !isSetting(getPropertyName(property)));
+  }
+  if (value.type === "CallExpression" || value.type === "NewExpression") {
+    return value.arguments.some((argument) => !isEnvironment(unwrapChain(argument), request, source) && isBinding(argument, request, source));
+  }
+  return value.type === "MemberExpression" && isBinding(value, request, source);
+}
+
+function isEnvironment(node: Node, request: TsVariable, source: SourceCode): boolean {
+  const value = behindConstants(node, source);
+  if (value.type === "MemberExpression") return getPropertyName(value) === "env" && variableOf(unwrapChain(value.object), source) === request;
+  const variable = variableOf(value, source);
+  return variable?.name === "env" && variable.defs[0]?.type === "Parameter";
+}
+
+function isSetting(name: string | null): boolean {
+  return name !== null && SETTING.test(name.replaceAll(/(?<=[a-z])(?=[A-Z])/gu, "_"));
 }
 
 function variableOf(node: Node, source: SourceCode): TsVariable | null {
@@ -136,7 +158,7 @@ function fixedStatus(answer: Node, source: SourceCode): FixedStatus | null {
   const isResponse = call.type === "NewExpression" || callee.type === "MemberExpression" && RESPONSE_METHODS.has(getPropertyName(callee));
   if (!isResponse && (callee.type !== "Identifier" || !RESPONSE_HELPER.test(callee.name))) return null;
   // The body may name a status too, so only the argument after it counts.
-  const init = isResponse ? call.arguments[1] : call.arguments.at(-1);
+  const init = isResponse || call.arguments.length < 2 ? call.arguments[1] : call.arguments.at(-1);
   if (init === undefined) return null;
   const value = unwrapChain(init);
   if (value.type !== "ObjectExpression") return errorStatus(value, source);

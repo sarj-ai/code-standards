@@ -15,7 +15,8 @@ export const NO_SHARED_REQUEST_AND_SERVER_ERROR_STATUS_DOCUMENTATION = {
     "Applies to a body read with `json()`, `formData()` or `parseBody()` from a Hono context or from a parameter typed `Request` or `NextRequest`. `text()` followed by `JSON.parse` and a cloned request are not followed.",
     "Reports only a `catch` in which every path returns the same fixed status from 400 to 599. It is silent when the `catch` throws, goes on, computes the status, or separates only `ZodError` and answers 500 for the rest, although broken JSON then still gets 500.",
     "A 5xx status is reported even when the body read is the only work in the `try`.",
-    "A 4xx status is reported only when the `try` also awaits a tagged query, or a call that uses `c.env`, the `env` parameter of a Worker, or a client made from them. Bindings named like a setting, such as `JWT_SECRET`, don't count. Other calls are not reported, because a validator looks the same.",
+    "A 4xx status is reported only when the `try` also awaits a tagged query, or a call that gets a binding of the Worker as an argument or is made on one: `c.env`, `c.env.DB`, the `env` parameter, or a constant such as `drizzle(c.env.DB)`. Other calls are not reported, because a validator looks the same.",
+    "Bindings named like a setting, such as `JWT_SECRET` or `DATABASE_URL`, don't count, so a client made from a connection string is not followed. Calls inside `Promise.all` or another wrapper are not followed for a 4xx status either.",
     "A reported call may refuse the request on purpose, for example for a duplicate name. Its other failures still get the same status.",
   ],
   references: [
