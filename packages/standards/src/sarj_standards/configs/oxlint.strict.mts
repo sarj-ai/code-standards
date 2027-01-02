@@ -1273,6 +1273,7 @@ const RULES = {
   "@sarj/require-sql-access-class": "warn",
   "@sarj/require-static-next-matcher": "error",
   "@sarj/require-svg-accessible-name": "error",
+  "@sarj/require-tailwind-reduced-motion": "warn",
   "@sarj/require-time-unit-in-name": "warn",
   "@sarj/require-typed-mock-fn": "warn",
   "@sarj/require-use-form-default-values": "error",

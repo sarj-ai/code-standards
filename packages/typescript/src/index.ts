@@ -420,6 +420,7 @@ import requireSchemaForServerActionInput from "./rules/require-schema-for-server
 import requireSqlAccessClass from "./rules/require-sql-access-class.js";
 import requireStaticNextMatcher from "./rules/require-static-next-matcher.js";
 import requireSvgAccessibleName from "./rules/require-svg-accessible-name.js";
+import requireTailwindReducedMotion from "./rules/require-tailwind-reduced-motion.js";
 import requireTimeUnitInName from "./rules/require-time-unit-in-name.js";
 import requireTypedMockFn from "./rules/require-typed-mock-fn.js";
 import requireUseFormDefaultValues from "./rules/require-use-form-default-values.js";
@@ -849,6 +850,7 @@ const RULES = {
   "require-sql-access-class": requireSqlAccessClass,
   "require-static-next-matcher": requireStaticNextMatcher,
   "require-svg-accessible-name": requireSvgAccessibleName,
+  "require-tailwind-reduced-motion": requireTailwindReducedMotion,
   "require-time-unit-in-name": requireTimeUnitInName,
   "require-typed-mock-fn": requireTypedMockFn,
   "require-use-form-default-values": requireUseFormDefaultValues,

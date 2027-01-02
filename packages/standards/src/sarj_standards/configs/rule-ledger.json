@@ -1072,6 +1072,7 @@
       "require-sql-access-class",
       "require-static-next-matcher",
       "require-svg-accessible-name",
+      "require-tailwind-reduced-motion",
       "require-time-unit-in-name",
       "require-typed-mock-fn",
       "require-use-form-default-values",
