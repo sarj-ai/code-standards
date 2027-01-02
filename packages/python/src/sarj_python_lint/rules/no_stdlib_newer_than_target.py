@@ -13,6 +13,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk
 from sarj_python_lint.rules._ast_names import terminal_name
 from sarj_python_lint.rules._comments import script_metadata
 from sarj_python_lint.rules._constant_annotation import has_future_annotations
@@ -380,7 +381,7 @@ def _catches(caught: ast.expr | None, errors: frozenset[str], *, bare: bool) -> 
     return (
         bare
         if caught is None
-        else any(isinstance(node, ast.expr) and terminal_name(node) in errors for node in ast.walk(caught))
+        else any(isinstance(node, ast.expr) and terminal_name(node) in errors for node in walk(caught))
     )
 
 
