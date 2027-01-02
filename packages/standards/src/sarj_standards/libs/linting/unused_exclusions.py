@@ -21,7 +21,10 @@ RULE: Final = "unused-exclusion"
 SOURCE: Final = "sarj-standards"
 _HELP: Final = "Remove the rule from this entry, or the whole entry when no rule is left."
 _OVERRIDE_HEADER: Final = "[[exclude.overrides]]"
-_RULES_THAT_READ_OTHER_MODULES: Final = IAC_PROJECT_RULES | {"no-environment-conditional"}
+_RULES_THAT_READ_OTHER_MODULES: Final = IAC_PROJECT_RULES | {
+    "no-environment-conditional",
+    "require-closed-string-enum-validation",
+}
 
 
 @dataclass(frozen=True, slots=True)

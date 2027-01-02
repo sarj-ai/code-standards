@@ -125,11 +125,12 @@ def test_judges_infrastructure_rules_that_read_the_file(tmp_path: Path, source: 
     assert len(_unused(standards.analyze(["iac/main.tf"]))) == reported
 
 
-def test_keeps_an_infrastructure_exclusion_that_another_module_makes_necessary(tmp_path: Path) -> None:
+@pytest.mark.parametrize("rule", ["iac:SARJ204", "iac:SARJ254"])
+def test_keeps_an_infrastructure_exclusion_that_another_module_can_make_necessary(tmp_path: Path, rule: str) -> None:
     caller = 'module "app" {\n  source = "../modules/app"\n  target = terraform.workspace\n}\n'
     child = 'variable "target" { type = string }\n\nlocals { size = var.target == "prod" ? 1 : 0 }\n'
     sources = {"live/main.tf": caller, "modules/app/main.tf": child}
-    standards = _repository(tmp_path, sources, _entry("modules/app/main.tf", "iac:SARJ204"))
+    standards = _repository(tmp_path, sources, _entry("modules/app/main.tf", rule))
 
     assert _unused(standards.analyze(list(sources))) == []
 
