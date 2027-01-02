@@ -10,14 +10,21 @@ import { defineRule, type ESTree, type Node, type TsVariable } from "../types.js
 import { tsReference } from "../types.js";
 import { outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
+import { nativeRuntimeUnchanged } from "../utils/native-runtime-unchanged.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
-import { findVariable, staticPropertyName } from "../utils/static-string.js";
+import { stableConstInitializer } from "../utils/stable-value-binding.js";
+import { findVariable, getPropertyName, isUnshadowedGlobal, staticPropertyName } from "../utils/static-string.js";
+import { EQUALITY_OPERATORS } from "../utils/syntax-kinds.js";
 import { serverActionErrorResults } from "./_server-action-error-results.js";
 import { getStaticValue } from "./_get-static-value.js";
 import { isHonoContext, isHonoThrownError } from "./_http-hono-bindings.js";
 
 const NAME = "no-exception-text-in-5xx-response";
 const HONO_RESPONSE_METHODS: ReadonlySet<string> = new Set(["body", "json", "text"]);
+/** String methods that return a part of the same text. */
+const PARTIAL_TEXT_METHODS: ReadonlySet<string | null> = new Set(["slice", "substring", "trim"]);
+/** Methods that look their argument up in a list, set or pattern. */
+const LOOKUP_METHODS: ReadonlySet<string | null> = new Set(["has", "includes", "test"]);
 
 type Variable = TsVariable;
 type Identifier = Node & { readonly type: "Identifier"; readonly name: string };
@@ -58,6 +65,17 @@ function inertUse(parent: Node, value: Node): boolean {
     (parent.type === "UnaryExpression" && parent.operator === "typeof");
 }
 
+function isComparedWithKnownText(name: Node): boolean {
+  // A text that is compared with or looked up among known ones may be a public one.
+  const value = outerExpression(name);
+  const parent = parentOf(value);
+  if (parent?.type === "SwitchStatement") return parent.discriminant === value;
+  if (parent?.type === "BinaryExpression") return EQUALITY_OPERATORS.has(parent.operator);
+  if (parent?.type !== "CallExpression" || parent.callee === value) return false;
+  const callee = unwrapExpression(parent.callee);
+  return callee.type === "MemberExpression" && LOOKUP_METHODS.has(getPropertyName(callee));
+}
+
 export default defineRule({
   meta: {
     type: "problem",
@@ -76,6 +94,7 @@ export default defineRule({
     let changedErrors = new Set<Variable>();
     let aliasOrigin = new Map<Variable, Variable>();
     let stableBindings = new WeakMap<Variable, boolean>();
+    let constantErrors = new Map<Variable, readonly Variable[]>();
     let referenceIdentifiers: WeakSet<Node> | undefined;
     let uncertainSerialization = false;
     // Only catch parameters and response factories can matter, so cheap name checks skip scope lookups.
@@ -165,28 +184,62 @@ export default defineRule({
     function payloadErrors(node: Node): readonly Variable[] {
       const value = unwrapExpression(node);
       switch (value.type) {
-        case "ChainExpression":
-          return payloadErrors(value.expression);
-        case "MemberExpression":
-          return exceptionTextErrors(value);
         case "ObjectExpression":
           return [...properties(value)?.values() ?? []].flatMap(payloadErrors);
         case "ArrayExpression":
           return arrayErrors(value);
-        case "TemplateLiteral":
-          return value.expressions.flatMap(payloadErrors);
-        case "CallExpression": {
-          const error = stringifiedError(value);
-          return error === null ? [] : [error];
-        }
         case "ConditionalExpression":
         case "LogicalExpression":
           return branchValues(value).flatMap(payloadErrors);
+        default:
+          return textErrors(value);
+      }
+    }
+
+    function textErrors(node: Node): readonly Variable[] {
+      // Only text: an object in a constant can change before the response is made.
+      const value = unwrapExpression(node);
+      switch (value.type) {
+        case "ChainExpression":
+          return textErrors(value.expression);
+        case "Identifier":
+          return constantTextErrors(value);
+        case "MemberExpression":
+          return exceptionTextErrors(value);
+        case "TemplateLiteral":
+          return value.expressions.flatMap(textErrors);
+        case "CallExpression":
+          return convertedTextErrors(value);
+        case "ConditionalExpression":
+        case "LogicalExpression":
+          return branchValues(value).flatMap(textErrors);
         case "BinaryExpression":
-          return value.operator === "+" ? [...payloadErrors(value.left), ...payloadErrors(value.right)] : [];
+          return value.operator === "+" ? [...textErrors(value.left), ...textErrors(value.right)] : [];
         default:
           return [];
       }
+    }
+
+    function constantTextErrors(name: Identifier): readonly Variable[] {
+      const constant = stableConstInitializer(context.sourceCode, name);
+      if (constant === null) return [];
+      const { value, variable } = constant;
+      const known = constantErrors.get(variable);
+      if (known !== undefined) return known;
+      const isChecked = variable.references.some((reference) => isComparedWithKnownText(reference.identifier));
+      const errors = isChecked ? [] : [...new Set(textErrors(value))];
+      constantErrors.set(variable, errors);
+      return errors;
+    }
+
+    function convertedTextErrors(call: ESTree.CallExpression): readonly Variable[] {
+      // `String(error)`, or a part of the text such as `error.message.trim()`.
+      const callee = unwrapExpression(call.callee);
+      if (callee.type === "MemberExpression") {
+        return PARTIAL_TEXT_METHODS.has(staticPropertyName(callee, context.sourceCode)) ? textErrors(callee.object) : [];
+      }
+      const error = stringifiedError(call);
+      return error === null ? [] : [error];
     }
 
     function exceptionTextErrors(member: ESTree.MemberExpression): readonly Variable[] {
@@ -243,6 +296,33 @@ export default defineRule({
       }
     }
 
+    function printedToConsole(value: Node): boolean {
+      // `console.error("failed", error)`, also inside `{ error }` or a conditional: the console only reads it.
+      let child = value;
+      for (let parent = parentOf(child); parent !== null; child = parent, parent = parentOf(parent)) {
+        switch (parent.type) {
+          case "ArrayExpression":
+          case "ConditionalExpression":
+          case "LogicalExpression":
+          case "ObjectExpression":
+          case "Property":
+            break;
+          case "CallExpression":
+            return parent.callee !== child && isConsoleMethod(parent.callee);
+          default:
+            if (unwrapExpression(parent) !== unwrapExpression(child)) return false;
+        }
+      }
+      return false;
+    }
+
+    function isConsoleMethod(callee: Node): boolean {
+      const method = unwrapExpression(callee);
+      const receiver = method.type === "MemberExpression" ? unwrapExpression(method.object) : null;
+      return receiver?.type === "Identifier" && receiver.name === "console" && isUnshadowedGlobal(context.sourceCode, receiver) &&
+        nativeRuntimeUnchanged(context.sourceCode, "console");
+    }
+
     /** Passing a factory or caught object to another call loses local mutation proof. */
     function escapesToCall(argument: Node): boolean {
       const value = unwrapExpression(argument);
@@ -295,6 +375,7 @@ export default defineRule({
         changedErrors = new Set();
         aliasOrigin = new Map();
         stableBindings = new WeakMap();
+        constantErrors = new Map();
         referenceIdentifiers = undefined;
         uncertainSerialization = false;
         catchNames = new Set();
@@ -323,7 +404,7 @@ export default defineRule({
         const value = outerExpression(node);
         const parent = parentOf(value);
         if (parent === null || inertUse(parent, value) ||
-          (error !== null && parent.type === "CallExpression" && stringifiedError(parent) === error) ||
+          (error !== null && (parent.type === "CallExpression" && stringifiedError(parent) === error || printedToConsole(value))) ||
           (parent.type === "VariableDeclarator" && parent.id.type === "Identifier" &&
             ((parent.id === value && error !== null && aliasOrigin.has(error)) ||
               (parent.init === value && error !== null && aliasOrigin.get(binding(parent.id)!) === error)))) return;
