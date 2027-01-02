@@ -15,7 +15,7 @@ import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { findVariable, isUnshadowedGlobal } from "../utils/static-string.js";
 import { isImportedCall } from "./_import-binding.js";
 
-const REACT_COMPONENT_WRAPPERS: ReadonlySet<string> = new Set(["memo", "forwardRef"]);
+const REACT_DEFERRED_WRAPPERS: ReadonlySet<string> = new Set(["memo", "forwardRef", "useCallback"]);
 const REACT_MODULES: ReadonlySet<string> = new Set(["react"]);
 const PURE_UNARY_OPERATORS: ReadonlySet<string> = new Set(["-", "+", "!", "~", "void"]);
 const PURE_BINARY_OPERATORS: ReadonlySet<string> = new Set([
@@ -218,8 +218,7 @@ function hoistedOrderFix(
     if (blocks[index]?.movable === true && blocks[index + 1]?.gap.includes("\n") === true &&
       declaredVariable(state, helper.node)?.defs.length === 1) movable.add(index);
   }
-  const moved = movedStatements(helpersByCaller, movable);
-  const order = callerFirstOrder(blocks.length, helpersByCaller, moved);
+  const { moved, order } = resolveOrder(blocks.length, helpersByCaller, movable);
   const first = order.findIndex((index, place) => index !== place);
   const last = order.findLastIndex((index, place) => index !== place);
   const firstBlock = blocks[first];
@@ -253,6 +252,30 @@ function reorderedGaps(blocks: readonly StatementBlock[], moved: ReadonlySet<num
 
 function lineBreaks(text: string): number {
   return text.split("\n").length - 1;
+}
+
+// Repeat order resolution, withholding any moved caller that would strand a non-movable sole helper above it.
+function resolveOrder(
+  size: number,
+  helpersByCaller: ReadonlyMap<number, readonly number[]>,
+  movable: ReadonlySet<number>,
+): { readonly moved: Set<number>; readonly order: number[] } {
+  const allowed = new Set(movable);
+  while (true) {
+    const moved = movedStatements(helpersByCaller, allowed);
+    const order = callerFirstOrder(size, helpersByCaller, moved);
+    const finalPos: number[] = [];
+    for (const [place, index] of order.entries()) finalPos[index] = place;
+    let changed = false;
+    for (const caller of moved) {
+      const callerPos = finalPos[caller] ?? 0;
+      if ((helpersByCaller.get(caller) ?? []).some((helper) => helper > caller && (finalPos[helper] ?? 0) < callerPos)) {
+        allowed.delete(caller);
+        changed = true;
+      }
+    }
+    if (!changed) return { moved, order };
+  }
 }
 
 // The helpers that are above the place of their caller, which may move itself.
@@ -885,7 +908,7 @@ function moduleDefinitions(state: FileState, program: DeclarationScope): Definit
     } else if (node?.type === "VariableDeclaration" && node.kind === "const" && node.declarations.length === 1) {
       definitions.push(...node.declarations.flatMap((declarator) => constFunctionDefinition(state, declarator)));
     } else if (statement.type === "ExportDefaultDeclaration" && node !== null) {
-      const wrapped = unwrapReactComponentWrapper(state.sourceCode, node);
+      const wrapped = unwrapReactDeferredWrapper(state.sourceCode, node);
       if (wrapped !== null && wrapped.type === "FunctionExpression" && wrapped.id !== null) {
         definitions.push({
           key: wrapped.id.name,
@@ -934,7 +957,7 @@ function hasParameterDecorators(value: Node): boolean {
   return value.params.some((parameter) => ((parameter as { decorators?: readonly Node[] }).decorators?.length ?? 0) > 0);
 }
 
-/** `const helper = () => …` or `const Component = memo/forwardRef(…)` (through erased type wrappers). */
+/** `const helper = () => …` or `const fn = memo/forwardRef/useCallback(…)` (through erased type wrappers). */
 function constFunctionDefinition(state: FileState, declarator: ESTree.VariableDeclarator): Definition[] {
   if (declarator.id.type !== "Identifier" || declarator.init === null) return [];
   const initializer = unwrapExpression(declarator.init);
@@ -942,16 +965,16 @@ function constFunctionDefinition(state: FileState, declarator: ESTree.VariableDe
   if (isFunction(initializer)) {
     return [{ key: name, name, node: declarator, functionNode: initializer, bindingNode: declarator, nonHoistedDeferred: true }];
   }
-  const wrapped = unwrapReactComponentWrapper(state.sourceCode, initializer);
+  const wrapped = unwrapReactDeferredWrapper(state.sourceCode, initializer);
   if (wrapped === null) return [];
   return [{ key: name, name, node: declarator, functionNode: wrapped, bindingNode: declarator, callerOnly: true, nonHoistedDeferred: true }];
 }
 
-// Unwrap React memo/forwardRef calls (including nested memo(forwardRef(...))) to their inner render function.
-function unwrapReactComponentWrapper(sourceCode: SourceCode, node: Node): FunctionNode | null {
+// Unwrap React memo/forwardRef/useCallback calls (including nested memo(forwardRef(...))) to their inner function.
+function unwrapReactDeferredWrapper(sourceCode: SourceCode, node: Node): FunctionNode | null {
   let current = unwrapExpression(node);
   let unwrappedAny = false;
-  while (current.type === "CallExpression" && isReactComponentWrapper(sourceCode, current)) {
+  while (current.type === "CallExpression" && isReactDeferredWrapper(sourceCode, current)) {
     const [firstArg] = current.arguments;
     if (firstArg === undefined || firstArg.type === "SpreadElement") return null;
     unwrappedAny = true;
@@ -960,15 +983,15 @@ function unwrapReactComponentWrapper(sourceCode: SourceCode, node: Node): Functi
   return unwrappedAny && isFunction(current) ? current : null;
 }
 
-// Recognize memo/forwardRef imported from "react", or React.memo/React.forwardRef on an unshadowed global React.
-function isReactComponentWrapper(sourceCode: SourceCode, call: ESTree.CallExpression): boolean {
-  if (isImportedCall(sourceCode, call, REACT_COMPONENT_WRAPPERS, REACT_MODULES)) return true;
+// Recognize memo/forwardRef/useCallback imported from "react", or React.* on an unshadowed global React.
+function isReactDeferredWrapper(sourceCode: SourceCode, call: ESTree.CallExpression): boolean {
+  if (isImportedCall(sourceCode, call, REACT_DEFERRED_WRAPPERS, REACT_MODULES)) return true;
   const callee = unwrapExpression(call.callee);
   if (
     callee.type !== "MemberExpression" ||
     callee.computed ||
     callee.property.type !== "Identifier" ||
-    !REACT_COMPONENT_WRAPPERS.has(callee.property.name)
+    !REACT_DEFERRED_WRAPPERS.has(callee.property.name)
   ) {
     return false;
   }
