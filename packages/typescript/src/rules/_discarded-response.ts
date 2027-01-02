@@ -5,7 +5,7 @@ import { isFunction, isWrittenOrDeleted, outerExpression, parentOf, unwrapExpres
 import { nativeFetchReference } from "../utils/native-fetch-reference.js";
 import { type FilePath, isTestFile, scopedFilename } from "../utils/paths.js";
 import { localValue, stableConstInitializer, stableValueBinding } from "../utils/stable-value-binding.js";
-import { findVariable, getPropertyName, scopedStaticString, staticPropertyName, staticValue } from "../utils/static-string.js";
+import { findVariable, getPropertyName, isUnshadowedGlobal, scopedStaticString, staticPropertyName, staticValue } from "../utils/static-string.js";
 
 type Callable = ESTree.Function | ESTree.ArrowFunctionExpression;
 /** A call to a helper in this file, so the helper's parameters can be read as the caller's arguments. */
@@ -25,20 +25,35 @@ export function isRequestTest(file: FilePath): boolean {
   return isTestFile(file) || E2E_TOOL.test(scopedFilename(file));
 }
 
-/** `await fetch(...)` or `await fetch(...).catch(report)` as a whole statement, unless an empty handler declares it best effort. */
+/** `await fetch(...)`, `await fetch(...).catch(report)`, or `await Promise.all(...)` of mutating requests as a whole statement, unless an empty handler declares it best effort. */
 export function unreadRequest(statement: ESTree.ExpressionStatement, awaited: Node, source: SourceCode): boolean {
-  return !isBestEffort(statement) && isMutatingRequest(caughtRequest(awaited, source) ?? awaited, source);
+  if (isBestEffort(statement)) return false;
+  const request = caughtRequest(awaited, source) ?? awaited;
+  return isMutatingRequest(request, source) || isMutatingPromiseAll(request, source);
 }
 
-/** The request in `fetch(...).catch(report)`: the handler hears of a network failure, but never of a refusal. */
+/** The request in `fetch(...).catch(report)` or trailing `.finally(...)`: the handler hears of a network failure, but never of a refusal. */
 export function caughtRequest(awaited: Node, source: SourceCode): Node | null {
-  if (awaited.type !== "CallExpression" || awaited.optional || awaited.arguments.length !== 1) return null;
-  const callee = unwrapExpression(awaited.callee);
-  const [onError] = awaited.arguments;
-  if (callee.type !== "MemberExpression" || callee.optional || getPropertyName(callee) !== "catch" || onError === undefined || onError.type === "SpreadElement") return null;
-  const handler = localFunction(onError, source);
-  const dropsError = handler === null ? NO_OP_NAME.test(source.getText(onError)) : isEmptyStep(handler) || onlyGivesLiteral(handler);
-  return dropsError ? null : callee.object;
+  let current = unwrapExpression(awaited);
+  let unwrapped = false;
+  for (;;) {
+    const next = unwrapSettlingCall(current, source);
+    if (next === "dropped") return null;
+    if (next === null) return unwrapped ? current : null;
+    current = next;
+    unwrapped = true;
+  }
+}
+
+function unwrapSettlingCall(node: Node, source: SourceCode): Node | "dropped" | null {
+  if (node.type !== "CallExpression" || node.optional) return null;
+  const callee = unwrapExpression(node.callee);
+  if (callee.type !== "MemberExpression" || callee.optional) return null;
+  const method = getPropertyName(callee);
+  if (method === "finally") return unwrapExpression(callee.object);
+  if (method !== "catch" || node.arguments.length !== 1) return null;
+  const [onError] = node.arguments;
+  return onError === undefined || onError.type === "SpreadElement" || dropsError(onError, source) ? "dropped" : unwrapExpression(callee.object);
 }
 
 /** The request in `fetch(...).then(next)` when `next` takes no Response. */
@@ -47,11 +62,11 @@ export function unseenRequest(node: ESTree.CallExpression, source: SourceCode): 
   const [next, onError] = node.arguments;
   if (callee.type !== "MemberExpression" || getPropertyName(callee) !== "then" || next === undefined || (onError !== undefined && source.getText(onError) === source.getText(next))) return null;
   const handler = localFunction(next, source);
-  return handler !== null && !isErrorDropped(node, source) && ignoresResponse(handler, source) && !isEmptyStep(handler) && isMutatingRequest(callee.object, source) ? callee.object : null;
+  return handler !== null && !isErrorDropped(node, handler, source) && !isBestEffortChain(node) && ignoresResponse(handler, source) && !isEmptyStep(handler) && isMutatingRequest(callee.object, source) ? callee.object : null;
 }
 
-/** `.then(next).catch(() => {})`: the chain declares the request best effort, as an empty `catch` does. */
-function isErrorDropped(step: ESTree.CallExpression, source: SourceCode): boolean {
+// `.then(next).catch(() => {})` or `.catch(noop)`: the chain declares the request best effort, as an empty `catch` does.
+function isErrorDropped(step: ESTree.CallExpression, nextHandler: Callable, source: SourceCode): boolean {
   if (step.arguments.length > 1) return false;
   let call = step;
   for (;;) {
@@ -60,15 +75,35 @@ function isErrorDropped(step: ESTree.CallExpression, source: SourceCode): boolea
     if (member?.type !== "MemberExpression" || following?.type !== "CallExpression" || following.callee !== member) return false;
     const [onError] = following.arguments;
     if (getPropertyName(member) === "catch" && onError !== undefined) {
-      const handler = localFunction(onError, source);
-      return handler !== null && isEmptyStep(handler);
+      return dropsError(onError, source, !onlyGivesLiteral(nextHandler));
     }
     if (following.arguments.length > 1) return false;
     call = following;
   }
 }
 
-export function isBestEffort(statement: ESTree.ExpressionStatement): boolean {
+function dropsError(onError: Node, source: SourceCode, allowLiteral = true): boolean {
+  if (onError.type === "SpreadElement") return false;
+  const handler = localFunction(onError, source);
+  return handler === null ? NO_OP_NAME.test(source.getText(onError)) : isEmptyStep(handler) || (allowLiteral && onlyGivesLiteral(handler));
+}
+
+function isBestEffortChain(step: ESTree.CallExpression): boolean {
+  let node: Node = outerExpression(step);
+  for (;;) {
+    const parent = parentOf(node);
+    if (parent?.type === "MemberExpression" && parent.object === node) {
+      const call = parentOf(parent);
+      if (call?.type === "CallExpression" && call.callee === parent) {
+        node = outerExpression(call);
+        continue;
+      }
+    }
+    return parent?.type === "AwaitExpression" && isBestEffort(parent);
+  }
+}
+
+export function isBestEffort(statement: Node): boolean {
   let child: Node = statement;
   for (let parent = parentOf(child); parent !== null && !isFunction(parent); parent = parentOf(child)) {
     if (parent.type === "TryStatement" && parent.block === child && parent.handler !== null) return parent.handler.body.body.length === 0;
@@ -102,6 +137,44 @@ function localFunction(input: Node, source: SourceCode): Callable | null {
   return fn !== null && isFunction(fn) ? fn : null;
 }
 
+function isMutatingPromiseAll(input: Node, source: SourceCode): boolean {
+  const call = unwrapExpression(input);
+  if (call.type !== "CallExpression" || call.optional || call.arguments.length !== 1) return false;
+  const callee = unwrapExpression(call.callee);
+  if (callee.type !== "MemberExpression" || callee.optional || callee.object.type !== "Identifier" ||
+    callee.object.name !== "Promise" || !isUnshadowedGlobal(source, callee.object) || getPropertyName(callee) !== "all") return false;
+  const [rawArg] = call.arguments;
+  if (rawArg === undefined || rawArg.type === "SpreadElement") return false;
+  const arg = unwrapExpression(rawArg);
+  if (arg.type === "ArrayExpression") {
+    return arg.elements.some((element) => element !== null && element.type !== "SpreadElement" &&
+      isMutatingRequest(caughtRequest(element, source) ?? element, source));
+  }
+  if (arg.type !== "CallExpression" || arg.optional) return false;
+  const mapCallee = unwrapExpression(arg.callee);
+  const [callback] = arg.arguments;
+  if (mapCallee.type !== "MemberExpression" || mapCallee.optional || getPropertyName(mapCallee) !== "map" ||
+    callback === undefined || callback.type === "SpreadElement") return false;
+  const fn = localFunction(callback, source);
+  const returned = fn === null ? null : singleReturnExpression(fn);
+  return returned !== null && isMutatingRequest(caughtRequest(returned, source) ?? returned, source);
+}
+
+function singleReturnExpression(fn: Callable): Node | null {
+  if (fn.generator || fn.body === null) return null;
+  let result: Node | null | undefined = fn.body;
+  if (result.type === "BlockStatement") {
+    const last = result.body.at(-1);
+    const setup = result.body.slice(0, -1);
+    if (last?.type !== "ReturnStatement" ||
+      !setup.every(({ type }) => type === "VariableDeclaration" || type === "ExpressionStatement")) return null;
+    result = last.argument;
+  }
+  let expr = result == null ? null : unwrapExpression(result);
+  if (expr?.type === "AwaitExpression") expr = unwrapExpression(expr.argument);
+  return expr;
+}
+
 function isMutatingRequest(input: Node, source: SourceCode): boolean {
   const call = unwrapExpression(input);
   if (call.type !== "CallExpression" || call.optional) return false;
@@ -113,17 +186,7 @@ function isMutatingRequest(input: Node, source: SourceCode): boolean {
 
 /** The `fetch` a helper returns untouched. A branch, check or second return makes it more than a forwarder. */
 function forwardedRequest(helper: Callable, source: SourceCode): ESTree.CallExpression | null {
-  if (helper.generator || helper.body === null) return null;
-  let result: Node | null | undefined = helper.body;
-  if (result.type === "BlockStatement") {
-    const last = result.body.at(-1);
-    const setup = result.body.slice(0, -1);
-    if (last?.type !== "ReturnStatement" ||
-      !setup.every(({ type }) => type === "VariableDeclaration" || type === "ExpressionStatement")) return null;
-    result = last.argument;
-  }
-  let call = result === null ? null : unwrapExpression(result);
-  if (call?.type === "AwaitExpression") call = unwrapExpression(call.argument);
+  const call = singleReturnExpression(helper);
   return call?.type === "CallExpression" && nativeFetchReference(unwrapExpression(call.callee), source) ? call : null;
 }
 
@@ -166,7 +229,8 @@ function readInit(input: Node, read: InitRead): void {
     }
     const name = staticPropertyName(property, source);
     const field = passedArgument(property.value, via, source);
-    if (name === null || field === null) fields.delete("method");
+    if (name === null) fields.delete("method");
+    else if (field === null) fields.delete(name);
     else fields.set(name, field ?? property.value);
   }
 }
