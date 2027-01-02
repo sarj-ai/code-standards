@@ -43,6 +43,7 @@ import noBroadReturnType from "./rules/no-broad-return-type.js";
 import noBrowserBlockingDialogs from "./rules/no-browser-blocking-dialogs.js";
 import noBrowserReadInStateInit from "./rules/no-browser-read-in-state-init.js";
 import noBusyLabelInClosingAction from "./rules/no-busy-label-in-closing-action.js";
+import noCanceledEffectGuard from "./rules/no-canceled-effect-guard.js";
 import noCheckThenUpdate from "./rules/no-check-then-update.js";
 import noClientServerActionErrorInspection from "./rules/no-client-server-action-error-inspection.js";
 import noClientSideDataFetching from "./rules/no-client-side-data-fetching.js";
@@ -70,6 +71,7 @@ import noDeprecatedZodV3Api from "./rules/no-deprecated-zod-v3-api.js";
 import noDetachedGlobalFetch from "./rules/no-detached-global-fetch.js";
 import noDialogCloseWhileSaving from "./rules/no-dialog-close-while-saving.js";
 import noDisabledReactStrictMode from "./rules/no-disabled-react-strict-mode.js";
+import noDisabledViewportZoom from "./rules/no-disabled-viewport-zoom.js";
 import noDiscardedTaggedOutcome from "./rules/no-discarded-tagged-outcome.js";
 import noDiscardedValidationResult from "./rules/no-discarded-validation-result.js";
 import noDroppedLoadFailure from "./rules/no-dropped-load-failure.js";
@@ -143,6 +145,7 @@ import noManualCurrencyFormat from "./rules/no-manual-currency-format.js";
 import noMapHasThenGet from "./rules/no-map-has-then-get.js";
 import noMessageOriginStringMatching from "./rules/no-message-origin-string-matching.js";
 import noMirroringQueryDataInState from "./rules/no-mirroring-query-data-in-state.js";
+import noMissedAgentDeparture from "./rules/no-missed-agent-departure.js";
 import noMissingMoneyAsZero from "./rules/no-missing-money-as-zero.js";
 import noMonthShiftOverflow from "./rules/no-month-shift-overflow.js";
 import noMutatingContainerTransform from "./rules/no-mutating-container-transform.js";
@@ -177,6 +180,7 @@ import noProductionBrowserSourceMaps from "./rules/no-production-browser-source-
 import noProhibitedAriaLabel from "./rules/no-prohibited-aria-label.js";
 import noQuadraticLookupInLoop from "./rules/no-quadratic-lookup-in-loop.js";
 import noQueryErrorBeforeData from "./rules/no-query-error-before-data.js";
+import noRawContentTypeComparison from "./rules/no-raw-content-type-comparison.js";
 import noRawEnv from "./rules/no-raw-env.js";
 import noRawFetchOutsideClients from "./rules/no-raw-fetch-outside-clients.js";
 import noRawHistorySearchManipulation from "./rules/no-raw-history-search-manipulation.js";
@@ -219,7 +223,9 @@ import noServerFileUploads from "./rules/no-server-file-uploads.js";
 import noServerLocalTime from "./rules/no-server-local-time.js";
 import noServerOnlyMock from "./rules/no-server-only-mock.js";
 import noSharedMutableZodDefault from "./rules/no-shared-mutable-zod-default.js";
+import noSharedMutableZodFallback from "./rules/no-shared-mutable-zod-fallback.js";
 import noSharedRequestAndServerErrorStatus from "./rules/no-shared-request-and-server-error-status.js";
+import noShortArWeekday from "./rules/no-short-ar-weekday.js";
 import noSilentCallRoomFailure from "./rules/no-silent-call-room-failure.js";
 import noSilentPromiseCatch from "./rules/no-silent-promise-catch.js";
 import noSilentZodRecovery from "./rules/no-silent-zod-recovery.js";
@@ -418,6 +424,7 @@ import requireTimeUnitInName from "./rules/require-time-unit-in-name.js";
 import requireTypedMockFn from "./rules/require-typed-mock-fn.js";
 import requireUseFormDefaultValues from "./rules/require-use-form-default-values.js";
 import requireUseServerInActionsFile from "./rules/require-use-server-in-actions-file.js";
+import requireWidgetAccessibleName from "./rules/require-widget-accessible-name.js";
 import requireZodFormValidation from "./rules/require-zod-form-validation.js";
 import routeDeclaresAccess from "./rules/route-declares-access.js";
 import scheduleBeforeEnterPhase from "./rules/schedule-before-enter-phase.js";
@@ -465,6 +472,7 @@ const RULES = {
   "no-browser-blocking-dialogs": noBrowserBlockingDialogs,
   "no-browser-read-in-state-init": noBrowserReadInStateInit,
   "no-busy-label-in-closing-action": noBusyLabelInClosingAction,
+  "no-canceled-effect-guard": noCanceledEffectGuard,
   "no-check-then-update": noCheckThenUpdate,
   "no-client-server-action-error-inspection": noClientServerActionErrorInspection,
   "no-client-side-data-fetching": noClientSideDataFetching,
@@ -492,6 +500,7 @@ const RULES = {
   "no-detached-global-fetch": noDetachedGlobalFetch,
   "no-dialog-close-while-saving": noDialogCloseWhileSaving,
   "no-disabled-react-strict-mode": noDisabledReactStrictMode,
+  "no-disabled-viewport-zoom": noDisabledViewportZoom,
   "no-discarded-tagged-outcome": noDiscardedTaggedOutcome,
   "no-discarded-validation-result": noDiscardedValidationResult,
   "no-dropped-load-failure": noDroppedLoadFailure,
@@ -565,6 +574,7 @@ const RULES = {
   "no-map-has-then-get": noMapHasThenGet,
   "no-message-origin-string-matching": noMessageOriginStringMatching,
   "no-mirroring-query-data-in-state": noMirroringQueryDataInState,
+  "no-missed-agent-departure": noMissedAgentDeparture,
   "no-missing-money-as-zero": noMissingMoneyAsZero,
   "no-month-shift-overflow": noMonthShiftOverflow,
   "no-mutating-container-transform": noMutatingContainerTransform,
@@ -599,6 +609,7 @@ const RULES = {
   "no-prohibited-aria-label": noProhibitedAriaLabel,
   "no-quadratic-lookup-in-loop": noQuadraticLookupInLoop,
   "no-query-error-before-data": noQueryErrorBeforeData,
+  "no-raw-content-type-comparison": noRawContentTypeComparison,
   "no-raw-env": noRawEnv,
   "no-raw-fetch-outside-clients": noRawFetchOutsideClients,
   "no-raw-history-search-manipulation": noRawHistorySearchManipulation,
@@ -641,7 +652,9 @@ const RULES = {
   "no-server-local-time": noServerLocalTime,
   "no-server-only-mock": noServerOnlyMock,
   "no-shared-mutable-zod-default": noSharedMutableZodDefault,
+  "no-shared-mutable-zod-fallback": noSharedMutableZodFallback,
   "no-shared-request-and-server-error-status": noSharedRequestAndServerErrorStatus,
+  "no-short-ar-weekday": noShortArWeekday,
   "no-silent-call-room-failure": noSilentCallRoomFailure,
   "no-silent-promise-catch": noSilentPromiseCatch,
   "no-silent-zod-recovery": noSilentZodRecovery,
@@ -840,6 +853,7 @@ const RULES = {
   "require-typed-mock-fn": requireTypedMockFn,
   "require-use-form-default-values": requireUseFormDefaultValues,
   "require-use-server-in-actions-file": requireUseServerInActionsFile,
+  "require-widget-accessible-name": requireWidgetAccessibleName,
   "require-zod-form-validation": requireZodFormValidation,
   "route-declares-access": routeDeclaresAccess,
   "schedule-before-enter-phase": scheduleBeforeEnterPhase,

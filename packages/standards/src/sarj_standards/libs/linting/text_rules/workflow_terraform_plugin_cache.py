@@ -9,8 +9,10 @@ from yaml.nodes import MappingNode, Node, ScalarNode
 from sarj_standards.libs.linting.text_rule_base import Finding, Rule, RuleMeta
 from sarj_standards.libs.linting.text_rules._workflow_steps import (
     WorkflowTargetKind,
+    find_heredoc_delimiter,
     mapping_sequence,
     mapping_value,
+    strip_inline_comment,
     target_kind,
 )
 from sarj_standards.libs.rules import DefaultLevel, ExpectedOutcome, Language, RuleCategory, RuleExample
@@ -18,7 +20,7 @@ from sarj_standards.libs.yaml_boundary import compose_yaml, mapping_items, scala
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Iterator
     from pathlib import Path
 
 _CODE = "SARJ359"
@@ -49,7 +51,6 @@ _HELP_FLAG: Final = re.compile(r"(?:^|\s)(?:-h|-help|--help)(?:\s|$)")
 _LOOP_START: Final = re.compile(r"(?:^|[;&|]\s*|\b(?:do|then|else)\s+)(?:for|while|until)\b")
 _LOOP_END: Final = re.compile(r"(?:^|[;&|]\s*)done(?:\s|$|[;&|])")
 _RETRY_BREAK: Final = re.compile(r"&&\s*break\b")
-_HEREDOC_TOKEN: Final = re.compile(r"(?<!<)<<-?(?!<)\s*(?:'([^']+)'|\"([^\"]+)\"|([A-Za-z0-9_.-]+))")
 
 _UNCACHED_WORKFLOW = (
     "on: push\n"
@@ -246,7 +247,7 @@ def _analyze_run(script: str, *, step_env_set: bool) -> _RunState:
         if state.heredoc_end is not None:
             _consume_heredoc_line(raw_line, state)
             continue
-        line = _strip_inline_comment(raw_line)
+        line = strip_inline_comment(raw_line)
         if not line:
             continue
         masked = _mask_quoted_strings(line)
@@ -283,50 +284,11 @@ def _consume_heredoc_line(raw_line: str, state: _RunState) -> None:
 
 
 def _start_heredoc_if_present(line: str, state: _RunState) -> None:
-    if (delimiter := _find_heredoc_delimiter(line)) is None:
+    if (delimiter := find_heredoc_delimiter(line)) is None:
         return
     state.heredoc_end = delimiter
     state.heredoc_writes_github_env = _GITHUB_ENV_REF.search(line) is not None
     state.heredoc_writes_rc = _RC_FILE_REF.search(line) is not None
-
-
-def _find_heredoc_delimiter(line: str) -> str | None:
-    unquoted = _strip_arithmetic_and_quotes(line)
-    if (match := _HEREDOC_TOKEN.search(unquoted)) is None:
-        return None
-    return match.group(1) or match.group(2) or match.group(3)
-
-
-def _strip_arithmetic_and_quotes(line: str) -> str:
-    cleaned = re.sub(r"\$\(\([^)]*\)\)", "", line)
-    out: list[str] = []
-    quote: str | None = None
-    index = 0
-    while index < len(cleaned):
-        char = cleaned[index]
-        if quote is None and char in {"'", '"'}:
-            if _follows_heredoc_operator(out):
-                end = cleaned.find(char, index + 1)
-                if end != -1:
-                    out.append(cleaned[index : end + 1])
-                    index = end + 1
-                    continue
-            quote = char
-            out.append(" ")
-        elif quote is not None:
-            if char == "\\" and quote == '"' and index + 1 < len(cleaned):
-                index += 1
-            elif char == quote:
-                quote = None
-            out.append(" ")
-        else:
-            out.append(char)
-        index += 1
-    return "".join(out)
-
-
-def _follows_heredoc_operator(chars: Sequence[str]) -> bool:
-    return "".join(chars).rstrip().endswith(("<<", "<<-"))
 
 
 def _update_env_state(line: str, masked: str, state: _RunState) -> None:
@@ -346,26 +308,6 @@ def _count_line_inits(masked: str, state: _RunState) -> None:
     if not state.local_cache_set:
         state.uncached_calls += _count_uncached_inits(masked, loop_depth=state.loop_depth)
     state.loop_depth = max(0, state.loop_depth - len(_LOOP_END.findall(masked)))
-
-
-def _strip_inline_comment(raw_line: str) -> str:
-    quote: str | None = None
-    index = 0
-    while index < len(raw_line):
-        char = raw_line[index]
-        if quote is None:
-            if char in {"'", '"'}:
-                quote = char
-            elif char == "\\" and index + 1 < len(raw_line):
-                index += 1
-            elif char == "#" and (index == 0 or raw_line[index - 1].isspace()):
-                return raw_line[:index].strip()
-        elif char == "\\" and quote == '"' and index + 1 < len(raw_line):
-            index += 1
-        elif char == quote:
-            quote = None
-        index += 1
-    return raw_line.strip()
 
 
 def _mask_quoted_strings(line: str) -> str:

@@ -15,6 +15,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("no-fastapi-default-parameter-marker"),
+        module="sarj_python_lint.rules.no_fastapi_default_parameter_marker",
+        class_name="NoFastapiDefaultParameterMarker",
+        code="SARJ885",
+        description="Put FastAPI parameter and dependency markers inside Annotated instead of default argument values.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-fastapi-http-exception-handler"),
         module="sarj_python_lint.rules.no_fastapi_http_exception_handler",
         class_name="NoFastapiHttpExceptionHandler",

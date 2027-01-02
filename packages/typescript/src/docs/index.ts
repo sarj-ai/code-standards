@@ -42,6 +42,7 @@ import { NO_BROAD_RETURN_TYPE_DOCUMENTATION } from "./no-broad-return-type.js";
 import { NO_BROWSER_BLOCKING_DIALOGS_DOCUMENTATION } from "./no-browser-blocking-dialogs.js";
 import { NO_BROWSER_READ_IN_STATE_INIT_DOCUMENTATION } from "./no-browser-read-in-state-init.js";
 import { NO_BUSY_LABEL_IN_CLOSING_ACTION_DOCUMENTATION } from "./no-busy-label-in-closing-action.js";
+import { NO_CANCELED_EFFECT_GUARD_DOCUMENTATION } from "./no-canceled-effect-guard.js";
 import { NO_CHECK_THEN_UPDATE_DOCUMENTATION } from "./no-check-then-update.js";
 import { NO_CLIENT_SERVER_ACTION_ERROR_INSPECTION_DOCUMENTATION } from "./no-client-server-action-error-inspection.js";
 import { NO_CLIENT_SIDE_DATA_FETCHING_DOCUMENTATION } from "./no-client-side-data-fetching.js";
@@ -69,6 +70,7 @@ import { NO_DEPRECATED_ZOD_V3_API_DOCUMENTATION } from "./no-deprecated-zod-v3-a
 import { NO_DETACHED_GLOBAL_FETCH_DOCUMENTATION } from "./no-detached-global-fetch.js";
 import { NO_DIALOG_CLOSE_WHILE_SAVING_DOCUMENTATION } from "./no-dialog-close-while-saving.js";
 import { NO_DISABLED_REACT_STRICT_MODE_DOCUMENTATION } from "./no-disabled-react-strict-mode.js";
+import { NO_DISABLED_VIEWPORT_ZOOM_DOCUMENTATION } from "./no-disabled-viewport-zoom.js";
 import { NO_DISCARDED_TAGGED_OUTCOME_DOCUMENTATION } from "./no-discarded-tagged-outcome.js";
 import { NO_DISCARDED_VALIDATION_RESULT_DOCUMENTATION } from "./no-discarded-validation-result.js";
 import { NO_DROPPED_LOAD_FAILURE_DOCUMENTATION } from "./no-dropped-load-failure.js";
@@ -142,6 +144,7 @@ import { NO_MANUAL_CURRENCY_FORMAT_DOCUMENTATION } from "./no-manual-currency-fo
 import { NO_MAP_HAS_THEN_GET_DOCUMENTATION } from "./no-map-has-then-get.js";
 import { NO_MESSAGE_ORIGIN_STRING_MATCHING_DOCUMENTATION } from "./no-message-origin-string-matching.js";
 import { NO_MIRRORING_QUERY_DATA_IN_STATE_DOCUMENTATION } from "./no-mirroring-query-data-in-state.js";
+import { NO_MISSED_AGENT_DEPARTURE_DOCUMENTATION } from "./no-missed-agent-departure.js";
 import { NO_MISSING_MONEY_AS_ZERO_DOCUMENTATION } from "./no-missing-money-as-zero.js";
 import { NO_MONTH_SHIFT_OVERFLOW_DOCUMENTATION } from "./no-month-shift-overflow.js";
 import { NO_MUTATING_CONTAINER_TRANSFORM_DOCUMENTATION } from "./no-mutating-container-transform.js";
@@ -176,6 +179,7 @@ import { NO_PRODUCTION_BROWSER_SOURCE_MAPS_DOCUMENTATION } from "./no-production
 import { NO_PROHIBITED_ARIA_LABEL_DOCUMENTATION } from "./no-prohibited-aria-label.js";
 import { NO_QUADRATIC_LOOKUP_IN_LOOP_DOCUMENTATION } from "./no-quadratic-lookup-in-loop.js";
 import { NO_QUERY_ERROR_BEFORE_DATA_DOCUMENTATION } from "./no-query-error-before-data.js";
+import { NO_RAW_CONTENT_TYPE_COMPARISON_DOCUMENTATION } from "./no-raw-content-type-comparison.js";
 import { NO_RAW_ENV_DOCUMENTATION } from "./no-raw-env.js";
 import { NO_RAW_FETCH_OUTSIDE_CLIENTS_DOCUMENTATION } from "./no-raw-fetch-outside-clients.js";
 import { NO_RAW_HISTORY_SEARCH_MANIPULATION_DOCUMENTATION } from "./no-raw-history-search-manipulation.js";
@@ -218,7 +222,9 @@ import { NO_SERVER_FILE_UPLOADS_DOCUMENTATION } from "./no-server-file-uploads.j
 import { NO_SERVER_LOCAL_TIME_DOCUMENTATION } from "./no-server-local-time.js";
 import { NO_SERVER_ONLY_MOCK_DOCUMENTATION } from "./no-server-only-mock.js";
 import { NO_SHARED_MUTABLE_ZOD_DEFAULT_DOCUMENTATION } from "./no-shared-mutable-zod-default.js";
+import { NO_SHARED_MUTABLE_ZOD_FALLBACK_DOCUMENTATION } from "./no-shared-mutable-zod-fallback.js";
 import { NO_SHARED_REQUEST_AND_SERVER_ERROR_STATUS_DOCUMENTATION } from "./no-shared-request-and-server-error-status.js";
+import { NO_SHORT_AR_WEEKDAY_DOCUMENTATION } from "./no-short-ar-weekday.js";
 import { NO_SILENT_CALL_ROOM_FAILURE_DOCUMENTATION } from "./no-silent-call-room-failure.js";
 import { NO_SILENT_PROMISE_CATCH_DOCUMENTATION } from "./no-silent-promise-catch.js";
 import { NO_SILENT_ZOD_RECOVERY_DOCUMENTATION } from "./no-silent-zod-recovery.js";
@@ -417,6 +423,7 @@ import { REQUIRE_TIME_UNIT_IN_NAME_DOCUMENTATION } from "./require-time-unit-in-
 import { REQUIRE_TYPED_MOCK_FN_DOCUMENTATION } from "./require-typed-mock-fn.js";
 import { REQUIRE_USE_FORM_DEFAULT_VALUES_DOCUMENTATION } from "./require-use-form-default-values.js";
 import { REQUIRE_USE_SERVER_IN_ACTIONS_FILE_DOCUMENTATION } from "./require-use-server-in-actions-file.js";
+import { REQUIRE_WIDGET_ACCESSIBLE_NAME_DOCUMENTATION } from "./require-widget-accessible-name.js";
 import { REQUIRE_ZOD_FORM_VALIDATION_DOCUMENTATION } from "./require-zod-form-validation.js";
 import { ROUTE_DECLARES_ACCESS_DOCUMENTATION } from "./route-declares-access.js";
 import { SCHEDULE_BEFORE_ENTER_PHASE_DOCUMENTATION } from "./schedule-before-enter-phase.js";
@@ -464,6 +471,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-browser-blocking-dialogs": NO_BROWSER_BLOCKING_DIALOGS_DOCUMENTATION,
   "no-browser-read-in-state-init": NO_BROWSER_READ_IN_STATE_INIT_DOCUMENTATION,
   "no-busy-label-in-closing-action": NO_BUSY_LABEL_IN_CLOSING_ACTION_DOCUMENTATION,
+  "no-canceled-effect-guard": NO_CANCELED_EFFECT_GUARD_DOCUMENTATION,
   "no-check-then-update": NO_CHECK_THEN_UPDATE_DOCUMENTATION,
   "no-client-server-action-error-inspection": NO_CLIENT_SERVER_ACTION_ERROR_INSPECTION_DOCUMENTATION,
   "no-client-side-data-fetching": NO_CLIENT_SIDE_DATA_FETCHING_DOCUMENTATION,
@@ -491,6 +499,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-detached-global-fetch": NO_DETACHED_GLOBAL_FETCH_DOCUMENTATION,
   "no-dialog-close-while-saving": NO_DIALOG_CLOSE_WHILE_SAVING_DOCUMENTATION,
   "no-disabled-react-strict-mode": NO_DISABLED_REACT_STRICT_MODE_DOCUMENTATION,
+  "no-disabled-viewport-zoom": NO_DISABLED_VIEWPORT_ZOOM_DOCUMENTATION,
   "no-discarded-tagged-outcome": NO_DISCARDED_TAGGED_OUTCOME_DOCUMENTATION,
   "no-discarded-validation-result": NO_DISCARDED_VALIDATION_RESULT_DOCUMENTATION,
   "no-dropped-load-failure": NO_DROPPED_LOAD_FAILURE_DOCUMENTATION,
@@ -564,6 +573,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-map-has-then-get": NO_MAP_HAS_THEN_GET_DOCUMENTATION,
   "no-message-origin-string-matching": NO_MESSAGE_ORIGIN_STRING_MATCHING_DOCUMENTATION,
   "no-mirroring-query-data-in-state": NO_MIRRORING_QUERY_DATA_IN_STATE_DOCUMENTATION,
+  "no-missed-agent-departure": NO_MISSED_AGENT_DEPARTURE_DOCUMENTATION,
   "no-missing-money-as-zero": NO_MISSING_MONEY_AS_ZERO_DOCUMENTATION,
   "no-month-shift-overflow": NO_MONTH_SHIFT_OVERFLOW_DOCUMENTATION,
   "no-mutating-container-transform": NO_MUTATING_CONTAINER_TRANSFORM_DOCUMENTATION,
@@ -598,6 +608,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-prohibited-aria-label": NO_PROHIBITED_ARIA_LABEL_DOCUMENTATION,
   "no-quadratic-lookup-in-loop": NO_QUADRATIC_LOOKUP_IN_LOOP_DOCUMENTATION,
   "no-query-error-before-data": NO_QUERY_ERROR_BEFORE_DATA_DOCUMENTATION,
+  "no-raw-content-type-comparison": NO_RAW_CONTENT_TYPE_COMPARISON_DOCUMENTATION,
   "no-raw-env": NO_RAW_ENV_DOCUMENTATION,
   "no-raw-fetch-outside-clients": NO_RAW_FETCH_OUTSIDE_CLIENTS_DOCUMENTATION,
   "no-raw-history-search-manipulation": NO_RAW_HISTORY_SEARCH_MANIPULATION_DOCUMENTATION,
@@ -640,7 +651,9 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-server-local-time": NO_SERVER_LOCAL_TIME_DOCUMENTATION,
   "no-server-only-mock": NO_SERVER_ONLY_MOCK_DOCUMENTATION,
   "no-shared-mutable-zod-default": NO_SHARED_MUTABLE_ZOD_DEFAULT_DOCUMENTATION,
+  "no-shared-mutable-zod-fallback": NO_SHARED_MUTABLE_ZOD_FALLBACK_DOCUMENTATION,
   "no-shared-request-and-server-error-status": NO_SHARED_REQUEST_AND_SERVER_ERROR_STATUS_DOCUMENTATION,
+  "no-short-ar-weekday": NO_SHORT_AR_WEEKDAY_DOCUMENTATION,
   "no-silent-call-room-failure": NO_SILENT_CALL_ROOM_FAILURE_DOCUMENTATION,
   "no-silent-promise-catch": NO_SILENT_PROMISE_CATCH_DOCUMENTATION,
   "no-silent-zod-recovery": NO_SILENT_ZOD_RECOVERY_DOCUMENTATION,
@@ -839,6 +852,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "require-typed-mock-fn": REQUIRE_TYPED_MOCK_FN_DOCUMENTATION,
   "require-use-form-default-values": REQUIRE_USE_FORM_DEFAULT_VALUES_DOCUMENTATION,
   "require-use-server-in-actions-file": REQUIRE_USE_SERVER_IN_ACTIONS_FILE_DOCUMENTATION,
+  "require-widget-accessible-name": REQUIRE_WIDGET_ACCESSIBLE_NAME_DOCUMENTATION,
   "require-zod-form-validation": REQUIRE_ZOD_FORM_VALIDATION_DOCUMENTATION,
   "route-declares-access": ROUTE_DECLARES_ACCESS_DOCUMENTATION,
   "schedule-before-enter-phase": SCHEDULE_BEFORE_ENTER_PHASE_DOCUMENTATION,

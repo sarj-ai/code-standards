@@ -14,6 +14,7 @@ from sarj_standards.libs.linting.text_rules.credential_in_arguments import Crede
 from sarj_standards.libs.linting.text_rules.cronjob_deadline import CronjobDeadline
 from sarj_standards.libs.linting.text_rules.curl_without_fail import CurlWithoutFail
 from sarj_standards.libs.linting.text_rules.docker_uv_sync_cache import DockerUvSyncCache
+from sarj_standards.libs.linting.text_rules.docker_uvicorn_keep_alive_timeout import DockerUvicornKeepAliveTimeout
 from sarj_standards.libs.linting.text_rules.docker_uvicorn_shutdown_timeout import DockerUvicornShutdownTimeout
 from sarj_standards.libs.linting.text_rules.gcloud_secret_out_file import GcloudSecretOutFile
 from sarj_standards.libs.linting.text_rules.gh_list_filter_without_limit import GhListFilterWithoutLimit
@@ -43,6 +44,7 @@ from sarj_standards.libs.linting.text_rules.workflow_job_timeout import Workflow
 from sarj_standards.libs.linting.text_rules.workflow_job_wide_secret import WorkflowJobWideSecret
 from sarj_standards.libs.linting.text_rules.workflow_pull_request_concurrency import WorkflowPullRequestConcurrency
 from sarj_standards.libs.linting.text_rules.workflow_runner_image_version import WorkflowRunnerImageVersion
+from sarj_standards.libs.linting.text_rules.workflow_setup_node_cache import WorkflowSetupNodeCache
 from sarj_standards.libs.linting.text_rules.workflow_setup_terraform_wrapper import WorkflowSetupTerraformWrapper
 from sarj_standards.libs.linting.text_rules.workflow_stale_pull_request_base import WorkflowStalePullRequestBase
 from sarj_standards.libs.linting.text_rules.workflow_terraform_plugin_cache import WorkflowTerraformPluginCache
@@ -64,6 +66,7 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         PipefailGrepQuiet.id: PipefailGrepQuiet,
         PytestStrictMode.id: PytestStrictMode,
         DockerUvSyncCache.id: DockerUvSyncCache,
+        DockerUvicornKeepAliveTimeout.id: DockerUvicornKeepAliveTimeout,
         DockerUvicornShutdownTimeout.id: DockerUvicornShutdownTimeout,
         ComposePortAddress.id: ComposePortAddress,
         CronjobDeadline.id: CronjobDeadline,
@@ -73,6 +76,7 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         WorkflowJobOutlivesCancel.id: WorkflowJobOutlivesCancel,
         ContainerHealthStartInterval.id: ContainerHealthStartInterval,
         WorkflowRunnerImageVersion.id: WorkflowRunnerImageVersion,
+        WorkflowSetupNodeCache.id: WorkflowSetupNodeCache,
         WorkflowSetupTerraformWrapper.id: WorkflowSetupTerraformWrapper,
         WorkflowStalePullRequestBase.id: WorkflowStalePullRequestBase,
         WorkflowTerraformPluginCache.id: WorkflowTerraformPluginCache,

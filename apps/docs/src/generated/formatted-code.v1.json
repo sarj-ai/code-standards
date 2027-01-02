@@ -7105,6 +7105,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-canceled-effect-guard": {
+      "sourceSha256": "2d468c622f247daf3d94d7e4b162d60b514df4eb2ec96947732dbae5421c99d5",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/auto-start.tsx",
+              "source": "import { useEffect, useRef, useState } from \"react\";\n\nexport function DelayedWelcome() {\n  const [shown, setShown] = useState(false);\n  const started = useRef(false);\n\n  useEffect(() => {\n    if (started.current) return;\n    started.current = true;\n    const timer = window.setTimeout(() => {\n      setShown(true);\n    }, 300);\n\n    return () => {\n      window.clearTimeout(timer);\n    };\n  }, []);\n\n  return <div>{shown ? \"Welcome\" : \"Loading\"}</div>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/auto-start.tsx",
+          "id": "latched-ref-with-canceled-timeout",
+          "outcome": "reject",
+          "scenarioId": "effect-guard-cleanup",
+          "title": "Setting a ref guard before a timeout that cleanup cancels leaves the effect stalled"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/auto-start.tsx",
+              "source": "import { useEffect, useRef, useState } from \"react\";\n\nexport function DelayedWelcome() {\n  const [shown, setShown] = useState(false);\n  const started = useRef(false);\n\n  useEffect(() => {\n    if (started.current) return;\n    started.current = true;\n    let done = false;\n    const timer = window.setTimeout(() => {\n      done = true;\n      setShown(true);\n    }, 300);\n\n    return () => {\n      window.clearTimeout(timer);\n      if (!done) started.current = false;\n    };\n  }, []);\n\n  return <div>{shown ? \"Welcome\" : \"Loading\"}</div>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/auto-start.tsx",
+          "id": "reset-ref-guard-when-canceled-before-completion",
+          "outcome": "accept",
+          "scenarioId": "effect-guard-cleanup",
+          "title": "Resetting the ref in cleanup when deferred work has not finished"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-check-then-update": {
       "sourceSha256": "61b18805d5457aa9a32e954c2ba390c9bcb672ae146ff286f2cf592fce3581e3",
       "examples": [
@@ -8583,6 +8619,72 @@
           "outcome": "reject",
           "scenarioId": "next-config-strict-mode",
           "title": "Explicitly disabling React Strict Mode hides development checks"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-disabled-viewport-zoom": {
+      "sourceSha256": "9caa778a71f23c524e3998789004a70439fe23b0332414c63c2fbe75f54bd486",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/document-head.tsx",
+              "source": "export function DocumentHead() {\n  return <meta content=\"width=device-width, initial-scale=1\" name=\"viewport\" />;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/document-head.tsx",
+          "id": "meta-viewport-allows-zoom",
+          "outcome": "accept",
+          "scenarioId": "meta-viewport",
+          "title": "Allow accessible <meta name=\"viewport\">"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/document-head.tsx",
+              "source": "export function DocumentHead() {\n  return (\n    <meta\n      content=\"width=device-width, initial-scale=1, user-scalable=no\"\n      name=\"viewport\"\n    />\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/document-head.tsx",
+          "id": "meta-viewport-disables-zoom",
+          "outcome": "reject",
+          "scenarioId": "meta-viewport",
+          "title": "Report <meta name=\"viewport\"> blocking user scaling"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/app/layout.tsx",
+              "source": "export const viewport = {\n  width: \"device-width\",\n  initialScale: 1,\n};\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app/layout.tsx",
+          "id": "viewport-export-allows-zoom",
+          "outcome": "accept",
+          "scenarioId": "nextjs-viewport",
+          "title": "Allow Next.js viewport export without zoom restrictions"
+        },
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "src/app/layout.tsx",
+              "source": "export const viewport = {\n  width: \"device-width\",\n  initialScale: 1,\n  maximumScale: 1,\n  userScalable: false,\n};\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app/layout.tsx",
+          "id": "viewport-export-disables-zoom",
+          "outcome": "reject",
+          "scenarioId": "nextjs-viewport",
+          "title": "Report Next.js viewport export disabling pinch-to-zoom"
         }
       ],
       "optionsSchemaSource": null
@@ -12988,6 +13090,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-missed-agent-departure": {
+      "sourceSha256": "95a0eb15f73dc1ad481806247b98ed06b89ff1c5a19e7bcb5c07b3869bef7282",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "call.ts",
+              "source": "import { ConnectionState, Room, RoomEvent } from \"livekit-client\";\n\nconst GRACE_MS = 3000;\n\nfunction leaveWhenAlone(room: Room): void {\n  setTimeout(() => {\n    if (room.remoteParticipants.size > 0 || room.state === ConnectionState.Disconnected)\n      return;\n    if (room.state === ConnectionState.Connected) void room.disconnect();\n    else leaveWhenAlone(room);\n  }, GRACE_MS);\n}\n\nexport async function joinCall(\n  url: string,\n  token: string,\n  onEnd: () => void,\n): Promise<Room> {\n  const room = new Room();\n  room.on(RoomEvent.Disconnected, onEnd);\n  room.on(RoomEvent.ParticipantDisconnected, () => {\n    leaveWhenAlone(room);\n  });\n  try {\n    await room.connect(url, token);\n    await room.localParticipant.setMicrophoneEnabled(true);\n  } catch (error) {\n    await room.disconnect();\n    throw error;\n  }\n  return room;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "call.ts",
+          "id": "accepts-agent-departure",
+          "outcome": "accept",
+          "scenarioId": "agent-crash",
+          "title": "The call also ends when nobody else is left"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "call.ts",
+              "source": "import { Room, RoomEvent } from \"livekit-client\";\n\nexport async function joinCall(\n  url: string,\n  token: string,\n  onEnd: () => void,\n): Promise<Room> {\n  const room = new Room();\n  room.on(RoomEvent.Disconnected, onEnd);\n  try {\n    await room.connect(url, token);\n    await room.localParticipant.setMicrophoneEnabled(true);\n  } catch (error) {\n    await room.disconnect();\n    throw error;\n  }\n  return room;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "call.ts",
+          "id": "rejects-room-end-only",
+          "outcome": "reject",
+          "scenarioId": "agent-crash",
+          "title": "Only the end of the room ends the call"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-missing-money-as-zero": {
       "sourceSha256": "c28ab5bc10456f79a83874eab84825862fe1facddea1660ca3f99b7ac5d4259c",
       "examples": [
@@ -14681,6 +14819,42 @@
           "outcome": "reject",
           "scenarioId": "conditional",
           "title": "A conditional swaps the loaded notes for the error"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-raw-content-type-comparison": {
+      "sourceSha256": "fbd5a7d527578ab401ac65476706777a4d84ea9cd77771889ad8046f982b0b12",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/server/handler.ts",
+              "source": "export async function handleRequest(req: Request): Promise<unknown> {\n  const mediaType =\n    (req.headers.get(\"content-type\") ?? \"\").split(\";\", 1)[0]?.trim().toLowerCase() ??\n    \"\";\n  if (mediaType === \"application/json\") {\n    return await req.json();\n  }\n  return null;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/server/handler.ts",
+          "id": "normalized-media-type-check",
+          "outcome": "accept",
+          "scenarioId": "parse-json-request",
+          "title": "Strip parameters and lowercase before comparing media type"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/server/handler.ts",
+              "source": "export async function handleRequest(req: Request): Promise<unknown> {\n  const contentType = req.headers.get(\"content-type\") ?? \"\";\n  if (contentType === \"application/json\") {\n    return await req.json();\n  }\n  return null;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/server/handler.ts",
+          "id": "raw-content-type-check",
+          "outcome": "reject",
+          "scenarioId": "parse-json-request",
+          "title": "Raw Content-Type comparison fails on parameters or casing"
         }
       ],
       "optionsSchemaSource": null
@@ -17395,6 +17569,102 @@
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"zodMajorVersion\": {\n      \"description\": \"Installed Zod major version whose factory defaults preserve returned identity.\",\n      \"maximum\": 4,\n      \"minimum\": 4,\n      \"type\": \"integer\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
+    "oxlint:no-shared-mutable-zod-fallback": {
+      "sourceSha256": "3e61534a2ecd3a2bce67731fd6b72d5039d4804fb9a8ef0c9ed177f1a6da0a19",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/tags.ts",
+              "source": "import { z } from \"zod\";\n\nexport const TagsSchema = z.array(z.string()).catch(() => []);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/tags.ts",
+          "id": "catch-factory-array",
+          "outcome": "accept",
+          "scenarioId": "catch-fallback",
+          "title": "A factory passed to .catch() returns a fresh array per failed parse"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/tags.ts",
+              "source": "import { z } from \"zod\";\n\nexport const TagsSchema = z.array(z.string()).catch([]);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/tags.ts",
+          "id": "catch-shared-array",
+          "outcome": "reject",
+          "scenarioId": "catch-fallback",
+          "title": "A literal array passed to .catch() is reused across failed parses"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/timestamp.ts",
+              "source": "import { z } from \"zod\";\n\nexport const CreatedAtSchema = z.date().default(() => new Date(0));\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/timestamp.ts",
+          "id": "default-factory-date",
+          "outcome": "accept",
+          "scenarioId": "default-uncloned",
+          "title": "A factory creates a fresh Date instance per parse"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/filter.ts",
+              "source": "import { z } from \"zod\";\n\nexport const FilterSchema = z\n  .object({ tags: z.array(z.string()) })\n  .default(() => ({ tags: [] }));\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/filter.ts",
+          "id": "default-nested-factory",
+          "outcome": "accept",
+          "scenarioId": "default-nested",
+          "title": "A factory allocates both the object and its nested array per parse"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/filter.ts",
+              "source": "import { z } from \"zod\";\n\nexport const FilterSchema = z\n  .object({ tags: z.array(z.string()) })\n  .default({ tags: [] });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/filter.ts",
+          "id": "default-nested-mutable",
+          "outcome": "reject",
+          "scenarioId": "default-nested",
+          "title": "A nested array inside .default() survives Zod 4 shallow cloning"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/timestamp.ts",
+              "source": "import { z } from \"zod\";\n\nexport const CreatedAtSchema = z.date().default(new Date(0));\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/timestamp.ts",
+          "id": "default-uncloned-date",
+          "outcome": "reject",
+          "scenarioId": "default-uncloned",
+          "title": "A Date passed to .default() is not cloned by Zod 4"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-shared-request-and-server-error-status": {
       "sourceSha256": "8f898d7e15d117ac1f5ea39690262002507befe1f2981d6df47cc02383e2be37",
       "examples": [
@@ -17457,6 +17727,42 @@
           "outcome": "accept",
           "scenarioId": "save-order",
           "title": "Answer 400 for the body and 500 for the database"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-short-ar-weekday": {
+      "sourceSha256": "178cd2b46cfab44919d64211e1cf792f0acf2f4a3a6d9e86e754d6bab6989a32",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/format-date.ts",
+              "source": "const LOCALES = { ar: \"ar-SA-u-ca-gregory-nu-latn\", en: \"en-GB\" } as const;\n\nexport function formatAppointment(date: Date, lang: \"ar\" | \"en\"): string {\n  return new Intl.DateTimeFormat(LOCALES[lang], {\n    weekday: lang === \"ar\" ? \"long\" : \"short\",\n    day: \"numeric\",\n    month: \"short\",\n    timeZone: \"Asia/Riyadh\",\n  }).format(date);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/format-date.ts",
+          "id": "arabic-long-weekday",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Arabic uses weekday long while English keeps weekday short"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/format-date.ts",
+              "source": "const LOCALES = { ar: \"ar-SA-u-ca-gregory-nu-latn\", en: \"en-GB\" } as const;\n\nexport function formatAppointment(date: Date, lang: \"ar\" | \"en\"): string {\n  return new Intl.DateTimeFormat(LOCALES[lang], {\n    weekday: \"short\",\n    day: \"numeric\",\n    month: \"short\",\n    timeZone: \"Asia/Riyadh\",\n  }).format(date);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/format-date.ts",
+          "id": "bilingual-short-weekday",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A bilingual formatter passes weekday short for Arabic too"
         }
       ],
       "optionsSchemaSource": null
@@ -18114,7 +18420,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-state-dependent-nullable": {
-      "sourceSha256": "f311142af218289181bae4d9ceeec8f323c5ed70da83765bba915e0e79cc42e4",
+      "sourceSha256": "3b69d159718b40af6704576a406244f5d31ee77a72444c027d5f6741c350ccea",
       "examples": [
         {
           "expectedCount": 0,
@@ -26976,7 +27282,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:require-disclosure-state": {
-      "sourceSha256": "90e2efc439eec46c0c3529203484bebfaa8e6fc0bc4b65f0897191ee52b2413c",
+      "sourceSha256": "c893da317cee7a45086a797829a1de3b696d77d56e7a281224b2f531150bd423",
       "examples": [
         {
           "expectedCount": 0,
@@ -26992,6 +27298,36 @@
           "outcome": "accept",
           "scenarioId": "panel",
           "title": "The button tells whether the rows are open"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/mute-button.tsx",
+              "source": "export function MuteButton({ muted, onToggle }) {\n  return (\n    <button aria-pressed={muted} onClick={onToggle} type=\"button\">\n      {muted ? \"Unmute\" : \"Mute\"}\n    </button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/mute-button.tsx",
+          "id": "pressed-changing-label",
+          "outcome": "reject",
+          "scenarioId": "mute-toggle",
+          "title": "Toggle button swaps its label alongside aria-pressed"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/mute-button.tsx",
+              "source": "export function MuteButton({ muted, onToggle }) {\n  return (\n    <button aria-pressed={muted} onClick={onToggle} type=\"button\">\n      Mute\n    </button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/mute-button.tsx",
+          "id": "pressed-constant-label",
+          "outcome": "accept",
+          "scenarioId": "mute-toggle",
+          "title": "Toggle button keeps a constant label with aria-pressed"
         },
         {
           "expectedCount": 1,
@@ -28213,6 +28549,72 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not rely on the filename to create a Server Action"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:require-widget-accessible-name": {
+      "sourceSha256": "b478683e551d47c1f482eabdc14bea7b1eda89c80f485f96d648150f41e10c38",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/country-list.tsx",
+              "source": "export function CountryList() {\n  return (\n    <ul role=\"listbox\">\n      <li role=\"option\">Saudi Arabia</li>\n    </ul>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/country-list.tsx",
+          "id": "listbox-missing-name",
+          "outcome": "reject",
+          "scenarioId": "listbox",
+          "title": "Report a role=\"listbox\" without an accessible name"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/country-list.tsx",
+              "source": "export function CountryList() {\n  return (\n    <div>\n      <span id=\"country-label\">Country</span>\n      <ul aria-labelledby=\"country-label\" role=\"listbox\">\n        <li role=\"option\">Saudi Arabia</li>\n      </ul>\n    </div>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/country-list.tsx",
+          "id": "listbox-with-aria-labelledby",
+          "outcome": "accept",
+          "scenarioId": "listbox",
+          "title": "Name a role=\"listbox\" via aria-labelledby"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/upload-bar.tsx",
+              "source": "export function UploadBar({ percent }: { percent: number }) {\n  return (\n    <div\n      aria-valuemax={100}\n      aria-valuemin={0}\n      aria-valuenow={percent}\n      role=\"progressbar\"\n    />\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/upload-bar.tsx",
+          "id": "progressbar-missing-name",
+          "outcome": "reject",
+          "scenarioId": "progressbar",
+          "title": "Report a role=\"progressbar\" without an accessible name"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/upload-bar.tsx",
+              "source": "export function UploadBar({ percent }: { percent: number }) {\n  return (\n    <div\n      aria-label=\"Upload progress\"\n      aria-valuemax={100}\n      aria-valuemin={0}\n      aria-valuenow={percent}\n      role=\"progressbar\"\n    />\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/upload-bar.tsx",
+          "id": "progressbar-with-aria-label",
+          "outcome": "accept",
+          "scenarioId": "progressbar",
+          "title": "Name a role=\"progressbar\" with aria-label"
         }
       ],
       "optionsSchemaSource": null
@@ -34466,7 +34868,7 @@
       "optionsSchemaSource": null
     },
     "python:no-eager-asyncio-task-fanout": {
-      "sourceSha256": "b162986032031e90e291d9f1664f048ab4a17f101bfffc0ac735de0f9e82eb35",
+      "sourceSha256": "8b7852d2af07e1d6e8f1f5cbcbe5ac2c50036c059bb745cfe479d00af4e7f087",
       "examples": [
         {
           "expectedCount": 0,
@@ -35384,6 +35786,50 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "An omitted flag stays unset"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-fastapi-default-parameter-marker": {
+      "sourceSha256": "23f504ed447fb11259386cc46a072f015fcfa462a3ec30dbc9cb3d7ae71fb5dc",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "deps.py",
+              "source": "from typing import Annotated\n\nfrom fastapi import Depends\n\n\ndef get_current_user() -> str:\n    return \"alice\"\n\n\nasync def require_admin(user: Annotated[str, Depends(get_current_user)]) -> str:\n    return user\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\nversion = \"0.1\"\ndependencies = [\"fastapi>=0.95\"]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "deps.py",
+          "id": "dependency-annotated-marker",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "FastAPI dependency declares Depends() inside Annotated"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "deps.py",
+              "source": "from fastapi import Depends\n\n\ndef get_current_user() -> str:\n    return \"alice\"\n\n\nasync def require_admin(user: str = Depends(get_current_user)) -> str:\n    return user\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\nversion = \"0.1\"\ndependencies = [\"fastapi>=0.95\"]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "deps.py",
+          "id": "dependency-default-marker",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "FastAPI dependency uses Depends() as a Python default value"
         }
       ],
       "optionsSchemaSource": null
@@ -60533,15 +60979,51 @@
       ],
       "optionsSchemaSource": null
     },
-    "text:docker-uvicorn-shutdown-timeout": {
-      "sourceSha256": "222a48ad4a8ed30ef97b67c11a3020fd0915beb72c0bbe6269ad82b588dfd109",
+    "text:docker-uvicorn-keep-alive-timeout": {
+      "sourceSha256": "18c32995c78f9903b8ebcaf32cda661b7da9c91d0affcbc024659836d24856ac",
       "examples": [
         {
           "expectedCount": 0,
           "files": [
             {
               "path": "Dockerfile",
+              "source": "FROM python:3.14-slim@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nCMD [\"uvicorn\", \"app.main:app\", \"--host\", \"0.0.0.0\", \"--port\", \"8080\", \"--timeout-graceful-shutdown\", \"8\", \"--timeout-keep-alive\", \"65\"]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "Dockerfile",
+          "id": "configured-container-keep-alive",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Keep-alive outlives upstream proxy idle reuse"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "Dockerfile",
               "source": "FROM python:3.14-slim@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nCMD [\"uvicorn\", \"app.main:app\", \"--host\", \"0.0.0.0\", \"--port\", \"8080\", \"--timeout-graceful-shutdown\", \"8\"]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "Dockerfile",
+          "id": "default-container-keep-alive",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Default five-second keep-alive races upstream proxy pools"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "text:docker-uvicorn-shutdown-timeout": {
+      "sourceSha256": "2e8605f6caa10e059ba103aecc1766cd133c55c4ca4d19f723104db89638861d",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "Dockerfile",
+              "source": "FROM python:3.14-slim@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nCMD [\"uvicorn\", \"app.main:app\", \"--host\", \"0.0.0.0\", \"--port\", \"8080\", \"--timeout-graceful-shutdown\", \"8\", \"--timeout-keep-alive\", \"65\"]\n"
             }
           ],
           "fixedFiles": [],
@@ -60556,7 +61038,7 @@
           "files": [
             {
               "path": "Dockerfile",
-              "source": "FROM python:3.14-slim@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nCMD [\"uvicorn\", \"app.main:app\", \"--host\", \"0.0.0.0\", \"--port\", \"8080\"]\n"
+              "source": "FROM python:3.14-slim@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nCMD [\"uvicorn\", \"app.main:app\", \"--host\", \"0.0.0.0\", \"--port\", \"8080\", \"--timeout-keep-alive\", \"65\"]\n"
             }
           ],
           "fixedFiles": [],
@@ -62161,6 +62643,42 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "The operating system changes in a reviewed commit"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "text:workflow-setup-node-cache": {
+      "sourceSha256": "e3c52a5bb5142c0c4cbfd87db315b21046c8ebdd46ccad4ac622f2f859340c4b",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": ".github/workflows/ci.yml",
+              "source": "on: push\njobs:\n  test:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-node@v4\n        with:\n          node-version: 24\n          cache: npm\n          cache-dependency-path: package-lock.json\n      - run: npm ci --ignore-scripts\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": ".github/workflows/ci.yml",
+          "id": "cached-setup-node",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "actions/setup-node configures with.cache before npm ci"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": ".github/workflows/ci.yml",
+              "source": "on: push\njobs:\n  test:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-node@v4\n        with:\n          node-version: 24\n      - run: npm ci --ignore-scripts\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": ".github/workflows/ci.yml",
+          "id": "uncached-setup-node",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "actions/setup-node omits cache before npm ci"
         }
       ],
       "optionsSchemaSource": null

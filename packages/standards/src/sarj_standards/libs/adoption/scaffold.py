@@ -2645,9 +2645,20 @@ def _append_security_ci(lines: list[str], ecosystems: Ecosystems) -> None:
             lines.extend((f"      - name: Prepare pinned {name}", f"        run: {shlex.join(argv)}"))
 
 
+_JS_CACHE_LOCKFILES: Final[Mapping[PackageManager, str | None]] = MappingProxyType(
+    {
+        PackageManager.NPM: "package-lock.json",
+        PackageManager.YARN: "yarn.lock",
+        PackageManager.PNPM: "pnpm-lock.yaml",
+        PackageManager.BUN: None,
+    }
+)
+
+
 def _append_javascript_ci(
     lines: list[str], root: Path, ecosystems: Ecosystems, install_root: Path | None, *, configured_runner: bool
 ) -> None:
+    lockfile_rel = _ci_javascript_lockfile(root, ecosystems.client, install_root)
     if ecosystems.client is PackageManager.BUN:
         lines.append("      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0")
     if ecosystems.client is not PackageManager.BUN or configured_runner:
@@ -2660,6 +2671,10 @@ def _append_javascript_ci(
         )
         if configured_runner:
             lines.append("          check-latest: true")
+        if ecosystems.client is PackageManager.NPM and lockfile_rel is not None:
+            lines.append("          cache: npm")
+            if install_root is not None and install_root != root:
+                lines.append(f"          cache-dependency-path: {json.dumps(lockfile_rel)}")
     if (
         ecosystems.client is PackageManager.NPM
         and install_root is not None
@@ -2674,10 +2689,62 @@ def _append_javascript_ci(
     javascript_command = _ci_javascript_install(ecosystems.client, ecosystems.yarn)
     if ecosystems.client in {PackageManager.PNPM, PackageManager.YARN}:
         lines.extend(("      - name: Activate Corepack", "        run: corepack enable"))
+        if lockfile_rel is not None:
+            _append_corepack_cache(lines, root, ecosystems, install_root, lockfile_rel)
     lines.extend(("      - name: Install JavaScript dependencies", f"        run: {javascript_command}"))
     if install_root is not None and install_root != root:
         relative_install_root = install_root.relative_to(root).as_posix()
         lines.append(f"        working-directory: {json.dumps(relative_install_root)}")
+
+
+def _ci_javascript_lockfile(root: Path, client: PackageManager, install_root: Path | None) -> str | None:
+    if install_root is None or (lockfile := _JS_CACHE_LOCKFILES[client]) is None:
+        return None
+    return (install_root / lockfile).relative_to(root).as_posix()
+
+
+def _append_corepack_cache(
+    lines: list[str],
+    root: Path,
+    ecosystems: Ecosystems,
+    install_root: Path | None,
+    lockfile_rel: str,
+) -> None:
+    match ecosystems.client:
+        case PackageManager.YARN:
+            probe_cmd = "yarn config get cacheFolder" if ecosystems.yarn is YarnVariant.BERRY else "yarn cache dir"
+            label = "Yarn cache"
+        case PackageManager.PNPM:
+            probe_cmd = "pnpm store path --silent"
+            label = "pnpm store"
+        case PackageManager.NPM | PackageManager.BUN:
+            return
+    lines.extend(
+        (
+            f"      - name: Locate {label}",
+            "        id: js-cache",
+            "        shell: bash",
+            "        run: |",
+            f'          cache_path="$({probe_cmd})"',
+            "          cache_path=\"${cache_path##*$'\\n'}\"",
+            "          printf 'path=%s\\n' \"${cache_path%$'\\r'}\" >>\"$GITHUB_OUTPUT\"",
+        )
+    )
+    if install_root is not None and install_root != root:
+        lines.append(f"        working-directory: {json.dumps(install_root.relative_to(root).as_posix())}")
+    escaped_lockfile = lockfile_rel.replace("'", "''")
+    prefix = f"standards-{ecosystems.client.value}-${{{{ runner.os }}}}-${{{{ runner.arch }}}}-"
+    key = f"{prefix}${{{{ hashFiles('{escaped_lockfile}') }}}}"
+    lines.extend(
+        (
+            f"      - name: Cache {label}",
+            "        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0",
+            "        with:",
+            "          path: ${{ steps.js-cache.outputs.path }}",
+            f"          key: {json.dumps(key)}",
+            f"          restore-keys: {prefix}",
+        )
+    )
 
 
 def _setup_uv_version(root: Path, python_root: Path | None) -> str:

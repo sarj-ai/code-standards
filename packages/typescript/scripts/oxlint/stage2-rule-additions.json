@@ -19,6 +19,9 @@
     }
   ],
   "rules": {
+    "@sarj/no-raw-content-type-comparison": {
+      "level": "warn"
+    },
     "@sarj/no-unconsumed-fetch-body": {
       "level": "warn"
     },
@@ -32,6 +35,9 @@
       "level": "warn"
     },
     "@sarj/no-leaked-media-track": {
+      "level": "warn"
+    },
+    "@sarj/no-missed-agent-departure": {
       "level": "warn"
     },
     "@sarj/no-silent-call-room-failure": {
@@ -111,6 +117,9 @@
     },
     "@sarj/no-shared-mutable-zod-default": {
       "level": "error"
+    },
+    "@sarj/no-shared-mutable-zod-fallback": {
+      "level": "warn"
     },
     "@sarj/prefer-injected-collaborator": {
       "level": "error"
@@ -1201,7 +1210,13 @@
     "@sarj/no-dialog-close-while-saving": {
       "level": "warn"
     },
+    "@sarj/no-disabled-viewport-zoom": {
+      "level": "warn"
+    },
     "@sarj/require-dialog-accessible-name": {
+      "level": "warn"
+    },
+    "@sarj/require-widget-accessible-name": {
       "level": "warn"
     },
     "@sarj/require-dialog-role": {
@@ -1273,6 +1288,9 @@
     "@sarj/no-manual-currency-format": {
       "level": "warn"
     },
+    "@sarj/no-short-ar-weekday": {
+      "level": "warn"
+    },
     "@sarj/require-motion-button-type": {
       "level": "warn"
     },
@@ -1337,6 +1355,9 @@
       "level": "warn"
     },
     "@sarj/no-browser-read-in-state-init": {
+      "level": "warn"
+    },
+    "@sarj/no-canceled-effect-guard": {
       "level": "warn"
     },
     "@sarj/no-copied-before-clipboard-write": {

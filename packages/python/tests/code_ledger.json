@@ -629,6 +629,7 @@
   "SARJ882": "no-partial-json-guard",
   "SARJ883": "require-masked-mcp-errors",
   "SARJ884": "no-splitlines-for-json-lines",
+  "SARJ885": "no-fastapi-default-parameter-marker",
   "SARJ886": "failed-close-skips-next",
   "SARJ887": "no-json-log-envelope-overwrite",
   "SARJ888": "no-response-middleware-after-cors",

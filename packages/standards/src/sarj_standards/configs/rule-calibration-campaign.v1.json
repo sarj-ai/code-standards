@@ -1713,6 +1713,14 @@
       "result": "Promoted SARJ670 (no-false-default-in-patch-model) from warning to error. Verified 0 false positives across 23,931 third-party files and first-party Python codebases."
     },
     {
+      "task": "rule-audit/python/no-fastapi-default-parameter-marker",
+      "family": "python",
+      "ruleId": "no-fastapi-default-parameter-marker",
+      "state": "pending",
+      "evidence": "Calibrated across 9,720 Python files in four repositories (three consumer repositories plus code-standards dogfood): 26 findings total (1 sub-dependency function and 25 add_api_route handler parameters across 7 endpoints), 26/26 inspected true positives, 0 false positives, 0 duplicates with SARJ094 or Ruff FAST002; 5-round consumer corpus median 2,064.98 ms across 1,461 files. Live FastAPI 0.165 probe proved direct Python calls return truthy fastapi.params.* sentinel objects for default Depends/Form markers while Annotated[...] preserves byte-identical OpenAPI schemas and raises TypeError on missing required arguments. 18 focused tests cover all 9 markers, aliased and module-qualified imports, add_api_route, WebSocket, hidden routes, class dependencies, visible-route SARJ094 exclusions, lookalikes, version gating, tests, generated files, and suppressions.",
+      "outcome": "Introduce SARJ885 (no-fastapi-default-parameter-marker) at WARNING without autofix for FastAPI >= 0.95 on non-visible-decorated functions. Promote only after warning rollout settles."
+    },
+    {
       "task": "rule-audit/python/no-fastapi-http-exception-handler",
       "family": "python",
       "ruleId": "no-fastapi-http-exception-handler",
@@ -5091,6 +5099,14 @@
       "outcome": "Promoted SARJ342 to ERROR. A plain final-stage uv sync now fails the text check. Disabling the cache or mounting it with BuildKit passes. Detection stays limited to simple final-stage commands, so base image settings and project configuration remain outside this check. There is no autofix because the right choice depends on how the image is built."
     },
     {
+      "task": "rule-audit/text/docker-uvicorn-keep-alive-timeout",
+      "family": "text",
+      "ruleId": "docker-uvicorn-keep-alive-timeout",
+      "state": "pending",
+      "evidence": "Verified on Uvicorn 0.58.0 CLI that --timeout-keep-alive defaults to 5 seconds (auto_envvar_prefix=UVICORN), racing upstream 60-second proxy keep-alive pools and causing intermittent 502s. Scanned all 61 Dockerfiles across six repositories: 5 true positives across 3 repositories (exec-form CMD, dumb-init ENTRYPOINT + CMD, sh -c exec wrapper, and shell-form CMD) and 0 false positives across non-Uvicorn containers, comments, and heredocs.",
+      "outcome": "Introduce SARJ364 at WARNING without autofix because the keep-alive timeout must exceed the specific upstream proxy or load balancer idle timeout."
+    },
+    {
       "task": "rule-audit/text/docker-uvicorn-shutdown-timeout",
       "family": "text",
       "ruleId": "docker-uvicorn-shutdown-timeout",
@@ -5383,6 +5399,14 @@
       "state": "pending",
       "evidence": "Read over 187 workflows of this repository and five others: 63 findings, all in this repository, none in the five adopters. A code search gave 538 public workflows; 451 of them have 1,614 findings. All 30 randomly sampled ones without a plain runs-on label name a GitHub-hosted image that GitHub moves. The text matches it leaves out are step conditions, reusable workflow inputs, unused matrix keys and larger runners with their own names; self-hosted runners and runner groups are skipped for the same reason. A reviewer's own snippets found a self-reference crash, self-hosted labels in a matrix and labels that an expression only compares; all three are fixed and the sample's count did not change. GitHub moved ubuntu-latest from 24.04 to 26.04 between 19 October and 19 November 2026 (actions/runner-images#14748), where projects report jobs that failed without a change of their own. Neither actionlint nor zizmor reports the label.",
       "outcome": "Ship SARJ354 at warning, without autofix, because the right version is the one the job runs on today. Promote to error after a warning release."
+    },
+    {
+      "task": "rule-audit/text/workflow-setup-node-cache",
+      "family": "text",
+      "ruleId": "workflow-setup-node-cache",
+      "state": "pending",
+      "evidence": "Scanned 224 workflow and composite action files across eight internal repositories (12 findings, 12 of 12 inspected true positives, 0 false positives, including uncached npm ci steps taking up to 20 s and yarn install taking 6 s per run) and 38 public GitHub Actions workflows invoking actions/setup-node with npm, yarn, or pnpm (18 findings, 18 of 18 inspected true positives, 0 false positives; explicit actions/cache steps for node_modules and pnpm stores stayed silent). Paired self-fix enables cache: npm with cache-dependency-path in repo-ci.yml.",
+      "outcome": "Ship SARJ361 at warning, without autofix, because cache-dependency-path and pnpm prerequisite ordering depend on repository layout. Promote to error after a warning release."
     },
     {
       "task": "rule-audit/text/workflow-setup-terraform-wrapper",
@@ -5700,6 +5724,14 @@
       "outcome": "Introduce at WARNING with no autofix because dialog close timing and error handling belong to the component. Evaluate error promotion after consumers are clean."
     },
     {
+      "task": "rule-audit/typescript/no-canceled-effect-guard",
+      "family": "typescript",
+      "ruleId": "no-canceled-effect-guard",
+      "state": "pending",
+      "evidence": "Focused unit and executable documentation tests cover boolean latches, value-equality guards, pre-write aliases, guarded branches, inverted latches, timer/RAF/Web Animation/AbortController/subscription cancellations, multi-ref guards, debounced abortable fetches, and helper-mediated resets.",
+      "outcome": "Introduce at warning severity without autofix so canceled deferred work resets its guard ref or writes the guard ref only on completion."
+    },
+    {
       "task": "rule-audit/typescript/no-check-then-update",
       "family": "typescript",
       "ruleId": "no-check-then-update",
@@ -5907,6 +5939,14 @@
       "state": "pending",
       "evidence": "Calibrated across 31,438 files in six repositories: 8 findings across 8 Next.js 16 applications in one demo repository and 0 findings in five other repositories. All 8 findings were read and confirmed as explicit `reactStrictMode: false` settings without justification (8 TP, 0 FP), matching an independent text search. Focused unit tests (29 cases) and executable examples pass.",
       "outcome": "Introduce at WARNING without autofix, because re-enabling React Strict Mode can surface latent development-only double-invocation bugs that should be fixed alongside removing the override."
+    },
+    {
+      "task": "rule-audit/typescript/no-disabled-viewport-zoom",
+      "family": "typescript",
+      "ruleId": "no-disabled-viewport-zoom",
+      "state": "pending",
+      "evidence": "Run across 9,091 TSX/JSX files of three consumer repositories in 2.0s (0 errors): 50 findings across 26 layout files in 26 web applications (26 maximumScale below 2 and 24 userScalable: false; all 50 inspected with 0 false positives), 0 findings across two product repositories, and 0 findings in code-standards dogfood.",
+      "outcome": "Introduce at WARNING without autofix for Next.js viewport/generateViewport objects, legacy metadata.viewport strings, and JSX <meta name=\"viewport\"> directives that disable user scaling or cap maximum scale below 2."
     },
     {
       "task": "rule-audit/typescript/no-discarded-tagged-outcome",
@@ -6486,6 +6526,14 @@
       "outcome": "Promoted to ERROR; deterministic React Query render-perf invariant."
     },
     {
+      "task": "rule-audit/typescript/no-missed-agent-departure",
+      "family": "typescript",
+      "ruleId": "no-missed-agent-departure",
+      "state": "pending",
+      "evidence": "65 findings in a repository of demo applications, 1 in three product repositories, 3 in 10 public repositories. A second reader found that in 42 of the 66 nothing ends the call or tells the user, and in 24 something else notices later or only a label changes. The 3 public pages follow the agent from another file. With livekit-client 2.26.3 and simulated server messages, a lost agent caused only ParticipantDisconnected, and a handler that hangs up at once also ended calls whose connection recovered.",
+      "outcome": "Introduce at WARNING without an autofix, because the wait and the end of the call depend on the page."
+    },
+    {
       "task": "rule-audit/typescript/no-missing-money-as-zero",
       "family": "typescript",
       "ruleId": "no-missing-money-as-zero",
@@ -6756,6 +6804,14 @@
       "state": "complete",
       "evidence": "TanStack Query 5 keeps `data` and sets `isError` when a background refetch fails, and names that state `isRefetchError`. One consumer web app has 17 early exits on a bare `isError` before the data is read. Three also hide the content on every fetch through an exit on `isFetching` and are exempt. Three more are missed: two take a parameter with a hand-written type and one picks between two results. The other 11 are reported: six can replace loaded content after one failed refetch and now test `isLoadingError`, and five gate a save or say what is missing, need fresh data and now say so by naming both error states. An earlier draft that did not trace the result to a hook also matched awaited responses and plain props; both are tests now. Four other consumer repositories and this repository have 0 findings. 2026-12-26: JSX conditionals are followed too. One consumer web app has 3 such branches, all true: an estimate, a store choice and a table disappear after one failed refetch. The other consumers and this repository have 0.",
       "outcome": "Promoted from warning to error, without autofix: every finding was a true early exit, no false positive was found, tests that fail only the first load cannot see the fault, and a warning does not fail a check. The consumer fixed its sites, so a later scan has 0 findings in five consumer repositories and this repository. What a failed refresh should show belongs to the feature. Parameters with a hand-written type, negated conditions and a `switch` on `status` remain known false negatives."
+    },
+    {
+      "task": "rule-audit/typescript/no-raw-content-type-comparison",
+      "family": "typescript",
+      "ruleId": "no-raw-content-type-comparison",
+      "state": "pending",
+      "evidence": "Scanned private TypeScript files across four repositories (27,058 files: 27 findings across 18 distinct modules — 18 in demo applications and 9 across three product repositories; 27/27 inspected true positives, 0 false positives) and code-standards (1,663 files: 0 findings). Normalized media types (`split(\";\", 1)[0]?.trim().toLowerCase()`), case-insensitive regular expressions, parameter/boundary extractions, and non-HTTP maps stay silent.",
+      "outcome": "Stage as warning without autofix. Collect field evidence across consumers before promoting to error."
     },
     {
       "task": "rule-audit/typescript/no-raw-env",
@@ -7088,12 +7144,26 @@
       "state": "pending"
     },
     {
+      "task": "rule-audit/typescript/no-shared-mutable-zod-fallback",
+      "family": "typescript",
+      "ruleId": "no-shared-mutable-zod-fallback",
+      "state": "pending"
+    },
+    {
       "task": "rule-audit/typescript/no-shared-request-and-server-error-status",
       "family": "typescript",
       "ruleId": "no-shared-request-and-server-error-status",
       "state": "pending",
       "evidence": "Ran on the TypeScript files of eleven repositories, four of them only on the files that read a request body: 65 reports in four repositories. In 46, broken JSON or a broken form is answered with a 5xx status; in 19, a failure of the database or another service is answered with 400. A first version reported 66; a reviewer found that one of them, and several synthetic cases, were wrong, because the awaited helper handles its own failures. Handlers that test the error first are not reported. With Hono 4.8.5 and 5.0.5, one catch for both answers the same status for a broken body and for an outage; a separate body check answers 400 and 500.",
       "outcome": "Publish as a warning without autofix, because callers can depend on the status and the response for a refused body is a choice. For 4xx, require a tagged query, or a call made on or with a binding of the Worker, because a validator of the body looks like any other awaited call."
+    },
+    {
+      "task": "rule-audit/typescript/no-short-ar-weekday",
+      "family": "typescript",
+      "ruleId": "no-short-ar-weekday",
+      "state": "pending",
+      "evidence": "Scanned TypeScript and TSX files across four consumer repositories (~1.3 s wall total across 26,408 files): 0 findings in three product repositories and 24 findings across 19 demo applications; all 24 findings were inspected and are genuine Arabic or bilingual weekday-short formatters that drop the definite article on Safari/iOS while English-only and language-branched formatters stayed silent. Also verified exact line-by-line parity on @sarj/no-ambient-locale-format after extracting shared locale-match utility.",
+      "outcome": "Introduce at WARNING without autofix, because bilingual formatters must keep weekday short for English while switching Arabic to weekday long."
     },
     {
       "task": "rule-audit/typescript/no-silent-call-room-failure",
@@ -8650,6 +8720,14 @@
       "state": "complete",
       "evidence": "Three independent reviews accepted the bounded precision repair; 13 focused cases pass. Zero corpus hits before and after; focused cases include inline server directives and mixed exports. Eight pinned local roots, 2,963 parsed files and seven oversized exclusions; no worker exceptions. Concurrent timing is not controlled performance evidence.",
       "outcome": "Respect inline server directives and document direct named-export scope; inspect remaining mixed exports manually."
+    },
+    {
+      "task": "rule-audit/typescript/require-widget-accessible-name",
+      "family": "typescript",
+      "ruleId": "require-widget-accessible-name",
+      "state": "pending",
+      "evidence": "Run across 9,091 TSX/JSX files of three consumer repositories in 1.2s (0 errors): 25 findings across 25 files (16 role=\"listbox\", 7 role=\"progressbar\", 1 role=\"meter\", 1 native <progress>; all 25 inspected with 0 false positives, including 1 unnamed progressbar in a product web app fixed in a paired cleanup PR) and 0 findings in code-standards dogfood.",
+      "outcome": "Introduce at WARNING without autofix for intrinsic HTML and Framer Motion progressbar, meter, listbox, and slider widgets plus native <progress>/<meter> elements that lack an accessible name."
     },
     {
       "task": "rule-audit/typescript/require-zod-form-validation",
