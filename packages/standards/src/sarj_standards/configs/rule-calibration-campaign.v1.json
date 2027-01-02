@@ -2816,6 +2816,14 @@
       "outcome": "Retain SARJ057 error severity for proven always-passing assertions. Track test-local scalar assignments and aliases using the cached AST index. Calls, other statements, control flow, mutable values and global/nonlocal state invalidate or exclude tracking. Preserve generated files, failing sentinels, runtime oracles and Ruff-owned direct literal comparisons. Conservative exclusions intentionally leave false negatives; no autofix or broad test deletion."
     },
     {
+      "task": "rule-audit/python/no-stdlib-newer-than-target",
+      "family": "python",
+      "ruleId": "no-stdlib-newer-than-target",
+      "state": "pending",
+      "evidence": "Calibrated on 9,841 Python files of five repositories. 567 of them belong to projects whose requires-python allows a version before 3.14, and 5 findings in 4 files were reported, all read and correct: a client package that declares >=3.10 fails to import on a real Python 3.10 interpreter. The table of 109 names was compared with the interpreters 3.10, 3.11, 3.12, 3.13 and 3.14 and matched on each.",
+      "outcome": "Introduce SARJ894 at WARNING without autofix, because raising requires-python and using a backport are both valid."
+    },
+    {
       "task": "rule-audit/python/no-string-concat-in-loop",
       "family": "python",
       "ruleId": "no-string-concat-in-loop",

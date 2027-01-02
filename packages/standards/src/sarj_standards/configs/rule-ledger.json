@@ -284,6 +284,7 @@
       "no-sql-day-without-time-zone",
       "no-state-dependent-nullable",
       "no-statically-truthy-assertion",
+      "no-stdlib-newer-than-target",
       "no-string-concat-in-loop",
       "no-stringified-nominal-id",
       "no-stringified-optional",
@@ -1611,6 +1612,7 @@
       "SARJ891",
       "SARJ892",
       "SARJ893",
+      "SARJ894",
       "SARJ895",
       "SARJ896",
       "SARJ897"
