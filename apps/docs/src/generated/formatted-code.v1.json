@@ -24360,7 +24360,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-tailwind-shorthand": {
-      "sourceSha256": "6e9f47581e5768c83d10d18ef35d2e711684a1e1c8c211478661331e9650a11a",
+      "sourceSha256": "1464fc2fe787aa021671e0988c1368726cee8b8dc900e4a19edd8b7c6f74d1ee",
       "examples": [
         {
           "expectedCount": 1,
