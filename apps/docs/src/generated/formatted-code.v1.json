@@ -44136,7 +44136,7 @@
       "optionsSchemaSource": null
     },
     "python:no-unobserved-task-exception": {
-      "sourceSha256": "4062038bb6345511e9ea2cdcd51c16996c0c9a34c81a1b4083faae68bb4861da",
+      "sourceSha256": "8fbcd7213464ba5899a1abbe76855725d44928af7b4c4a324e7835c2e04a5d50",
       "examples": [
         {
           "expectedCount": 1,
@@ -44157,8 +44157,38 @@
           "expectedCount": 0,
           "files": [
             {
+              "path": "app/frames.py",
+              "source": "import asyncio\nfrom collections.abc import AsyncIterable\n\n\nasync def copy(\n    frames: AsyncIterable[bytes], copied: asyncio.Queue[bytes], stopped: asyncio.Event\n) -> None:\n    async with asyncio.TaskGroup() as group:\n        copying = group.create_task(_copy(frames, copied))\n        await stopped.wait()\n        copying.cancel()\n\n\nasync def _copy(frames: AsyncIterable[bytes], copied: asyncio.Queue[bytes]) -> None:\n    async for frame in frames:\n        await copied.put(frame)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/frames.py",
+          "id": "copied-in-a-task-group",
+          "outcome": "accept",
+          "scenarioId": "joined",
+          "title": "The task group raises the failure and stops the wait"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/frames.py",
+              "source": "import asyncio\nfrom collections.abc import AsyncIterable\n\n\nasync def copy(\n    frames: AsyncIterable[bytes], copied: asyncio.Queue[bytes], stopped: asyncio.Event\n) -> None:\n    copying = asyncio.create_task(_copy(frames, copied))\n    await stopped.wait()\n    copying.cancel()\n    await asyncio.gather(copying, return_exceptions=True)\n\n\nasync def _copy(frames: AsyncIterable[bytes], copied: asyncio.Queue[bytes]) -> None:\n    async for frame in frames:\n        await copied.put(frame)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/frames.py",
+          "id": "gathered-without-reading",
+          "outcome": "reject",
+          "scenarioId": "joined",
+          "title": "The gather swallows the failure that stopped the copy"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
               "path": "app/recorder.py",
-              "source": "import asyncio\n\n\nclass Recorder:\n    def start(self) -> None:\n        self._upload = asyncio.create_task(self._send())\n\n    async def stop(self) -> None:\n        self._upload.cancel()\n        await asyncio.gather(self._upload, return_exceptions=True)\n\n    async def _send(self) -> None:\n        await asyncio.sleep(1)\n"
+              "source": "import asyncio\n\nfrom loguru import logger\n\n\nclass Recorder:\n    def start(self) -> None:\n        self._upload = asyncio.create_task(self._send())\n        self._upload.add_done_callback(_log_failure)\n\n    async def stop(self) -> None:\n        self._upload.cancel()\n        await asyncio.gather(self._upload, return_exceptions=True)\n\n    async def _send(self) -> None:\n        await asyncio.sleep(1)\n\n\ndef _log_failure(upload: asyncio.Task[None]) -> None:\n    if not upload.cancelled() and (error := upload.exception()) is not None:\n        logger.opt(exception=error).error(\"recording not uploaded\")\n"
             }
           ],
           "fixedFiles": [],
@@ -44166,7 +44196,7 @@
           "id": "owner-gathers-task",
           "outcome": "accept",
           "scenarioId": "primary",
-          "title": "The owner gathers the task when it stops"
+          "title": "A done callback logs the failure, and the owner waits for the task when it stops"
         },
         {
           "expectedCount": 1,
