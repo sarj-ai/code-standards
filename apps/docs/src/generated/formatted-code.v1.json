@@ -17395,6 +17395,102 @@
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"zodMajorVersion\": {\n      \"description\": \"Installed Zod major version whose factory defaults preserve returned identity.\",\n      \"maximum\": 4,\n      \"minimum\": 4,\n      \"type\": \"integer\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
+    "oxlint:no-shared-mutable-zod-fallback": {
+      "sourceSha256": "3e61534a2ecd3a2bce67731fd6b72d5039d4804fb9a8ef0c9ed177f1a6da0a19",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/tags.ts",
+              "source": "import { z } from \"zod\";\n\nexport const TagsSchema = z.array(z.string()).catch(() => []);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/tags.ts",
+          "id": "catch-factory-array",
+          "outcome": "accept",
+          "scenarioId": "catch-fallback",
+          "title": "A factory passed to .catch() returns a fresh array per failed parse"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/tags.ts",
+              "source": "import { z } from \"zod\";\n\nexport const TagsSchema = z.array(z.string()).catch([]);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/tags.ts",
+          "id": "catch-shared-array",
+          "outcome": "reject",
+          "scenarioId": "catch-fallback",
+          "title": "A literal array passed to .catch() is reused across failed parses"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/timestamp.ts",
+              "source": "import { z } from \"zod\";\n\nexport const CreatedAtSchema = z.date().default(() => new Date(0));\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/timestamp.ts",
+          "id": "default-factory-date",
+          "outcome": "accept",
+          "scenarioId": "default-uncloned",
+          "title": "A factory creates a fresh Date instance per parse"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/filter.ts",
+              "source": "import { z } from \"zod\";\n\nexport const FilterSchema = z\n  .object({ tags: z.array(z.string()) })\n  .default(() => ({ tags: [] }));\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/filter.ts",
+          "id": "default-nested-factory",
+          "outcome": "accept",
+          "scenarioId": "default-nested",
+          "title": "A factory allocates both the object and its nested array per parse"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/filter.ts",
+              "source": "import { z } from \"zod\";\n\nexport const FilterSchema = z\n  .object({ tags: z.array(z.string()) })\n  .default({ tags: [] });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/filter.ts",
+          "id": "default-nested-mutable",
+          "outcome": "reject",
+          "scenarioId": "default-nested",
+          "title": "A nested array inside .default() survives Zod 4 shallow cloning"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/timestamp.ts",
+              "source": "import { z } from \"zod\";\n\nexport const CreatedAtSchema = z.date().default(new Date(0));\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/timestamp.ts",
+          "id": "default-uncloned-date",
+          "outcome": "reject",
+          "scenarioId": "default-uncloned",
+          "title": "A Date passed to .default() is not cloned by Zod 4"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-shared-request-and-server-error-status": {
       "sourceSha256": "8f898d7e15d117ac1f5ea39690262002507befe1f2981d6df47cc02383e2be37",
       "examples": [

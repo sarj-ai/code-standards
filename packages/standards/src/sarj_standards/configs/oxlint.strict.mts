@@ -1128,6 +1128,7 @@ const RULES = {
   "@sarj/no-search-param-filter-read-outside-parser": "error",
   "@sarj/no-secret-in-log": ["error", {}],
   "@sarj/no-shared-mutable-zod-default": ["error", {"zodMajorVersion": 4}],
+  "@sarj/no-shared-mutable-zod-fallback": "warn",
   "@sarj/no-select-star": "error",
   "@sarj/no-sentinel-return-on-catch": ["error", {}],
   "@sarj/no-server-env-in-client-component": "error",

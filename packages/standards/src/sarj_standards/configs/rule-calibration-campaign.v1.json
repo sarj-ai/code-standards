@@ -7096,6 +7096,12 @@
       "state": "pending"
     },
     {
+      "task": "rule-audit/typescript/no-shared-mutable-zod-fallback",
+      "family": "typescript",
+      "ruleId": "no-shared-mutable-zod-fallback",
+      "state": "pending"
+    },
+    {
       "task": "rule-audit/typescript/no-shared-request-and-server-error-status",
       "family": "typescript",
       "ruleId": "no-shared-request-and-server-error-status",

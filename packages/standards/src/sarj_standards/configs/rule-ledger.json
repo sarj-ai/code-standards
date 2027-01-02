@@ -870,6 +870,7 @@
       "no-server-local-time",
       "no-server-only-mock",
       "no-shared-mutable-zod-default",
+      "no-shared-mutable-zod-fallback",
       "no-shared-request-and-server-error-status",
       "no-short-arabic-weekday",
       "no-silent-call-room-failure",
