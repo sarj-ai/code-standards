@@ -8621,7 +8621,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-dropped-load-failure": {
-      "sourceSha256": "3c445cea8bbf23f010367780a0dd71acd37ba66008ee4e9e3f8c999a642ba1bd",
+      "sourceSha256": "a7946d9a53f8d546e008f5fff6313527c999df7fb77d3175d21fe9c8a5df586c",
       "examples": [
         {
           "expectedCount": 0,
@@ -8698,6 +8698,36 @@
           "outcome": "reject",
           "scenarioId": "request-helper",
           "title": "Do not answer a failure with an empty list"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/orders-provider.tsx",
+              "source": "import { createContext, type ReactNode, useEffect, useState } from \"react\";\n\ninterface Order {\n  readonly id: string;\n  readonly title: string;\n}\ninterface OrdersContextValue {\n  readonly loading: boolean;\n  readonly orders: readonly Order[];\n}\n\nconst OrdersContext = createContext<OrdersContextValue | null>(null);\n\nexport function OrdersProvider({ children }: { readonly children: ReactNode }) {\n  const [orders, setOrders] = useState<readonly Order[]>([]);\n  const [loading, setLoading] = useState(true);\n  useEffect(() => {\n    let current = true;\n    const load = async () => {\n      try {\n        const res = await fetch(\"/api/orders\");\n        if (current && res.ok) setOrders((await res.json()) as Order[]);\n      } finally {\n        if (current) setLoading(false);\n      }\n    };\n    void load();\n    return () => {\n      current = false;\n    };\n  }, []);\n  return (\n    <OrdersContext.Provider value={{ loading, orders }}>\n      {children}\n    </OrdersContext.Provider>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/orders-provider.tsx",
+          "id": "provider-drops-failure",
+          "outcome": "reject",
+          "scenarioId": "context-provider",
+          "title": "Do not drop a load failure inside a Context Provider"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/orders-provider.tsx",
+              "source": "import { createContext, type ReactNode, useEffect, useState } from \"react\";\n\ninterface Order {\n  readonly id: string;\n  readonly title: string;\n}\ninterface OrdersContextValue {\n  readonly failed: boolean;\n  readonly loading: boolean;\n  readonly orders: readonly Order[];\n}\n\nconst OrdersContext = createContext<OrdersContextValue | null>(null);\n\nexport function OrdersProvider({ children }: { readonly children: ReactNode }) {\n  const [orders, setOrders] = useState<readonly Order[]>([]);\n  const [loading, setLoading] = useState(true);\n  const [failed, setFailed] = useState(false);\n  useEffect(() => {\n    let current = true;\n    const load = async () => {\n      try {\n        const res = await fetch(\"/api/orders\");\n        if (!res.ok) throw new Error(\"failed\");\n        const next = (await res.json()) as Order[];\n        if (!current) return;\n        setFailed(false);\n        setOrders(next);\n      } catch {\n        if (current) setFailed(true);\n      } finally {\n        if (current) setLoading(false);\n      }\n    };\n    void load();\n    return () => {\n      current = false;\n    };\n  }, []);\n  return (\n    <OrdersContext.Provider value={{ failed, loading, orders }}>\n      {children}\n    </OrdersContext.Provider>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/orders-provider.tsx",
+          "id": "provider-exposes-failure",
+          "outcome": "accept",
+          "scenarioId": "context-provider",
+          "title": "Expose a failure state in a Context Provider"
         }
       ],
       "optionsSchemaSource": null
