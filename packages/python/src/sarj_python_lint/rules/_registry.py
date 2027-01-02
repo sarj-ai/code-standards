@@ -454,6 +454,7 @@ from sarj_python_lint.rules.no_unobserved_task_exception import NoUnobservedTask
 from sarj_python_lint.rules.no_unread_constructor_dependency import NoUnreadConstructorDependency
 from sarj_python_lint.rules.no_unread_failure_reason import NoUnreadFailureReason
 from sarj_python_lint.rules.no_unscoped_async_client_factory import NoUnscopedAsyncClientFactory
+from sarj_python_lint.rules.no_uvicorn_default_log_config import NoUvicornDefaultLogConfig
 from sarj_python_lint.rules.no_validation_error_text_in_log import NoValidationErrorTextInLog
 from sarj_python_lint.rules.no_value_error_forwarder import NoValueErrorForwarder
 from sarj_python_lint.rules.no_wall_clock_in_event_identity import NoWallClockInEventIdentity
@@ -560,6 +561,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoUvicornDefaultLogConfig.id: NoUvicornDefaultLogConfig,
         NoFastapiHttpExceptionHandler.id: NoFastapiHttpExceptionHandler,
         NoLegacyHttpStatusName.id: NoLegacyHttpStatusName,
         NoTimedeltaSeconds.id: NoTimedeltaSeconds,

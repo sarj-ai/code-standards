@@ -321,6 +321,7 @@
       "no-unused-value-marker",
       "no-upsert-conflict-key-assignment",
       "no-utc-date-as-today",
+      "no-uvicorn-default-log-config",
       "no-vague-suppression-description",
       "no-validation-error-text-in-log",
       "no-value-error-forwarder",
@@ -1609,6 +1610,7 @@
       "SARJ891",
       "SARJ892",
       "SARJ893",
+      "SARJ895",
       "SARJ896",
       "SARJ897"
     ],

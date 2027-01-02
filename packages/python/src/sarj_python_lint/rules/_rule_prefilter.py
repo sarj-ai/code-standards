@@ -418,6 +418,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-unused-value-marker": RulePrefilter(None, ((False, ("_",)), (False, ("=",)))),
         "no-upsert-conflict-key-assignment": RulePrefilter("prod", ((True, ("conflict",)),)),
         "no-utc-date-as-today": RulePrefilter("prod", ((False, ("now",)),)),
+        "no-uvicorn-default-log-config": RulePrefilter("prod", ((False, ("uvicorn",)),)),
         "no-vague-suppression-description": RulePrefilter(
             None, ((False, ("#",)), (True, ("noqa", "pyright", "ruff", "type:")))
         ),
