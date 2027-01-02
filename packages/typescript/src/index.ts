@@ -145,6 +145,7 @@ import noManualCurrencyFormat from "./rules/no-manual-currency-format.js";
 import noMapHasThenGet from "./rules/no-map-has-then-get.js";
 import noMessageOriginStringMatching from "./rules/no-message-origin-string-matching.js";
 import noMirroringQueryDataInState from "./rules/no-mirroring-query-data-in-state.js";
+import noMissedAgentDeparture from "./rules/no-missed-agent-departure.js";
 import noMissingMoneyAsZero from "./rules/no-missing-money-as-zero.js";
 import noMonthShiftOverflow from "./rules/no-month-shift-overflow.js";
 import noMutatingContainerTransform from "./rules/no-mutating-container-transform.js";
@@ -572,6 +573,7 @@ const RULES = {
   "no-map-has-then-get": noMapHasThenGet,
   "no-message-origin-string-matching": noMessageOriginStringMatching,
   "no-mirroring-query-data-in-state": noMirroringQueryDataInState,
+  "no-missed-agent-departure": noMissedAgentDeparture,
   "no-missing-money-as-zero": noMissingMoneyAsZero,
   "no-month-shift-overflow": noMonthShiftOverflow,
   "no-mutating-container-transform": noMutatingContainerTransform,

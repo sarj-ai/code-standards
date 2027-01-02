@@ -13054,6 +13054,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-missed-agent-departure": {
+      "sourceSha256": "95a0eb15f73dc1ad481806247b98ed06b89ff1c5a19e7bcb5c07b3869bef7282",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "call.ts",
+              "source": "import { ConnectionState, Room, RoomEvent } from \"livekit-client\";\n\nconst GRACE_MS = 3000;\n\nfunction leaveWhenAlone(room: Room): void {\n  setTimeout(() => {\n    if (room.remoteParticipants.size > 0 || room.state === ConnectionState.Disconnected)\n      return;\n    if (room.state === ConnectionState.Connected) void room.disconnect();\n    else leaveWhenAlone(room);\n  }, GRACE_MS);\n}\n\nexport async function joinCall(\n  url: string,\n  token: string,\n  onEnd: () => void,\n): Promise<Room> {\n  const room = new Room();\n  room.on(RoomEvent.Disconnected, onEnd);\n  room.on(RoomEvent.ParticipantDisconnected, () => {\n    leaveWhenAlone(room);\n  });\n  try {\n    await room.connect(url, token);\n    await room.localParticipant.setMicrophoneEnabled(true);\n  } catch (error) {\n    await room.disconnect();\n    throw error;\n  }\n  return room;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "call.ts",
+          "id": "accepts-agent-departure",
+          "outcome": "accept",
+          "scenarioId": "agent-crash",
+          "title": "The call also ends when nobody else is left"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "call.ts",
+              "source": "import { Room, RoomEvent } from \"livekit-client\";\n\nexport async function joinCall(\n  url: string,\n  token: string,\n  onEnd: () => void,\n): Promise<Room> {\n  const room = new Room();\n  room.on(RoomEvent.Disconnected, onEnd);\n  try {\n    await room.connect(url, token);\n    await room.localParticipant.setMicrophoneEnabled(true);\n  } catch (error) {\n    await room.disconnect();\n    throw error;\n  }\n  return room;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "call.ts",
+          "id": "rejects-room-end-only",
+          "outcome": "reject",
+          "scenarioId": "agent-crash",
+          "title": "Only the end of the room ends the call"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-missing-money-as-zero": {
       "sourceSha256": "c28ab5bc10456f79a83874eab84825862fe1facddea1660ca3f99b7ac5d4259c",
       "examples": [
