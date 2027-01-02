@@ -52,7 +52,11 @@ ruleTester().run("no-magic-arithmetic", rule, {
       "elapsedMin",
       "timeoutMin",
       "firstSeenSecAgo",
-    ].map((name) => `function shift(at, appointment) { return new Date(at - ${name} * 60 * 1000); }`),
+      "tailMin",
+      "options.tailMin",
+      "agoMin",
+      "startedAgoMin",
+    ].map((name) => `function shift(at, appointment, options) { return new Date(at - ${name} * 60 * 1000); }`),
     "function shift(date, hour) { return Date.parse(riyadhDayStartUtc(date)) + hour * 3_600_000; }",
     "function shift(appointment) { return Date.parse(appointment.startISO) + appointment.durationMin * 60_000; }",
     "function shift(at, durationMin2) { return new Date(at + durationMin2 * 60_000); }",
@@ -200,6 +204,57 @@ ruleTester().run("no-magic-arithmetic", rule, {
     "const timeout = 5 * 60_000;",
     "class Poller { timer = setTimeout(tick, 5000); }",
     "const wait = (ms = Date.now() + 60_000) => ms;",
+    "function elapsedSec(ts) { return (Date.now() - ts) / 1000; }",
+    "function elapsedSecFloor(ts) { return Math.floor((Date.now() - ts) / 1000); }",
+    "function checkSec() { const nowSec = Math.floor(Date.now() / 1000); return nowSec < 3600; }",
+    "function smallSec() { const nowSec = Math.floor(Date.now() / 1000); return nowSec + 1; }",
+    "function smallSec2() { const nowSec = Math.floor(Date.now() / 1000); return nowSec + 2; }",
+    "function smallDiffSec(exp) { const nowSec = Math.floor(Date.now() / 1000); return exp - nowSec < 2; }",
+    "function namedSec() { const nowSec = Math.floor(Date.now() / 1000); const TTL_SEC = 3600; return nowSec + TTL_SEC; }",
+    "function unitSec(mins) { const nowSec = Math.floor(Date.now() / 1000); return nowSec + mins * 60; }",
+    "function unitDiffSec(exp, mins) { const nowSec = Math.floor(Date.now() / 1000); return exp - nowSec < mins * 60; }",
+    "function scaledSec(exp) { const nowSec = Math.floor(Date.now() / 1000); return exp - nowSec < 3 * WINDOW_SEC; }",
+    "function negatedSec() { const nowSec = Math.floor(Date.now() / 1000); return 60 - nowSec; }",
+    "function negatedCmp(exp) { const nowSec = Math.floor(Date.now() / 1000); return 60 - exp > nowSec; }",
+    "function eqSec(exp) { const nowSec = Math.floor(Date.now() / 1000); return exp - 60 === nowSec; }",
+    "function divSecBy1000() { const nowSec = Math.floor(Date.now() / 1000); return nowSec / 1000; }",
+    "function divSecByVar(ts, count) { const diffSec = Math.floor((Date.now() - ts) / 1000); return diffSec / (60 * count); }",
+    "function shadowedMathSec(Math) { const nowSec = Math.floor(Date.now() / 1000); return nowSec + 3600; }",
+    "function shadowedDateSec(Date) { const nowSec = Math.floor(Date.now() / 1000); return nowSec + 3600; }",
+    "function mutableSec() { let nowSec = Math.floor(Date.now() / 1000); return nowSec + 3600; }",
+    "function deepSec() { const a = Math.floor(Date.now() / 1000); const b = a; const c = b; const d = c; return d + 3600; }",
+    "function deepElapsedSec(ts) { const a = Math.floor((Date.now() - ts) / 1000); const b = a; const c = b; const d = c; return d < 3600; }",
+    "function stepSecNonTs() { let t = 0; t += 3600; return t; }",
+    "function stepSecTrivial() { let t = Math.floor(Date.now() / 1000); t += 1; return t; }",
+    "function divNonThousand(ts) { const diff = Math.floor((Date.now() - ts) / 100); return diff / 60; }",
+    "function shiftSubMin() { return Date.now() + 30_000; }",
+    "function shiftNonMultiple() { return Date.now() + 65_000; }",
+    "function zeroMul() { return Date.now() + 0 * 10; }",
+    "function divPreMultiplied(ts) { return (Date.now() - ts) / 120_000; }",
+    "function stepSubMin(s) { let t = Date.parse(s); t += 30_000; return t; }",
+    "function negatedPreMultiplied() { return 600_000 - Date.now(); }",
+    "const NOW_SEC = Math.floor(Date.now() / 1000); function fresh(exp) { return exp - NOW_SEC < 300; }",
+    "function mutableClosure(items) { let now = Date.now(); return items.filter((x) => now - x.at > 120_000); }",
+    "function hoistedClosure(items) { const fn = () => items.filter((x) => now - x.at > 120_000); const now = Date.now(); return fn(); }",
+    "const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms)); async function run(DELAY_MS: number) { await sleep(DELAY_MS); }",
+    "const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms)); async function run() { await sleep(0); }",
+    "const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms)); async function run(seconds: number) { await sleep(seconds * 1000); }",
+    "let sleep = (ms: number) => new Promise((r) => setTimeout(r, ms)); async function run() { await sleep(1500); }",
+    "function sleep(ms: number) { return new Promise((r) => setTimeout(r, ms)); } sleep = other; async function run() { await sleep(1500); }",
+    "const sleep = (ms: number, extra: number) => new Promise((r) => setTimeout(r, ms)); async function run() { await sleep(1500, 1); }",
+    "const sleep = (ms?: number) => new Promise((r) => setTimeout(r, ms)); async function run() { await sleep(1500); }",
+    "const sleep = (ms = 100) => new Promise((r) => setTimeout(r, ms)); async function run() { await sleep(1500); }",
+    "const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms * 2)); async function run() { await sleep(1500); }",
+    "const sleep = (ms: number) => new Promise((ms) => setTimeout(noop, ms)); async function run() { await sleep(1500); }",
+    "function run(Promise) { const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms)); return sleep(1500); }",
+    "function run(setTimeout) { const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms)); return sleep(1500); }",
+    "const sleep = (ms: number) => new Promise((r) => setInterval(r, ms)); async function run() { await sleep(1500); }",
+    "function run(sleep) { return sleep(1500); }",
+    "function wrap(ms: any) { return new Promise((r) => setTimeout(ms(1500), ms)); }",
+    "const sleep = (ms: number) => { log(ms); return new Promise((r) => setTimeout(r, ms)); }; async function run() { await sleep(1500); }",
+    "const sleep = (ms: number) => new Promise((r) => { log(ms); setTimeout(r, ms); }); async function run() { await sleep(1500); }",
+    "const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms)); function run(args) { return sleep(...args); }",
+    "function selfRec(ms: number) { return new Promise((r) => selfRec(r, ms)); } selfRec(1500);",
     { filename: "src/clock.test.ts", code: "function run() { return AbortSignal.timeout(3000); }" },
   ],
   invalid: [
@@ -371,6 +426,218 @@ ruleTester().run("no-magic-arithmetic", rule, {
     },
     {
       code: "import { setTimeout as delay } from 'node:timers/promises'; await delay(5000);",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function shift(scoreMin) { return new Date(Date.now() - scoreMin * 60_000); }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function dayBucket() { const nowSec = Math.floor(Date.now() / 1000); return Math.floor(nowSec / 86_400); }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function minBucket() { return Math.floor(Date.now() / 1000 / 60); }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function truncBucket() { const nowSec = Math.trunc(Date.now() / 1000); return Math.floor(nowSec / 3600); }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function elapsedMins(ts) { const diffSec = Math.floor((Date.now() - ts) / 1000); return Math.floor(diffSec / 60); }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function elapsedHrs(ts) { const diffSec = Math.round((Date.now() - ts) / 1000); return Math.floor(diffSec / (60 * 60)); }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function elapsedDays(ts) { const nowSec = Math.ceil(Date.now() / 1000); const age = nowSec - ts; return Math.floor(age / (60 * 24)); }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function elapsedWeeks(ts) { const nowSec = Math.floor(Date.now() / 1000); return Math.floor((nowSec - ts) / (7 * 86_400)); }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function chainedMsToSec(ts) { const nowMs = Date.now(); const nowSec = Math.floor(nowMs / 1000); return Math.floor((nowSec - ts) / 3600); }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function expiring(exp) { const nowSec = Math.floor(Date.now() / 1000); return exp - nowSec < 300; }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function expiringProd(exp) { const nowSec = Math.floor(Date.now() / 1000); return exp - nowSec < 5 * 60; }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function diffSecCmp(ts) { const diff = Math.floor((Date.now() - ts) / 1000); return diff < 3600; }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function absDiffSec(ts) { const diffSec = Math.floor((Date.now() - ts) / 1000); return Math.abs(diffSec) < 86_400; }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function nestedAbsDiff(ts) { return Math.abs(Math.floor((Date.now() - ts) / 1000)) >= 300; }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function absSubSec(exp) { const nowSec = Math.floor(Date.now() / 1000); return Math.abs(exp - nowSec) < 60; }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function fresh(cache) { const nowSec = Math.floor(Date.now() / 1000); return cache.exp - 60 > nowSec; }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function freshProd(cache) { const nowSec = Math.floor(Date.now() / 1000); return nowSec < cache.exp - 5 * 60; }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function freshMs(cache) { return cache.expMs - 60_000 > Date.now(); }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function freshMsSec(cache) { return cache.expMs - 5000 > Date.now(); }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function jwtExp() { const now = Math.floor(Date.now() / 1000); return { exp: now + 3600 }; }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function jwtSkew() { const now = Math.floor(Date.now() / 1000); return now - 60; }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function jwtShort() { const now = Math.floor(Date.now() / 1000); return now + 30; }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function jwtProd() { const now = Math.floor(Date.now() / 1000); return now + 5 * 60; }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function jwtDay() { const now = Math.floor(Date.now() / 1000); return now + 24 * 3600; }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function jwtDirect() { return Math.floor(Date.now() / 1000) + 300; }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function jwtDepth3() { const a = Math.floor(Date.now() / 1000); const b = a; const c = b; return c + 3600; }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function jwtReversed() { const now = Math.floor(Date.now() / 1000); return 300 + now; }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function stepSec() { let t = Math.floor(Date.now() / 1000); t += 3600; return t; }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function stepSecBack() { let t = Math.floor(Date.now() / 1000); t -= 5 * 60; return t; }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function shiftPreMin() { return Date.now() + 600_000; }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function shiftPreMinSub() { return Date.now() - 120_000; }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function shiftPreHr(now) { return now.getTime() + 10_800_000; }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function shiftPreDate(at) { return new Date(at - 300_000); }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function stepPreMin(s) { let t = Date.parse(s); t += 300_000; return t; }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function stepPreMinBack(s) { let t = Date.parse(s); t -= 1_800_000; return t; }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function recent(items) { const now = Date.now(); return items.filter((x) => now - x.at > 120_000); }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function nested(groups) { const now = Date.now(); return groups.map((g) => g.items.filter((x) => now - x.at > 300_000)); }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function offsetClosure(items) { const now = Date.now(); return items.map(() => now + 60_000); }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function secClosure(items) { const nowSec = Math.floor(Date.now() / 1000); return items.filter((x) => x.exp - nowSec < 300); }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function fnExprClosure(items) { const now = Date.now(); return items.filter(function (x) { return (now - x.at) / 60_000 > 1; }); }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms)); async function run() { await sleep(1500); }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "const sleep = (ms: number): Promise<void> => new Promise<void>((resolve) => { setTimeout(resolve, ms); }); async function run() { await sleep(250); }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "const delay = (ms: number) => { return new Promise((resolve) => { setTimeout(resolve, ms); }); }; async function run() { await delay(500); }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function sleep(ms: number) { return new Promise((r) => setTimeout(r, ms)); } async function run() { await sleep(1000); }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "async function run() { await sleep(750); } function sleep(ms: number) { return new Promise((r) => { setTimeout(() => r(), ms); }); }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "const sleep = (ms: number) => new Promise((r) => globalThis.setTimeout(r, ms)); async function run() { await sleep(400); }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "const sleep = (ms: number) => new Promise((r) => window.setTimeout(r, ms)); async function run() { await sleep(400); }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "const sleep = (ms: number) => new Promise((r) => void setTimeout(r, ms)); async function run() { await sleep(300); }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "const sleep = function (ms: number) { return new Promise(function (resolve) { return setTimeout(resolve, ms); }); }; async function run() { await sleep(600); }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "async function sleep(ms: number) { await new Promise((r) => setTimeout(r, ms)); } async function run() { await sleep(800); }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "import { setTimeout as rawTimeout } from 'node:timers'; const sleep = (ms: number) => new Promise((r) => rawTimeout(r, ms)); async function run() { await sleep(900); }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms)); async function run(fast: boolean) { await sleep(fast ? 200 : 500); }",
+      errors: [{ messageId: "nameNumericFactor" }, { messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function run() { const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms)); return sleep(5 * 1000); }",
       errors: [{ messageId: "nameNumericFactor" }],
     },
     ...[
