@@ -18450,7 +18450,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-state-dependent-nullable": {
-      "sourceSha256": "3b69d159718b40af6704576a406244f5d31ee77a72444c027d5f6741c350ccea",
+      "sourceSha256": "69d28c08912e20df09c20661943051d81954b76770453b29b46c2ddecc93288c",
       "examples": [
         {
           "expectedCount": 0,
