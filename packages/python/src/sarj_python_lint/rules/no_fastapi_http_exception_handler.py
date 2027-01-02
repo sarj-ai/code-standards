@@ -604,10 +604,20 @@ def _if_chain_starlette_relation(context: PythonFileContext, call: ast.Call, fun
         elif _is_unconditional_starlette_check(context, branch.test, func_name, target_key):
             if not seen_self:
                 return "redundant"
-            if if_node.test is call:
+            if _is_positive_conjunct(if_node.test, call):
                 return "split"
         branch = branch.orelse[0] if len(branch.orelse) == 1 and isinstance(branch.orelse[0], ast.If) else None
     return "narrow"
+
+
+def _is_positive_conjunct(test: ast.expr, target: ast.expr) -> bool:
+    if test is target:
+        return True
+    return (
+        isinstance(test, ast.BoolOp)
+        and isinstance(test.op, ast.And)
+        and any(_is_positive_conjunct(value, target) for value in test.values)
+    )
 
 
 def _enclosing_if_test(context: PythonFileContext, node: ast.AST) -> ast.If | None:

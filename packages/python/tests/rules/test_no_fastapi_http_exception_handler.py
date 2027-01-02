@@ -518,6 +518,17 @@ def test_reports_fastapi_http_exception_handlers(
         pytest.param(
             "from fastapi import HTTPException\n"
             "from starlette.exceptions import HTTPException as StarletteHTTPException\n"
+            "def classify(exc: Exception) -> str:\n"
+            "    if isinstance(exc, HTTPException) and isinstance(exc.detail, dict):\n"
+            '        return "fastapi-dict"\n'
+            "    elif isinstance(exc, StarletteHTTPException):\n"
+            '        return "starlette"\n'
+            '    return "other"\n',
+            id="intentional-guarded-split-if-elif-isinstance",
+        ),
+        pytest.param(
+            "from fastapi import HTTPException\n"
+            "from starlette.exceptions import HTTPException as StarletteHTTPException\n"
             "def classify(exc_cls: type[Exception]) -> str:\n"
             "    if issubclass(exc_cls, HTTPException):\n"
             '        return "fastapi"\n'
