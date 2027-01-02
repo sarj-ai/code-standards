@@ -44222,6 +44222,72 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-unbounded-asyncio-gather-fanout": {
+      "sourceSha256": "2145af083e0bd9932262d240eb13fd57a53f9cf060fbc04d7860f0e857de1ef3",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/fetch.py",
+              "source": "from collections.abc import Sequence\nfrom itertools import batched\nimport asyncio\n\n\nasync def fetch_all(urls: Sequence[str], fetch):\n    results = []\n    for batch in batched(urls, 16, strict=False):\n        results.extend(await asyncio.gather(*(fetch(url) for url in batch)))\n    return results\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/fetch.py",
+          "id": "batched-gather-comprehension",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Fixed-size batched asyncio.gather loop"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/sync.py",
+              "source": "from collections.abc import Sequence\nimport asyncio\n\n\nasync def sync_all(ids: Sequence[str], sync_one):\n    return await asyncio.gather(*map(sync_one, ids[:8]))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/sync.py",
+          "id": "sliced-gather-map",
+          "outcome": "accept",
+          "scenarioId": "map-fanout",
+          "title": "Bounded slice passed to asyncio.gather map"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/fetch.py",
+              "source": "from collections.abc import Sequence\nimport asyncio\n\n\nasync def fetch_all(urls: Sequence[str], fetch):\n    return await asyncio.gather(*(fetch(url) for url in urls))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/fetch.py",
+          "id": "unbounded-gather-comprehension",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Unbounded asyncio.gather comprehension over dynamic URLs"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/sync.py",
+              "source": "from collections.abc import Sequence\nimport asyncio\n\n\nasync def sync_all(ids: Sequence[str], sync_one):\n    return await asyncio.gather(*map(sync_one, ids))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/sync.py",
+          "id": "unbounded-gather-map",
+          "outcome": "reject",
+          "scenarioId": "map-fanout",
+          "title": "Unbounded asyncio.gather map over dynamic IDs"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-unclosed-forwarded-async-generator": {
       "sourceSha256": "6b5a37323c2185108e26a3a69fd2ddfaca088a3053e2915b4f8ee8e7f757edcd",
       "examples": [

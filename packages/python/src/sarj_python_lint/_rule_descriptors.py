@@ -4415,4 +4415,13 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         aliases=(),
         enabled_by_default=True,
     ),
+    RuleDescriptor(
+        rule_id=RuleId("no-unbounded-asyncio-gather-fanout"),
+        module="sarj_python_lint.rules.no_unbounded_asyncio_gather_fanout",
+        class_name="NoUnboundedAsyncioGatherFanout",
+        code="SARJ881",
+        description="Bound concurrency on asyncio.gather fan-out over dynamic collections.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
 )
