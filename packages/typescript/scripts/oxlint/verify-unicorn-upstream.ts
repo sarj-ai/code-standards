@@ -23,7 +23,7 @@ const extras = ["no-async-promise-finally", "prefer-https", "prefer-switch"];
 const managed = Object.keys(bundled.default.rules)
   .filter((id) => !extras.includes(id))
   .sort();
-assert.equal(managed.length, 97);
+assert.equal(managed.length, 99);
 const root = await mkdtemp(join(tmpdir(), "sarj-unicorn-parity-"));
 const fixture = join(root, "fixture.ts");
 const originalSource = `
@@ -46,6 +46,10 @@ const left = new Set([1, 2]); const right = new Set([2, 3]);
 console.log([...left].every((value) => right.has(value)), [...left].some((value) => right.has(value)));
 const both = new Set([...left, ...right]); const onlyLeft = [...left].filter((value) => !right.has(value));
 const common = new Set([...left].filter((value) => right.has(value)));
+async function leaked(url: string) { const controller = new AbortController(); setTimeout(() => controller.abort(), 50); return fetch(url, { signal: controller.signal }); }
+async function cleared(url: string) { const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), 50); try { return await fetch(url, { signal: controller.signal }); } finally { clearTimeout(timer); } }
+let finish = () => {}; const finished = new Promise<void>((resolve) => { finish = resolve; }); finish(); await finished;
+await new Promise<void>((resolve) => { setTimeout(resolve, 5); });
 `;
 const UnicornFindingSchema = z.object({
   message: z.string(),
@@ -122,10 +126,16 @@ try {
     );
     assert.ok(results[0]!.diagnostics.length > 0, `${label}: nonvacuous findings`);
     if (label === "managed94")
-      assert.equal(
-        results[0]!.diagnostics.filter(({ code }) => code === "unicorn-policy(prefer-set-methods)").length,
-        5,
-      );
+      for (const [rule, count] of [
+        ["prefer-set-methods", 5],
+        ["prefer-abort-signal-timeout", 1],
+        ["prefer-promise-with-resolvers", 1],
+      ] as const)
+        assert.equal(
+          results[0]!.diagnostics.filter(({ code }) => code === `unicorn-policy(${rule})`).length,
+          count,
+          rule,
+        );
     if (label === "extras-defaults")
       assert.deepEqual(results[0]!.diagnostics.map((item) => item.code).sort(), [
         "unicorn-policy(prefer-https)",
