@@ -12,6 +12,7 @@ import {
   type Value,
 } from "@eslint/css-tree";
 
+import { createFixedFontSizeRule, FIXED_FONT_SIZE_NAME } from "./stylelint-font-size.js";
 import { createFixedLineHeightRule, FIXED_LINE_HEIGHT_NAME } from "./stylelint-line-height.js";
 import { createMediaQueryRangeRule, MEDIA_RANGE_NAME } from "./stylelint-media-range.js";
 import {
@@ -936,6 +937,7 @@ axisShorthandRule.ruleName = AXIS_SHORTHAND_NAME;
 axisShorthandRule.messages = { pair: "One shorthand replaces these two declarations." };
 axisShorthandRule.meta = { url: DOCS_URL, fixable: true };
 
+const fixedFontSizeRule = createFixedFontSizeRule(DOCS_URL);
 const fixedLineHeightRule = createFixedLineHeightRule(DOCS_URL);
 const mediaQueryRangeRule = createMediaQueryRangeRule(DOCS_URL);
 const unlayeredTailwindBaseRule = createUnlayeredTailwindBaseRule(DOCS_URL);
@@ -946,6 +948,7 @@ export default [
   stylelint.createPlugin(REDUCED_MOTION_NAME, reducedMotionRule),
   stylelint.createPlugin(LITERAL_COLOR_NAME, literalColorRule),
   stylelint.createPlugin(DEAD_VENDOR_NAME, deadVendorRule),
+  stylelint.createPlugin(FIXED_FONT_SIZE_NAME, fixedFontSizeRule),
   stylelint.createPlugin(FIXED_LINE_HEIGHT_NAME, fixedLineHeightRule),
   stylelint.createPlugin(AXIS_SHORTHAND_NAME, axisShorthandRule),
   stylelint.createPlugin(MEDIA_RANGE_NAME, mediaQueryRangeRule),

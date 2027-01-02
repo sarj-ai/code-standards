@@ -14,6 +14,7 @@ if TYPE_CHECKING:
 RULES: Final[Mapping[str, str]] = MappingProxyType(
     {
         "@sarj/no-dead-vendor-property": "Delete vendor properties that no supported browser reads, such as -ms-overflow-style.",
+        "@sarj/no-fixed-font-size": "Use a relative font-size (such as rem or em) instead of a fixed absolute length in font shorthands or font-size declarations.",
         "@sarj/no-fixed-line-height": "Use a unitless or font-relative line-height instead of a fixed absolute length such as px.",
         "@sarj/no-literal-color-outside-token": "Use theme tokens instead of literal colors outside custom-property definitions.",
         "@sarj/no-modern-shorthand-reset": "Declare animation timelines/ranges and discrete transition behavior after resetting shorthands.",
