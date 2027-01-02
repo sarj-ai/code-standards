@@ -33,6 +33,9 @@ function packageWith(name: string, file: string, source: string): string {
 
 const PLAIN = packageWith("plain", "app.ts", "export const LINE = /\\u2028/u;");
 const HOOKED_PARENT = packageWith("hooked", "app.ts", 'new OpenAPIHono({ defaultHook }).route("/", routes);');
+const PLAIN_PARENT = packageWith("plain-parent", "app.ts", "export const app = new OpenAPIHono<Env>();");
+const RENAMED_PARENT = packageWith("renamed-parent", "app.ts", 'import { OpenAPIHono as App } from "@hono/zod-openapi";\nexport const app = new App();');
+const OUTSIDE_ROUTER = packageWith("outside-router", "app.ts", "export const app = createServiceApp();");
 const HOOK_IN_TEST = packageWith("test-only", "app.test.ts", "new OpenAPIHono({ defaultHook });");
 
 ruleTester().run("require-openapi-validation-hook", rule, withDefaults({ filename: PLAIN }, {
@@ -42,6 +45,7 @@ ruleTester().run("require-openapi-validation-hook", rule, withDefaults({ filenam
     { name: "a default hook set later", code: `${APP}app.defaultHook = invalidRequest;\napp.openapi(route, ${READ});` },
     { name: "options from elsewhere", code: `${IMPORT}const app = new OpenAPIHono(options);\napp.openapi(route, ${READ});` },
     { name: "options with a spread", code: `${IMPORT}const app = new OpenAPIHono({ ...options, strict: false });\napp.openapi(route, ${READ});` },
+    { name: "a router that another package makes", filename: OUTSIDE_ROUTER, code: `import { type OpenAPIHono } from "@hono/zod-openapi";\nexport function register(routes: OpenAPIHono<Env>) { routes.openapi(route, ${READ}); }` },
     { name: "a parent router in the package has the hook", filename: HOOKED_PARENT, code: `${APP}app.openapi(route, ${READ});` },
     { name: "a router from a factory", code: `${IMPORT}const app = createRouter();\napp.openapi(route, ${READ});` },
     { name: "a handler that reads no validated data", code: `${APP}app.openapi(route, (c) => c.json({}, 200));` },
@@ -85,7 +89,7 @@ ruleTester().run("require-openapi-validation-hook", rule, withDefaults({ filenam
     { name: "a read in a callback", code: `${APP}app.openapi(route, async (c) => retry(() => save(c.req.valid("json"))));`, errors: [report] },
     { name: "options without a hook", code: `${IMPORT}const app = new OpenAPIHono({ strict: false });\napp.openapi(route, ${READ});`, errors: [report] },
     { name: "a class field", code: `${IMPORT}class Reports { readonly routes: OpenAPIHono<Env>; constructor() { this.routes = new OpenAPIHono<Env>(); this.routes.openapi(route, ${READ}); } }`, errors: [report] },
-    { name: "a typed parameter", code: `import { type OpenAPIHono } from "@hono/zod-openapi";\nfunction register(routes: OpenAPIHono<Env>) { routes.openapi(route, ${READ}); }`, errors: [report] },
+    { name: "a typed parameter", filename: PLAIN_PARENT, code: `import { type OpenAPIHono } from "@hono/zod-openapi";\nfunction register(routes: OpenAPIHono<Env>) { routes.openapi(route, ${READ}); }`, errors: [report] },
     { name: "every route of a chain", code: `${IMPORT}export const app = new OpenAPIHono().openapi(first, ${READ}).openapi(second, ${READ});`, errors: [report, report] },
     { name: "a router with a base path", code: `${IMPORT}const app = new OpenAPIHono().basePath("/v1");\napp.openapi(route, ${READ});`, errors: [report] },
     { name: "a base path of another router", code: `${APP}const v1 = app.basePath("/v1");\nv1.openapi(route, ${READ});`, errors: [report] },
@@ -107,6 +111,9 @@ export const Routes = { detail: readRoute({ method: "get", path: "/{id}", reques
 const app = new OpenAPIHono();
 app.openapi(Routes.detail, (c) => c.json({}, 200));`, errors: [report] },
     { name: "only the route without a hook", code: `${APP}app.openapi(first, ${READ}, invalidQuery);\napp.openapi(second, ${READ});`, errors: [{ ...report, line: 4 }] },
+    { name: "a typed parameter in a package that renames the router class", filename: RENAMED_PARENT, code: `import { type OpenAPIHono } from "@hono/zod-openapi";\nexport function register(routes: OpenAPIHono<Env>) { routes.openapi(route, ${READ}); }`, errors: [report] },
+    { name: "a renamed local router", code: `import { OpenAPIHono as App } from "@hono/zod-openapi";\nconst app = new App();\napp.openapi(route, ${READ});`, errors: [report] },
+    { name: "a local router in a package whose other routers come from outside", filename: OUTSIDE_ROUTER, code: `${APP}app.openapi(route, ${READ});`, errors: [report] },
     { name: "a hook that only a test sets", filename: HOOK_IN_TEST, code: `${APP}app.openapi(route, ${READ});`, errors: [report] },
   ],
 }));

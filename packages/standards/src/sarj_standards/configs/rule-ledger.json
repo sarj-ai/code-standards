@@ -284,6 +284,7 @@
       "no-sql-day-without-time-zone",
       "no-state-dependent-nullable",
       "no-statically-truthy-assertion",
+      "no-stdlib-newer-than-target",
       "no-string-concat-in-loop",
       "no-stringified-nominal-id",
       "no-stringified-optional",
@@ -1102,6 +1103,7 @@
       "no-unsafe-command-argument-interpolation",
       "no-wildcard-secret-read-permission",
       "openapi-operation-id-carries-url",
+      "openapi-private-schema-name",
       "openapi-schema-module-path",
       "pipefail-grep-quiet",
       "poll-read-ends-wait",
@@ -1611,6 +1613,7 @@
       "SARJ891",
       "SARJ892",
       "SARJ893",
+      "SARJ894",
       "SARJ895",
       "SARJ896",
       "SARJ897"
@@ -1811,7 +1814,8 @@
       "SARJ357",
       "SARJ358",
       "SARJ359",
-      "SARJ360"
+      "SARJ360",
+      "SARJ362"
     ]
   },
   "retired": [

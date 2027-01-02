@@ -110,16 +110,14 @@ function isTypedHandler(handler: Node, source: SourceCode): boolean {
   }
   const annotation = owner?.type === "VariableDeclarator" ? owner.id.typeAnnotation
     : owner !== null && isFunction(owner) ? owner.returnType : null;
-  const type = annotation?.typeAnnotation;
-  const name = type?.type === "TSTypeReference" ? honoImport(type.typeName, source, false) : null;
+  const name = honoTypeName(annotation?.typeAnnotation, source);
   return name === "MiddlewareHandler" || name === "Handler";
 }
 
 export function isHonoContext(binding: TsVariable, source: SourceCode): boolean {
   const def = binding.defs.length === 1 ? binding.defs[0] : undefined;
   if (def?.type !== "Parameter" || def.name.type !== "Identifier" || !stableValueBinding(binding)) return false;
-  const type = def.name.typeAnnotation?.typeAnnotation;
-  if (type?.type === "TSTypeReference" && honoImport(type.typeName, source, false) === "Context") return true;
+  if (honoTypeName(def.name.typeAnnotation?.typeAnnotation, source) === "Context") return true;
   const handler = handlerParameter(binding, source);
   return handler !== null && handler.index === (handler.method === "onError" ? 1 : 0);
 }
@@ -127,4 +125,14 @@ export function isHonoContext(binding: TsVariable, source: SourceCode): boolean 
 export function isHonoThrownError(binding: TsVariable, source: SourceCode): boolean {
   const handler = handlerParameter(binding, source);
   return handler?.method === "onError" && handler.index === 0;
+}
+
+function honoTypeName(type: ESTree.TSType | undefined, source: SourceCode): string | null {
+  if (type?.type !== "TSTypeReference") return null;
+  const direct = honoImport(type.typeName, source, false);
+  if (direct !== null || type.typeName.type !== "Identifier") return direct;
+  const alias = findVariable(source.getScope(type.typeName), type.typeName.name);
+  const declaration = alias?.defs.length === 1 ? alias.defs[0]?.node : undefined;
+  const target = declaration?.type === "TSTypeAliasDeclaration" ? declaration.typeAnnotation : undefined;
+  return target?.type === "TSTypeReference" ? honoImport(target.typeName, source, false) : null;
 }

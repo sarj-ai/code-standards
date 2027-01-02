@@ -17,6 +17,7 @@ import { nativeFetchReference } from "../utils/native-fetch-reference.js";
 import { isGeneratedFile, isScriptFile, isTestFile } from "../utils/paths.js";
 import { enclosingFunction, stableFunctionDeclaration, writtenMember } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
+import { isHonoContext } from "./_http-hono-bindings.js";
 
 const NAME = "prefer-schema-for-api-payload";
 
@@ -173,7 +174,15 @@ const isResponseSource = (node: Node, context: Context, use: ResponseUse, seen =
       use === "typed-return" && isLocalResponseWrapper(current.callee, context);
   }
   if (current.type === "NewExpression") return use === "field-access" && isResponseGlobal(current.callee, context);
+  if (current.type === "MemberExpression") return use === "field-access" && isHonoRequest(current, context);
   return current.type === "Identifier" && isResponseBinding(current, context, use, seen);
+};
+
+const isHonoRequest = (node: ESTree.MemberExpression, context: Context): boolean => {
+  const object = unwrap(node.object);
+  if (getPropertyName(node) !== "req" || object?.type !== "Identifier") return false;
+  const binding = findVariable(context.sourceCode.getScope(object), object.name);
+  return binding !== null && isHonoContext(binding, context.sourceCode);
 };
 
 /** Follow a stable binding, requiring fetch provenance inside wrappers. */

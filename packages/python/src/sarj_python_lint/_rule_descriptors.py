@@ -51,6 +51,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("no-stdlib-newer-than-target"),
+        module="sarj_python_lint.rules.no_stdlib_newer_than_target",
+        class_name="NoStdlibNewerThanTarget",
+        code="SARJ894",
+        description="Do not use a standard library name that the oldest supported Python lacks.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-partial-json-guard"),
         module="sarj_python_lint.rules.no_partial_json_guard",
         class_name="NoPartialJsonGuard",

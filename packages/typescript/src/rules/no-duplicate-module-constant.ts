@@ -19,7 +19,7 @@ const DIGITS = /\d+/gu;
 const STATEFUL_FLAGS = /[gy]/u;
 const MIN_ITEMS = 3;
 const MIN_TEXT = 16;
-/** Below this, a calculation is one number with its unit, such as `5 * 60 * 1000`. */
+/** With one term, a calculation is only a number with its unit, such as some minutes in milliseconds. */
 const MIN_TERMS = 2;
 /** Factors that turn one unit of time or size into another, so every module writes them alike. */
 const UNIT_FACTORS: ReadonlySet<unknown> = new Set([7, 24, 60, 365, 1000, 1024]);

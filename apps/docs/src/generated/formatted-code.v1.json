@@ -23951,7 +23951,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-schema-for-api-payload": {
-      "sourceSha256": "63942fc74c6d2a48fa40a3ef4094a0f1df71c08c74461464c6d146f1d7673918",
+      "sourceSha256": "bf8da8f7b28fcdd2e2c40a8245b52a29eecdac7ea50178b414298606c86a292c",
       "examples": [
         {
           "expectedCount": 1,
@@ -23967,6 +23967,21 @@
           "outcome": "reject",
           "scenarioId": "then-handler",
           "title": "A handler's parameter type does not validate the payload"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/app.ts",
+              "source": "import { Hono } from \"hono\";\nconst app = new Hono();\napp.post(\"/lists\", async (c) => {\n  const body = await c.req.json<{ name: string }>();\n  return c.json({ name: body.name.trim() });\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app.ts",
+          "id": "asserted-hono-body",
+          "outcome": "reject",
+          "scenarioId": "hono-request-body",
+          "title": "A type argument does not validate a Hono request body"
         },
         {
           "expectedCount": 1,
@@ -24081,6 +24096,27 @@
           "outcome": "accept",
           "scenarioId": "promise-fulfillment",
           "title": "Validate the fulfilled payload before cleanup"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/app.ts",
+              "source": "import { Hono } from \"hono\";\nimport { z } from \"zod\";\nconst ListSchema = z.object({ name: z.string().trim().min(1) });\nconst app = new Hono();\napp.post(\"/lists\", async (c) => {\n  const body = ListSchema.safeParse(await c.req.json().catch(() => null));\n  return body.success\n    ? c.json({ name: body.data.name })\n    : c.json({ error: \"A name is required\" }, 400);\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app.ts",
+          "id": "parsed-hono-body",
+          "installedDependencies": [
+            {
+              "module": "zod",
+              "version": "4.6.7"
+            }
+          ],
+          "outcome": "accept",
+          "scenarioId": "hono-request-body",
+          "title": "Answer 400 when the body does not match its schema"
         },
         {
           "expectedCount": 0,
@@ -27324,7 +27360,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:require-openapi-validation-hook": {
-      "sourceSha256": "78170d3afae7629fbf0392fedc6e512ab3decc6b94396714b7e28b28318a920b",
+      "sourceSha256": "0efc7a399fefaae43589cbec9a56ae45f77ec7d5594859976597866806169f18",
       "examples": [
         {
           "expectedCount": 0,
@@ -42497,6 +42533,50 @@
           "outcome": "reject",
           "scenarioId": "deferred-condition",
           "title": "A generator object does not check the yielded conditions"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-stdlib-newer-than-target": {
+      "sourceSha256": "9ea1f1805e2d8174a3e0da379b34975a866ccb665e86493dec8bc8a17581dd98",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "client.py",
+              "source": "from typing import Never\n\n\ndef refuse(reason: str) -> Never:\n    raise ValueError(reason)\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"client\"\nversion = \"1.0\"\nrequires-python = \">=3.10\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "client.py",
+          "id": "import-missing-on-oldest",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Python 3.10 may install this package but cannot import it"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "client.py",
+              "source": "from typing import Never\n\n\ndef refuse(reason: str) -> Never:\n    raise ValueError(reason)\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"client\"\nversion = \"1.0\"\nrequires-python = \">=3.11\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "client.py",
+          "id": "oldest-version-has-the-name",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The package asks for the version that added the name"
         }
       ],
       "optionsSchemaSource": null
@@ -60743,6 +60823,42 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "The ID is the handler name and stays the same when the path changes"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "text:openapi-private-schema-name": {
+      "sourceSha256": "6d22711320fc7541888f0135a48a6fdf03193a762f6b710f4cb56b2aef5e1631",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "openapi.json",
+              "source": "{\n  \"openapi\": \"3.1.0\",\n  \"components\": {\n    \"schemas\": {\n      \"_RefundRequest\": {\n        \"properties\": { \"reason\": { \"type\": \"string\" } },\n        \"type\": \"object\"\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "openapi.json",
+          "id": "private-model",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A private class name is part of the published API"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "openapi.json",
+              "source": "{\n  \"openapi\": \"3.1.0\",\n  \"components\": {\n    \"schemas\": {\n      \"RefundRequest\": {\n        \"properties\": { \"reason\": { \"type\": \"string\" } },\n        \"type\": \"object\"\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "openapi.json",
+          "id": "public-model",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The model has a public name"
         }
       ],
       "optionsSchemaSource": null

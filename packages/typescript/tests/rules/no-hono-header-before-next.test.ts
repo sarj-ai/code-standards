@@ -51,6 +51,7 @@ ruleTester().run("no-hono-header-before-next", rule, withDefaults({ filename: "s
     { name: "middleware made with createMiddleware", code: `import { createMiddleware } from "hono/factory";\nexport const noStore = createMiddleware(async (c, next) => { ${SET} await next(); });`, errors },
     { name: "middleware made with defineMiddleware", code: `import { defineMiddleware as define } from "hono/handler";\nexport const noStore = define<Env>(async (c, next) => { ${SET} await next(); });`, errors },
     { name: "a variable typed as middleware", code: `${HEAD}export const noStore: MiddlewareHandler<Env> = async (c, next) => { ${SET} await next(); };`, errors },
+    { name: "a variable typed with a local alias", code: `${HEAD}type Guard = MiddlewareHandler<Env>;\nexport const noStore: Guard = async (c, next) => { ${SET} await next(); };`, errors },
     { name: "middleware returned by a typed function", code: `${HEAD}export function noStore(): MiddlewareHandler { if (off) { return async (c, next) => { ${SET} await next(); }; } return pass; }`, errors },
     { name: "middleware returned by a typed arrow function", code: `${HEAD}export const noStore = (): MiddlewareHandler => async (c, next) => { ${SET} await next(); };`, errors },
   ],
