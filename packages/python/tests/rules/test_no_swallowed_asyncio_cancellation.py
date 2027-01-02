@@ -463,7 +463,7 @@ def test_unproven_deferred_cancellation_tail_remains_advisory(tail: str) -> None
         ("    saved: aio.CancelledError | None = None", "    global saved\n    saved = None"),
         ("saved = caught", "saved = other"),
         ("saved = caught", "saved = caught\n            return None"),
-        ("    while not owned.done():", "    while not owned.done():\n        if ready:\n            break"),
+        ("    while not owned.done():", "    while not owned.done():\n        if ready:\n            return None"),
         ("            saved = caught", "            saved = caught\n    else:\n        return None"),
         ("import asyncio as aio", "import asyncio as aio\naio.CancelledError = Replacement"),
     ],
@@ -472,7 +472,7 @@ def test_unproven_deferred_cancellation_tail_remains_advisory(tail: str) -> None
         "global-binding",
         "different-exception",
         "return-in-handler",
-        "break-in-loop",
+        "return-in-loop",
         "loop-else",
         "replaced-cancellation-class",
     ],
@@ -481,6 +481,91 @@ def test_unproven_deferred_cancellation_capture_remains_advisory(old: str, new: 
     source = _DEFERRED_LOOP.replace(old, new) + indent(_RESULT_TAIL, "    ")
     findings = NoSwallowedAsyncioCancellation().check(Path("worker.py"), source)
     assert [item.severity for item in findings] == [Severity.WARNING]
+
+
+_FLAGGED_LOOP = """\
+import asyncio
+
+async def finish(owned, deadline):
+    cancelled = False
+    while not owned.done():
+        if expired(deadline):
+            break
+        try:
+            await asyncio.shield(owned)
+        except asyncio.CancelledError:
+            cancelled = True
+        except Exception:
+            break
+"""
+
+_FLAG_TAIL = """\
+if not owned.done():
+    if cancelled:
+        raise asyncio.CancelledError
+    raise TimeoutError
+result = owned.result()
+if cancelled:
+    if not owned.cancelled():
+        owned.exception()
+    raise asyncio.CancelledError("stopped")
+return result
+"""
+
+
+def test_deferred_cancellation_flag_is_raised_after_the_loop() -> None:
+    source = _FLAGGED_LOOP + indent(_FLAG_TAIL, "    ")
+    assert not NoSwallowedAsyncioCancellation().check(Path("worker.py"), source)
+    negated = _FLAGGED_LOOP + "    if not cancelled:\n        return owned.result()\n    raise asyncio.CancelledError\n"
+    assert not NoSwallowedAsyncioCancellation().check(Path("worker.py"), negated)
+
+
+def test_unproven_deferred_cancellation_flag_remains_advisory(subtests: pytest.Subtests) -> None:
+    source = _FLAGGED_LOOP + indent(_FLAG_TAIL, "    ")
+    changes = {
+        "flag ignored after the loop": (indent(_FLAG_TAIL, "    "), "    return owned.result()\n"),
+        "flag only logged": ('raise asyncio.CancelledError("stopped")', "log()"),
+        "another error replaces it": ('raise asyncio.CancelledError("stopped")', "raise RuntimeError"),
+        "flag starts set": ("cancelled = False", "cancelled = True"),
+        "flag starts as None": ("cancelled = False", "cancelled = None"),
+        "handler clears the flag": ("cancelled = True", "cancelled = False"),
+        "flag cleared later": ("    result = owned", "    cancelled = False\n    result = owned"),
+        "other handler returns": (
+            "    except Exception:\n            break",
+            "    except Exception:\n            return None",
+        ),
+        "loop returns early": (
+            "if expired(deadline):\n            break",
+            "if expired(deadline):\n            return None",
+        ),
+        "broad handler comes first": (
+            "        except asyncio.CancelledError:",
+            "        except BaseException:\n            pass\n        except asyncio.CancelledError:",
+        ),
+        "loop never ends": ("while not owned.done():", "while True:"),
+        "loop awaits new work": ("        if expired", "        owned = await take()\n        if expired"),
+        "loop yields": ("        if expired", "        yield\n        if expired"),
+        "condition awaits": ("if expired(deadline)", "if await expired(deadline)"),
+        "flag itself is raised": ('raise asyncio.CancelledError("stopped")', "raise cancelled"),
+    }
+    for name, (old, new) in changes.items():
+        with subtests.test(name):
+            assert old in source
+            findings = NoSwallowedAsyncioCancellation().check(Path("worker.py"), source.replace(old, new))
+            assert [item.severity for item in findings] == [Severity.WARNING]
+
+
+def test_deferred_cancellation_requires_the_raised_name_to_be_the_import() -> None:
+    source = (_FLAGGED_LOOP + indent(_FLAG_TAIL, "    ")).replace("raise asyncio.", "raise ")
+    source = source.replace("import asyncio\n", "import asyncio\nfrom asyncio import CancelledError\n", 1)
+    assert not NoSwallowedAsyncioCancellation().check(Path("worker.py"), source)
+    shadowed = source.replace("(owned, deadline)", "(owned, deadline, CancelledError)", 1)
+    assert NoSwallowedAsyncioCancellation().check(Path("worker.py"), shadowed)
+
+
+def test_deferred_cancellation_accepts_a_truthiness_test_of_the_saved_exception() -> None:
+    source = _DEFERRED_LOOP + "    if saved:\n        raise saved\n    return owned.result()\n"
+    assert not NoSwallowedAsyncioCancellation().check(Path("worker.py"), source)
 
 
 def test_generated_header_is_excluded() -> None:
