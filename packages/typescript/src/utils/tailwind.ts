@@ -2,7 +2,8 @@
  * @fileoverview tailwind — shared className-position helpers, so the Tailwind rules visit string literals, template quasis, and class compositors alike.
  */
 
-import type { ESTree, Node, ObjectPropertyNode } from "../types.js";
+import type { ESTree, Node, ObjectPropertyNode, SourceCode } from "../types.js";
+import { localValue } from "./stable-value-binding.js";
 
 /** Call expressions whose string arguments hold Tailwind className fragments. */
 export const TAILWIND_CLASS_FUNCTIONS: ReadonlySet<string> = new Set([
@@ -151,6 +152,18 @@ export function visitClassCompositorArgs(
       visitClassExpression(argument, onFragment, objectKeys, resolveIdentifier);
     }
   }
+}
+
+/** Follow stable local bindings passed to className or class compositors without cycling. */
+export function resolveLocalClassConst(
+  identifier: ESTree.IdentifierReference,
+  sourceCode: Readonly<SourceCode>,
+  seen: Set<Node>,
+): Node | null {
+  const value = localValue(sourceCode, identifier);
+  if (value === null || seen.has(value)) return null;
+  seen.add(value);
+  return value;
 }
 
 /** Read the static string name of an ObjectExpression property key, if statically known. */
