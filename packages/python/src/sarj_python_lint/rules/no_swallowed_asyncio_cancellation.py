@@ -69,7 +69,7 @@ class NoSwallowedAsyncioCancellation(Rule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Inspects explicit, import-proven asyncio.CancelledError handlers in async functions. Broad handlers, tests, support fixtures, and generated files are excluded.",
-            "Also warns when cancel(), optionally guarded by `if not task.done()`, immediately precedes contextlib.suppress(asyncio.CancelledError) around a single await of the same name or attribute. Local futures visible from a parameter annotation or assignment, handlers that catch CancelledError and end by raising, other completion checks of the task, and explicit cancelling() or uncancel() handling are excluded.",
+            "Also warns when cancel(), optionally guarded by `if not task.done()`, immediately precedes contextlib.suppress(asyncio.CancelledError) around a single await of the same name or attribute. Further exception types in suppress() and further context managers after it do not hide the finding. Local futures visible from a parameter annotation or assignment, handlers that catch CancelledError and end by raising, other completion checks of the task, and explicit cancelling() or uncancel() handling are excluded.",
             "Only straight-line handlers with a return or normal fallthrough are reported. Compound handlers, re-raising, and translated exceptions are excluded. Any attribute call named uncancel is conservatively excluded without proving its receiver, so unrelated methods can hide a finding.",
             "A wait loop may save the caught exception in a local initialized to None and raise it on exit. This exclusion requires the original binding and a proven raise on the normal paths out of the loop.",
             "A single-name task created by asyncio.create_task, immediately cancelled before a try that only awaits it, is intentionally excluded as child cleanup; this does not prove concurrent caller cancellation cannot occur.",
@@ -147,7 +147,10 @@ class _ChildJoin:
 def _suppressed_join(statement: ast.With, proof: AsyncApiProof) -> _ChildJoin | None:
     match statement:
         case ast.With(
-            items=[ast.withitem(context_expr=ast.Call(func=suppress, args=[caught], keywords=[]), optional_vars=None)],
+            items=[
+                ast.withitem(context_expr=ast.Call(func=suppress, args=caught, keywords=[]), optional_vars=None),
+                *_,
+            ],
             body=[ast.Expr(value=ast.Await(value=ast.Name() | ast.Attribute() as task))],
         ):
             pass
@@ -173,7 +176,7 @@ def _suppressed_join(statement: ast.With, proof: AsyncApiProof) -> _ChildJoin | 
             return None
     if _receiver(cancel, "cancel") != name or not proof.imported(suppress, "contextlib.suppress"):
         return None
-    return _ChildJoin(task, name, guard) if _is_cancellation_type(caught, proof) else None
+    return _ChildJoin(task, name, guard) if any(_is_cancellation_type(item, proof) for item in caught) else None
 
 
 def _receiver(call: ast.expr, method: str) -> str | None:
