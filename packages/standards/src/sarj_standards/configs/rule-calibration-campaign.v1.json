@@ -7263,6 +7263,14 @@
       "outcome": "Introduce at WARNING without a fixer, because the fallback belongs to the feature. Promote after consumers upgrade."
     },
     {
+      "task": "rule-audit/typescript/no-unguarded-close-listener",
+      "family": "typescript",
+      "ruleId": "no-unguarded-close-listener",
+      "state": "pending",
+      "evidence": "Scanned across demo apps and three product repositories (26,112 files): 27 findings in demo apps (27/27 verified true positives across 12 independent origins covering LiveKit Room Disconnected and WebSocket close listeners) and 0 findings across all three product repositories.",
+      "outcome": "Introduce at WARNING without autofix; promote after consumer rollout and calibration."
+    },
+    {
       "task": "rule-audit/typescript/no-unguarded-origin-url-parse",
       "family": "typescript",
       "ruleId": "no-unguarded-origin-url-parse",

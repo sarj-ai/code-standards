@@ -897,6 +897,7 @@
       "no-unformatted-currency",
       "no-unguarded-async-transition",
       "no-unguarded-browser-storage",
+      "no-unguarded-close-listener",
       "no-unguarded-origin-url-parse",
       "no-unhandled-clipboard-write",
       "no-union-in-comment",
