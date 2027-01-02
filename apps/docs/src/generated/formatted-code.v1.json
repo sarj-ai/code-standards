@@ -13954,7 +13954,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-prohibited-aria-label": {
-      "sourceSha256": "f465723b2c7f6aaf3e430bf3d82f8d78d6218e70e5d14c9275a61db480eaf419",
+      "sourceSha256": "825e06fcb3951b5d4cd31156b1fc154d4ff1e73473b236f6c3514f8485eb798a",
       "examples": [
         {
           "expectedCount": 1,
@@ -13976,15 +13976,15 @@
           "files": [
             {
               "path": "src/loading-panel.tsx",
-              "source": "export function LoadingPanel() {\n  return (\n    <div aria-busy=\"true\" aria-label=\"Loading report options\" role=\"status\">\n      <div className=\"h-8 w-64\" />\n    </div>\n  );\n}\n"
+              "source": "export function LoadingPanel() {\n  return (\n    <output aria-busy=\"true\" aria-label=\"Loading report options\" className=\"block\">\n      <div className=\"h-8 w-64\" />\n    </output>\n  );\n}\n"
             }
           ],
           "fixedFiles": [],
           "focusPath": "src/loading-panel.tsx",
-          "id": "loading-skeleton-with-status-role",
+          "id": "loading-skeleton-with-output-element",
           "outcome": "accept",
           "scenarioId": "loading-skeleton",
-          "title": "Pair loading skeleton aria-label with role=\"status\""
+          "title": "Use semantic <output> for a labeled loading skeleton"
         },
         {
           "expectedCount": 1,
@@ -14006,15 +14006,15 @@
           "files": [
             {
               "path": "src/status-dot.tsx",
-              "source": "export function StatusDot() {\n  return <span aria-label=\"Edited\" className=\"size-1.5 rounded-full\" role=\"img\" />;\n}\n"
+              "source": "export function StatusDot() {\n  return (\n    <span>\n      <span aria-hidden=\"true\" className=\"size-1.5 rounded-full\" />\n      <span className=\"sr-only\">Edited</span>\n    </span>\n  );\n}\n"
             }
           ],
           "fixedFiles": [],
           "focusPath": "src/status-dot.tsx",
-          "id": "status-dot-with-img-role",
+          "id": "status-dot-with-sr-only-text",
           "outcome": "accept",
           "scenarioId": "status-indicator",
-          "title": "Use role=\"img\" or sr-only text on a status indicator"
+          "title": "Use visually hidden text alongside a decorative status dot"
         }
       ],
       "optionsSchemaSource": null

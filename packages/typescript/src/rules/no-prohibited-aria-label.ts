@@ -60,7 +60,7 @@ export default defineRule({
     schema: [],
     messages: {
       prohibitedAriaLabel:
-        "`{{attribute}}` is prohibited on `<{{tag}}>` without a nameable ARIA role; add an appropriate `role` (such as `status`, `img`, `region`, or `group`), use a semantic HTML element, or provide visually hidden text.",
+        "`{{attribute}}` is prohibited on `<{{tag}}>` without a nameable ARIA role; use a semantic HTML element (such as `<output>` or `<section>`), add a nameable `role` (such as `note`), or provide visually hidden text.",
     },
   },
   createOnce(context) {

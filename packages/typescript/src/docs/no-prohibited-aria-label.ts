@@ -8,14 +8,14 @@ export const NO_PROHIBITED_ARIA_LABEL_DOCUMENTATION = {
   rationale:
     "WAI-ARIA 1.2 and HTML-AAM prohibit `aria-label` and `aria-labelledby` on elements whose implicit role forbids author naming, including `<div>`, `<span>`, `<p>`, `<code>`, `<pre>`, `<em>`, `<strong>`, `<time>`, and related inline text elements. Assistive technologies ignore or inconsistently drop accessible names on generic roles, leaving loading skeletons, status indicators, and empty-cell placeholders silently unannounced.",
   remediation:
-    "Add an explicit nameable ARIA `role` matching the element's purpose (for example `role=\"status\"` for loading skeletons, `role=\"img\"` for status dots, or `role=\"region\"` / `role=\"group\"` for labeled containers), switch to a semantic HTML element such as `<section>` or `<output>`, or render visually hidden text (`sr-only`) alongside `aria-hidden=\"true\"` on decorative symbols.",
+    "Switch to a semantic HTML element with an implicit nameable role (such as `<output>` for loading status or `<section>` for a labeled region), add an explicit nameable ARIA `role` where no native element applies (such as `role=\"note\"`), or render visually hidden text (`sr-only`) alongside `aria-hidden=\"true\"` on decorative symbols.",
   category: "correctness",
   requiresTypeInformation: false,
   autofix: "none",
   limitations: [
     "Checks intrinsic HTML elements whose implicit role prohibits naming (`div`, `span`, `p`, `code`, `pre`, `em`, `strong`, `small`, `time`, `mark`, `del`, `ins`, `sub`, `sup`, `caption`, and related phrasing elements) as well as Framer Motion `motion.*` / `m.*` counterparts.",
     "Skips elements with any explicit `role` attribute (explicit `role=\"none\"` / `role=\"presentation\"` is already checked by `jsx-a11y/role-supports-aria-props`), elements with JSX prop spreads that may forward a `role`, custom PascalCase components, and empty or nullish label values.",
-    "No autofix is provided because choosing between `role=\"status\"`, `role=\"img\"`, `role=\"region\"`, a semantic element, or visually hidden text depends on the element's accessibility contract.",
+    "No autofix is provided because choosing between `<output>`, `<section>`, `role=\"note\"`, or visually hidden text depends on the element's accessibility contract.",
   ],
   references: [
     "https://www.w3.org/TR/wai-aria-1.2/#namefromprohibited",
@@ -23,15 +23,15 @@ export const NO_PROHIBITED_ARIA_LABEL_DOCUMENTATION = {
   ],
   examples: [
     {
-      id: "loading-skeleton-with-status-role",
+      id: "loading-skeleton-with-output-element",
       scenarioId: "loading-skeleton",
-      title: "Pair loading skeleton aria-label with role=\"status\"",
+      title: "Use semantic <output> for a labeled loading skeleton",
       outcome: "no-match",
       files: [
         {
           path: "src/loading-panel.tsx",
           source:
-            'export function LoadingPanel() {\n  return (\n    <div aria-busy="true" aria-label="Loading report options" role="status">\n      <div className="h-8 w-64" />\n    </div>\n  );\n}\n',
+            'export function LoadingPanel() {\n  return (\n    <output aria-busy="true" aria-label="Loading report options" className="block">\n      <div className="h-8 w-64" />\n    </output>\n  );\n}\n',
         },
       ],
       focusPath: "src/loading-panel.tsx",
@@ -55,15 +55,15 @@ export const NO_PROHIBITED_ARIA_LABEL_DOCUMENTATION = {
       public: true,
     },
     {
-      id: "status-dot-with-img-role",
+      id: "status-dot-with-sr-only-text",
       scenarioId: "status-indicator",
-      title: "Use role=\"img\" or sr-only text on a status indicator",
+      title: "Use visually hidden text alongside a decorative status dot",
       outcome: "no-match",
       files: [
         {
           path: "src/status-dot.tsx",
           source:
-            'export function StatusDot() {\n  return <span aria-label="Edited" className="size-1.5 rounded-full" role="img" />;\n}\n',
+            'export function StatusDot() {\n  return (\n    <span>\n      <span aria-hidden="true" className="size-1.5 rounded-full" />\n      <span className="sr-only">Edited</span>\n    </span>\n  );\n}\n',
         },
       ],
       focusPath: "src/status-dot.tsx",
