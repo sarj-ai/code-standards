@@ -10,7 +10,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         module="sarj_python_lint.rules.no_fastapi_http_exception_handler",
         class_name="NoFastapiHttpExceptionHandler",
         code="SARJ892",
-        description="Register `starlette.exceptions.HTTPException` instead of `fastapi.HTTPException` in exception handlers.",
+        description="Use `starlette.exceptions.HTTPException` instead of `fastapi.HTTPException` when registering or catching HTTP exception handlers.",
         aliases=(),
         enabled_by_default=True,
     ),
