@@ -5257,6 +5257,14 @@
       "outcome": "Promoted SARJ340 to ERROR. Omitting the wrapper setting or using an invalid literal now fails the text check. Both explicit choices pass. There is no autofix because later steps may consume wrapper outputs."
     },
     {
+      "task": "rule-audit/text/workflow-terraform-plugin-cache",
+      "family": "text",
+      "ruleId": "workflow-terraform-plugin-cache",
+      "state": "pending",
+      "evidence": "Motivated by a workflow validation job running 25 sequential terraform init calls (10 inline workflow steps plus helper scripts) with no TF_PLUGIN_CACHE_DIR, taking 91-95 s; configuring TF_PLUGIN_CACHE_DIR via GITHUB_ENV with actions/cache reduced that job to 70 s cold and 61 s warm (-34%). Scanned 133 workflow and composite action files across five repositories (0 findings on current heads, 1 true positive on the pre-fix validation workflow) and 34 public GitHub Actions workflows containing terraform init (6 findings across 6 workflows, 6 of 6 inspected true positives, 0 false positives).",
+      "outcome": "Ship SARJ359 at warning, without autofix, because the cache directory and optional actions/cache key depend on runner layout and lockfile paths. Promote to error after a warning release."
+    },
+    {
       "task": "rule-audit/text/workflow-tool-version-matches-mise",
       "family": "text",
       "ruleId": "workflow-tool-version-matches-mise",
