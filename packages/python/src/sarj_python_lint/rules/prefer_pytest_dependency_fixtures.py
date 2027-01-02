@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import ast
 from collections import Counter, defaultdict
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint._file_context import PythonFileContext
@@ -845,32 +844,55 @@ def _call_dependencies(
             yield resolved
     if not constructed or spec is not None:
         return
-    for value in _function_dependency_values(call, context, contracts, consumers):
-        resolved = unalias(value, visible_aliases)
-        if resolved in constructed:
-            yield resolved
-
-
-def _function_dependency_values(
-    call: ast.Call,
-    context: PythonFileContext,
-    contracts: DeclaredContracts,
-    consumers: dict[SymbolRef, _FunctionConsumer | None],
-) -> Iterator[ast.expr]:
     consumer = _function_consumer(call.func, context, contracts, consumers)
-    if consumer is None:
-        return
-    arguments = _bound_function_arguments(call, consumer.declaration)
-    if arguments is None:
-        return
-    for name in consumer.collaborators & arguments.keys():
-        yield arguments[name]
+    if consumer is not None:
+        yield from consumer.collaborators_in(call, constructed, visible_aliases)
 
 
-@dataclass(frozen=True)
+@final
 class _FunctionConsumer:
-    declaration: ast.FunctionDef | ast.AsyncFunctionDef
-    collaborators: frozenset[str]
+    def __init__(
+        self,
+        declaration: ast.FunctionDef | ast.AsyncFunctionDef,
+        context: PythonFileContext,
+        contracts: DeclaredContracts,
+    ) -> None:
+        self.declaration = declaration
+        self._context = context
+        self._contracts = contracts
+        arguments = declaration.args
+        self._parameters: Mapping[str, ast.arg] = {
+            item.arg: item for item in (*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs)
+        }
+        self._collaborators: dict[str, bool] = {}
+
+    def collaborators_in(
+        self, call: ast.Call, constructed: Collection[ast.expr], aliases: Mapping[str, ast.expr]
+    ) -> Iterator[ast.expr]:
+        for name, value in (_bound_function_arguments(call, self.declaration) or {}).items():
+            resolved = unalias(value, aliases)
+            if resolved in constructed and self._is_collaborator(name):
+                yield resolved
+
+    def _is_collaborator(self, name: str) -> bool:
+        if (known := self._collaborators.get(name)) is None:
+            known = self._collaborators[name] = self._calls_a_port(name, self._parameters[name])
+        return known
+
+    def _calls_a_port(self, name: str, argument: ast.arg) -> bool:
+        model = self._contracts.annotation(argument.annotation) if argument.annotation is not None else None
+        return (
+            model is not None
+            and self._contracts.inherits(model, PORT_BASES)
+            and any(
+                isinstance(operation.value, ast.Name)
+                and operation.value.id == name
+                and self._context.static_resource_provenance.binding(name, operation.value) is argument
+                and method_definition(model, operation.attr, self._contracts) is not None
+                for node in direct_nodes(self.declaration)
+                if isinstance(node, ast.Call) and isinstance(operation := node.func, ast.Attribute)
+            )
+        )
 
 
 def _function_consumer(
@@ -936,27 +958,7 @@ def _declared_function_consumer(
         or declaration.name in context.binding_inventory.mutated
     ):
         return None
-    operations = [
-        node.func
-        for node in direct_nodes(declaration)
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
-    ]
-    collaborators: set[str] = set()
-    for argument in (*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs):
-        model = contracts.annotation(argument.annotation) if argument.annotation is not None else None
-        if (
-            model is not None
-            and contracts.inherits(model, PORT_BASES)
-            and any(
-                isinstance(operation.value, ast.Name)
-                and operation.value.id == argument.arg
-                and context.static_resource_provenance.binding(argument.arg, operation.value) is argument
-                and method_definition(model, operation.attr, contracts) is not None
-                for operation in operations
-            )
-        ):
-            collaborators.add(argument.arg)
-    return _FunctionConsumer(declaration, frozenset(collaborators)) if collaborators else None
+    return _FunctionConsumer(declaration, context, contracts)
 
 
 def _bound_function_arguments(

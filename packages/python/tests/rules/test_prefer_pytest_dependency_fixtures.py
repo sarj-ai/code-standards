@@ -1,5 +1,7 @@
+import cProfile
 from itertools import product
 from pathlib import Path
+from types import CodeType
 from typing import TYPE_CHECKING
 
 import pytest
@@ -1061,3 +1063,21 @@ def test_repeated_service_keeps_unresolved_or_custom_runtime_contracts(declarati
         declaration + "def test_first():\n    assert Reader().read()\ndef test_second():\n    assert Reader().read()\n"
     )
     assert rule.check(Path("tests/test_reader.py"), source) == []
+
+
+def test_only_arguments_that_the_test_builds_are_compared_with_a_port(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text("[project]\nname = 'example'\nversion = '1'\n", encoding="utf-8")
+    path = tmp_path / "tests/test_service.py"
+    path.parent.mkdir()
+    path.write_text(
+        _SERVICE + "def run(port: Port, store: Store):\n    return port.read(), store.read()\n"
+        "def test_read(port):\n    store = Store()\n    assert run(port, store)\n",
+        encoding="utf-8",
+    )
+
+    with cProfile.Profile() as profile:
+        assert analyze([PreferPytestDependencyFixtures.id], [path]) == []
+
+    called = {entry.code.co_name for entry in profile.getstats() if isinstance(entry.code, CodeType)}
+    assert "_calls_a_port" in called
+    assert "nominal_membership_is_dynamic" not in called
