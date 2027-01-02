@@ -1737,6 +1737,7 @@ def test_registry_exposes_complete_neutral_rule_metadata() -> None:
         "require-download-retry",
         "workflow-artifact-missing-files",
         "workflow-artifact-retention",
+        "workflow-duplicate-pull-request-push",
         "workflow-job-outlives-cancel",
         "workflow-job-wide-secret",
         "workflow-pull-request-concurrency",

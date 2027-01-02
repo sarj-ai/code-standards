@@ -5425,6 +5425,14 @@
       "outcome": "Promoted SARJ336 to ERROR without autofix because the appropriate retention window depends on whether an artifact is a same-run handoff, debug log, or release receipt. Zero findings remain across all 10 checked repositories."
     },
     {
+      "task": "rule-audit/text/workflow-duplicate-pull-request-push",
+      "family": "text",
+      "ruleId": "workflow-duplicate-pull-request-push",
+      "state": "pending",
+      "evidence": "Scanned 224 workflow and composite action files across eight internal repositories (0 findings, 0 false positives; all internal workflows pairing push and pull_request already restrict push.branches) and 195 public GitHub Actions workflows (33 findings, 33 of 33 inspected true positives, 0 false positives; 115 workflows filtering push with branches, branches-ignore, tags, or tags-ignore stayed silent). Unfiltered push alongside pull_request runs every unguarded job twice per pull-request branch commit.",
+      "outcome": "Ship SARJ369 at warning, without autofix, because selecting which integration branches or tags should trigger push depends on repository branching policy. Promote to error after a warning release."
+    },
+    {
       "task": "rule-audit/text/workflow-embedded-program",
       "family": "text",
       "ruleId": "workflow-embedded-program",
