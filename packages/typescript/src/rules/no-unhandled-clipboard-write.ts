@@ -1,17 +1,15 @@
 /** @fileoverview no-unhandled-clipboard-write — find discarded browser clipboard rejections at JSX click boundaries. */
 
 import { defineRule, type ESTree, type Identifier, type Node, type SourceCode } from "../types.js";
-import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { COMPONENT_IMPORT_SCHEMA, type ComponentImport, importedComponent, isPassedAsProp } from "../utils/jsx-accessibility.js";
 import { isGeneratedFile } from "../utils/paths.js";
-import { findVariable } from "../utils/static-string.js";
 import { tsrsServices } from "../utils/tsrs-services.js";
+import { isGlobalNavigator } from "./_is-global-navigator.js";
 import { effectiveAttribute } from "./_web-jsx.js";
 
 const NAME = "no-unhandled-clipboard-write";
 const DELEGATION_PROPS: ReadonlySet<string> = new Set(["asChild", "nativeButton", "render"]);
-const GLOBAL_NAVIGATOR_RECEIVERS: ReadonlySet<string> = new Set(["window", "globalThis", "self"]);
 
 interface ClipboardWrite {
   readonly call: ESTree.CallExpression;
@@ -70,25 +68,6 @@ function clipboardWrite(expression: ESTree.Expression | null, source: SourceCode
   if (clipboard.type !== "MemberExpression" || clipboard.optional || clipboard.computed ||
     clipboard.property.type !== "Identifier" || clipboard.property.name !== "clipboard" || !isGlobalNavigator(clipboard.object, source)) return null;
   return { call, clipboard: clipboard.property, method: method.property, continuation };
-}
-
-function isGlobalNavigator(node: Node, source: SourceCode): boolean {
-  const receiver = unwrapExpression(node);
-  if (receiver.type === "Identifier") {
-    return receiver.name === "navigator" && (findVariable(source.getScope(receiver), receiver.name)?.defs.length ?? 0) === 0;
-  }
-  if (
-    receiver.type !== "MemberExpression" ||
-    receiver.optional ||
-    receiver.computed ||
-    receiver.property.type !== "Identifier" ||
-    receiver.property.name !== "navigator"
-  ) {
-    return false;
-  }
-  const root = unwrapExpression(receiver.object);
-  return root.type === "Identifier" && GLOBAL_NAVIGATOR_RECEIVERS.has(root.name) &&
-    (findVariable(source.getScope(root), root.name)?.defs.length ?? 0) === 0;
 }
 
 export default defineRule({

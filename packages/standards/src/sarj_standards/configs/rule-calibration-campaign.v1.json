@@ -2632,6 +2632,14 @@
       "outcome": "Renamed SARJ410 to no-repeated-unseeded-stdlib-random-in-test and retained uncontrolled-randomness-in-test as a migration alias. The no-autofix rule is now warning-only. It checks default-collected pytest-style test functions and methods for standard-library random draws that execute in genuinely repeatable loop or comprehension regions, recognizes module and local aliases plus unseeded local Random instances, accepts only an earlier unconditional constant seed as suppression, and emits at most one diagnostic per test. One-time iterable evaluation, range calls with at most one iteration, loop else blocks, nested scopes, fixtures, __test__-disabled objects, generated files, support modules, injected RNGs, and property-framework tests are excluded. The UI now recommends isolated seeded generators and accurately describes reproducibility rather than guaranteed flaky outcomes."
     },
     {
+      "task": "rule-audit/python/no-response-middleware-after-cors",
+      "family": "python",
+      "ruleId": "no-response-middleware-after-cors",
+      "state": "pending",
+      "evidence": "Reproduced on a FastAPI app with an API-key gate added after CORSMiddleware: rejected cross-origin requests returned 403 without Access-Control-Allow-Origin, while moving the gate before CORSMiddleware restored CORS headers on 403 and preserved preflight responses. Scanned five repositories with the lazy project index: 3 findings in 2 services, all verified true positives, and 0 findings on pass-through logging, audit, header, and compression middlewares.",
+      "outcome": "Introduce SARJ888 at WARNING without autofix because reordering middleware can interact with request-state dependencies between layers. Promote after consumer cleanups land."
+    },
+    {
       "task": "rule-audit/python/no-restated-closed-domain-description",
       "family": "python",
       "ruleId": "no-restated-closed-domain-description",
@@ -4274,6 +4282,14 @@
       "outcome": "Retained require-keyword-only-swap-prone-params as the accurate canonical selector and kept kwonly-same-type-params only as a compatibility alias. SARJ034 is now staged as a warning with no autofix because signature changes can break public APIs, callbacks, and protocols. The UI is probabilistic, names every triggering parameter, shows positional and named calls, and conditions remediation on calling-contract ownership. The detector excludes externally decorated callables, inherited or metaclass-controlled classes, recognized framework and runtime protocols, local structural Protocol implementations, bound callback references, exact suppressions, and proven symmetric rejection guards. Symmetric hmac.compare_digest handling requires an unshadowed top-level stdlib import, supports aliases, rejects every AST binding form including PEP 695 type parameters, and accepts only identity or exact UTF-8 encoding transforms. Explicit object inheritance remains analyzable, while bare str, int, and float annotations keep the rule disjoint from Ruff FBT001 boolean ownership and PLR0917 argument-count ownership. Promotion follow-up 2026-10-12: Enable the supported default at ERROR in Python 1.32.0 / TypeScript 16.7.0 / Standards 8.51.0. Only closed private synchronous functions with known calls block interchangeable positional roles. Public APIs remain advisory; nominal role types can preserve positional ABI. Broader compatibility cases retain native warnings. No unsafe autofix; preserve intentional contracts with the documented alternative or exact reasoned exception."
     },
     {
+      "task": "rule-audit/python/require-masked-mcp-errors",
+      "family": "python",
+      "ruleId": "require-masked-mcp-errors",
+      "state": "pending",
+      "evidence": "With FastMCP 4.2.7 a local fixture showed the text of a raised RuntimeError in the answer of a decorated tool, a resource and a from_fastapi tool, and none of it with mask_error_details=True. One consumer repository has four deployed servers: 3 findings, all read and all correct; the fourth uses an OpenAPI provider whose transport answers a plain 500 and is silent. On 1,163 files of 18 public packages that import fastmcp: 21 findings, all HTTP servers that do not set the option, all in one package's examples and tooling.",
+      "outcome": "Introduce at WARNING without autofix, because masking also hides route answers of from_fastapi servers. Servers that are returned to another module or mounted in a parent remain open."
+    },
+    {
       "task": "rule-audit/python/require-nodecode-for-splitting-settings-field",
       "family": "python",
       "ruleId": "require-nodecode-for-splitting-settings-field",
@@ -4955,6 +4971,14 @@
       "outcome": "Promoted SARJ342 to ERROR. A plain final-stage uv sync now fails the text check. Disabling the cache or mounting it with BuildKit passes. Detection stays limited to simple final-stage commands, so base image settings and project configuration remain outside this check. There is no autofix because the right choice depends on how the image is built."
     },
     {
+      "task": "rule-audit/text/docker-uvicorn-shutdown-timeout",
+      "family": "text",
+      "ruleId": "docker-uvicorn-shutdown-timeout",
+      "state": "pending",
+      "evidence": "Verified on Uvicorn 0.58.0 CLI that --timeout-graceful-shutdown defaults to None (auto_envvar_prefix=UVICORN) and waits forever for open streams on SIGTERM until SIGKILL skips lifespan cleanup. Scanned every Dockerfile across six repositories: 4 findings across 3 repositories (exec-form CMD, sh -c exec wrapper, and shell-form CMD), all verified true positives, and 0 findings on Dockerfiles passing --timeout-graceful-shutdown or commenting on uvicorn.",
+      "outcome": "Introduce SARJ358 at WARNING without autofix because the graceful shutdown limit must fit the deployment platform's SIGTERM-to-SIGKILL grace period, request duration, and lifespan teardown budget."
+    },
+    {
       "task": "rule-audit/text/ephemeral-execution-artifact",
       "family": "text",
       "ruleId": "ephemeral-execution-artifact",
@@ -5400,8 +5424,8 @@
       "family": "typescript",
       "ruleId": "no-ambient-locale-format",
       "state": "pending",
-      "evidence": "Under an Arabic runtime locale, toLocaleDateString(), toLocaleTimeString([]) and toLocaleString(\"default\") all print Arabic digits, so a missing locale, an empty list and \"default\" are the same defect. Linting 4,215 files from three isolated consumer checkouts yields 79 findings, each read in context: 77 put a date, number or download in the viewer's locale inside an English interface, 2 write the same text to a data attribute that no user sees, and none formats with a named locale. A separate syntax scan listed 73 sites; the rule finds all of them and 6 more. Time zone reads through resolvedOptions(), tests and calls with a named locale stay silent. The second message covers ar-SA dates without a calendar: Node.js 22.9 (CLDR 45) prints them in Hijri, Node.js 22.12 (CLDR 46) in Gregorian. Linting the 919 files of four consumer repositories that format with a locale yields 44 such findings in one of them, each read: all show a day, month or year. The other lines with ar-SA show numbers, clock times or weekdays or name a calendar, except for a few dates whose locale comes from a parameter or a table or whose options are spread.",
-      "outcome": "Introduce at WARNING without autofix, because naming a locale or a calendar changes the text some viewers see. Promotion waits for the remaining sites to be fixed and a warning release."
+      "evidence": "Under an Arabic runtime locale, toLocaleDateString(), toLocaleTimeString([]) and toLocaleString(\"default\") all print Arabic digits, so a missing locale, an empty list and \"default\" are the same defect. Linting 4,215 files from three isolated consumer checkouts yields 79 findings, each read in context: 77 put a date, number or download in the viewer's locale inside an English interface, 2 write the same text to a data attribute that no user sees, and none formats with a named locale. A separate syntax scan listed 73 sites; the rule finds all of them and 6 more. Time zone reads through resolvedOptions(), tests and calls with a named locale stay silent. The second message covers ar-SA dates without a calendar: Node.js 22.9 (CLDR 45) prints them in Hijri, Node.js 22.12 (CLDR 46) in Gregorian. Scanning 921 candidate files across four consumer repositories finds 48 ar-SA date findings (44 direct plus 4 through constant locale tables, unnarrowed literal-union parameters, and optional-parameter option spreads), all inspected and showing a day, month or year; numbers, clock times, weekdays, narrowed parameters, mutated tables and explicit calendars stay silent. The third message covers toLocaleLowerCase() and toLocaleUpperCase() without a locale, where Turkish and Azerbaijani locales fold I/i to dotless ı and dotted İ and break English matching: the same four-repository scan finds 8 ambient case calls (3 in the main web application and 5 in a demo repository), all case-insensitive search or deduplication sites, while 10 calls with an explicit locale stay silent.",
+      "outcome": "Keep at WARNING without autofix, because naming a locale, calendar or case mapping changes the text some viewers see. Promotion waits for the remaining sites to be fixed and a warning release."
     },
     {
       "task": "rule-audit/typescript/no-arbitrary-tailwind-values",
@@ -5576,6 +5600,14 @@
       "outcome": "Current 2026-10-27 decision: promote to ERROR for source-proven contract contradictions, as reviewed in packages/standards/benchmarks/comment-contract-reaudit-20261027.json. Canonical verification and exact-head CI remain required before administrative merge. Earlier warning admission retained as history: Retain warning severity without autofix. Preserve every legitimate domain/public state and existing native ownership. Canonical verification and latest exact-head CI remain required before administrative merge; finite calibration does not guarantee universal precision."
     },
     {
+      "task": "rule-audit/typescript/no-copied-before-clipboard-write",
+      "family": "typescript",
+      "ruleId": "no-copied-before-clipboard-write",
+      "state": "pending",
+      "evidence": "117 focused unit and executable documentation tests pass. Consumer snapshot scans across demo applications produced 24 findings in 12 applications, all 24 independently reviewed as true positives (unawaited clipboard writes, swallowed rejections, or unconditional finally notices paired with copied feedback), and zero findings across two product web repositories and 15 adversarial valid controls.",
+      "outcome": "Introduce at warning severity without autofix so authors await the clipboard write inside try before showing copied feedback and handle rejections explicitly."
+    },
+    {
       "task": "rule-audit/typescript/no-copied-generated-enum",
       "family": "typescript",
       "ruleId": "no-copied-generated-enum",
@@ -5622,6 +5654,14 @@
       "state": "complete",
       "evidence": "Latest-50 review reproduced a false positive for Next.js's documented hardened SVG configuration and adversarially checked weak, duplicated, dynamic, inline, and script-capable CSP variants. The pinned <private-corpus> scan had zero findings; 20 focused cases pass.",
       "outcome": "Keep the existing severity. Accept only effective SVG enablement protected by attachment disposition, exactly one script-src 'none' directive, and a sandbox directive without script allowances; continue to abstain on unknown exported configuration."
+    },
+    {
+      "task": "rule-audit/typescript/no-dead-button",
+      "family": "typescript",
+      "ruleId": "no-dead-button",
+      "state": "pending",
+      "evidence": "86 focused unit and executable documentation tests pass (25 of 30 mutation probes killed). Consumer snapshot scans across demo applications produced 138 findings in 20 applications, with an independent 30-finding random sample verified at 30/30 true positives, and zero findings across two product web repositories and 15 adversarial valid controls.",
+      "outcome": "Introduce at warning severity without autofix so interactive buttons without handlers, submit behavior, or acting wrappers are wired, disabled with an explanation, or converted to non-interactive markup."
     },
     {
       "task": "rule-audit/typescript/no-declaration-comment-wall",
@@ -6161,9 +6201,9 @@
       "outcome": "Promoted no-length-guard-index-zero from warning to error."
     },
     {
-      "task": "rule-audit/typescript/no-letter-spacing-on-arabic",
+      "task": "rule-audit/typescript/no-letter-spacing-on-joined-script",
       "family": "typescript",
-      "ruleId": "no-letter-spacing-on-arabic",
+      "ruleId": "no-letter-spacing-on-joined-script",
       "state": "pending",
       "evidence": "546 findings across 33 demo applications and 0 in the two product web repositories. An independent judge audited 30 random findings and confirmed 30/30 true positives (0 false positives), and all 15 adversarial correct snippets stayed silent. Survived 3 rounds of adversarial attacks covering local component props/children, mapped arrays, const records, bilingual helpers, reset ordering, and language guards; 19/20 labeled corpus attacks match expectation (1 SVG attribute form with 0 real sites left out). 165 unit and example tests pass.",
       "outcome": "Introduce at WARNING without autofix because ltr:tracking-* requires an explicit dir ancestor. Promote after adoption and verification on external repositories."
@@ -6342,6 +6382,14 @@
       "state": "pending",
       "evidence": "Typed RuleTester cases cover parseInt, parseFloat, Number and Number.parseInt over URLSearchParams and ReadonlyURLSearchParams get calls through ??, optional chaining, non-null and as wrappers, plus shadowed parsers, Map receivers, copied values and String coercion. A text survey of one private Next.js corpus found 0 candidate sites.",
       "outcome": "Keep the rule warning-only without autofix. Page searchParams props and values copied into variables are not followed."
+    },
+    {
+      "task": "rule-audit/typescript/no-obsolete-svg-focusable",
+      "family": "typescript",
+      "ruleId": "no-obsolete-svg-focusable",
+      "state": "pending",
+      "evidence": "Run across 11,469 TSX/TS files of four consumer repositories in 1.8s (0 errors): 15 findings across 14 files in 6 demo applications (all `<svg ... focusable=\"false\">`) and 0 findings across three product repositories and code-standards dogfood. Single-pass Oxlint --fix cleared all 15 findings to 0 remaining in 128ms with 0 parse errors.",
+      "outcome": "Introduce at WARNING with safe autofix removing `focusable=\"false\"`, `focusable={false}`, and `focusable=\"auto\"` on `<svg>`, `<motion.svg>`, and `<m.svg>`; report `focusable=\"true\"` and dynamic expressions without autofix."
     },
     {
       "task": "rule-audit/typescript/no-offset-pagination",
@@ -6906,6 +6954,14 @@
       "outcome": "Promoted to ERROR; deterministic Next.js App Router searchParams timer invariant."
     },
     {
+      "task": "rule-audit/typescript/no-stale-selected-snapshot",
+      "family": "typescript",
+      "ruleId": "no-stale-selected-snapshot",
+      "state": "pending",
+      "evidence": "8 findings across 5 distinct views (3 independent origins) in 20,400 TypeScript files of demo applications, and 0 findings across 5,709 TypeScript files in three product repositories. All 8 findings were read in full and each keeps a stale copy of a row from a polled collection in useState while rendering status and actions in a detail panel. Static lists, unrelated timers, separate detail fetches, edit/wizard seeds, confirmation dialogs, controlled table/picker props, render-time or effect-synced snapshots, and live lookup fallbacks stay silent.",
+      "outcome": "Introduce at WARNING without an autofix, because choosing between storing an ID, deriving a live fallback for server-paged views, or fetching the detail by ID depends on the view."
+    },
+    {
       "task": "rule-audit/typescript/no-state-update-before-transition-await",
       "family": "typescript",
       "ruleId": "no-state-update-before-transition-await",
@@ -7125,6 +7181,14 @@
       "state": "complete",
       "evidence": "React 19.3.1 source: a rejected useTransition() Action is rethrown while rendering and reaches the error boundary, and the standalone startTransition passes it to reportGlobalError. A first version found 66 sites in one consumer web app; all were read, and 10 were wrong: awaited error reporting inside a catch, and cache refreshes after a caught write. Trusting Actions that already handle a rejection removes those 10. The remaining 56 are true positives (53 replace the page, 3 fail silently). A second consumer dashboard has none. The rule misses an unguarded await beside a catch, and a returned promise that is not awaited. A later scan of five consumer repositories left 3 findings in that web app: one replaced the page, and two awaited a callback or an imported helper that already reported its own failure. All three now start through one shared hook that catches, so the scan finds 0.",
       "outcome": "Promoted from warning to error, without autofix, because the message shown to the user belongs to the feature. The warning is released and the known sites are fixed. A callback or imported helper that handles its own rejection is still reported; starting the Action through a hook that catches settles it."
+    },
+    {
+      "task": "rule-audit/typescript/no-unguarded-browser-storage",
+      "family": "typescript",
+      "ruleId": "no-unguarded-browser-storage",
+      "state": "pending",
+      "evidence": "Four past fixes that guarded browser storage were replayed. Three of the four places are reported before their fix; the fourth is in an async function, which the rule skips. Two files are silent after the fix, and the other two still have another unguarded read. A second reader went through 83 findings in three repositories, including all 14 in the two product web apps, and called none of them harmless. It also wrote 117 samples; the likely false alarms and misses it found are fixed or listed as limitations.",
+      "outcome": "Introduce at WARNING without a fixer, because the fallback belongs to the feature. Promote after consumers upgrade."
     },
     {
       "task": "rule-audit/typescript/no-unguarded-origin-url-parse",
@@ -7472,6 +7536,14 @@
       "state": "complete",
       "evidence": "Three independent reviews accepted the bounded precision repair; 26 focused cases pass. Zero corpus hits before and after; regression cases cover mutually exclusive branches, interactive icons, and local binding shadows. Eight pinned local roots, 2,963 parsed files and seven oversized exclusions; no worker exceptions. Concurrent timing is not controlled performance evidence.",
       "outcome": "Require actual imported Input/Search bindings and abstain when branches or interaction make grouping inappropriate."
+    },
+    {
+      "task": "rule-audit/typescript/prefer-intl-list-format",
+      "family": "typescript",
+      "ruleId": "prefer-intl-list-format",
+      "state": "pending",
+      "evidence": "32 findings across 27,100 source files: 31 in a repository of demo applications (19 TypeScript, 9 JavaScript, and 3 calls to file-local 3-parameter join helpers) and 1 in one product repository, none in two others. All 32 were read with their surroundings and none was wrong. Silent on Arabic and localized separators, transformed tails, mutations or aliases between head and tail, shadowed Intl, getters, and non-list joins.",
+      "outcome": "Introduce at WARNING without an autofix, because Intl.ListFormat.prototype.format rejects non-string or nullable elements at runtime and surrounding length guards may also change singular/plural copy. Untyped custom non-iterable classes and inherited class getters remain documented limitations."
     },
     {
       "task": "rule-audit/typescript/prefer-link-for-navigation",

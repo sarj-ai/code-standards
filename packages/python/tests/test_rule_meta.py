@@ -43,6 +43,7 @@ _PUBLIC_MATCH_SEVERITIES: dict[tuple[str, str], Severity] = {
     ("no-nullable-tenant-scope", "tenant-filter-dropped-for-empty-list"): Severity.WARNING,
     ("no-state-dependent-nullable", "repeated-presence-guard"): Severity.WARNING,
     ("prefer-model-validate-json", "request-json-uncaught-decode-error"): Severity.WARNING,
+    ("no-permissive-pydantic-input-config", "imported-body-model"): Severity.WARNING,
     ("require-constrained-api-integer", "history-limit-without-maximum"): Severity.WARNING,
     ("no-state-dependent-nullable", "repeated-accessor"): Severity.WARNING,
     ("no-vague-suppression-description", "edit-story-reason"): Severity.WARNING,

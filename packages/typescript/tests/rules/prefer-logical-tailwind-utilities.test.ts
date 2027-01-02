@@ -46,6 +46,11 @@ RULE_TESTER.run("prefer-logical-tailwind-utilities", rule, {
       code: `<div className="fixed ${classes}" />`,
       options: [{ checkInsets: true }],
     })),
+    {
+      name: "keeps a centered left-1/2 when -translate-x-1/2 sits in a sibling cn argument",
+      code: '<div className={cn("absolute top-0 left-1/2", active && "-translate-x-1/2 z-10")} />',
+      options: [{ checkInsets: true }],
+    },
     ...[
       "data-[side=left]:-right-1 data-[side=right]:-left-1!",
       "group-data-[side=left]:border-r",
@@ -239,6 +244,8 @@ RULE_TESTER.run("prefer-logical-tailwind-utilities", rule, {
       ['<div className="left-1/2" title="translateX(-50%)" />', "left-1/2", "start-1/2"],
       ['<div style={{ transform: "translateX(-50%)" }}><p className="left-1/2" /></div>', "left-1/2", "start-1/2"],
       ['<div className="left-1/3" style={{ transform: "translateX(-50%)" }} />', "left-1/3", "start-1/3"],
+      ['<div className={active ? "left-1/2" : "-translate-x-1/2"} />', "left-1/2", "start-1/2"],
+      ['<div className={(active && "left-1/2") || "-translate-x-1/2"} />', "left-1/2", "start-1/2"],
     ].map(([code = "", physical = "", logical = ""]) => ({
       name: `reports an inset that no transform centers: ${code}`,
       code,

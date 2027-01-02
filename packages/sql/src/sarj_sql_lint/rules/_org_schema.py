@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
 import re
@@ -104,12 +105,35 @@ type OrgEvent = (
 )
 
 
+class ReferentialEvent(StrEnum):
+    DELETE = "DELETE"
+    UPDATE = "UPDATE"
+
+
+class ReferentialAction(StrEnum):
+    SET_NULL = "SET NULL"
+    SET_DEFAULT = "SET DEFAULT"
+
+
+class ReferentialSetAction(NamedTuple):
+    event: ReferentialEvent
+    action: ReferentialAction
+    columns: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _ParsedSetAction:
+    action: ReferentialSetAction | None
+    next_cursor: int
+
+
 class ForeignKey(NamedTuple):
     columns: tuple[str, ...]
     target: TableKey
     referenced_columns: tuple[str, ...]
     start: int
     set_null: bool = False
+    set_actions: tuple[ReferentialSetAction, ...] = ()
 
 
 class Statement(NamedTuple):
@@ -362,6 +386,7 @@ def _foreign_key(tokens: Sequence[Token], index: int, columns: tuple[str, ...], 
         return None
     target, opening = parsed
     referenced_columns: tuple[str, ...] = ()
+    after_target = opening
     if opening < len(tokens) and tokens[opening].text == "(":
         closing = matching_paren(tokens, opening)
         if (
@@ -371,12 +396,67 @@ def _foreign_key(tokens: Sequence[Token], index: int, columns: tuple[str, ...], 
         ):
             return None
         referenced_columns = names
-    return ForeignKey(columns, target, referenced_columns, start, _sets_null_on_delete(tokens, index))
+        after_target = closing + 1
+    set_actions = _referential_set_actions(tokens, after_target)
+    set_null = any(
+        item.event is ReferentialEvent.DELETE and item.action is ReferentialAction.SET_NULL for item in set_actions
+    )
+    return ForeignKey(columns, target, referenced_columns, start, set_null, set_actions)
 
 
-def _sets_null_on_delete(tokens: Sequence[Token], start: int) -> bool:
-    tail = top_level_tokens(tokens[start:])
-    return any(sequence(tail, index, ("ON", "DELETE", "SET", "NULL")) for index in range(len(tail)))
+_FK_BOUNDARY_KEYWORDS = frozenset({"REFERENCES", "CONSTRAINT", "CHECK", "UNIQUE"})
+
+
+def _referential_set_actions(tokens: Sequence[Token], start: int) -> tuple[ReferentialSetAction, ...]:
+    actions: list[ReferentialSetAction] = []
+    depth = 0
+    cursor = start
+    while cursor < len(tokens):
+        text = tokens[cursor].text
+        if text == "(":
+            depth += 1
+            cursor += 1
+            continue
+        if text == ")":
+            depth = max(0, depth - 1)
+            cursor += 1
+            continue
+        if depth != 0:
+            cursor += 1
+            continue
+        if (
+            text.upper() in _FK_BOUNDARY_KEYWORDS
+            or sequence(tokens, cursor, ("PRIMARY", "KEY"))
+            or sequence(tokens, cursor, ("FOREIGN", "KEY"))
+        ):
+            break
+        if (parsed := _parse_referential_set_action(tokens, cursor)) is not None:
+            if parsed.action is not None:
+                actions.append(parsed.action)
+            cursor = parsed.next_cursor
+            continue
+        cursor += 1
+    return tuple(actions)
+
+
+def _parse_referential_set_action(tokens: Sequence[Token], cursor: int) -> _ParsedSetAction | None:
+    if not consume(tokens, cursor, "ON") or cursor + 3 >= len(tokens):
+        return None
+    event_word = tokens[cursor + 1].text.upper()
+    if event_word not in {"DELETE", "UPDATE"} or not consume(tokens, cursor + 2, "SET"):
+        return None
+    action_word = tokens[cursor + 3].text.upper()
+    if action_word not in {"NULL", "DEFAULT"}:
+        return None
+    event = ReferentialEvent.DELETE if event_word == "DELETE" else ReferentialEvent.UPDATE
+    action = ReferentialAction.SET_NULL if action_word == "NULL" else ReferentialAction.SET_DEFAULT
+    after = cursor + 4
+    if after < len(tokens) and tokens[after].text == "(":
+        if (closing := matching_paren(tokens, after)) is None:
+            return _ParsedSetAction(None, len(tokens))
+        cols = column_names(tokens[after : closing + 1])
+        return _ParsedSetAction(ReferentialSetAction(event, action, cols) if cols is not None else None, closing + 1)
+    return _ParsedSetAction(ReferentialSetAction(event, action, ()), after)
 
 
 def _inline_foreign_keys(item: Sequence[Token], column: str, base: int) -> Iterator[ForeignKey]:

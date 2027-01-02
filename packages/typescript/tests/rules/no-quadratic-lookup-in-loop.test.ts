@@ -176,6 +176,10 @@ TYPED_TESTER.run("no-quadratic-lookup-in-loop", rule, typed({
       code: "const TICKS = 4; export function buildTicks(labels: string[]): { label: string }[] { const ticks: { label: string }[] = []; for (let i = 0; i < TICKS; i += 1) { const label = labels[i] ?? ''; if (!ticks.some((tick) => tick.label === label)) ticks.push({ label }); } return ticks; }",
     },
     {
+      name: "Array.from with small length object and small slice bounds excluded",
+      code: "const WORK_DAYS = 5; export function scan(meetings: { date: string }[], raw: { tag: string }[], allowed: string[]): { date: string }[] { const dates = Array.from({ length: WORK_DAYS }, (_, i) => String(i)); Array.from({ length: WORK_DAYS }, (_, i) => allowed.includes(String(i))); const pains: { tag: string }[] = []; for (const entry of raw.slice(0, 6)) { if (!pains.some((pain) => pain.tag === entry.tag)) pains.push(entry); } return meetings.filter((m) => dates.includes(m.date)); }",
+    },
+    {
       name: "array that loses or moves elements in the loop excluded",
       code: "export function prune(items: string[], list: string[]): number { const recent: string[] = []; let repeats = 0; for (const item of items) { const at = list.indexOf(item); if (at !== -1) list.splice(at, 1); if (recent.includes(item)) repeats += 1; recent.push(item); if (recent.length > 50) recent.shift(); } return repeats; }",
     },
@@ -443,6 +447,18 @@ TYPED_TESTER.run("no-quadratic-lookup-in-loop", rule, typed({
       name: "loop with a large named const bound still reports",
       code: "const TICKS = 20; export function buildTicks(labels: string[], allowed: string[]): string[] { const out: string[] = []; for (let i = 0; i < TICKS; i += 1) { const label = labels[i] ?? ''; if (allowed.includes(label)) out.push(label); } return out; }",
       errors: [{ messageId: "quadraticIncludes" }],
+    },
+    {
+      name: "Array.from with iterator, dynamic key, or __proto__ still reports",
+      code: "export function scan(meetings: string[], raw: string[], key: string) { const a = Array.from({ length: 2, *[Symbol.iterator]() { yield* raw; } }); const b = Array.from({ length: 2, [key]: 1000 }, (_, i) => String(i)); const proto = { *[Symbol.iterator]() { yield* raw; } }; const c = Array.from({ length: 2, __proto__: proto }); return [meetings.filter((m) => a.includes(m)), meetings.filter((m) => b.includes(m)), meetings.filter((m) => c.includes(m))]; }",
+      output: "export function scan(meetings: string[], raw: string[], key: string) { const a = Array.from({ length: 2, *[Symbol.iterator]() { yield* raw; } }); const b = Array.from({ length: 2, [key]: 1000 }, (_, i) => String(i)); const proto = { *[Symbol.iterator]() { yield* raw; } }; const c = Array.from({ length: 2, __proto__: proto }); const aSet = new Set(a); return [meetings.filter((m) => aSet.has(m)), meetings.filter((m) => b.includes(m)), meetings.filter((m) => c.includes(m))]; }",
+      errors: [{ messageId: "quadraticIncludes" }, { messageId: "quadraticIncludes" }, { messageId: "quadraticIncludes" }],
+    },
+    {
+      name: "Array.from with large length and large slice still report",
+      code: "const DAYS = 30; export function scan(meetings: { date: string }[], raw: string[], allowed: string[]): boolean[] { const dates = Array.from({ length: DAYS }, (_, i) => String(i)); const a = meetings.map((m) => dates.includes(m.date)); const b = raw.slice(0, 20).map((item) => allowed.includes(item)); return [...a, ...b]; }",
+      output: "const DAYS = 30; export function scan(meetings: { date: string }[], raw: string[], allowed: string[]): boolean[] { const dates = Array.from({ length: DAYS }, (_, i) => String(i)); const datesSet = new Set(dates); const a = meetings.map((m) => datesSet.has(m.date)); const allowedSet = new Set(allowed); const b = raw.slice(0, 20).map((item) => allowedSet.has(item)); return [...a, ...b]; }",
+      errors: [{ messageId: "quadraticIncludes" }, { messageId: "quadraticIncludes" }],
     },
     {
       name: "loop with a reassigned let bound still reports",
