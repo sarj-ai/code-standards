@@ -24665,7 +24665,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-schema-for-api-payload": {
-      "sourceSha256": "bf8da8f7b28fcdd2e2c40a8245b52a29eecdac7ea50178b414298606c86a292c",
+      "sourceSha256": "4f314b839bacaecb47830d9a45b95c98161ec16ed0af9fe231407910aac38acb",
       "examples": [
         {
           "expectedCount": 1,
@@ -24711,6 +24711,21 @@
           "outcome": "reject",
           "scenarioId": "json-parse-cast",
           "title": "A type assertion on JSON.parse does not validate the payload"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/api/orders/route.ts",
+              "source": "import { type NextRequest, NextResponse } from \"next/server\";\nexport async function POST(request: NextRequest) {\n  const body = (await request.json()) as { itemId: string };\n  return NextResponse.json({ itemId: body.itemId.trim() });\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/api/orders/route.ts",
+          "id": "asserted-next-request-body",
+          "outcome": "reject",
+          "scenarioId": "next-request-body",
+          "title": "Do not trust NextRequest JSON directly"
         },
         {
           "expectedCount": 1,
@@ -24831,6 +24846,27 @@
           "outcome": "accept",
           "scenarioId": "hono-request-body",
           "title": "Answer 400 when the body does not match its schema"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/api/orders/route.ts",
+              "source": "import { type NextRequest, NextResponse } from \"next/server\";\nimport { z } from \"zod\";\nconst OrderSchema = z.object({ itemId: z.string().trim().min(1) });\nexport async function POST(request: NextRequest) {\n  const parsed = OrderSchema.safeParse(await request.json().catch(() => null));\n  if (!parsed.success)\n    return NextResponse.json({ error: \"Invalid order\" }, { status: 400 });\n  return NextResponse.json({ itemId: parsed.data.itemId });\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/api/orders/route.ts",
+          "id": "parsed-next-request-body",
+          "installedDependencies": [
+            {
+              "module": "zod",
+              "version": "4.6.7"
+            }
+          ],
+          "outcome": "accept",
+          "scenarioId": "next-request-body",
+          "title": "Validate NextRequest JSON with a schema"
         },
         {
           "expectedCount": 0,

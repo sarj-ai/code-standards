@@ -1121,7 +1121,7 @@
   },
   "src/rules/prefer-schema-for-api-payload.ts": {
     "@sarj/no-frontend-comments": {
-      "count": 46
+      "count": 42
     }
   },
   "src/rules/prefer-semantic-colors.ts": {
