@@ -60007,6 +60007,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "sql:no-nan-vulnerable-numeric-check": {
+      "sourceSha256": "eb70c8f85953d09b43dd74f899af3073bb9593f3cb2c4a6868e9267c4996024e",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "migrations/001_billing.sql",
+              "source": "CREATE TABLE charges (\n  id UUID PRIMARY KEY,\n  amount_usd NUMERIC(10, 2) NOT NULL CHECK (\n    amount_usd >= 0\n    AND amount_usd <> 'NaN'::numeric\n  )\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "migrations/001_billing.sql",
+          "id": "guarded-numeric-check",
+          "outcome": "accept",
+          "scenarioId": "numeric-nan-check",
+          "title": "Rejecting 'NaN' or adding a finite upper bound blocks 'NaN'"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "migrations/001_billing.sql",
+              "source": "CREATE TABLE charges (\n  id UUID PRIMARY KEY,\n  amount_usd NUMERIC(10, 2) NOT NULL CHECK (amount_usd >= 0)\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "migrations/001_billing.sql",
+          "id": "unbounded-numeric-lower-check",
+          "outcome": "reject",
+          "scenarioId": "numeric-nan-check",
+          "title": "Lower-bound-only CHECK on NUMERIC accepts 'NaN'"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "sql:no-narrow-one-to-one-table": {
       "sourceSha256": "36d6b9707b6be3bf8dcf24c79394e726237bfed186f35109c6d6b61f7f7ea0c2",
       "examples": [

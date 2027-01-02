@@ -4845,6 +4845,14 @@
       "outcome": "Retain the explicitly requested ERROR policy without autofix. Move invariants into SQL constraints and retain executable runner/dialect directives. COMMENT ON NULL and empty-string cleanup remain valid. Further independent corpus and migration-tool compatibility calibration remains pending."
     },
     {
+      "task": "rule-audit/sql/no-nan-vulnerable-numeric-check",
+      "family": "sql",
+      "ruleId": "no-nan-vulnerable-numeric-check",
+      "state": "complete",
+      "evidence": "Reproduced on PostgreSQL 18: 'NaN' sorts greater than all finite numbers (and 'Infinity') in NUMERIC, DECIMAL, REAL, and DOUBLE PRECISION, so CHECK (amount >= 0) on NUMERIC(8,2) or DOUBLE PRECISION and CHECK (lo <= hi) on DECIMAL(15,4) accept 'NaN' (and 'Infinity' on floating-point or unbounded NUMERIC), whereas a finite upper bound, < 'Infinity', or <> 'NaN' rejects it. Evaluated across 843 SQL files from four consumer repositories (0.36 s): 7 true positives across 3 repositories (4, 2, 1, and 0 in the fourth repo), 0 false positives across upper-bounded numeric checks, integer checks, dumps, rollback sections, and non-PostgreSQL migrations.",
+      "outcome": "Stage SARJ154 at WARNING without autofix because schemas choose either a domain upper bound, < 'Infinity', or an explicit <> 'NaN' guard."
+    },
+    {
       "task": "rule-audit/sql/no-narrow-one-to-one-table",
       "family": "sql",
       "ruleId": "no-narrow-one-to-one-table",

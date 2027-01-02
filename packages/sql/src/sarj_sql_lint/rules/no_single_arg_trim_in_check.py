@@ -12,55 +12,35 @@ from sarj_sql_lint.rule_base import (
     RuleCategory,
     RuleDocumentation,
     RuleExample,
-    dbmate_directives,
-    declared_dialect,
-    dollar_quoted_spans,
-    has_file_comment_match,
     in_dbmate_down_section,
-    is_dump_file,
-    is_explicit_dump_file,
-    is_generated_migration,
-    is_postgres,
-    is_postgres_migration,
     mask_sql_comments,
     mask_sql_literals_and_comments,
     source_location,
-    sql_code_matches,
-    sql_comments,
 )
 from sarj_sql_lint.rules._constraint_analysis import Token, consume, matching_paren, tokenize
+from sarj_sql_lint.rules._migration_sections import (
+    blank_dollar_spans,
+    forward_sections,
+    goose_directives,
+    is_applicable_postgres_migration,
+    statement_spans,
+)
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Sequence
     from pathlib import Path
 
 
 _FAST_TRIM = re.compile(r"\b(?:b?trim|ltrim|rtrim)\b", re.IGNORECASE)
 _FAST_CHECK = re.compile(r"\bcheck\b", re.IGNORECASE)
-_SEMICOLON = re.compile(r";")
-_GOOSE_COMMENT = re.compile(r"^[ \t]*\+goose[ \t]+(?P<dir>up|down)\b", re.IGNORECASE)
 _DOWN_FILE = re.compile(r"\.down\.sql$", re.IGNORECASE)
-_GENERATED_HEADER = re.compile(r"@generated|\bgenerated\s+by\b|\bdo\s+not\s+edit\b", re.IGNORECASE)
-_NON_NEWLINE = re.compile(r"[^\r\n]")
 _EXCLUDED_DIRS = frozenset(
     {"test", "tests", "testing", "__tests__", "fixtures", "__fixtures__", "testdata", "generated"}
 )
 _TRIM_FUNCTIONS = frozenset({"btrim", "ltrim", "rtrim"})
 _TRIM_DIRECTIONS = frozenset({"BOTH", "LEADING", "TRAILING"})
 _TABLE_MODIFIERS = frozenset({"GLOBAL", "LOCAL", "TEMP", "TEMPORARY", "UNLOGGED"})
-
-
-@dataclass(frozen=True, slots=True)
-class _Section:
-    offset: int
-    text: str
-
-
-@dataclass(frozen=True, slots=True)
-class _StatementSpan:
-    start: int
-    end: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,12 +62,6 @@ class _CheckScanContext:
     stmt_start: int
     stmt_masked: str
     comment_masked: str
-
-
-@dataclass(frozen=True, slots=True)
-class _GooseDirective:
-    direction: str
-    start: int
 
 
 @final
@@ -176,12 +150,12 @@ class NoSingleArgTrimInCheck(Rule):
 
         bom_offset = 1 if source.startswith("\ufeff") else 0
         body = mask_copy_input(source[bom_offset:])
-        goose_directives = _goose_directives(body)
-        if not _is_applicable_postgres_migration(path, body, has_goose=bool(goose_directives)):
+        goose_marks = goose_directives(body)
+        if not is_applicable_postgres_migration(path, body, has_goose=bool(goose_marks)):
             return []
 
         findings: list[Diagnostic] = []
-        for section in _forward_sections(body, goose_directives):
+        for section in forward_sections(body, goose_marks):
             if _FAST_TRIM.search(section.text) is None or _FAST_CHECK.search(section.text) is None:
                 continue
             for hit in _scan_section(section.text):
@@ -206,68 +180,11 @@ class NoSingleArgTrimInCheck(Rule):
         return findings
 
 
-def _goose_directives(body: str) -> tuple[_GooseDirective, ...]:
-    if "+goose" not in body.lower():
-        return ()
-    line_starts = [0, *(match.end() for match in re.finditer(r"\r\n|\r|\n", body))]
-    dollar_spans = dollar_quoted_spans(body)
-    directives: list[_GooseDirective] = []
-    for comment in sql_comments(body, mask_dollar_literals=True):
-        if comment.block or (match := _GOOSE_COMMENT.match(comment.body)) is None:
-            continue
-        line_start = line_starts[comment.line - 1]
-        comment_start = line_start + comment.column - 1
-        if body[line_start:comment_start].strip(" \t") or any(
-            start <= comment_start < end for start, end in dollar_spans
-        ):
-            continue
-        directives.append(_GooseDirective(match.group("dir").lower(), comment_start))
-    return tuple(directives)
-
-
-def _is_applicable_postgres_migration(path: Path, body: str, *, has_goose: bool) -> bool:
-    if (
-        declared_dialect(body) not in {None, "postgresql"}
-        or not is_postgres(body)
-        or not is_postgres_migration(path, body)
-    ):
-        return False
-    has_directives = bool(dbmate_directives(body)) or has_goose
-    if is_explicit_dump_file(body, path) if has_directives else is_dump_file(body, path):
-        return False
-    return not is_generated_migration(path, body) and not has_file_comment_match(body, _GENERATED_HEADER, limit=1024)
-
-
-def _forward_sections(body: str, goose_directives: Sequence[_GooseDirective]) -> tuple[_Section, ...]:
-    directives = dbmate_directives(body)
-    if directives:
-        sections: list[_Section] = []
-        for idx, directive in enumerate(directives):
-            if directive.section != "up":
-                continue
-            start = directive.match.start()
-            end = directives[idx + 1].match.start() if idx + 1 < len(directives) else len(body)
-            sections.append(_Section(start, body[start:end]))
-        return tuple(sections)
-
-    if goose_directives:
-        sections = []
-        for idx, goose in enumerate(goose_directives):
-            if goose.direction != "up":
-                continue
-            start = goose.start
-            end = goose_directives[idx + 1].start if idx + 1 < len(goose_directives) else len(body)
-            sections.append(_Section(start, body[start:end]))
-        return tuple(sections)
-
-    return (_Section(0, body),)
-
-
 def _scan_section(section_text: str) -> list[_TrimHit]:
-    masked = _blank_dollar_spans(section_text, mask_sql_literals_and_comments(section_text, mask_dollar_literals=True))
+    masked = blank_dollar_spans(section_text, mask_sql_literals_and_comments(section_text, mask_dollar_literals=True))
     comment_masked = mask_sql_comments(section_text)
     hits: list[_TrimHit] = []
-    for span in _statement_spans(masked):
+    for span in statement_spans(masked):
         stmt_masked = masked[span.start : span.end]
         if _FAST_TRIM.search(stmt_masked) is None or _FAST_CHECK.search(stmt_masked) is None:
             continue
@@ -276,28 +193,6 @@ def _scan_section(section_text: str) -> list[_TrimHit]:
             continue
         hits.extend(_scan_ddl_tokens(tokens, span.start, stmt_masked, comment_masked))
     return hits
-
-
-def _blank_dollar_spans(text: str, masked: str) -> str:
-    spans = dollar_quoted_spans(text)
-    if not spans:
-        return masked
-    chunks: list[str] = []
-    cursor = 0
-    for start, end in spans:
-        chunks.extend((masked[cursor:start], _NON_NEWLINE.sub(" ", masked[start:end])))
-        cursor = end
-    chunks.append(masked[cursor:])
-    return "".join(chunks)
-
-
-def _statement_spans(masked: str) -> Iterator[_StatementSpan]:
-    start = 0
-    for match in sql_code_matches(_SEMICOLON, masked):
-        yield _StatementSpan(start, match.start())
-        start = match.end()
-    if start < len(masked):
-        yield _StatementSpan(start, len(masked))
 
 
 def _is_table_or_domain_ddl(tokens: Sequence[Token]) -> bool:

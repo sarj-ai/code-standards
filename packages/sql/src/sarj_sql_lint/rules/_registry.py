@@ -26,6 +26,7 @@ from sarj_sql_lint.rules.no_empty_string_default_sql import NoEmptyStringDefault
 from sarj_sql_lint.rules.no_file_metadata_outside_files_table import NoFileMetadataOutsideFilesTable
 from sarj_sql_lint.rules.no_leaked_migration_session_setting import NoLeakedMigrationSessionSetting
 from sarj_sql_lint.rules.no_migration_comments import NoMigrationComments
+from sarj_sql_lint.rules.no_nan_vulnerable_numeric_check import NoNanVulnerableNumericCheck
 from sarj_sql_lint.rules.no_narrow_one_to_one_table import NoNarrowOneToOneTable
 from sarj_sql_lint.rules.no_noop_migration_down import NoNoopMigrationDown
 from sarj_sql_lint.rules.no_null_comparison import NoNullComparison
@@ -60,6 +61,7 @@ if TYPE_CHECKING:
 
 REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoNanVulnerableNumericCheck.id: NoNanVulnerableNumericCheck,
         NoSingleArgTrimInCheck.id: NoSingleArgTrimInCheck,
         NoLeakedMigrationSessionSetting.id: NoLeakedMigrationSessionSetting,
         ValidateNewColumnConstraint.id: ValidateNewColumnConstraint,
