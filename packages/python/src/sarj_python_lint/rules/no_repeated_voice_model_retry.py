@@ -51,8 +51,8 @@ def build_llm(api_key: str, base_url: str) -> openai.LLM:
 
 
 @final
-class NoRepeatedLivekitModelRetry(Rule):
-    id = "no-repeated-livekit-model-retry"
+class NoRepeatedVoiceModelRetry(Rule):
+    id = "no-repeated-voice-model-retry"
     code = "SARJ871"
     documentation = RuleDocumentation(
         default_level=Severity.WARNING,
