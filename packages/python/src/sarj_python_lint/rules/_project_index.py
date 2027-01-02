@@ -341,13 +341,13 @@ class SourceUnit:
     def import_region_bytes(self) -> bytes:
         if self._import_region is not None:
             return self._import_region
-        if (loaded := self.loaded_source_if_present()) is not None:
-            text = loaded if loaded.isascii() else self.prefilter_text
-            raw = text.encode("utf-8")
-        else:
-            raw = self.raw_bytes_if_unloaded() or b""
-        self._import_region = _extract_import_region_bytes(raw)
+        self._import_region = _extract_import_region_bytes(self.prefilter_bytes())
         return self._import_region
+
+    def prefilter_bytes(self) -> bytes:
+        if self.loaded_source_if_present() is not None:
+            return self.prefilter_text.encode("utf-8")
+        return self.raw_bytes_if_unloaded() or b""
 
     def loaded_source_if_present(self) -> str | None:
         loaded = vars(self).get("source")
