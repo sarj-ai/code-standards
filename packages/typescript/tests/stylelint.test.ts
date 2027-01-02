@@ -312,8 +312,29 @@ describe("managed CSS guidance", () => {
     ["@sarj/require-reduced-motion-guard", ".loader { animation: spin 1s linear infinite; }"],
     ["@sarj/require-reduced-motion-guard", ".loader { animation-iteration-count: infinite; }"],
     ["@sarj/require-reduced-motion-guard", ".loader { animation-iteration-count: 1, infinite; }"],
+    ["@sarj/require-reduced-motion-guard", "html { scroll-behavior: smooth; }"],
+    [
+      "@sarj/require-reduced-motion-guard",
+      "html { scroll-behavior: smooth; } @media (prefers-reduced-motion: reduce) { * { animation: none; } }",
+    ],
   ])("uses rule %s for %s", async (id, css) => {
     expect(await warnings(css)).toContain(id);
+  });
+
+  it("accepts scroll-behavior: smooth when guarded by prefers-reduced-motion", async () => {
+    expect(
+      await warnings(
+        "html { scroll-behavior: smooth; } @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }",
+      ),
+    ).not.toContain("@sarj/require-reduced-motion-guard");
+    expect(
+      await warnings(
+        "@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }",
+      ),
+    ).not.toContain("@sarj/require-reduced-motion-guard");
+    expect(await warnings("html { scroll-behavior: auto; }")).not.toContain(
+      "@sarj/require-reduced-motion-guard",
+    );
   });
 
   it("blocks prefixed media ranges and fixes them to inclusive comparisons", async () => {

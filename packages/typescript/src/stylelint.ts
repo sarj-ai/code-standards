@@ -45,8 +45,16 @@ const SHORTHANDS: ReadonlyMap<string, string> = new Map([
 
 const ZERO_LENGTH_RE = /^0+(?:\.0+)?(?:[a-z%]+)?$/i;
 const REDUCED_MOTION_RE = /prefers-reduced-motion\s*:\s*reduce/i;
+const NO_PREFERENCE_MOTION_RE = /prefers-reduced-motion\s*:\s*no-preference/i;
 const ANY_REDUCED_MOTION_RE = /prefers-reduced-motion/i;
 const INFINITE_ANIMATION_RE = /\binfinite\b/i;
+const SCROLL_BEHAVIOR_RESETS: ReadonlySet<string> = new Set([
+  "auto",
+  "initial",
+  "unset",
+  "revert",
+  "revert-layer",
+]);
 const FOCUS_STATES: ReadonlySet<string> = new Set(["focus", "focus-visible", "focus-within"]);
 const INVISIBLE_MARK_RE =
   /^(?:none|transparent|0(?:px)?|0(?:px)?\s+0(?:px)?\s+(?:#0000|transparent))$/iu;
@@ -523,44 +531,84 @@ function hasReducedMotionAncestor(node: PostcssNode): boolean {
   return false;
 }
 
+function hasNoPreferenceMotionAncestor(node: PostcssNode): boolean {
+  let current = node.parent;
+  while (current !== undefined) {
+    if (
+      current.type === "atrule" &&
+      keyword((current as AtRule).name) === "media" &&
+      NO_PREFERENCE_MOTION_RE.test((current as AtRule).params)
+    )
+      return true;
+    current = current.parent;
+  }
+  return false;
+}
+
 const reducedMotionRule: Rule = (enabled) => (root, result) => {
   if (!stylelint.utils.validateOptions(result, REDUCED_MOTION_NAME, { actual: enabled })) return;
   let hasGlobalGuard = false;
+  let hasScrollBehaviorReset = false;
   root.walkAtRules(/^media$/i, (atRule) => {
-    if (REDUCED_MOTION_RE.test(atRule.params)) hasGlobalGuard = true;
-  });
-  if (hasGlobalGuard) return;
-
-  root.walkAtRules(/^keyframes$/i, (atRule) => {
-    if (hasReducedMotionAncestor(atRule)) return;
-    stylelint.utils.report({
-      ruleName: REDUCED_MOTION_NAME,
-      result,
-      node: atRule,
-      word: atRule.params,
-      message: `Custom @keyframes '${atRule.params}' has no '@media (prefers-reduced-motion: reduce)' guard in this stylesheet.`,
+    if (!REDUCED_MOTION_RE.test(atRule.params)) return;
+    hasGlobalGuard = true;
+    atRule.walkDecls(/^scroll-behavior$/i, (declaration) => {
+      if (SCROLL_BEHAVIOR_RESETS.has(keyword(declaration.value.trim()))) {
+        hasScrollBehaviorReset = true;
+      }
     });
   });
 
-  root.walkDecls(/^animation(?:-iteration-count)?$/i, (declaration) => {
-    if (
-      !INFINITE_ANIMATION_RE.test(declaration.value) ||
-      keyword(declaration.value.trim()) === "none" ||
-      hasReducedMotionAncestor(declaration)
-    )
-      return;
-    stylelint.utils.report({
-      ruleName: REDUCED_MOTION_NAME,
-      result,
-      node: declaration,
-      word: declaration.prop,
-      message: `Infinite animation '${declaration.value}' has no '@media (prefers-reduced-motion: reduce)' guard in this stylesheet.`,
+  if (!hasGlobalGuard) {
+    root.walkAtRules(/^keyframes$/i, (atRule) => {
+      if (hasReducedMotionAncestor(atRule)) return;
+      stylelint.utils.report({
+        ruleName: REDUCED_MOTION_NAME,
+        result,
+        node: atRule,
+        word: atRule.params,
+        message: `Custom @keyframes '${atRule.params}' has no '@media (prefers-reduced-motion: reduce)' guard in this stylesheet.`,
+      });
     });
-  });
+
+    root.walkDecls(/^animation(?:-iteration-count)?$/i, (declaration) => {
+      if (
+        !INFINITE_ANIMATION_RE.test(declaration.value) ||
+        keyword(declaration.value.trim()) === "none" ||
+        hasReducedMotionAncestor(declaration)
+      )
+        return;
+      stylelint.utils.report({
+        ruleName: REDUCED_MOTION_NAME,
+        result,
+        node: declaration,
+        word: declaration.prop,
+        message: `Infinite animation '${declaration.value}' has no '@media (prefers-reduced-motion: reduce)' guard in this stylesheet.`,
+      });
+    });
+  }
+
+  if (!hasScrollBehaviorReset) {
+    root.walkDecls(/^scroll-behavior$/i, (declaration) => {
+      if (
+        keyword(declaration.value.trim()) !== "smooth" ||
+        hasNoPreferenceMotionAncestor(declaration)
+      )
+        return;
+      stylelint.utils.report({
+        ruleName: REDUCED_MOTION_NAME,
+        result,
+        node: declaration,
+        word: declaration.value,
+        message: `Smooth scrolling 'scroll-behavior: smooth' has no '@media (prefers-reduced-motion: reduce)' reset ('scroll-behavior: auto') in this stylesheet.`,
+      });
+    });
+  }
 };
 reducedMotionRule.ruleName = REDUCED_MOTION_NAME;
 reducedMotionRule.messages = {
-  missingGuard: "Pair custom @keyframes or infinite animations with a prefers-reduced-motion media query.",
+  missingGuard:
+    "Pair custom @keyframes, infinite animations, and scroll-behavior: smooth with a prefers-reduced-motion media query.",
 };
 reducedMotionRule.meta = { url: DOCS_URL };
 
