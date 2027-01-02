@@ -3106,6 +3106,14 @@
       "outcome": "Introduce at WARNING without autofix, as for the TypeScript rule of the same name. Dates that are returned, kept as date objects or read from an injected clock remain open."
     },
     {
+      "task": "rule-audit/python/no-uvicorn-default-log-config",
+      "family": "python",
+      "ruleId": "no-uvicorn-default-log-config",
+      "state": "pending",
+      "evidence": "Runtime probe on Uvicorn 0.58.0 confirmed default Config.configure_logging() installs plain-text handlers with propagate=False on uvicorn and uvicorn.access, bypassing the root handler; passing log_config=None preserves propagate=True and routes uvicorn.error through the root handler. Across 59 current Python files mentioning Uvicorn in five consumer repositories, the rule produced 1 true positive and 0 false positives; across 47 files in five historical snapshots, it produced 12 true positives and 0 false positives.",
+      "outcome": "Introduce SARJ895 at WARNING without autofix because services may either pass log_config=None alongside a root handler/InterceptHandler or pass a custom log_config dictionary. Promote after consumers upgrade."
+    },
+    {
       "task": "rule-audit/python/no-vague-suppression-description",
       "family": "python",
       "ruleId": "no-vague-suppression-description",
