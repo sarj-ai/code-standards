@@ -5401,6 +5401,14 @@
       "outcome": "Ship SARJ361 at warning, without autofix, because cache-dependency-path and pnpm prerequisite ordering depend on repository layout. Promote to error after a warning release."
     },
     {
+      "task": "rule-audit/text/workflow-setup-python-cache",
+      "family": "text",
+      "ruleId": "workflow-setup-python-cache",
+      "state": "pending",
+      "evidence": "Scanned 224 workflow and composite action files across eight internal repositories (1 finding, 1 of 1 inspected true positive, 0 false positives: a three-version Python qualification matrix installing from requirements.txt without pip cache) and 195 public GitHub Actions workflows (42 invoking actions/setup-python; 16 findings across 12 workflows in 205 ms, 16 of 16 inspected true positives, 0 false positives; 25 cached jobs and ad-hoc, uv pip, local wheel-only, --no-cache-dir, and --no-index installs stayed silent). Paired consumer fix adds cache: pip with cache-dependency-path.",
+      "outcome": "Ship SARJ367 at warning, without autofix, because cache-dependency-path and poetry/pipenv prerequisite ordering depend on repository layout. Promote to error after a warning release."
+    },
+    {
       "task": "rule-audit/text/workflow-setup-terraform-wrapper",
       "family": "text",
       "ruleId": "workflow-setup-terraform-wrapper",

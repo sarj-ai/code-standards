@@ -1,33 +1,38 @@
 from dataclasses import dataclass, field
 from enum import StrEnum
-from pathlib import PurePosixPath
 import re
 import shlex
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final, final, override
 
-from pydantic import NonNegativeInt
 import yaml
 from yaml.nodes import MappingNode, Node, ScalarNode
 
 from sarj_standards.libs.linting.text_rule_base import Finding, Rule, RuleMeta
 from sarj_standards.libs.linting.text_rules._workflow_steps import (
-    WorkflowTargetKind,
-    find_heredoc_delimiter,
+    CACHE_ACTIONS,
+    GITHUB_EXPR,
+    YAML_NULL_TAG,
     is_github_expression,
+    iter_shell_clauses,
     mapping_sequence,
     mapping_value,
-    strip_inline_comment,
+    normalize_executable,
+    normalize_flag,
+    redirection_step,
+    step_containers,
+    step_is_disabled,
+    strip_command_prefixes,
     target_kind,
     uses_action,
     with_input_node,
 )
 from sarj_standards.libs.rules import DefaultLevel, ExpectedOutcome, Language, RuleCategory, RuleExample
-from sarj_standards.libs.yaml_boundary import compose_yaml, mapping_items, scalar_text
+from sarj_standards.libs.yaml_boundary import compose_yaml, scalar_text
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping, Sequence
+    from collections.abc import Mapping, Sequence
     from pathlib import Path
 
 
@@ -39,29 +44,15 @@ class _PackageManager(StrEnum):
 
 _CODE = "SARJ361"
 _WORKFLOW = ".github/workflows/ci.yml"
-_YAML_NULL_TAG = "tag:yaml.org,2002:null"
 _SETUP_NODE_ACTIONS: Final = frozenset({"actions/setup-node"})
-_CACHE_ACTIONS: Final = frozenset(
-    {
-        "actions/cache",
-        "actions/cache/restore",
-        "blacksmith/cache",
-        "buildjet/cache",
-        "runs-on/cache",
-    }
-)
 _BUNDLED_CACHE_ACTIONS: Final = frozenset({"bahmutov/npm-install"})
 _PM_BY_NAME: Final[Mapping[str, _PackageManager]] = MappingProxyType({pm.value: pm for pm in _PackageManager})
-_FALSE_IFS: Final = frozenset({"false", "${{ false }}"})
-_CLAUSE_SEPARATORS: Final = frozenset({";", "|", "&", "(", ")", "{", "}"})
 _JS_CACHE_PATH_HINT: Final = re.compile(
     r"(?:npm|yarn|pnpm|node_modules|corepack|store[-_]path|cache[-_]dir"
     r"|steps\.[A-Za-z0-9_-]+\.outputs\.|inputs\.[A-Za-z0-9_-]+)",
     re.IGNORECASE,
 )
 _LOCAL_JS_CACHE_ACTION: Final = re.compile(r"^\./\.github/actions/.*(?:cache|node|npm|yarn|pnpm)", re.IGNORECASE)
-_WRAPPER_WORDS: Final = frozenset({"env", "time", "sudo", "exec", "command", "nohup", "nice", "!"})
-_SHELL_KEYWORDS: Final = frozenset({"if", "elif", "then", "else", "do"})
 _SKIP_FLAGS: Final = frozenset(
     {
         "-h",
@@ -114,9 +105,6 @@ _VALUED_FLAGS: Final[Mapping[_PackageManager, frozenset[str]]] = MappingProxyTyp
         ),
     }
 )
-_REDIR_STANDALONE: Final = re.compile(r"^(?:[0-9]*[<>]{1,2}|&>{1,2})$")
-_REDIR_ATTACHED: Final = re.compile(r"^(?:[0-9]*[<>](?:&[0-9-]+|.+)|&>.+)$")
-_GITHUB_EXPR: Final = re.compile(r"\$\{\{[^}]*\}\}")
 
 _UNCACHED_WORKFLOW = (
     "on: push\n"
@@ -239,30 +227,16 @@ class WorkflowSetupNodeCache(Rule):
         if not isinstance(root, MappingNode):
             return []
         findings: list[Finding] = []
-        for steps in _step_containers(root, kind):
+        for steps in step_containers(root, kind):
             findings.extend(_check_steps(path, steps))
         return findings
-
-
-def _step_containers(root: MappingNode, kind: WorkflowTargetKind) -> Iterator[Node | None]:
-    if kind is WorkflowTargetKind.ACTION:
-        runs = mapping_value(root, "runs")
-        if isinstance(runs, MappingNode):
-            yield mapping_value(runs, "steps")
-        return
-    jobs = mapping_value(root, "jobs")
-    if not isinstance(jobs, MappingNode):
-        return
-    for _, job in mapping_items(jobs):
-        if isinstance(job, MappingNode):
-            yield mapping_value(job, "steps")
 
 
 def _check_steps(path: Path, steps_node: Node | None) -> list[Finding]:
     state = _JobCacheState()
     findings: list[Finding] = []
     for step in mapping_sequence(steps_node):
-        if _step_is_disabled(step):
+        if step_is_disabled(step):
             continue
         if (uses_node := uses_action(step, _SETUP_NODE_ACTIONS)) is not None:
             _flush_segment(path, state, findings)
@@ -300,13 +274,6 @@ def _flush_segment(path: Path, state: _JobCacheState, findings: list[Finding]) -
     )
 
 
-def _step_is_disabled(step: MappingNode) -> bool:
-    condition = mapping_value(step, "if")
-    if not isinstance(condition, ScalarNode):
-        return False
-    return scalar_text(condition).strip().lower() in _FALSE_IFS
-
-
 def _update_non_setup_cache_state(step: MappingNode, state: _JobCacheState) -> None:
     if not _step_restores_js_cache(step):
         return
@@ -318,7 +285,7 @@ def _update_non_setup_cache_state(step: MappingNode, state: _JobCacheState) -> N
 def _step_restores_js_cache(step: MappingNode) -> bool:
     if uses_action(step, _BUNDLED_CACHE_ACTIONS) is not None:
         return True
-    if uses_action(step, _CACHE_ACTIONS) is not None:
+    if uses_action(step, CACHE_ACTIONS) is not None:
         path_node = with_input_node(step, "path")
         return path_node is None or (
             isinstance(path_node, ScalarNode) and _JS_CACHE_PATH_HINT.search(scalar_text(path_node)) is not None
@@ -329,7 +296,7 @@ def _step_restores_js_cache(step: MappingNode) -> bool:
 
 def _record_setup_node_cache(step: MappingNode, state: _JobCacheState) -> None:
     cache_node = with_input_node(step, "cache")
-    if isinstance(cache_node, ScalarNode) and cache_node.tag != _YAML_NULL_TAG:
+    if isinstance(cache_node, ScalarNode) and cache_node.tag != YAML_NULL_TAG:
         cache_value = scalar_text(cache_node).strip()
         if cache_value:
             if is_github_expression(cache_value):
@@ -340,144 +307,28 @@ def _record_setup_node_cache(step: MappingNode, state: _JobCacheState) -> None:
     pmc_node = with_input_node(step, "package-manager-cache")
     if (
         isinstance(pmc_node, ScalarNode)
-        and pmc_node.tag != _YAML_NULL_TAG
+        and pmc_node.tag != YAML_NULL_TAG
         and scalar_text(pmc_node).strip().lower() == "true"
     ):
         state.cached_pms.add(_PackageManager.NPM.value)
 
 
 def _detect_install_pms(script: str) -> frozenset[_PackageManager]:
-    return frozenset(pm for clause in _iter_shell_clauses(script) if (pm := _clause_install_pm(clause)) is not None)
-
-
-def _iter_shell_clauses(script: str) -> Iterator[str]:
-    heredoc_end: str | None = None
-    buffer = ""
-    for raw_line in script.splitlines():
-        if heredoc_end is not None:
-            if raw_line.lstrip("\t").strip() == heredoc_end:
-                heredoc_end = None
-            continue
-        combined = f"{buffer} {raw_line.lstrip()}" if buffer else raw_line
-        buffer = ""
-        if combined.rstrip().endswith("\\"):
-            buffer = combined.rstrip()[:-1]
-            continue
-        stripped = strip_inline_comment(combined)
-        if not stripped:
-            continue
-        yield from _split_clauses(stripped)
-        if (delimiter := find_heredoc_delimiter(stripped)) is not None:
-            heredoc_end = delimiter
-    if buffer and (stripped := strip_inline_comment(buffer)):
-        yield from _split_clauses(stripped)
-
-
-@dataclass(slots=True)
-class _ClauseScan:
-    buf: list[str] = field(default_factory=list)
-    quote: str | None = None
-    index: NonNegativeInt = 0
-    brace_depth: NonNegativeInt = 0
-    paren_depth: NonNegativeInt = 0
-
-
-def _split_clauses(line: str) -> Iterator[str]:
-    scan = _ClauseScan()
-    length = len(line)
-    while scan.index < length:
-        if scan.quote is not None:
-            _advance_quoted(line, scan)
-            continue
-        if _try_advance_expansion(line, scan):
-            continue
-        char = line[scan.index]
-        if char in {"'", '"'}:
-            scan.quote = char
-            scan.buf.append(char)
-        elif char == "\\" and scan.index + 1 < length:
-            scan.buf.extend((char, line[scan.index + 1]))
-            scan.index += 1
-        elif _is_clause_boundary(line, scan):
-            if clause := "".join(scan.buf).strip():
-                yield clause
-            scan.buf.clear()
-            if scan.index + 1 < length and line[scan.index + 1] == char and char in {"|", "&"}:
-                scan.index += 1
-        else:
-            scan.buf.append(char)
-        scan.index += 1
-    if tail := "".join(scan.buf).strip():
-        yield tail
-
-
-def _try_advance_expansion(line: str, scan: _ClauseScan) -> bool:
-    idx = scan.index
-    char = line[idx]
-    if char == "$" and idx + 1 < len(line):
-        nxt = line[idx + 1]
-        if nxt == "{":
-            scan.brace_depth += 1
-            scan.buf.extend((char, nxt))
-            scan.index += 2
-            return True
-        if nxt == "(":
-            scan.paren_depth += 1
-            scan.buf.extend((char, nxt))
-            scan.index += 2
-            return True
-    if scan.brace_depth > 0 and char in {"{", "}"}:
-        scan.brace_depth += 1 if char == "{" else -1
-        scan.buf.append(char)
-        scan.index += 1
-        return True
-    if scan.paren_depth > 0 and char in {"(", ")"}:
-        scan.paren_depth += 1 if char == "(" else -1
-        scan.buf.append(char)
-        scan.index += 1
-        return True
-    return False
-
-
-def _is_clause_boundary(line: str, scan: _ClauseScan) -> bool:
-    if scan.brace_depth > 0 or scan.paren_depth > 0:
-        return False
-    idx = scan.index
-    char = line[idx]
-    if char not in _CLAUSE_SEPARATORS:
-        return False
-    if char == "&":
-        prev_char = line[idx - 1] if idx > 0 else ""
-        next_char = line[idx + 1] if idx + 1 < len(line) else ""
-        if prev_char in {">", "<"} or next_char == ">":
-            return False
-    return True
-
-
-def _advance_quoted(line: str, scan: _ClauseScan) -> None:
-    char = line[scan.index]
-    if char == "\\" and scan.quote == '"' and scan.index + 1 < len(line):
-        scan.buf.extend((char, line[scan.index + 1]))
-        scan.index += 2
-        return
-    scan.buf.append(char)
-    if char == scan.quote:
-        scan.quote = None
-    scan.index += 1
+    return frozenset(pm for clause in iter_shell_clauses(script) if (pm := _clause_install_pm(clause)) is not None)
 
 
 def _clause_install_pm(clause: str) -> _PackageManager | None:
-    normalized = _GITHUB_EXPR.sub("__EXPR__", clause)
+    normalized = GITHUB_EXPR.sub("__EXPR__", clause)
     try:
         words = shlex.split(normalized)
     except ValueError:
         words = normalized.split()
-    words = _strip_command_prefixes(words)
+    words = strip_command_prefixes(words)
     if not words:
         return None
     if words[0] == "corepack" and len(words) > 1:
         words = words[1:]
-    if (pm := _PM_BY_NAME.get(_normalize_executable(words[0]))) is None:
+    if (pm := _PM_BY_NAME.get(normalize_executable(words[0]))) is None:
         return None
     parsed = _parse_pm_args(words[1:], _VALUED_FLAGS[pm])
     if not parsed.flags.isdisjoint(_SKIP_FLAGS):
@@ -505,28 +356,6 @@ def _is_project_install(pm: _PackageManager, parsed: _ParsedPmArgs) -> bool:
             )
 
 
-def _strip_command_prefixes(words: Sequence[str]) -> list[str]:
-    index = 0
-    while index < len(words):
-        word = words[index]
-        if word in _SHELL_KEYWORDS or word in _WRAPPER_WORDS or _is_env_assignment(word):
-            index += 1
-            continue
-        break
-    return list(words[index:])
-
-
-def _is_env_assignment(word: str) -> bool:
-    name, separator, _ = word.partition("=")
-    return bool(separator) and name.isidentifier()
-
-
-def _normalize_executable(word: str) -> str:
-    base = PurePosixPath(word.replace("\\", "/")).name.lower()
-    base = base.removesuffix(".cmd").removesuffix(".exe")
-    return base.split("@", 1)[0]
-
-
 def _parse_pm_args(args: Sequence[str], valued_flags: frozenset[str]) -> _ParsedPmArgs:
     subcmd: str | None = None
     flags: set[str] = set()
@@ -537,11 +366,11 @@ def _parse_pm_args(args: Sequence[str], valued_flags: frozenset[str]) -> _Parsed
         if word == "--":
             has_positionals = has_positionals or index + 1 < len(args)
             break
-        if (redir_step := _redirection_step(word, has_next=index + 1 < len(args))) > 0:
+        if (redir_step := redirection_step(word, has_next=index + 1 < len(args))) > 0:
             index += redir_step
             continue
         if word.startswith("-"):
-            flag_name = _normalize_flag(word)
+            flag_name = normalize_flag(word)
             flags.add(flag_name)
             index += 2 if "=" not in word and flag_name in valued_flags and index + 1 < len(args) else 1
             continue
@@ -551,16 +380,3 @@ def _parse_pm_args(args: Sequence[str], valued_flags: frozenset[str]) -> _Parsed
             has_positionals = True
         index += 1
     return _ParsedPmArgs(subcmd=subcmd, flags=frozenset(flags), has_positionals=has_positionals)
-
-
-def _redirection_step(word: str, *, has_next: bool) -> NonNegativeInt:
-    if _REDIR_STANDALONE.match(word) is not None:
-        return 2 if has_next else 1
-    if _REDIR_ATTACHED.match(word) is not None:
-        return 1
-    return 0
-
-
-def _normalize_flag(word: str) -> str:
-    raw_flag = word.split("=", 1)[0]
-    return raw_flag.lower() if raw_flag.startswith("--") else raw_flag
