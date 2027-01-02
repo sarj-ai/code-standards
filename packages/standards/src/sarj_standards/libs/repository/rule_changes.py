@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 import hashlib
 import json
 from operator import itemgetter
@@ -20,7 +21,7 @@ from sarj_standards.libs.release.process import (
     run_process,
 )
 from sarj_standards.libs.repository.immutable_git import ImmutableGit, git_argv
-from sarj_standards.libs.repository.rule_dependencies import ModuleFingerprint, RuleDependencies
+from sarj_standards.libs.repository.rule_dependencies import DependencyCache, ModuleFingerprint, RuleDependencies
 from sarj_standards.libs.rules import DefaultLevel, RuleEngine, oxlint_ids
 
 
@@ -181,17 +182,17 @@ def compare(
     resolved = root.resolve()
     before_sha = _resolve_revision(resolved, before, runner=runner)
     after_sha = _resolve_revision(resolved, after, runner=runner)
-    objects: dict[str, bytes] = {}
-    old = _load_revision(
-        ImmutableGit(resolved, before_sha, runner=binary_runner, objects=objects), parser_runner=parser_runner
-    )
-    new = _load_revision(
-        ImmutableGit(resolved, after_sha, runner=binary_runner, objects=objects), parser_runner=parser_runner
+    pair = _load_revision_pair(
+        resolved,
+        before_sha=before_sha,
+        after_sha=after_sha,
+        binary_runner=binary_runner,
+        parser_runner=parser_runner,
     )
     changes: list[RuleChangeV1] = []
-    for key in sorted(old["descriptors"].keys() | new["descriptors"].keys()):
-        old_descriptor = old["descriptors"].get(key)
-        new_descriptor = new["descriptors"].get(key)
+    for key in sorted(pair.old["descriptors"].keys() | pair.new["descriptors"].keys()):
+        old_descriptor = pair.old["descriptors"].get(key)
+        new_descriptor = pair.new["descriptors"].get(key)
         if old_descriptor is None:
             if new_descriptor is None:
                 msg = "a rule comparison key must have a before or after descriptor"
@@ -217,8 +218,8 @@ def compare(
                 }
             )
             continue
-        old_catalog = old["catalog"][key]
-        new_catalog = new["catalog"][key]
+        old_catalog = pair.old["catalog"][key]
+        new_catalog = pair.new["catalog"][key]
         if any(old_catalog.get(field) != new_catalog.get(field) for field in _POLICY_FIELDS):
             changes.append(
                 {
@@ -231,7 +232,7 @@ def compare(
             )
         if (
             _implementation_projection(old_catalog) != _implementation_projection(new_catalog)
-            or old["implementation_blobs"][key] != new["implementation_blobs"][key]
+            or pair.old["implementation_blobs"][key] != pair.new["implementation_blobs"][key]
         ):
             changes.append(
                 {
@@ -296,10 +297,40 @@ def _resolve_revision(root: Path, revision: str, *, runner: ProcessRunner) -> st
     return sha
 
 
+@dataclass(frozen=True, slots=True)
+class _RevisionPair:
+    old: _RevisionRules
+    new: _RevisionRules
+
+
+def _load_revision_pair(
+    root: Path,
+    *,
+    before_sha: str,
+    after_sha: str,
+    binary_runner: ProcessBinaryRunner,
+    parser_runner: ProcessInputRunner,
+) -> _RevisionPair:
+    objects: dict[str, bytes] = {}
+    cache = DependencyCache()
+    old = _load_revision(
+        ImmutableGit(root, before_sha, runner=binary_runner, objects=objects),
+        parser_runner=parser_runner,
+        cache=cache,
+    )
+    new = _load_revision(
+        ImmutableGit(root, after_sha, runner=binary_runner, objects=objects),
+        parser_runner=parser_runner,
+        cache=cache,
+    )
+    return _RevisionPair(old=old, new=new)
+
+
 def _load_revision(  # ruff: ignore[too-many-locals] -- validates and joins two generated wire artifacts.
     snapshot: ImmutableGit,
     *,
     parser_runner: ProcessInputRunner,
+    cache: DependencyCache,
 ) -> _RevisionRules:
     inventory = _immutable_json(snapshot, _INVENTORY_PATH)
     catalog = _immutable_json(snapshot, _CATALOG_PATH)
@@ -332,6 +363,7 @@ def _load_revision(  # ruff: ignore[too-many-locals] -- validates and joins two 
         frozenset(entry.source for entry in inventory_by_key.values()),
         parser_runner=parser_runner,
         owned_roots=frozenset(path for entry in inventory_by_key.values() for path in (entry.source, entry.test)),
+        cache=cache,
     )
     descriptors: dict[str, RuleDescriptorV1] = {}
     implementation_blobs: dict[str, tuple[ModuleFingerprint, ModuleFingerprint]] = {}
