@@ -1201,6 +1201,9 @@
     "@sarj/no-dialog-close-while-saving": {
       "level": "warn"
     },
+    "@sarj/no-disabled-viewport-zoom": {
+      "level": "warn"
+    },
     "@sarj/require-dialog-accessible-name": {
       "level": "warn"
     },

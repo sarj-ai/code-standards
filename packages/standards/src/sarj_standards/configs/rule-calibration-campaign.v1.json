@@ -5893,6 +5893,14 @@
       "outcome": "Introduce at WARNING without autofix, because re-enabling React Strict Mode can surface latent development-only double-invocation bugs that should be fixed alongside removing the override."
     },
     {
+      "task": "rule-audit/typescript/no-disabled-viewport-zoom",
+      "family": "typescript",
+      "ruleId": "no-disabled-viewport-zoom",
+      "state": "pending",
+      "evidence": "Run across 9,091 TSX/JSX files of three consumer repositories in 2.0s (0 errors): 50 findings across 26 layout files in 26 web applications (26 maximumScale below 2 and 24 userScalable: false; all 50 inspected with 0 false positives), 0 findings across two product repositories, and 0 findings in code-standards dogfood.",
+      "outcome": "Introduce at WARNING without autofix for Next.js viewport/generateViewport objects, legacy metadata.viewport strings, and JSX <meta name=\"viewport\"> directives that disable user scaling or cap maximum scale below 2."
+    },
+    {
       "task": "rule-audit/typescript/no-discarded-tagged-outcome",
       "family": "typescript",
       "ruleId": "no-discarded-tagged-outcome",

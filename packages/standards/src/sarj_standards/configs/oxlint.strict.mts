@@ -1047,6 +1047,7 @@ const RULES = {
   "@sarj/no-default-in-sql-coalesce": "warn",
   "@sarj/no-detached-global-fetch": "error",
   "@sarj/no-dialog-close-while-saving": "warn",
+  "@sarj/no-disabled-viewport-zoom": "warn",
   "@sarj/no-discarded-tagged-outcome": "error",
   "@sarj/no-discarded-validation-result": "error",
   "@sarj/no-duplicate-lifecycle-refresh-listeners": "error",
