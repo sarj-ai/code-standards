@@ -895,6 +895,468 @@ async def process(items: list[str], handle) -> None:
     await asyncio.gather(*(one(item) for item in items))
 """,
     ),
+    EvaluationCase(
+        "starmap-enumerate-gather",
+        Language.PYTHON,
+        """\
+import asyncio
+from collections.abc import Sequence
+from itertools import starmap
+
+async def warm_all(lines: Sequence[str], synth) -> None:
+    slots = asyncio.Semaphore(4)
+
+    async def warm(index: int, line: str) -> bool:
+        async with slots:
+            await synth(line)
+            return True
+
+    await asyncio.gather(*starmap(warm, enumerate(lines)))
+""",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "map-worker-gather",
+        Language.PYTHON,
+        """\
+import asyncio
+from collections.abc import Sequence
+
+async def process(items: Sequence[str], handle) -> None:
+    slots = asyncio.Semaphore(4)
+
+    async def one(item: str) -> None:
+        async with slots:
+            await handle(item)
+
+    await asyncio.gather(*map(one, items))
+""",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "sibling-method-dict-comp-wait",
+        Language.PYTHON,
+        """\
+import asyncio
+from collections.abc import Sequence
+
+class Checker:
+    def __init__(self, concurrency: int) -> None:
+        self._slots = asyncio.Semaphore(concurrency)
+
+    async def check_all(self, items: Sequence[object], deadline: float) -> None:
+        tasks = {item.id: asyncio.create_task(self._check(item)) for item in items}
+        try:
+            await asyncio.wait(tasks.values(), timeout=deadline)
+        finally:
+            for task in tasks.values():
+                task.cancel()
+
+    async def _check(self, item: object) -> None:
+        async with self._slots:
+            await self.probe(item)
+""",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "sibling-method-forwarded-gather",
+        Language.PYTHON,
+        """\
+import asyncio
+from collections.abc import Sequence
+
+class AudioLoader:
+    def __init__(self) -> None:
+        self._io_limit = asyncio.Semaphore(8)
+        self._inflight: dict[str, asyncio.Task[bytes]] = {}
+
+    async def load_audio(self, files: Sequence[object]) -> None:
+        missing = [file for file in files]
+        await asyncio.gather(*(self._download(file.storage_path) for file in missing), return_exceptions=True)
+
+    async def _download(self, path: str) -> bytes:
+        task = self._inflight.get(path)
+        if task is None:
+            task = asyncio.create_task(self._fetch(path))
+            self._inflight[path] = task
+        return await asyncio.shield(task)
+
+    async def _fetch(self, path: str) -> bytes:
+        async with self._io_limit:
+            return await self.read_bytes(path)
+""",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "task-list-loop-gather",
+        Language.PYTHON,
+        """\
+import asyncio
+from collections.abc import Sequence
+
+async def process(items: Sequence[str], handle) -> None:
+    slots = asyncio.Semaphore(4)
+
+    async def one(item: str) -> None:
+        async with slots:
+            await handle(item)
+
+    tasks: list[asyncio.Task[None]] = []
+    for item in items:
+        tasks.append(asyncio.create_task(one(item)))
+    await asyncio.gather(*tasks)
+""",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "task-set-comp-as-completed",
+        Language.PYTHON,
+        """\
+import asyncio
+from collections.abc import Sequence
+
+async def process(items: Sequence[str], handle) -> None:
+    slots = asyncio.Semaphore(4)
+
+    async def one(item: str) -> None:
+        async with slots:
+            await handle(item)
+
+    tasks = {asyncio.create_task(one(item), name="work") for item in items}
+    for done in asyncio.as_completed(tasks):
+        await done
+""",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "sibling-method-map-gather",
+        Language.PYTHON,
+        """\
+import asyncio
+from collections.abc import Sequence
+
+class Runner:
+    def __init__(self) -> None:
+        self._slots = asyncio.Semaphore(4)
+
+    async def run_all(self, items: Sequence[str]) -> None:
+        await asyncio.gather(*map(self._run_one, items))
+
+    async def _run_one(self, item: str) -> None:
+        async with self._slots:
+            await self.send(item)
+""",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "map-with-bounded-second-iterable",
+        Language.PYTHON,
+        """\
+import asyncio
+from collections.abc import Sequence
+
+async def process(items: Sequence[str], handle) -> None:
+    slots = asyncio.Semaphore(4)
+
+    async def one(item: str, slot: int) -> None:
+        async with slots:
+            await handle(item, slot)
+
+    await asyncio.gather(*map(one, items, (1, 2)))
+""",
+    ),
+    EvaluationCase(
+        "starmap-zip-with-bounded-range",
+        Language.PYTHON,
+        """\
+import asyncio
+from collections.abc import Sequence
+from itertools import starmap
+
+async def process(items: Sequence[str], handle) -> None:
+    slots = asyncio.Semaphore(4)
+
+    async def one(item: str, slot: int) -> None:
+        async with slots:
+            await handle(item, slot)
+
+    await asyncio.gather(*starmap(one, zip(items, range(4))))
+""",
+    ),
+    EvaluationCase(
+        "shadowed-map-builtin",
+        Language.PYTHON,
+        """\
+import asyncio
+from collections.abc import Sequence
+
+def map(fn, xs):
+    return [fn(x) for x in xs[:2]]
+
+async def process(items: Sequence[str], handle) -> None:
+    slots = asyncio.Semaphore(4)
+
+    async def one(item: str) -> None:
+        async with slots:
+            await handle(item)
+
+    await asyncio.gather(*map(one, items))
+""",
+    ),
+    EvaluationCase(
+        "reassigned-local-worker-in-starmap",
+        Language.PYTHON,
+        """\
+import asyncio
+from collections.abc import Sequence
+from itertools import starmap
+
+async def warm_all(lines: Sequence[str], synth, other) -> None:
+    slots = asyncio.Semaphore(4)
+
+    async def warm(index: int, line: str) -> bool:
+        async with slots:
+            await synth(line)
+            return True
+
+    warm = other
+    await asyncio.gather(*starmap(warm, enumerate(lines)))
+""",
+    ),
+    EvaluationCase(
+        "batched-map-sibling-worker",
+        Language.PYTHON,
+        """\
+import asyncio
+from collections.abc import Sequence
+from itertools import batched
+
+class Runner:
+    def __init__(self) -> None:
+        self._slots = asyncio.Semaphore(4)
+
+    async def run_all(self, items: Sequence[str]) -> None:
+        for batch in batched(items, 4, strict=False):
+            await asyncio.gather(*map(self._run_one, batch))
+
+    async def _run_one(self, item: str) -> None:
+        async with self._slots:
+            await self.send(item)
+""",
+    ),
+    EvaluationCase(
+        "sibling-caller-acquires-semaphore-before-create-task",
+        Language.PYTHON,
+        """\
+import asyncio
+from collections.abc import Sequence
+
+class Worker:
+    def __init__(self) -> None:
+        self._slots = asyncio.Semaphore(4)
+
+    async def run_all(self, items: Sequence[str]) -> None:
+        tasks: list[asyncio.Task[None]] = []
+        for item in items:
+            await self._slots.acquire()
+            tasks.append(asyncio.create_task(self._process(item)))
+        await asyncio.gather(*tasks)
+
+    async def _process(self, item: str) -> None:
+        async with self._slots:
+            await self.send(item)
+""",
+    ),
+    EvaluationCase(
+        "task-collection-never-awaited",
+        Language.PYTHON,
+        """\
+import asyncio
+from collections.abc import Sequence
+
+async def spawn_all(items: Sequence[str], handle) -> list[asyncio.Task[None]]:
+    slots = asyncio.Semaphore(4)
+
+    async def one(item: str) -> None:
+        async with slots:
+            await handle(item)
+
+    tasks = [asyncio.create_task(one(item)) for item in items]
+    return tasks
+""",
+    ),
+    EvaluationCase(
+        "task-loop-with-len-cap",
+        Language.PYTHON,
+        """\
+import asyncio
+from collections.abc import Sequence
+
+async def process(items: Sequence[str], handle) -> None:
+    slots = asyncio.Semaphore(4)
+
+    async def one(item: str) -> None:
+        async with slots:
+            await handle(item)
+
+    tasks: list[asyncio.Task[None]] = []
+    for item in items:
+        if len(tasks) < 8:
+            tasks.append(asyncio.create_task(one(item)))
+    await asyncio.wait(tasks)
+""",
+    ),
+    EvaluationCase(
+        "sibling-batch-runner-not-forwarded-worker",
+        Language.PYTHON,
+        """\
+import asyncio
+from collections.abc import Sequence
+from itertools import batched
+
+class Runner:
+    def __init__(self) -> None:
+        self._slots = asyncio.Semaphore(4)
+
+    async def run_groups(self, groups: Sequence[Sequence[str]]) -> None:
+        await asyncio.gather(*(self._run_batched(group) for group in groups))
+
+    async def _run_batched(self, items: Sequence[str]) -> None:
+        for batch in batched(items, 4, strict=False):
+            await asyncio.gather(*map(self._run_one, batch))
+
+    async def _run_one(self, item: str) -> None:
+        async with self._slots:
+            await self.send(item)
+""",
+    ),
+    EvaluationCase(
+        "sibling-method-overwritten-on-self-in-init",
+        Language.PYTHON,
+        """\
+import asyncio
+from collections.abc import Sequence
+
+class Runner:
+    def __init__(self) -> None:
+        self._slots = asyncio.Semaphore(4)
+        self._run_one = self._noop
+
+    async def _noop(self, item: str) -> None:
+        pass
+
+    async def run_all(self, items: Sequence[str]) -> None:
+        await asyncio.gather(*map(self._run_one, items))
+
+    async def _run_one(self, item: str) -> None:
+        async with self._slots:
+            await self.send(item)
+""",
+    ),
+    EvaluationCase(
+        "sibling-method-rebound-in-class-body",
+        Language.PYTHON,
+        """\
+import asyncio
+from collections.abc import Sequence
+
+class Runner:
+    def __init__(self) -> None:
+        self._slots = asyncio.Semaphore(4)
+
+    async def run_all(self, items: Sequence[str]) -> None:
+        await asyncio.gather(*map(self._run_one, items))
+
+    async def _run_one(self, item: str) -> None:
+        async with self._slots:
+            await self.send(item)
+
+    _run_one = wrap(_run_one)
+""",
+    ),
+    EvaluationCase(
+        "sibling-forwarded-dead-false-branch-excluded",
+        Language.PYTHON,
+        """\
+import asyncio
+from collections.abc import Sequence
+
+class Runner:
+    def __init__(self) -> None:
+        self._slots = asyncio.Semaphore(4)
+
+    async def run_all(self, items: Sequence[str]) -> None:
+        await asyncio.gather(*(self._wrapper(item) for item in items))
+
+    async def _wrapper(self, item: str) -> None:
+        if False:
+            await self._fetch(item)
+        await self.fast_unbounded(item)
+
+    async def _fetch(self, item: str) -> None:
+        async with self._slots:
+            await self.send(item)
+""",
+    ),
+    EvaluationCase(
+        "sibling-comprehension-helper-not-forwarded-worker",
+        Language.PYTHON,
+        """\
+import asyncio
+from collections.abc import Sequence
+
+class Runner:
+    def __init__(self) -> None:
+        self._slots = asyncio.Semaphore(4)
+
+    async def run_groups(self, groups: Sequence[Sequence[str]]) -> None:
+        await asyncio.gather(*(self._run_pair(group) for group in groups))
+
+    async def _run_pair(self, items: Sequence[str]) -> None:
+        await asyncio.gather(*(self._run_one(x) for x in items[:2]))
+
+    async def _run_one(self, item: str) -> None:
+        async with self._slots:
+            await self.send(item)
+""",
+    ),
+    EvaluationCase(
+        "task-as-key-dict-comp-wait-fs",
+        Language.PYTHON,
+        """\
+import asyncio
+from collections.abc import Sequence
+
+async def process(items: Sequence[str], handle) -> None:
+    slots = asyncio.Semaphore(4)
+
+    async def one(item: str) -> None:
+        async with slots:
+            await handle(item)
+
+    tasks = {asyncio.create_task(one(item), eager_start=True): item for item in items}
+    await asyncio.wait(fs=tasks)
+""",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "map-strict-keyword-gather",
+        Language.PYTHON,
+        """\
+import asyncio
+from collections.abc import Sequence
+
+async def process(items: Sequence[str], handle) -> None:
+    slots = asyncio.Semaphore(4)
+
+    async def one(item: str) -> None:
+        async with slots:
+            await handle(item)
+
+    await asyncio.gather(*map(one, items, strict=True))
+""",
+        ExpectedOutcome.MATCH,
+    ),
 )
 
 
@@ -921,6 +1383,31 @@ def test_deep_comprehension_chain_and_dag_stay_linear() -> None:
         "    await asyncio.gather(*(one(a) for a in x399))",
     ]
     assert NoEagerAsyncioTaskFanout().check(_CASE_PATH, "\n".join(chain) + "\n") == []
+
+
+def test_wide_class_with_many_methods_stays_linear() -> None:
+    lines = [
+        "import asyncio",
+        "from collections.abc import Sequence",
+        "class WideService:",
+        "    def __init__(self) -> None:",
+        "        self._sem0 = asyncio.Semaphore(4)",
+        "        self._sem1 = asyncio.Semaphore(4)",
+        "    async def _worker_0(self, x: str) -> None:",
+        "        async with self._sem0:",
+        "            await self.do(x)",
+        "    async def _worker_1(self, x: str) -> None:",
+        "        async with self._sem1:",
+        "            await self.do(x)",
+    ]
+    for idx in range(80):
+        lines.extend(
+            [
+                f"    async def m_{idx}(self, items: Sequence[str]) -> None:",
+                "        await asyncio.gather(*(self.other(i) for i in items))",
+            ]
+        )
+    assert NoEagerAsyncioTaskFanout().check(_CASE_PATH, "\n".join(lines) + "\n") == []
 
 
 @pytest.mark.parametrize("case", WARNING_CASES, ids=tuple(case.case_id for case in WARNING_CASES))
