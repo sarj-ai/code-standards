@@ -6310,8 +6310,43 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-arbitrary-tailwind-values": {
-      "sourceSha256": "b1b0ad43d35987c34ae0c1bf6764bd638f4b5d9a1d21cfcbc79a6f46f7b2666e",
+      "sourceSha256": "144daf33ae568a8e6aa5d039378c53a2c04eca0086a7b2d7253debf75eb8d4f8",
       "examples": [
+        {
+          "expectedCount": 3,
+          "files": [
+            {
+              "path": "src/chip.tsx",
+              "source": "<div className=\"mt-[1px] max-w-[fit-content] opacity-[0.5]\" />;\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "src/chip.tsx",
+              "source": "<div className=\"mt-px max-w-fit opacity-50\" />;\n"
+            }
+          ],
+          "focusPath": "src/chip.tsx",
+          "id": "exact-builtin-autofix",
+          "outcome": "reject",
+          "scenarioId": "exact-builtin-value",
+          "title": "Auto-fix exact built-in Tailwind equivalents"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/chip.tsx",
+              "source": "<div className=\"mt-px max-w-fit opacity-50\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/chip.tsx",
+          "id": "exact-builtin-fixed",
+          "outcome": "accept",
+          "scenarioId": "exact-builtin-value",
+          "title": "Use exact built-in Tailwind scale classes"
+        },
         {
           "expectedCount": 0,
           "files": [
