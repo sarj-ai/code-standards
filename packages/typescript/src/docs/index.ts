@@ -418,6 +418,7 @@ import { REQUIRE_REQUEST_SCHEMA_LENGTH_BOUNDS_DOCUMENTATION } from "./require-re
 import { REQUIRE_SCHEMA_FOR_SERVER_ACTION_INPUT_DOCUMENTATION } from "./require-schema-for-server-action-input.js";
 import { REQUIRE_SQL_ACCESS_CLASS_DOCUMENTATION } from "./require-sql-access-class.js";
 import { REQUIRE_STATIC_NEXT_MATCHER_DOCUMENTATION } from "./require-static-next-matcher.js";
+import { REQUIRE_STREAM_ENCODING_DOCUMENTATION } from "./require-stream-encoding.js";
 import { REQUIRE_SVG_ACCESSIBLE_NAME_DOCUMENTATION } from "./require-svg-accessible-name.js";
 import { REQUIRE_TIME_UNIT_IN_NAME_DOCUMENTATION } from "./require-time-unit-in-name.js";
 import { REQUIRE_TYPED_MOCK_FN_DOCUMENTATION } from "./require-typed-mock-fn.js";
@@ -847,6 +848,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "require-schema-for-server-action-input": REQUIRE_SCHEMA_FOR_SERVER_ACTION_INPUT_DOCUMENTATION,
   "require-sql-access-class": REQUIRE_SQL_ACCESS_CLASS_DOCUMENTATION,
   "require-static-next-matcher": REQUIRE_STATIC_NEXT_MATCHER_DOCUMENTATION,
+  "require-stream-encoding": REQUIRE_STREAM_ENCODING_DOCUMENTATION,
   "require-svg-accessible-name": REQUIRE_SVG_ACCESSIBLE_NAME_DOCUMENTATION,
   "require-time-unit-in-name": REQUIRE_TIME_UNIT_IN_NAME_DOCUMENTATION,
   "require-typed-mock-fn": REQUIRE_TYPED_MOCK_FN_DOCUMENTATION,

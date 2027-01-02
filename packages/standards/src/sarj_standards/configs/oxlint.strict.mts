@@ -1272,6 +1272,7 @@ const RULES = {
   "@sarj/no-dropped-load-failure": "warn",
   "@sarj/require-sql-access-class": "warn",
   "@sarj/require-static-next-matcher": "error",
+  "@sarj/require-stream-encoding": "warn",
   "@sarj/require-svg-accessible-name": "error",
   "@sarj/require-time-unit-in-name": "warn",
   "@sarj/require-typed-mock-fn": "warn",

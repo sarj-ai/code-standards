@@ -1070,6 +1070,7 @@
       "require-schema-for-server-action-input",
       "require-sql-access-class",
       "require-static-next-matcher",
+      "require-stream-encoding",
       "require-svg-accessible-name",
       "require-time-unit-in-name",
       "require-typed-mock-fn",

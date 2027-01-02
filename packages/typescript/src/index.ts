@@ -419,6 +419,7 @@ import requireRequestSchemaLengthBounds from "./rules/require-request-schema-len
 import requireSchemaForServerActionInput from "./rules/require-schema-for-server-action-input.js";
 import requireSqlAccessClass from "./rules/require-sql-access-class.js";
 import requireStaticNextMatcher from "./rules/require-static-next-matcher.js";
+import requireStreamEncoding from "./rules/require-stream-encoding.js";
 import requireSvgAccessibleName from "./rules/require-svg-accessible-name.js";
 import requireTimeUnitInName from "./rules/require-time-unit-in-name.js";
 import requireTypedMockFn from "./rules/require-typed-mock-fn.js";
@@ -848,6 +849,7 @@ const RULES = {
   "require-schema-for-server-action-input": requireSchemaForServerActionInput,
   "require-sql-access-class": requireSqlAccessClass,
   "require-static-next-matcher": requireStaticNextMatcher,
+  "require-stream-encoding": requireStreamEncoding,
   "require-svg-accessible-name": requireSvgAccessibleName,
   "require-time-unit-in-name": requireTimeUnitInName,
   "require-typed-mock-fn": requireTypedMockFn,

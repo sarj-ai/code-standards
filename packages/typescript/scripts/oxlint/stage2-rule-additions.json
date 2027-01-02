@@ -40,6 +40,9 @@
     "@sarj/no-missed-agent-departure": {
       "level": "warn"
     },
+    "@sarj/require-stream-encoding": {
+      "level": "warn"
+    },
     "@sarj/no-silent-call-room-failure": {
       "level": "warn"
     },
