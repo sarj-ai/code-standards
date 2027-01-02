@@ -1,4 +1,4 @@
-/** @fileoverview Find the number that a caller hands to a native timer as its delay in milliseconds. */
+/** @fileoverview _native-timer-delay — Find the number that a caller hands to a native timer as its delay in milliseconds. */
 
 import { type ESTree, type Identifier, type Node, type SourceCode, tsReference, type TsReference, type TsVariable } from "../types.js";
 import { isWrittenOrDeleted, outerExpression, parentOf } from "../utils/ast.js";
