@@ -106,6 +106,124 @@ _HEADER = "from urllib.parse import urlparse, urlsplit\nfrom starlette.responses
             [6],
             id="location-header-dict",
         ),
+        pytest.param(
+            "def finish(target: str):\n"
+            "    if target.strip().startswith('/'):\n"
+            "        return RedirectResponse(target)\n",
+            [5],
+            id="strip-startswith",
+        ),
+        pytest.param(
+            "def finish(target: str):\n    if target and target[0] == '/':\n        return RedirectResponse(target)\n",
+            [5],
+            id="index-zero-slash",
+        ),
+        pytest.param(
+            "def finish(target: str):\n"
+            "    if '/' != target.strip()[:1]:\n"
+            "        target = '/'\n"
+            "    return RedirectResponse(target)\n",
+            [6],
+            id="slice-prefix-slash",
+        ),
+        pytest.param(
+            "def finish(target: str, host: str):\n"
+            "    if urlparse(target).hostname == host:\n"
+            "        return RedirectResponse(target)\n",
+            [5],
+            id="inline-hostname",
+        ),
+        pytest.param(
+            "def finish(target: str):\n"
+            "    parts = urlsplit(target)\n"
+            "    if not parts.hostname:\n"
+            "        return RedirectResponse(target)\n",
+            [6],
+            id="bound-hostname-truthiness",
+        ),
+        pytest.param(
+            "def finish(target: str):\n"
+            "    parts: object = urlparse(target)\n"
+            "    if not parts.netloc:\n"
+            "        return RedirectResponse(target)\n",
+            [6],
+            id="annassign-urlparse",
+        ),
+        pytest.param(
+            "def finish(target: str):\n"
+            "    if not (parts := urlparse(target)).netloc:\n"
+            "        return RedirectResponse(target)\n",
+            [5],
+            id="walrus-urlparse",
+        ),
+        pytest.param(
+            "def finish(target: str):\n"
+            "    if urlparse(url=target.strip()).hostname:\n"
+            "        target = '/'\n"
+            "    return RedirectResponse(target)\n",
+            [6],
+            id="keyword-url-strip-hostname",
+        ),
+        pytest.param(
+            "def finish(target: str):\n"
+            "    host = urlparse(target).netloc\n"
+            "    if not host:\n"
+            "        return RedirectResponse(target)\n",
+            [6],
+            id="bound-authority-var-tested",
+        ),
+        pytest.param(
+            "def finish(next_url: str):\n"
+            "    if not next_url.startswith('/'):\n"
+            "        return RedirectResponse('/')\n"
+            "    target = next_url\n"
+            "    return RedirectResponse(target)\n",
+            [7],
+            id="forward-alias-copy",
+        ),
+        pytest.param(
+            "def finish(next_url: str):\n"
+            "    cleaned = next_url.strip()\n"
+            "    if cleaned.startswith('/'):\n"
+            "        return RedirectResponse(next_url)\n",
+            [6],
+            id="backward-alias-strip",
+        ),
+        pytest.param(
+            "def finish(next_url: str):\n"
+            "    target = next_url if next_url.startswith('/') else '/'\n"
+            "    return RedirectResponse(target)\n",
+            [5],
+            id="conditional-alias-copy",
+        ),
+        pytest.param(
+            "def finish(target: str, response):\n"
+            "    if target.startswith('/'):\n"
+            "        response.headers.append('Location', target)\n",
+            [5],
+            id="headers-append-location",
+        ),
+        pytest.param(
+            "def finish(target: str, response):\n"
+            "    if target.startswith('/'):\n"
+            "        response.headers.setdefault('Location', target)\n",
+            [5],
+            id="headers-setdefault-location",
+        ),
+        pytest.param(
+            "def finish(target: str, response):\n"
+            "    if target.startswith('/'):\n"
+            "        response.headers.update(Location=target)\n",
+            [5],
+            id="headers-update-location-kwarg",
+        ),
+        pytest.param(
+            "def finish(target: str):\n"
+            "    if target.startswith('/'):\n"
+            "        return RedirectResponse(target.strip() or '/')\n",
+            [5],
+            id="strip-or-fallback-sink",
+        ),
     ],
 )
 def test_reports_raw_checks(body: str, lines: list[int]) -> None:
@@ -118,6 +236,45 @@ def test_reports_raw_checks(body: str, lines: list[int]) -> None:
 @pytest.mark.parametrize(
     "body",
     [
+        pytest.param(
+            "def finish(target: str):\n"
+            "    if target and target[0] == '/' and target[:2] != '//' and '\\\\' not in target:\n"
+            "        return RedirectResponse(target)\n",
+            id="hardened-slice-and-backslash",
+        ),
+        pytest.param(
+            "def finish(target: str):\n"
+            "    if target and target[0] == '/' and target[1:2] != '/' and '\\\\' not in target:\n"
+            "        return RedirectResponse(target)\n",
+            id="hardened-second-char-and-backslash",
+        ),
+        pytest.param(
+            "def finish(target: str):\n"
+            "    cleaned = target.strip()\n"
+            "    if cleaned.startswith('/') and not target.startswith('//') and '\\\\' not in cleaned:\n"
+            "        return RedirectResponse(cleaned)\n",
+            id="hardening-across-alias-group",
+        ),
+        pytest.param(
+            "def finish(target: str):\n"
+            "    host = urlparse(target).hostname\n"
+            "    return RedirectResponse(target, headers={'X-Host': host or ''})\n",
+            id="hostname-read-outside-a-test",
+        ),
+        pytest.param(
+            "def finish(target: str):\n"
+            "    if target.startswith('/'):\n"
+            "        safe = safe_redirect_target(target)\n"
+            "        return RedirectResponse(safe)\n",
+            id="helper-breaks-alias",
+        ),
+        pytest.param(
+            "def finish(path: str, origin: str):\n"
+            "    if path.startswith('/'):\n"
+            "        dest = f'{origin}{path}'\n"
+            "        return RedirectResponse(dest)\n",
+            id="origin-prefixed-alias",
+        ),
         pytest.param(
             "def finish(target: str):\n"
             "    if not target.startswith('/') or target.startswith('//') or '\\\\' in target:\n"
