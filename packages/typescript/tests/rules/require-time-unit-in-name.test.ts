@@ -10,6 +10,8 @@ const hidden = (name: string, example: string) => ({ messageId: "nameUnit" as co
 const TIMEOUT = [hidden("timeout", "timeoutMs")];
 const timed = (name: string, example: string, timer = "setTimeout") => ({ messageId: "nameTimerUnit" as const, data: { name, example, timer } });
 const shorthand = (name: string, example: string) => ({ messageId: "nameDefaultUnit" as const, data: { name, example } });
+const seconds = (name: string, example: string) => ({ messageId: "nameSeconds" as const, data: { name, example } });
+const NOW = [seconds("now", "nowSeconds")];
 const DEFAULT = [{ ...hidden("timeout", "timeoutMs"), messageId: "nameDefaultUnit" as const }];
 const KEY = [{ ...hidden("timeout", "timeoutMs"), messageId: "nameKeyUnit" as const }];
 
@@ -84,8 +86,30 @@ ruleTester().run("require-time-unit-in-name", rule, {
     { name: "loose Zod object", code: 'import { z } from "zod"; z.looseObject({ duration: z.number() });' },
     { name: "contract of another service", code: 'import { z } from "zod"; const JobFromApiSchema = z.object({ duration: z.number() });' },
     { name: "schema of another library", code: 'import { z } from "other"; z.object({ timeout: z.number() });' },
+    { name: "seconds with their unit", code: "const nowSeconds = Math.floor(Date.now() / 1000); const AGE_S = ageMs / 1000;" },
+    { name: "clock that stays in milliseconds", code: "const now = Date.now(); const today = Math.floor(Date.now() / 86_400_000); const rounded = Math.floor(Date.now() / 1000) * 1000;" },
+    { name: "names that mean seconds by definition", code: "const iat = Math.floor(Date.now() / 1000); const exp = iat + 60; const unixStart = Date.parse(start) / 1000; const unixtime = Date.now() / 1000; const nowsec = Date.now() / 1000; const t = Date.now() / 1000;" },
+    { name: "thousandth of something else", code: "const kilobytes = size / 1000; const price = total() / 1000; const items = forms / 1000;" },
+    { name: "seconds under a comment that says so", code: "// Seconds, like the token.\nconst now = Math.floor(Date.now() / 1000);" },
+    { name: "seconds with a type that says so", code: "const now: UnixSeconds = toUnix(Date.now() / 1000); const start = (Date.now() / 1000) as UnixSeconds; const end: UnixSeconds = Date.now() / 1000;" },
+    { name: "seconds inside a text", code: 'const label = elapsedMs / 1000 + " s"; const line = "after " + elapsedMs / 1000; const text = `${elapsedMs / 1000}`;' },
+    { name: "seconds after a text", code: 'const line = "[" + user + "] " + elapsedMs / 1000; const text = prefix + elapsedMs / 1000;' },
+    { name: "sum of seconds and something else", code: "const score = likes - ageMs / 1000; const mixed = Date.now() / 1000 + retryDelayMs; const wrong = Date.now() / 1000 + RETRY_MS;" },
+    { name: "plural acronym or rate", code: "const share = totalVMs / 1000; const price = costPerMs / 1000; const cost = COST_PER_MS / 1000;" },
+    { name: "seconds under a name that a framework looks up", code: "export const maxDuration = BUDGET_MS / 1000;" },
+    { name: "seconds from another clock or another Math", code: "function read(Date: Clock) { const now = Date.now() / 1000; } function round(Math: Tools) { const now = Math.floor(Date.now() / 1000); } const later = clock.now() / 1000;" },
+    { name: "seconds under the key of a library", code: 'import type { SignOptions } from "tokens"; function sign({ now = Date.now() / 1000 }: SignOptions) {}' },
   ],
   invalid: [
+    { name: "current time in seconds", code: "const now = Math.floor(Date.now() / 1000);", errors: NOW },
+    { name: "current time in seconds by a constant", code: "const now = Math.round(nowMs / MS_PER_SECOND); const START_AT = performance.now() / MILLISECONDS_PER_SECOND;", errors: [...NOW, seconds("START_AT", "START_AT_SECONDS")] },
+    { name: "elapsed seconds", code: "const diff = (Date.now() - date.getTime()) / 1_000;", errors: [seconds("diff", "diffSeconds")] },
+    { name: "seconds of an object in milliseconds", code: "const wait_time = Math.ceil(options.waitMs / 1000);", errors: [seconds("wait_time", "wait_time_seconds")] },
+    { name: "moment after a number of seconds", code: "const expiresAt = Math.floor(Date.now() / 1000) + LIFETIME;", errors: [seconds("expiresAt", "expiresAtSeconds")] },
+    { name: "moment after a product of seconds", code: "const _until = Math.floor(Date.now() / 1000) + 60 * 60;", errors: [seconds("_until", "_untilSeconds")] },
+    { name: "seconds that a timer reads as milliseconds", code: "function pause(wait: number = delayMs / 1000) { setTimeout(run, wait); }", errors: [seconds("wait", "waitSeconds"), timed("wait", "waitMs")] },
+    { name: "default in seconds", code: "function sign(now: number = Math.floor(Date.now() / 1000)) {} function verify({ now = Math.floor(Date.now() / 1000) }: { now?: number }) {}", errors: [...NOW, ...NOW] },
+    { name: "asserted number of seconds", code: "const now = Math.floor((Date.parse(start) as number) / 1000) as number;", errors: NOW },
     { name: "constant", code: "export const PRINT_TIMEOUT = 9000;", errors: [hidden("PRINT_TIMEOUT", "PRINT_TIMEOUT_MS")] },
     { name: "camelCase and fraction", code: "const fadeDuration = 0.4;", errors: [hidden("fadeDuration", "fadeDurationMs")] },
     { name: "number asserted as a number", code: "const timeout = <number>9000;", errors: TIMEOUT },

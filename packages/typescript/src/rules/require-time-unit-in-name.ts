@@ -8,6 +8,7 @@ import { defineRule, type ESTree, type Identifier, type Node, type SourceCode } 
 import { isErasedExpression, parentOf } from "../utils/ast.js";
 import { splitIdentifier } from "../utils/comments.js";
 import { docsUrl } from "../utils/docs-url.js";
+import { isSecondsValue } from "../utils/is-seconds-value.js";
 import { isWireProperty } from "../utils/is-wire-property.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { enclosingFunction } from "../utils/stable-value-binding.js";
@@ -37,6 +38,8 @@ const OTHER_MEANING: ReadonlySet<string> = new Set([
   // An exit code or a status.
   "code", "err", "error", "exit", "status",
 ]);
+/** Unix time, and the claims of a JSON Web Token, count seconds by definition. */
+const DEFINED_IN_SECONDS = /unix|^(?:exp|iat|nbf)$|[a-z]secs?$/iu;
 const TIMEOUT_STATUSES: ReadonlySet<number> = new Set([408, 504]);
 /** Exports that Next.js and React Router look up by name. */
 const FRAMEWORK_EXPORTS: ReadonlySet<string> = new Set(["maxDuration", "streamTimeout"]);
@@ -55,8 +58,8 @@ function hidesUnit(name: string): boolean {
     !words.some((word) => OTHER_MEANING.has(word));
 }
 
-// For a timer's delay any word is a time span, such as `wait` or `speed`.
-function hidesMilliseconds(name: string): boolean {
+// For a number whose unit is known any word is a time, such as `wait`, `speed` or `now`.
+function saysNoUnit(name: string): boolean {
   return name.length >= SHORTEST_WORD && !splitIdentifier(name).some((word) => OTHER_MEANING.has(word));
 }
 
@@ -150,6 +153,7 @@ export default defineRule({
     messages: {
       nameUnit: "`{{name}}` does not say its unit. Put the unit in the name: `{{example}}` if the number is in milliseconds.",
       nameTimerUnit: "`{{timer}}` reads `{{name}}` as milliseconds, but the name does not say so. Put the unit in the name, for example `{{example}}`.",
+      nameSeconds: "`{{name}}` holds seconds, but the name does not say so, and JavaScript counts time in milliseconds. Name the variable `{{example}}`.",
       nameDefaultUnit: "`{{name}}` does not say its unit. Put the unit in the name: `{{example}}` if the number is in milliseconds. If callers or a library choose the property name, rename only the variable: `{ {{name}}: {{example}} = … }`.",
       nameKeyUnit: "`{{name}}` does not say its unit. For a control such as a timeout, count in milliseconds and name it `{{example}}`; for another time span, put its unit in the name. If other programs already use this key, keep it and state the unit in `.describe()`.",
     },
@@ -166,6 +170,15 @@ export default defineRule({
       const example = name === name.toUpperCase() ? `${name}_MS` : name.includes("_") ? `${name}_ms` : `${name}Ms`;
       context.report({ node, messageId, data: { name, example, timer } });
     }
+
+    // Apart from `check`, because a timer may read the same variable with the wrong unit.
+    function checkSeconds(variable: Node, value: Node, owner: Node): void {
+      if (variable.type !== "Identifier" || !isPlainNumberType(variable.typeAnnotation?.typeAnnotation)) return;
+      const { name } = variable;
+      if (!saysNoUnit(name) || DEFINED_IN_SECONDS.test(name) || !isSecondsValue(value, context.sourceCode) || statesUnit(owner, name, context.sourceCode)) return;
+      const suffix = name === name.toUpperCase() ? "_SECONDS" : SNAKE_CASE.test(name) ? "_seconds" : "Seconds";
+      context.report({ node: variable, messageId: "nameSeconds", data: { name, example: `${name}${suffix}` } });
+    }
     return {
       before() {
         const file = { filename: context.filename, cwd: context.cwd };
@@ -176,17 +189,19 @@ export default defineRule({
         if (id.type === "Identifier" && isUnitless(id) && isPositiveNumber(init) && !isFrameworkExport(id.name, node)) {
           check(id, node, "nameUnit");
         }
+        if (init !== null && id.type === "Identifier" && !isFrameworkExport(id.name, node)) checkSeconds(id, init, node);
       },
       AssignmentPattern(node: ESTree.AssignmentPattern): void {
         const { left, right } = node;
-        if (left.type !== "Identifier" || !isUnitless(left) || !isPositiveNumber(right)) return;
         const property = parentOf(node);
         const isShorthand = property?.type === "Property" && property.shorthand;
         if (isShorthand && isWireProperty(context.sourceCode, property.key)) return;
+        checkSeconds(left, right, node);
+        if (left.type !== "Identifier" || !isUnitless(left) || !isPositiveNumber(right)) return;
         check(left, node, isShorthand ? "nameDefaultUnit" : "nameUnit");
       },
       CallExpression(node: ESTree.CallExpression): void {
-        const read = nativeTimerDelay(node, context.sourceCode, hidesMilliseconds);
+        const read = nativeTimerDelay(node, context.sourceCode, saysNoUnit);
         if (read !== null) {
           const { isShorthand, timer, variable } = read;
           const isSpan = variable.name === "interval" || hidesUnit(variable.name);
