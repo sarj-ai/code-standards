@@ -10,6 +10,7 @@ from sarj_standards.libs.linting.text_rules.cloudbuild_contract import CloudBuil
 from sarj_standards.libs.linting.text_rules.cloudbuild_explicit_logging import CloudBuildExplicitLogging
 from sarj_standards.libs.linting.text_rules.compose_port_address import ComposePortAddress
 from sarj_standards.libs.linting.text_rules.container_health_start_interval import ContainerHealthStartInterval
+from sarj_standards.libs.linting.text_rules.credential_in_arguments import CredentialInArguments
 from sarj_standards.libs.linting.text_rules.cronjob_deadline import CronjobDeadline
 from sarj_standards.libs.linting.text_rules.curl_without_fail import CurlWithoutFail
 from sarj_standards.libs.linting.text_rules.docker_uv_sync_cache import DockerUvSyncCache
@@ -54,6 +55,7 @@ if TYPE_CHECKING:
 
 REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        CredentialInArguments.id: CredentialInArguments,
         WranglerOpennextHtmlHandling.id: WranglerOpennextHtmlHandling,
         PollReadEndsWait.id: PollReadEndsWait,
         GcloudSecretOutFile.id: GcloudSecretOutFile,
