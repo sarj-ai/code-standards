@@ -866,6 +866,7 @@
       "no-server-local-time",
       "no-server-only-mock",
       "no-shared-mutable-zod-default",
+      "no-silent-call-room-failure",
       "no-silent-promise-catch",
       "no-silent-zod-recovery",
       "no-single-value-search-params",

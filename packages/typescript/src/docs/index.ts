@@ -218,6 +218,7 @@ import { NO_SERVER_FILE_UPLOADS_DOCUMENTATION } from "./no-server-file-uploads.j
 import { NO_SERVER_LOCAL_TIME_DOCUMENTATION } from "./no-server-local-time.js";
 import { NO_SERVER_ONLY_MOCK_DOCUMENTATION } from "./no-server-only-mock.js";
 import { NO_SHARED_MUTABLE_ZOD_DEFAULT_DOCUMENTATION } from "./no-shared-mutable-zod-default.js";
+import { NO_SILENT_CALL_ROOM_FAILURE_DOCUMENTATION } from "./no-silent-call-room-failure.js";
 import { NO_SILENT_PROMISE_CATCH_DOCUMENTATION } from "./no-silent-promise-catch.js";
 import { NO_SILENT_ZOD_RECOVERY_DOCUMENTATION } from "./no-silent-zod-recovery.js";
 import { NO_SINGLE_VALUE_SEARCH_PARAMS_DOCUMENTATION } from "./no-single-value-search-params.js";
@@ -638,6 +639,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-server-local-time": NO_SERVER_LOCAL_TIME_DOCUMENTATION,
   "no-server-only-mock": NO_SERVER_ONLY_MOCK_DOCUMENTATION,
   "no-shared-mutable-zod-default": NO_SHARED_MUTABLE_ZOD_DEFAULT_DOCUMENTATION,
+  "no-silent-call-room-failure": NO_SILENT_CALL_ROOM_FAILURE_DOCUMENTATION,
   "no-silent-promise-catch": NO_SILENT_PROMISE_CATCH_DOCUMENTATION,
   "no-silent-zod-recovery": NO_SILENT_ZOD_RECOVERY_DOCUMENTATION,
   "no-single-value-search-params": NO_SINGLE_VALUE_SEARCH_PARAMS_DOCUMENTATION,
