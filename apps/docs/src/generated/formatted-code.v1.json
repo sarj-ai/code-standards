@@ -10334,7 +10334,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"additionalModulePrefixes\": {\n      \"description\": \"Additional maintained module prefixes that tests must not mock.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:no-fixed-point-currency": {
-      "sourceSha256": "30a67e14ef54208eb1b55dd92219e482e77e1f193e5507f956d6010b50a5945e",
+      "sourceSha256": "d96c8ac25e5e3b70621b74cf03e13304c44d35217dc47c53afe8fdd4dbb23855",
       "examples": [
         {
           "expectedCount": 0,
@@ -12846,7 +12846,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-manual-currency-format": {
-      "sourceSha256": "b7fd73468162fa0be7b461501ad821deebeebcb2a9172cf4b0b2c8ec41369ac3",
+      "sourceSha256": "971695f8b8bc5b9079cd2370aa7ae9ce149d7b4958360418d4fa63e5dbd1a5ea",
       "examples": [
         {
           "expectedCount": 0,
@@ -19878,7 +19878,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-unformatted-currency": {
-      "sourceSha256": "93fabbde227059ed4333674b63f74b47dcac5b782fe711ec73d8b81074f84d63",
+      "sourceSha256": "3452908e0931e1ab51ccaf38fe9e925e570842986da42985c848ee52a47ffce2",
       "examples": [
         {
           "expectedCount": 0,

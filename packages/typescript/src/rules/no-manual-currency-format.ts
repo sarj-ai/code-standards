@@ -111,7 +111,7 @@ export default defineRule({
         if (matched === null || matched.options.kind !== "plain") return;
         const text = surroundings(shownExpression(node));
         if (text === null) return;
-        const position = currencyPosition(text);
+        const position = currencyPosition(text, source);
         if (position === null || (position === "before" && DOLLAR_BEFORE.test(text.before) && DOLLAR_AFTER.test(text.after))) {
           return;
         }

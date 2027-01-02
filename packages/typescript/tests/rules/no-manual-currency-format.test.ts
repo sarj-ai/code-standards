@@ -46,7 +46,7 @@ ruleTester({ lang: "tsx" }).run("no-manual-currency-format", rule, withDefaults(
     { name: "options object passed as second arg to helper", code: 'const opts: Intl.NumberFormatOptions = { maximumFractionDigits: 2 }; applyCurrency("SAR", opts); const text = `SAR ${amount.toLocaleString("en-US", opts)}`;' },
     { name: "dynamic signDisplay on prefix with explicit decimals", code: 'function f(amount: number, signDisplay: Intl.NumberFormatOptions["signDisplay"]) { return `SAR ${amount.toLocaleString("en-US", { signDisplay, minimumFractionDigits: 2, maximumFractionDigits: 2 })}`; }' },
     { name: "dynamic notation on suffix", code: 'function g(amount: number, notation: Intl.NumberFormatOptions["notation"]) { return `${amount.toLocaleString("en-US", { notation })} SAR`; }' },
-    { name: "inline math dollar delimiters", code: 'const text = `$${value.toLocaleString("en-US")}$`;' },
+    { name: "inline math dollar delimiters", code: 'const text = [`$${value.toLocaleString("en-US")}$`, "Math: " + ("$" + value.toLocaleString("en-US")) + "$"];' },
     { name: "prefix currency with non-negative integer literal", code: 'const text = `SAR ${(1500).toLocaleString("en-US")}`;' },
     { name: "prefix currency with non-negative bigint literal", code: 'const text = `SAR ${1500n.toLocaleString("en-US")}`;' },
     { name: "non-currency count", code: 'const text = `${count.toLocaleString("en-US")} items`;' },
@@ -100,6 +100,11 @@ ruleTester({ lang: "tsx" }).run("no-manual-currency-format", rule, withDefaults(
     { name: "unary minus after equality-to-zero check can still be negative", code: 'function fmt(n: number) { return n === 0 ? "SAR 0.00" : `SAR ${(-n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`; }', errors: prefixSign },
     { name: "unary minus after greater-than-zero check can format negative zero", code: 'function fmt(n: number) { return `SAR ${(n > 0 ? n : -n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`; }', errors: prefixSign },
     { name: "unary minus after high threshold exit can still be negative", code: 'function fmt(n: number) { if (n >= 10) return "big"; return `SAR ${(-n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`; }', errors: prefixSign },
+    { name: "constant riyal symbol prefix beside toLocaleString with decimals", code: 'const RIYAL = "﷼"; function money(amount: number) { return `${RIYAL}${amount.toLocaleString("en-US", { maximumFractionDigits: 2, minimumFractionDigits: 2 })}`; }', errors: prefixSign },
+    { name: "bilingual currency ternary suffix missing decimals", code: 'function fmt(price: number, ar: boolean) { return `${price.toLocaleString()} ${ar ? "ريال" : "SAR"}`; }', errors: missingDecimals },
+    { name: "currency variable prefix beside toLocaleString", code: 'function fmt(amount: number, currency: string) { return `${currency} ${amount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`; }', errors: prefixSign },
+    { name: "currency property suffix missing decimals", code: 'function fmt(row: { amount: number; currency: string }) { return `${row.amount.toLocaleString("en-US")} ${row.currency}`; }', errors: missingDecimals },
+    { name: "Total equals currency variable prefix", code: 'function fmt(amount: number, currency: string) { return `Total = ${currency} ${amount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`; }', errors: prefixSign },
   ],
 }));
 
