@@ -45402,7 +45402,7 @@
       "optionsSchemaSource": null
     },
     "python:no-unobserved-task-exception": {
-      "sourceSha256": "8fbcd7213464ba5899a1abbe76855725d44928af7b4c4a324e7835c2e04a5d50",
+      "sourceSha256": "3f62fa57f9dad0a362d963b5dc12a10cdc2a2dc5e334cb1d6d27ef166a766c7d",
       "examples": [
         {
           "expectedCount": 1,

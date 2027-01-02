@@ -1007,7 +1007,7 @@ def test_shield_cases(case: EvaluationCase) -> None:
 def test_joined_cases(case: EvaluationCase) -> None:
     findings = NoUnobservedTaskException().check(Path("app/transcript.py"), case.source)
     assert [finding.severity for finding in findings] == (
-        [Severity.WARNING] if case.expected is ExpectedOutcome.MATCH else []
+        [Severity.ERROR] if case.expected is ExpectedOutcome.MATCH else []
     )
 
 
@@ -1026,7 +1026,7 @@ def test_joined_cases(case: EvaluationCase) -> None:
 def test_deeply_nested_steps_are_followed(steps: str) -> None:
     source = f"import asyncio\n\n\nasync def run() -> None:\n    await asyncio.wait([asyncio.create_task(work())], timeout=5)\n\n\nasync def work() -> None:\n{steps}"
     [finding] = NoUnobservedTaskException().check(Path("app/steps.py"), source)
-    assert finding.severity is Severity.WARNING
+    assert finding.severity is Severity.ERROR
 
 
 def test_reports_the_creating_call() -> None:
