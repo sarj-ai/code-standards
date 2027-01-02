@@ -25,7 +25,7 @@ export function requestHeaderRead(call: ESTree.CallExpression, source: SourceCod
   return path === "req.header" && isHonoContext(request, source) ? { request, header, missing: undefined } : null;
 }
 
-function memberPath(node: Node, source: SourceCode): { readonly root: TsVariable; readonly path: string } | null {
+export function memberPath(node: Node, source: SourceCode): { readonly root: TsVariable; readonly path: string } | null {
   const names: string[] = [];
   let current = unwrapExpression(node);
   while (current.type === "MemberExpression") {
@@ -38,7 +38,7 @@ function memberPath(node: Node, source: SourceCode): { readonly root: TsVariable
   return root === null ? null : { root, path: names.join(".") };
 }
 
-function isFetchRequest(variable: TsVariable, source: SourceCode): boolean {
+export function isFetchRequest(variable: TsVariable, source: SourceCode): boolean {
   const definition = variable.defs.length === 1 ? variable.defs[0] : undefined;
   const type = definition?.type === "Parameter" && definition.name.type === "Identifier"
     ? definition.name.typeAnnotation?.typeAnnotation : undefined;

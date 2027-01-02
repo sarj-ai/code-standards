@@ -295,6 +295,7 @@ const RULES = {
   "@sarj/no-hardcoded-model-id-list": "warn",
   "@sarj/no-hardcoded-model-render-condition": "error",
   "@sarj/no-hono-header-before-next": "warn",
+  "@sarj/no-shared-request-and-server-error-status": "warn",
   "@sarj/no-identical-conditional-branches": "warn",
   "@sarj/no-inverted-type-predicate": "error",
   "@sarj/no-inline-zod-refinement": "error",

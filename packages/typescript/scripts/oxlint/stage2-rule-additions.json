@@ -1104,6 +1104,9 @@
     "@sarj/no-hono-header-before-next": {
       "level": "warn"
     },
+    "@sarj/no-shared-request-and-server-error-status": {
+      "level": "warn"
+    },
     "@sarj/no-unguarded-origin-url-parse": {
       "level": "warn"
     },

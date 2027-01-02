@@ -7040,6 +7040,14 @@
       "state": "pending"
     },
     {
+      "task": "rule-audit/typescript/no-shared-request-and-server-error-status",
+      "family": "typescript",
+      "ruleId": "no-shared-request-and-server-error-status",
+      "state": "pending",
+      "evidence": "Ran on the TypeScript files of eleven repositories, four of them only on the files that read a request body: 65 reports in four repositories. In 46, broken JSON or a broken form is answered with a 5xx status; in 19, a failure of the database or another service is answered with 400. A first version reported 66; a reviewer found that one of them, and several synthetic cases, were wrong, because the awaited helper handles its own failures. Handlers that test the error first are not reported. With Hono 4.8.5 and 5.0.5, one catch for both answers the same status for a broken body and for an outage; a separate body check answers 400 and 500.",
+      "outcome": "Publish as a warning without autofix, because callers can depend on the status and the response for a refused body is a choice. For 4xx, require a tagged query, or a call made on or with a binding of the Worker, because a validator of the body looks like any other awaited call."
+    },
+    {
       "task": "rule-audit/typescript/no-silent-call-room-failure",
       "family": "typescript",
       "ruleId": "no-silent-call-room-failure",

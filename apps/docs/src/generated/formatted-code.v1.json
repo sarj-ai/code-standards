@@ -17329,6 +17329,42 @@
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"zodMajorVersion\": {\n      \"description\": \"Installed Zod major version whose factory defaults preserve returned identity.\",\n      \"maximum\": 4,\n      \"minimum\": 4,\n      \"type\": \"integer\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
+    "oxlint:no-shared-request-and-server-error-status": {
+      "sourceSha256": "4301994c05873901103abe378bff97d5d8149c49c01298ccb747d4c14a7e6ded",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/app.ts",
+              "source": "import { Hono } from \"hono\";\nimport { z } from \"zod\";\n\nimport { saveOrder } from \"./save-order\";\n\nconst app = new Hono<{ Bindings: { DB: D1Database } }>();\nconst OrderSchema = z.object({ id: z.string() });\n\napp.post(\"/orders\", async (c) => {\n  try {\n    const order = OrderSchema.parse(await c.req.json());\n    await saveOrder(c.env.DB, order);\n    return c.json({ saved: true });\n  } catch {\n    return c.json({ error: \"Invalid order\" }, 400);\n  }\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app.ts",
+          "id": "one-status",
+          "outcome": "reject",
+          "scenarioId": "save-order",
+          "title": "A database outage is answered as an invalid order"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/app.ts",
+              "source": "import { Hono } from \"hono\";\nimport { z } from \"zod\";\n\nimport { saveOrder } from \"./save-order\";\n\nconst app = new Hono<{ Bindings: { DB: D1Database } }>();\nconst OrderSchema = z.object({ id: z.string() });\n\napp.post(\"/orders\", async (c) => {\n  const order = OrderSchema.safeParse(await c.req.json().catch(() => undefined));\n  if (!order.success) return c.json({ error: \"Invalid order\" }, 400);\n  try {\n    await saveOrder(c.env.DB, order.data);\n    return c.json({ saved: true });\n  } catch (error) {\n    console.error(error);\n    return c.json({ error: \"Could not save the order\" }, 500);\n  }\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app.ts",
+          "id": "separate-statuses",
+          "outcome": "accept",
+          "scenarioId": "save-order",
+          "title": "Answer 400 for the body and 500 for the database"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-silent-call-room-failure": {
       "sourceSha256": "1d849602d67fb71714858ed4cb99b72484ab0238be6540c5251f2a8f305ecda3",
       "examples": [
