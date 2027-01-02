@@ -27246,7 +27246,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:require-disclosure-state": {
-      "sourceSha256": "90e2efc439eec46c0c3529203484bebfaa8e6fc0bc4b65f0897191ee52b2413c",
+      "sourceSha256": "c893da317cee7a45086a797829a1de3b696d77d56e7a281224b2f531150bd423",
       "examples": [
         {
           "expectedCount": 0,
@@ -27262,6 +27262,36 @@
           "outcome": "accept",
           "scenarioId": "panel",
           "title": "The button tells whether the rows are open"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/mute-button.tsx",
+              "source": "export function MuteButton({ muted, onToggle }) {\n  return (\n    <button aria-pressed={muted} onClick={onToggle} type=\"button\">\n      {muted ? \"Unmute\" : \"Mute\"}\n    </button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/mute-button.tsx",
+          "id": "pressed-changing-label",
+          "outcome": "reject",
+          "scenarioId": "mute-toggle",
+          "title": "Toggle button swaps its label alongside aria-pressed"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/mute-button.tsx",
+              "source": "export function MuteButton({ muted, onToggle }) {\n  return (\n    <button aria-pressed={muted} onClick={onToggle} type=\"button\">\n      Mute\n    </button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/mute-button.tsx",
+          "id": "pressed-constant-label",
+          "outcome": "accept",
+          "scenarioId": "mute-toggle",
+          "title": "Toggle button keeps a constant label with aria-pressed"
         },
         {
           "expectedCount": 1,
