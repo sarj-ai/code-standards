@@ -76,7 +76,7 @@ await import("oxlint-plugin-react-doctor/core");
 await import("@sarj/eslint-plugin");
 const css = (await import("@sarj/eslint-plugin/stylelint")).default;
 const cssNames = (Array.isArray(css) ? css : [css]).map((plugin) => plugin.ruleName);
-if (!["@sarj/no-dead-vendor-property", "@sarj/no-fixed-font-size", "@sarj/no-fixed-line-height", "@sarj/no-literal-color-outside-token", "@sarj/no-modern-shorthand-reset", "@sarj/no-unlayered-tailwind-base", "@sarj/no-unsafe-outline-none", "@sarj/prefer-axis-shorthand", "@sarj/prefer-media-query-range", "@sarj/require-reduced-motion-guard"].every((name) => cssNames.includes(name))) throw new Error("Missing packaged CSS rule");
+if (!["@sarj/no-dead-vendor-property", "@sarj/no-fixed-font-size", "@sarj/no-fixed-line-height", "@sarj/no-layout-animation", "@sarj/no-literal-color-outside-token", "@sarj/no-modern-shorthand-reset", "@sarj/no-unlayered-tailwind-base", "@sarj/no-unsafe-outline-none", "@sarj/prefer-axis-shorthand", "@sarj/prefer-media-query-range", "@sarj/require-reduced-motion-guard"].every((name) => cssNames.includes(name))) throw new Error("Missing packaged CSS rule");
 const next = (await import("@sarj/eslint-plugin/next")).default;
 if (Object.keys(next.rules).join() !== "no-location-assign-relative-destination") throw new Error("Unexpected Next rule export");
 console.log(JSON.stringify(loaded));`,
