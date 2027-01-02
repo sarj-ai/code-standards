@@ -2211,3 +2211,102 @@ def test_unindexed_edit_uses_the_current_source(tmp_path: Path) -> None:
     indexed = f"from typing import TypedDict\nfrom pydantic import TypeAdapter\n{_ROW}"
     current = f"{indexed}TypeAdapter(Row).json_schema()\n"
     assert _check_project(tmp_path, {"rows.py": indexed}, "rows.py", current_source=current) == []
+
+
+_CLASS_FIXTURE = """import pytest
+import pytest_asyncio
+from app import store
+from app.store import Store
+
+@{decorator}
+{kind} make_store({parameters}) -> {returns}:
+    \"\"\"Construct each variant.\"\"\"
+    {body}
+"""
+
+
+@pytest.mark.parametrize(
+    ("decorator", "kind", "returns", "body"),
+    [
+        ("pytest.fixture", "def", "type[Store]", "return Store"),
+        ("pytest.fixture(scope='session', name='store')", "def", "type[Store]", "return store.Store"),
+        ("pytest_asyncio.fixture", "async def", "type[store.Store]", "return Store"),
+    ],
+)
+def test_fixture_that_hands_over_a_class_is_a_warning(decorator: str, kind: str, returns: str, body: str) -> None:
+    source = _CLASS_FIXTURE.format(decorator=decorator, kind=kind, parameters="", returns=returns, body=body)
+    [finding] = _check(source, "tests/conftest.py")
+    assert (finding.code, finding.severity) == ("SARJ420", Severity.WARNING)
+
+
+@pytest.mark.parametrize(
+    ("returns", "body"),
+    [
+        ("Store", "return Store()"),
+        ("Store", "return Store"),
+        ("type[Store]", "return build(Store)"),
+        ("type[Store]", "yield Store"),
+        ("type[Store]", "assert Store\n    return Store"),
+        ("type[Store]", "monkeypatch.setattr(Store, 'limit', 1)\n    return Store"),
+        ("type[Store]", "return build().Store"),
+        ("type[Store]", "return SqlStore"),
+        ("type[Store]", "return request.param"),
+        ("type[Store]", "return store.ACTIVE"),
+        ("Callable[[], Store]", "return Store"),
+    ],
+)
+def test_fixture_that_does_more_keeps_its_docstring(returns: str, body: str) -> None:
+    source = _CLASS_FIXTURE.format(
+        decorator="pytest.fixture", kind="def", parameters="monkeypatch", returns=returns, body=body
+    )
+    assert _check(source, "tests/conftest.py") == []
+
+
+_STORE_FIXTURE = _CLASS_FIXTURE.format(
+    decorator="pytest.fixture", kind="def", parameters="", returns="type[Store]", body="return Store"
+)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(
+            f"from functools import wraps\n{_STORE_FIXTURE}\n@wraps(make_store)\ndef copied(): ...\n", id="wraps"
+        ),
+        pytest.param(
+            f"from functools import update_wrapper\n{_STORE_FIXTURE}\nupdate_wrapper(copied, make_store)\n",
+            id="update-wrapper",
+        ),
+        pytest.param(f"{_STORE_FIXTURE}\napp.command()(make_store)\n", id="typer-call"),
+        pytest.param(f'{_STORE_FIXTURE}\napp.get("/store")(make_store)\n', id="route-call"),
+        pytest.param(_STORE_FIXTURE.replace("@pytest.fixture", "@pytest.fixture\n@register"), id="decorated-twice"),
+        pytest.param(_STORE_FIXTURE.replace("Construct", ">>> Construct"), id="doctest"),
+        pytest.param(
+            _STORE_FIXTURE.replace('variant."""', 'variant."""  # sarj-noqa: SARJ420 -- read by the test report'),
+            id="suppressed",
+        ),
+    ],
+)
+def test_class_fixture_docstring_with_another_reader_is_kept(source: str) -> None:
+    assert _check(source, "tests/conftest.py") == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(_STORE_FIXTURE.replace("@pytest.fixture", "pytest = build()\n@pytest.fixture"), id="rebound"),
+        pytest.param(
+            _STORE_FIXTURE.replace("import pytest_asyncio\n", "").replace("@pytest.", "@pytest_asyncio."),
+            id="not-imported",
+        ),
+        pytest.param(_STORE_FIXTURE.replace("@pytest.fixture", "@pytest.hookimpl"), id="not-a-fixture"),
+    ],
+)
+def test_class_returned_without_a_proven_fixture_stays_an_error(source: str) -> None:
+    [finding] = _check(source, "tests/conftest.py")
+    assert (finding.message, finding.severity) == (NoUnnecessaryDocstring().description, Severity.ERROR)
+
+
+def test_class_fixture_requested_by_a_test_is_a_warning() -> None:
+    source = f"{_STORE_FIXTURE}\ndef test_store(make_store) -> None:\n    assert make_store()\n"
+    assert [finding.severity for finding in _check(source, "tests/test_store.py")] == [Severity.WARNING]
