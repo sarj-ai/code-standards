@@ -69,6 +69,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("require-crash-safe-validation-response"),
+        module="sarj_python_lint.rules.require_crash_safe_validation_response",
+        class_name="RequireCrashSafeValidationResponse",
+        code="SARJ741",
+        description="Answer an invalid FastAPI request without repeating the rejected input.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("require-masked-mcp-errors"),
         module="sarj_python_lint.rules.require_masked_mcp_errors",
         class_name="RequireMaskedMcpErrors",

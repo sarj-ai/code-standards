@@ -499,6 +499,7 @@
   "SARJ738": "prefer-read-only-container-parameter",
   "SARJ739": "no-guarded-flag-pair",
   "SARJ740": "no-carrier-slot-compared-to-nominal",
+  "SARJ741": "require-crash-safe-validation-response",
   "SARJ742": "no-erased-literal-argument",
   "SARJ743": "prefer-nominal-route-parameter",
   "SARJ744": "no-presence-mirror-flag",
