@@ -19,6 +19,9 @@
     }
   ],
   "rules": {
+    "@sarj/no-raw-content-type-comparison": {
+      "level": "warn"
+    },
     "@sarj/no-unconsumed-fetch-body": {
       "level": "warn"
     },

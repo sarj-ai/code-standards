@@ -14649,6 +14649,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-raw-content-type-comparison": {
+      "sourceSha256": "fbd5a7d527578ab401ac65476706777a4d84ea9cd77771889ad8046f982b0b12",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/server/handler.ts",
+              "source": "export async function handleRequest(req: Request): Promise<unknown> {\n  const mediaType =\n    (req.headers.get(\"content-type\") ?? \"\").split(\";\", 1)[0]?.trim().toLowerCase() ??\n    \"\";\n  if (mediaType === \"application/json\") {\n    return await req.json();\n  }\n  return null;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/server/handler.ts",
+          "id": "normalized-media-type-check",
+          "outcome": "accept",
+          "scenarioId": "parse-json-request",
+          "title": "Strip parameters and lowercase before comparing media type"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/server/handler.ts",
+              "source": "export async function handleRequest(req: Request): Promise<unknown> {\n  const contentType = req.headers.get(\"content-type\") ?? \"\";\n  if (contentType === \"application/json\") {\n    return await req.json();\n  }\n  return null;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/server/handler.ts",
+          "id": "raw-content-type-check",
+          "outcome": "reject",
+          "scenarioId": "parse-json-request",
+          "title": "Raw Content-Type comparison fails on parameters or casing"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-raw-env": {
       "sourceSha256": "b3942ad90ff77ca47d9db917989361591cc1920eddd49a6f0ce8984fea9af3fd",
       "examples": [
