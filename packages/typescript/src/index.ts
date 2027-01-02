@@ -57,6 +57,7 @@ import noCorsWildcardWithCredentials from "./rules/no-cors-wildcard-with-credent
 import noCredentialInBrowserStorage from "./rules/no-credential-in-browser-storage.js";
 import noCrossRequestPromise from "./rules/no-cross-request-promise.js";
 import noDangerouslyAllowSvg from "./rules/no-dangerously-allow-svg.js";
+import noDeadButton from "./rules/no-dead-button.js";
 import noDeclarationCommentWall from "./rules/no-declaration-comment-wall.js";
 import noDefaultBeforeComparison from "./rules/no-default-before-comparison.js";
 import noDefaultInSqlCoalesce from "./rules/no-default-in-sql-coalesce.js";
@@ -460,6 +461,7 @@ const RULES = {
   "no-credential-in-browser-storage": noCredentialInBrowserStorage,
   "no-cross-request-promise": noCrossRequestPromise,
   "no-dangerously-allow-svg": noDangerouslyAllowSvg,
+  "no-dead-button": noDeadButton,
   "no-declaration-comment-wall": noDeclarationCommentWall,
   "no-default-before-comparison": noDefaultBeforeComparison,
   "no-default-in-sql-coalesce": noDefaultInSqlCoalesce,

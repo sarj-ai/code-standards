@@ -1283,6 +1283,7 @@ const RULES = {
   "@sarj/no-async-tail-recursion": "warn",
   "@sarj/no-forced-scroll-to-end": "warn",
   "@sarj/prefer-await-using": "error",
+  "@sarj/no-dead-button": "warn",
   "@sarj/no-server-data-in-effect": "warn",
   "@sarj/no-stale-effect-answer": "warn",
   "@sarj/no-copied-before-clipboard-write": "warn",

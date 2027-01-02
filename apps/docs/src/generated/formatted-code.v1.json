@@ -7884,6 +7884,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-dead-button": {
+      "sourceSha256": "1ba6c59c088b66f82fb4be0a05713ded43648058936e83a08b184f6ad45cbc73",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/receipt.tsx",
+              "source": "export function Receipt({ total, share }) {\n  return (\n    <section>\n      <p>{total}</p>\n      <button type=\"button\" className=\"rounded-full border\" onClick={share}>\n        Share\n      </button>\n    </section>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/receipt.tsx",
+          "id": "button-with-action",
+          "outcome": "accept",
+          "scenarioId": "share",
+          "title": "The button shares the receipt"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/receipt.tsx",
+              "source": "export function Receipt({ total }) {\n  return (\n    <section>\n      <p>{total}</p>\n      <button type=\"button\" className=\"rounded-full border\">\n        Share\n      </button>\n    </section>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/receipt.tsx",
+          "id": "button-without-action",
+          "outcome": "reject",
+          "scenarioId": "share",
+          "title": "The button to share does nothing"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-declaration-comment-wall": {
       "sourceSha256": "a7d4c56be68633016ec9dd96b74b4d40492b4203a74297d91557566190276920",
       "examples": [

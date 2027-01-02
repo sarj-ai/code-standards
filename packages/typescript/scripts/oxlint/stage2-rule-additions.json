@@ -1279,6 +1279,9 @@
     "@sarj/prefer-link-for-navigation": {
       "level": "warn"
     },
+    "@sarj/no-dead-button": {
+      "level": "warn"
+    },
     "@sarj/no-server-data-in-effect": {
       "level": "warn"
     },
