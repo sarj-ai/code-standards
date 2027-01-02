@@ -7711,8 +7711,38 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-cors-wildcard-with-credentials": {
-      "sourceSha256": "410b769565b3479b9b7b4f1b964b36716a8bf56cc0d3d55edee72445142dbba1",
+      "sourceSha256": "1b533814fdfc65165b15d017a4cba3d650b5c85110455bdcd9ed81a1c65f8b8f",
       "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/hono.ts",
+              "source": "import { cors } from \"hono/cors\";\nconst allowed = new Set([\"https://app.example.com\"]);\ncors({ origin: (origin) => (allowed.has(origin) ? origin : \"\"), credentials: true });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/hono.ts",
+          "id": "allowlisted-origin-callback",
+          "outcome": "accept",
+          "scenarioId": "reflection",
+          "title": "Check an explicit allowlist before returning the origin"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/hono.ts",
+              "source": "import { cors } from \"hono/cors\";\ncors({ origin: (origin) => origin, credentials: true });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/hono.ts",
+          "id": "reflecting-origin-with-credentials",
+          "outcome": "reject",
+          "scenarioId": "reflection",
+          "title": "Reject unconditional origin reflection with credentials"
+        },
         {
           "expectedCount": 0,
           "files": [
