@@ -1312,6 +1312,9 @@
     "@sarj/no-copied-before-clipboard-write": {
       "level": "warn"
     },
+    "@sarj/no-fallback-font-on-paired-script": {
+      "level": "warn"
+    },
     "@sarj/require-announced-action-error": {
       "level": "warn"
     },

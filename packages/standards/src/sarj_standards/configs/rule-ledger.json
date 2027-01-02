@@ -729,6 +729,7 @@
       "no-excess-jsx-props",
       "no-excessive-cognitive-complexity",
       "no-explicit-type-predicate",
+      "no-fallback-font-on-paired-script",
       "no-fat-try-blocks",
       "no-filler-toast",
       "no-first-party-module-mock",

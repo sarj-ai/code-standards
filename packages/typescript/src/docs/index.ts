@@ -86,6 +86,7 @@ import { NO_EXCEPTION_TEXT_IN_5XX_RESPONSE_DOCUMENTATION } from "./no-exception-
 import { NO_EXCESS_JSX_PROPS_DOCUMENTATION } from "./no-excess-jsx-props.js";
 import { NO_EXCESSIVE_COGNITIVE_COMPLEXITY_DOCUMENTATION } from "./no-excessive-cognitive-complexity.js";
 import { NO_EXPLICIT_TYPE_PREDICATE_DOCUMENTATION } from "./no-explicit-type-predicate.js";
+import { NO_FALLBACK_FONT_ON_PAIRED_SCRIPT_DOCUMENTATION } from "./no-fallback-font-on-paired-script.js";
 import { NO_FAT_TRY_BLOCKS_DOCUMENTATION } from "./no-fat-try-blocks.js";
 import { NO_FILLER_TOAST_DOCUMENTATION } from "./no-filler-toast.js";
 import { NO_FIRST_PARTY_MODULE_MOCK_DOCUMENTATION } from "./no-first-party-module-mock.js";
@@ -497,6 +498,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-excess-jsx-props": NO_EXCESS_JSX_PROPS_DOCUMENTATION,
   "no-excessive-cognitive-complexity": NO_EXCESSIVE_COGNITIVE_COMPLEXITY_DOCUMENTATION,
   "no-explicit-type-predicate": NO_EXPLICIT_TYPE_PREDICATE_DOCUMENTATION,
+  "no-fallback-font-on-paired-script": NO_FALLBACK_FONT_ON_PAIRED_SCRIPT_DOCUMENTATION,
   "no-fat-try-blocks": NO_FAT_TRY_BLOCKS_DOCUMENTATION,
   "no-filler-toast": NO_FILLER_TOAST_DOCUMENTATION,
   "no-first-party-module-mock": NO_FIRST_PARTY_MODULE_MOCK_DOCUMENTATION,

@@ -9844,6 +9844,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-fallback-font-on-paired-script": {
+      "sourceSha256": "c6f09936470fcfcd7fd3b7e9e01bad3470dc7003bd3eecbd8529fa4581ccb924",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/app/layout.tsx",
+              "source": "import type { ReactNode } from \"react\";\nimport { Inter, Noto_Sans_Hebrew } from \"next/font/google\";\n\nconst inter = Inter({\n  adjustFontFallback: false,\n  display: \"swap\",\n  subsets: [\"latin\"],\n  variable: \"--font-inter\",\n});\n\nconst hebrew = Noto_Sans_Hebrew({\n  display: \"swap\",\n  subsets: [\"hebrew\"],\n  variable: \"--font-hebrew\",\n  weight: [\"400\", \"700\"],\n});\n\nexport default function RootLayout({ children }: { readonly children: ReactNode }) {\n  return (\n    <html className={`${inter.variable} ${hebrew.variable}`} dir=\"rtl\" lang=\"he\">\n      <body>{children}</body>\n    </html>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app/layout.tsx",
+          "id": "paired-latin-font-with-adjust-false",
+          "outcome": "accept",
+          "scenarioId": "paired-script-fonts",
+          "title": "Latin font disables Next.js fallback so non-Latin glyphs reach the paired font"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/app/layout.tsx",
+              "source": "import type { ReactNode } from \"react\";\nimport { Inter, Noto_Sans_Hebrew } from \"next/font/google\";\n\nconst inter = Inter({\n  display: \"swap\",\n  subsets: [\"latin\"],\n  variable: \"--font-inter\",\n});\n\nconst hebrew = Noto_Sans_Hebrew({\n  display: \"swap\",\n  subsets: [\"hebrew\"],\n  variable: \"--font-hebrew\",\n  weight: [\"400\", \"700\"],\n});\n\nexport default function RootLayout({ children }: { readonly children: ReactNode }) {\n  return (\n    <html className={`${inter.variable} ${hebrew.variable}`} dir=\"rtl\" lang=\"he\">\n      <body>{children}</body>\n    </html>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app/layout.tsx",
+          "id": "paired-latin-font-without-adjust-false",
+          "outcome": "reject",
+          "scenarioId": "paired-script-fonts",
+          "title": "Latin font keeps Next.js metric-adjusted fallback beside a non-Latin script font"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-fat-try-blocks": {
       "sourceSha256": "d8613a5a590aaab1bf2fc489a9285b6045ec7adda75e5cd357c1dba8fbdaf87d",
       "examples": [

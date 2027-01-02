@@ -5933,6 +5933,14 @@
       "outcome": "Promoted no-explicit-type-predicate from warning to error."
     },
     {
+      "task": "rule-audit/typescript/no-fallback-font-on-paired-script",
+      "family": "typescript",
+      "ruleId": "no-fallback-font-on-paired-script",
+      "state": "pending",
+      "evidence": "51 focused unit and executable documentation tests pass (21 of 30 mutation probes killed). Snapshot scans across demo applications produced 15 findings in 14 applications, with all 15 findings independently audited (14 true positives and 1 documented single-file CSS-order edge case), zero findings across three product repositories, and 0/15 false alarms on adversarial valid snippets.",
+      "outcome": "Introduce at warning severity without autofix so Latin-only font loaders paired with a non-Latin script font explicitly set adjustFontFallback: false."
+    },
+    {
       "task": "rule-audit/typescript/no-fat-try-blocks",
       "family": "typescript",
       "ruleId": "no-fat-try-blocks",
