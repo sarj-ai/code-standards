@@ -67,6 +67,7 @@ import { NO_DEPRECATED_TAILWIND_CLASSES_DOCUMENTATION } from "./no-deprecated-ta
 import { NO_DEPRECATED_ZOD_V3_API_DOCUMENTATION } from "./no-deprecated-zod-v3-api.js";
 import { NO_DETACHED_GLOBAL_FETCH_DOCUMENTATION } from "./no-detached-global-fetch.js";
 import { NO_DIALOG_CLOSE_WHILE_SAVING_DOCUMENTATION } from "./no-dialog-close-while-saving.js";
+import { NO_DISABLED_REACT_STRICT_MODE_DOCUMENTATION } from "./no-disabled-react-strict-mode.js";
 import { NO_DISCARDED_TAGGED_OUTCOME_DOCUMENTATION } from "./no-discarded-tagged-outcome.js";
 import { NO_DISCARDED_VALIDATION_RESULT_DOCUMENTATION } from "./no-discarded-validation-result.js";
 import { NO_DROPPED_LOAD_FAILURE_DOCUMENTATION } from "./no-dropped-load-failure.js";
@@ -167,6 +168,7 @@ import { NO_POSITIONAL_BOOLEAN_OPTION_DOCUMENTATION } from "./no-positional-bool
 import { NO_POSITIONAL_REGEX_CAPTURE_DOCUMENTATION } from "./no-positional-regex-capture.js";
 import { NO_POSITIONAL_TUPLE_RETURN_DOCUMENTATION } from "./no-positional-tuple-return.js";
 import { NO_PRODUCTION_BROWSER_SOURCE_MAPS_DOCUMENTATION } from "./no-production-browser-source-maps.js";
+import { NO_PROHIBITED_ARIA_LABEL_DOCUMENTATION } from "./no-prohibited-aria-label.js";
 import { NO_QUADRATIC_LOOKUP_IN_LOOP_DOCUMENTATION } from "./no-quadratic-lookup-in-loop.js";
 import { NO_QUERY_ERROR_BEFORE_DATA_DOCUMENTATION } from "./no-query-error-before-data.js";
 import { NO_RAW_ENV_DOCUMENTATION } from "./no-raw-env.js";
@@ -247,6 +249,7 @@ import { NO_UNBOUNDED_PROMISE_ALL_FANOUT_DOCUMENTATION } from "./no-unbounded-pr
 import { NO_UNCHECKED_ERROR_STATUS_IN_RESPONSE_DOCUMENTATION } from "./no-unchecked-error-status-in-response.js";
 import { NO_UNCHECKED_NUMERIC_PARSE_DOCUMENTATION } from "./no-unchecked-numeric-parse.js";
 import { NO_UNCHECKED_USER_MEDIA_REF_DOCUMENTATION } from "./no-unchecked-user-media-ref.js";
+import { NO_UNCONSUMED_FETCH_BODY_DOCUMENTATION } from "./no-unconsumed-fetch-body.js";
 import { NO_UNFORMATTED_CURRENCY_DOCUMENTATION } from "./no-unformatted-currency.js";
 import { NO_UNGUARDED_ASYNC_TRANSITION_DOCUMENTATION } from "./no-unguarded-async-transition.js";
 import { NO_UNGUARDED_BROWSER_STORAGE_DOCUMENTATION } from "./no-unguarded-browser-storage.js";
@@ -310,6 +313,7 @@ import { PREFER_NAMED_COMPLEX_RETURN_TYPE_DOCUMENTATION } from "./prefer-named-c
 import { PREFER_NAMED_LITERAL_UNION_DOCUMENTATION } from "./prefer-named-literal-union.js";
 import { PREFER_NATIVE_FETCH_IN_SERVER_ACTIONS_DOCUMENTATION } from "./prefer-native-fetch-in-server-actions.js";
 import { PREFER_NATIVE_RANDOM_UUID_DOCUMENTATION } from "./prefer-native-random-uuid.js";
+import { PREFER_NEXT_REQUEST_NEXT_URL_DOCUMENTATION } from "./prefer-next-request-next-url.js";
 import { PREFER_NODE_CRYPTO_HASH_DOCUMENTATION } from "./prefer-node-crypto-hash.js";
 import { PREFER_NODE_FS_PROMISES_DOCUMENTATION } from "./prefer-node-fs-promises.js";
 import { PREFER_NOMINAL_ID_MEMBERS_DOCUMENTATION } from "./prefer-nominal-id-members.js";
@@ -339,6 +343,7 @@ import { PREFER_STRICT_REQUEST_SCHEMA_DOCUMENTATION } from "./prefer-strict-requ
 import { PREFER_STUB_ENV_IN_TESTS_DOCUMENTATION } from "./prefer-stub-env-in-tests.js";
 import { PREFER_SWITCH_FOR_REPEATED_EQUALITY_DOCUMENTATION } from "./prefer-switch-for-repeated-equality.js";
 import { PREFER_TAILWIND_SHORTHAND_DOCUMENTATION } from "./prefer-tailwind-shorthand.js";
+import { PREFER_TAILWIND_VAR_SYNTAX_DOCUMENTATION } from "./prefer-tailwind-var-syntax.js";
 import { PREFER_TEST_FIXTURE_REUSE_DOCUMENTATION } from "./prefer-test-fixture-reuse.js";
 import { PREFER_TOTAL_UNION_RECORD_DOCUMENTATION } from "./prefer-total-union-record.js";
 import { PREFER_TYPED_CLI_DOCUMENTATION } from "./prefer-typed-cli.js";
@@ -471,6 +476,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-deprecated-zod-v3-api": NO_DEPRECATED_ZOD_V3_API_DOCUMENTATION,
   "no-detached-global-fetch": NO_DETACHED_GLOBAL_FETCH_DOCUMENTATION,
   "no-dialog-close-while-saving": NO_DIALOG_CLOSE_WHILE_SAVING_DOCUMENTATION,
+  "no-disabled-react-strict-mode": NO_DISABLED_REACT_STRICT_MODE_DOCUMENTATION,
   "no-discarded-tagged-outcome": NO_DISCARDED_TAGGED_OUTCOME_DOCUMENTATION,
   "no-discarded-validation-result": NO_DISCARDED_VALIDATION_RESULT_DOCUMENTATION,
   "no-dropped-load-failure": NO_DROPPED_LOAD_FAILURE_DOCUMENTATION,
@@ -571,6 +577,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-positional-regex-capture": NO_POSITIONAL_REGEX_CAPTURE_DOCUMENTATION,
   "no-positional-tuple-return": NO_POSITIONAL_TUPLE_RETURN_DOCUMENTATION,
   "no-production-browser-source-maps": NO_PRODUCTION_BROWSER_SOURCE_MAPS_DOCUMENTATION,
+  "no-prohibited-aria-label": NO_PROHIBITED_ARIA_LABEL_DOCUMENTATION,
   "no-quadratic-lookup-in-loop": NO_QUADRATIC_LOOKUP_IN_LOOP_DOCUMENTATION,
   "no-query-error-before-data": NO_QUERY_ERROR_BEFORE_DATA_DOCUMENTATION,
   "no-raw-env": NO_RAW_ENV_DOCUMENTATION,
@@ -651,6 +658,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-unchecked-error-status-in-response": NO_UNCHECKED_ERROR_STATUS_IN_RESPONSE_DOCUMENTATION,
   "no-unchecked-numeric-parse": NO_UNCHECKED_NUMERIC_PARSE_DOCUMENTATION,
   "no-unchecked-user-media-ref": NO_UNCHECKED_USER_MEDIA_REF_DOCUMENTATION,
+  "no-unconsumed-fetch-body": NO_UNCONSUMED_FETCH_BODY_DOCUMENTATION,
   "no-unformatted-currency": NO_UNFORMATTED_CURRENCY_DOCUMENTATION,
   "no-unguarded-async-transition": NO_UNGUARDED_ASYNC_TRANSITION_DOCUMENTATION,
   "no-unguarded-browser-storage": NO_UNGUARDED_BROWSER_STORAGE_DOCUMENTATION,
@@ -714,6 +722,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "prefer-named-literal-union": PREFER_NAMED_LITERAL_UNION_DOCUMENTATION,
   "prefer-native-fetch-in-server-actions": PREFER_NATIVE_FETCH_IN_SERVER_ACTIONS_DOCUMENTATION,
   "prefer-native-random-uuid": PREFER_NATIVE_RANDOM_UUID_DOCUMENTATION,
+  "prefer-next-request-next-url": PREFER_NEXT_REQUEST_NEXT_URL_DOCUMENTATION,
   "prefer-node-crypto-hash": PREFER_NODE_CRYPTO_HASH_DOCUMENTATION,
   "prefer-node-fs-promises": PREFER_NODE_FS_PROMISES_DOCUMENTATION,
   "prefer-nominal-id-members": PREFER_NOMINAL_ID_MEMBERS_DOCUMENTATION,
@@ -743,6 +752,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "prefer-stub-env-in-tests": PREFER_STUB_ENV_IN_TESTS_DOCUMENTATION,
   "prefer-switch-for-repeated-equality": PREFER_SWITCH_FOR_REPEATED_EQUALITY_DOCUMENTATION,
   "prefer-tailwind-shorthand": PREFER_TAILWIND_SHORTHAND_DOCUMENTATION,
+  "prefer-tailwind-var-syntax": PREFER_TAILWIND_VAR_SYNTAX_DOCUMENTATION,
   "prefer-test-fixture-reuse": PREFER_TEST_FIXTURE_REUSE_DOCUMENTATION,
   "prefer-total-union-record": PREFER_TOTAL_UNION_RECORD_DOCUMENTATION,
   "prefer-typed-cli": PREFER_TYPED_CLI_DOCUMENTATION,

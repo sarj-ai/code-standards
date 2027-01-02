@@ -19,6 +19,9 @@
     }
   ],
   "rules": {
+    "@sarj/no-unconsumed-fetch-body": {
+      "level": "warn"
+    },
     "@sarj/no-content-length-only-body-limit": {
       "level": "warn"
     },
@@ -1110,6 +1113,9 @@
     "@sarj/no-redundant-cloudflare-env-read": {
       "level": "warn"
     },
+    "@sarj/no-disabled-react-strict-mode": {
+      "level": "warn"
+    },
     "@sarj/no-redundant-stub-env": {
       "level": "warn"
     },
@@ -1222,6 +1228,9 @@
     "@sarj/no-next-image-priority": {
       "level": "warn"
     },
+    "@sarj/prefer-next-request-next-url": {
+      "level": "warn"
+    },
     "@sarj/no-error-boundary-reset": {
       "level": "warn"
     },
@@ -1246,10 +1255,16 @@
     "@sarj/prefer-tailwind-shorthand": {
       "level": "warn"
     },
+    "@sarj/prefer-tailwind-var-syntax": {
+      "level": "warn"
+    },
     "@sarj/no-deprecated-tailwind-classes": {
       "level": "warn"
     },
     "@sarj/no-obsolete-svg-focusable": {
+      "level": "warn"
+    },
+    "@sarj/no-prohibited-aria-label": {
       "level": "warn"
     },
     "@sarj/no-zod-state-dependent-nullable": {

@@ -2784,6 +2784,14 @@
       "outcome": "Promoted SARJ735 (no-sql-absence-sentinel) from warning to error."
     },
     {
+      "task": "rule-audit/python/no-sql-day-without-time-zone",
+      "family": "python",
+      "ruleId": "no-sql-day-without-time-zone",
+      "state": "pending",
+      "evidence": "Run on the 7,329 Python files of three consumer repositories: 9 findings in one of them, all read, all daily or weekly report queries whose readers are in Riyadh. About 20 other day expressions in the same repositories name their zone and stay silent.",
+      "outcome": "Introduce at WARNING without autofix, because the day filter of the query has to change too. Hours, days built from a date parameter and SQL outside Python remain open."
+    },
+    {
       "task": "rule-audit/python/no-state-dependent-nullable",
       "family": "python",
       "ruleId": "no-state-dependent-nullable",
@@ -2924,8 +2932,8 @@
       "family": "python",
       "ruleId": "no-ungrouped-currency",
       "state": "pending",
-      "evidence": "Scanned the 7,458 Python files of four consumer repositories. The rule reports 28 amounts in two of them, and all 28 were read: 10 print a float without a format, 18 use a fixed-point format without separators. All are money shown to a person: on-screen confirmations, a text message, a cost dashboard and failure texts of a test suite.",
-      "outcome": "Introduce at WARNING without autofix, because a program may read the text back."
+      "evidence": "Scanned the Python files of four consumer repositories before and after widening to computed floats, str/format conversions, single-assigned locals and same-file ungrouped helpers. Original scan reported 28 amounts (10 raw floats, 18 ungrouped fixed-point); widened scan adds 5 transfer-SMS and card-refusal helper calls in one consumer repository (cleared to 0 in the paired consumer fix), keeps 12 existing warnings in a second repository, and stays at 0 in the other two repositories including compact-scale helpers guarded below 1,000.",
+      "outcome": "Keep at WARNING without autofix, because a program may read the text back."
     },
     {
       "task": "rule-audit/python/no-unguarded-min-max",
@@ -3610,6 +3618,14 @@
       "state": "complete",
       "evidence": "Campaign lane labels on internal consumer repositories: 2/2 at introduction, 1/1 switched-transition widening, 1/1 callee-chosen-transition widening (4/4 true); 0/5 lane negatives for each; code-standards dogfood re-run 2026-12-15 on main over every tracked Python file: 0 findings.",
       "outcome": "Promoted SARJ602 (prefer-named-state-transition) from warning to error."
+    },
+    {
+      "task": "rule-audit/python/prefer-named-union-alias",
+      "family": "python",
+      "ruleId": "prefer-named-union-alias",
+      "state": "pending",
+      "evidence": "Calibrated across three production Python repositories (130 findings total, all inspected true positives, 0 false positives across repeated three-or-more-member domain unions). Adversarial review verified 18 edge cases (typing.Self, typing/typing_extensions fallbacks, imported TypeVars, class-body method-signature shadowing, match capture patterns, comprehension scope isolation, types.NoneType, builtin-only container unions, multiline prefiltering, and alias-name shadowing); all fixed with 21 passing tests.",
+      "outcome": "Introduce SARJ891 (prefer-named-union-alias) at WARNING without autofix because choosing a domain-meaningful alias name and placement is semantic. Promote only after warning rollout settles."
     },
     {
       "task": "rule-audit/python/prefer-native-string-check",
@@ -5757,6 +5773,14 @@
       "outcome": "Introduce at WARNING without a fixer, because closing may be meant to stop the save. Translated labels, footers in their own component and guards in a parent component stay known limits. Promote after consumers upgrade."
     },
     {
+      "task": "rule-audit/typescript/no-disabled-react-strict-mode",
+      "family": "typescript",
+      "ruleId": "no-disabled-react-strict-mode",
+      "state": "pending",
+      "evidence": "Calibrated across 31,438 files in six repositories: 8 findings across 8 Next.js 16 applications in one demo repository and 0 findings in five other repositories. All 8 findings were read and confirmed as explicit `reactStrictMode: false` settings without justification (8 TP, 0 FP), matching an independent text search. Focused unit tests (29 cases) and executable examples pass.",
+      "outcome": "Introduce at WARNING without autofix, because re-enabling React Strict Mode can surface latent development-only double-invocation bugs that should be fixed alongside removing the override."
+    },
+    {
       "task": "rule-audit/typescript/no-discarded-tagged-outcome",
       "family": "typescript",
       "ruleId": "no-discarded-tagged-outcome",
@@ -6316,8 +6340,8 @@
       "family": "typescript",
       "ruleId": "no-month-shift-overflow",
       "state": "pending",
-      "evidence": "A scan of four consumer repositories covered every TypeScript file, without tests. Eight places outside a fixed day count a month from getMonth() and keep the day. The rule reported seven, all read: the start of an account statement, a case history or a price chart is set some months before today or before the last entry, and falls on the wrong day at the end of a long month. Six can go wrong today. The seventh is a shared function whose only caller outside tests asks for whole years. The eighth starts from text that ends in the first of the month and is rightly not reported. Calendar views that pass day 1 or day 0 are not reported either.",
-      "outcome": "Publish as a warning without autofix, because only the author knows whether the day or only the month matters. Trust a date whose day is chosen with a setter in time, that visibly starts on a day every month has, or that is named after a month. Whole years stay outside the matcher."
+      "evidence": "A scan of four consumer repositories covered every TypeScript file without tests before and after widening to year shifts (setFullYear/setUTCFullYear, Date/Date.UTC year shifts and whole-year setMonth moves) and month shifts passed to setFullYear. Original month-shift findings remained 7; widening added 13 leap-day overflow findings (1 in a web client RFC 850 50-year cutoff, cleared in the paired fix; 12 across renewal, warranty, retention and date-parsing code in a second repository; 0 in the other two repositories). Non-February literal dates, inclusive one-year ends subtracting a day, and pre-shift clamps stay silent.",
+      "outcome": "Keep as a warning without autofix, because only the author knows whether the day or only the month/year matters."
     },
     {
       "task": "rule-audit/typescript/no-mutating-container-transform",
@@ -6550,6 +6574,14 @@
       "state": "complete",
       "evidence": "Three independent reviews accepted the bounded precision repair; 13 focused cases pass. Zero corpus hits before and after; effective exported configuration positives and unused-example negatives are covered. Eight pinned local roots, 2,963 parsed files and seven oversized exclusions; no worker exceptions. Concurrent timing is not controlled performance evidence.",
       "outcome": "Inspect only effective exported Next configuration rather than arbitrary object properties."
+    },
+    {
+      "task": "rule-audit/typescript/no-prohibited-aria-label",
+      "family": "typescript",
+      "ruleId": "no-prohibited-aria-label",
+      "state": "pending",
+      "evidence": "Run across 9,090 TSX/JSX files of three consumer repositories in 3.9s (0 errors): 89 findings across 75 files (26 across two product repositories and 63 across 30 demo applications; all inspected with 0 false positives) and 0 findings in 1,055 files of code-standards dogfood. Closes an enforcement gap where upstream jsx-a11y/role-supports-aria-props reports explicit role=\"presentation\" but misses implicit generic/paragraph/code/time elements without a role.",
+      "outcome": "Introduce at WARNING without autofix for naming-prohibited HTML elements and Framer Motion equivalents that carry aria-label or aria-labelledby without an explicit role or prop spread."
     },
     {
       "task": "rule-audit/typescript/no-quadratic-lookup-in-loop",
@@ -7183,6 +7215,14 @@
       "outcome": "Promoted no-unchecked-user-media-ref from warning to error."
     },
     {
+      "task": "rule-audit/typescript/no-unconsumed-fetch-body",
+      "family": "typescript",
+      "ruleId": "no-unconsumed-fetch-body",
+      "state": "pending",
+      "evidence": "Scanned private TypeScript files across demo applications (20,399 files: 91 findings including Worker service bindings and Durable Object stubs; 20/20 sampled true positives), three product repositories (5,635 files: 7 genuine server/Node leaks in one repository, 0 in the other two), and code-standards (974 files: 0 findings). Browser-only fetch options, browser globals and APIs, unproved web-app modules, and relative/base-path URLs stay silent.",
+      "outcome": "Introduce at WARNING without an autofix, because callers decide whether to read the error body, return the response, or cancel the stream."
+    },
+    {
       "task": "rule-audit/typescript/no-unformatted-currency",
       "family": "typescript",
       "ruleId": "no-unformatted-currency",
@@ -7682,6 +7722,14 @@
       "outcome": "Require native binding and withhold suggestions that discard comments."
     },
     {
+      "task": "rule-audit/typescript/prefer-next-request-next-url",
+      "family": "typescript",
+      "ruleId": "prefer-next-request-next-url",
+      "state": "pending",
+      "evidence": "46 findings across 14 Next.js 15 and 16 apps in a demo repository (0 in product apps, 0 in a wiki app, 0 in dogfood), with 6 near misses cleanly excluded (3 searchParams mutations, 2 URL-typed helper arguments, and 1 pathname read). Safe autofix replaces new URL(req.url) with req.nextUrl and converges on a second pass.",
+      "outcome": "Introduce at WARNING with a safe autofix."
+    },
+    {
       "task": "rule-audit/typescript/prefer-node-crypto-hash",
       "family": "typescript",
       "ruleId": "prefer-node-crypto-hash",
@@ -7906,6 +7954,14 @@
       "state": "pending",
       "evidence": "Run across 9,003 TSX files of four consumer repositories in 4.0s (0 errors): 5,720 findings across 951 files (35 across two product web repositories and 5,685 across 73 demo applications). All 35 product findings and 30 non-trivial demo findings were inspected and confirmed true positives. Verified compiled Tailwind v4 stylesheet order (shorthand utilities precede axis utilities) and tailwind-merge v3.7 parity. Single-pass Oxlint --fix resolved all 5,720 findings across all 951 files to 0 remaining diagnostics in 2.3s with 0 parse errors.",
       "outcome": "Introduce at WARNING with safe autofix covering version-universal Tailwind 3.4+ and Tailwind 4 shorthands (`size-*`, `p*`, `m*`, `inset*`, `gap-*`, `overflow-*`, `overscroll-*`, `scale-*`, `scroll-p*`, `scroll-m*`), excluding unsupported viewport/container `size-*` keywords and skipping pairs with same-variant overlapping utilities."
+    },
+    {
+      "task": "rule-audit/typescript/prefer-tailwind-var-syntax",
+      "family": "typescript",
+      "ruleId": "prefer-tailwind-var-syntax",
+      "state": "pending",
+      "evidence": "Run across 9,090 TSX/JSX files of three consumer repositories in 2.7s (0 errors): 4,355 diagnostics across 211 files in 17 Tailwind v4 demo applications, 0 findings across two product web repositories (already using v4 parenthesized syntax), 0 false positives across all Tailwind v3 projects, and 0 findings in 1,055 files of code-standards dogfood. Verified byte-for-byte Tailwind v4 compiler parity across 52 utility and typed-value prefixes. Single-pass Oxlint --fix resolved all 4,355 diagnostics to 0 remaining in 824ms with 0 parse errors.",
+      "outcome": "Introduce at WARNING with safe autofix gated on nearest package.json declaring tailwindcss >= 4.0, rewriting single-argument `prefix-[var(--name)]` and `prefix-[type:var(--name)]` utilities while preserving fallbacks, CSS functions, arbitrary properties, and glued template interpolations."
     },
     {
       "task": "rule-audit/typescript/prefer-test-fixture-reuse",

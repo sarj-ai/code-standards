@@ -1,10 +1,17 @@
+from collections.abc import Sequence
 from pathlib import Path
+
+import pytest
 
 from sarj_python_lint.__main__ import check_source
 from sarj_python_lint._analysis_session import AnalysisSession
-from sarj_python_lint.rule_base import ProjectRule
+from sarj_python_lint.rule_base import ProjectRule, Rule
 from sarj_python_lint.rules import DEFAULT_REGISTRY
 from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit
+from sarj_python_lint.rules.no_copied_record_expression import NoCopiedRecordExpression
+from sarj_python_lint.rules.no_copied_route_guard import NoCopiedRouteGuard
+from sarj_python_lint.rules.prefer_existing_factory import PreferExistingFactory
+from sarj_python_lint.rules.require_explicit_contract_implementation import RequireExplicitContractImplementation
 
 
 _UNRELATED = (
@@ -28,15 +35,36 @@ _FOCUS = (
     '        raise ValueError("A farewell needs a name to use")\n'
     '    return f"Goodbye, {name.strip()}"\n'
 )
+_CLOCKS = (
+    "from abc import ABC, abstractmethod\n\n\n"
+    "class Clock(ABC):\n    @abstractmethod\n    def now(self) -> int: ...\n\n\n"
+    "class SystemClock(Clock):\n    def now(self) -> int:\n        return 0\n\n\n"
+    "class Report:\n    def __init__(self, clock: Clock) -> None:\n        self.clock = clock\n"
+)
+_ROUTES = (
+    "from fastapi import APIRouter, Depends, HTTPException\n\nfrom app.stock import current_user, find\n\n"
+    "router = APIRouter()\n\n\n"
+    "def check_{name}(user: str = Depends(current_user)) -> str:\n"
+    '    if not find(user):\n        raise HTTPException(404, "{name}")\n    return user\n\n\n'
+    '@router.get("/{name}")\n'
+    "def read_{name}(user: str = Depends(check_{name})) -> str:\n    return user\n"
+)
+_OTHERS = {
+    "other_loans.py": (
+        "from app.loans import Loan\n\n\ndef loan_end(loan: Loan) -> int:\n    return loan.paid_on or loan.closed_on\n"
+    ),
+    "other_parts.py": _UNRELATED.format(number=0),
+    "other_reports.py": "from app import clocks\n\nREPORT = clocks.Report\nprint(vars(REPORT))\n",
+    "other_routes.py": _ROUTES.format(name="stock"),
+}
 
 
-def _check_alone(path: Path) -> ProjectIndexSet:
+def _check_alone(path: Path, rules: Sequence[Rule]) -> ProjectIndexSet:
     source = path.read_text(encoding="utf-8")
     session = AnalysisSession()
     session.single_file_analysis = True
     project = ProjectIndexSet.build([path], {path: source}, facts=session.first_party, lazy_sources=True)
     session.project = project
-    rules = [rule() for rule in DEFAULT_REGISTRY.values()]
     for rule in rules:
         rule.prepare_session(session)
         if isinstance(rule, ProjectRule):
@@ -60,8 +88,59 @@ def test_checking_one_module_does_not_parse_unrelated_modules(tmp_path: Path) ->
     focus = package / "greeting.py"
     focus.write_text(_FOCUS, encoding="utf-8")
 
-    parsed = {unit.path.name: _was_parsed(unit) for unit in _check_alone(focus).source_units}
+    every_rule = [rule() for rule in DEFAULT_REGISTRY.values()]
+
+    parsed = {unit.path.name: _was_parsed(unit) for unit in _check_alone(focus, every_rule).source_units}
 
     assert parsed == {"parts.py": False, "greeting.py": True} | {
         f"stock_sync_{number}.py": False for number in range(8)
     }
+
+
+@pytest.mark.parametrize(
+    ("rule", "focus"),
+    [
+        pytest.param(
+            RequireExplicitContractImplementation,
+            "from app.clocks import Report, SystemClock\n\n\n"
+            "def daily() -> Report:\n    return Report(clock=SystemClock())\n",
+            id="implementation-that-inherits-its-contract",
+        ),
+        pytest.param(
+            NoCopiedRecordExpression,
+            "from app.loans import Loan\n\n\ndef due(loan: Loan) -> int:\n    return loan.extended_to or loan.due_on\n",
+            id="fields-that-no-other-module-names",
+        ),
+        pytest.param(
+            PreferExistingFactory,
+            "from app.parts import Basket, Left, Middle, Right\n\n\n"
+            "def basket(pool) -> Basket:\n    return Basket(Left(pool), Middle(pool), Right(pool))\n",
+            id="class-that-no-other-module-builds",
+        ),
+        pytest.param(
+            NoCopiedRouteGuard,
+            "from fastapi import APIRouter, Depends, HTTPException\n\nfrom app.stock import current_user\n\n"
+            'router = APIRouter()\n\n\n@router.get("/orders")\n'
+            "def orders(user: str = Depends(current_user)) -> str:\n    return user\n\n\n"
+            'def missing() -> HTTPException:\n    return HTTPException(404, "No order")\n',
+            id="route-without-a-check-to-share",
+        ),
+    ],
+)
+def test_one_rule_does_not_parse_modules_it_cannot_need(tmp_path: Path, rule: type[ProjectRule], focus: str) -> None:
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "example"\nversion = "1"\n', encoding="utf-8")
+    package = tmp_path / "app"
+    package.mkdir()
+    own = {
+        "__init__.py": "",
+        "clocks.py": _CLOCKS,
+        "loans.py": "class Loan:\n    extended_to: int\n    due_on: int\n    paid_on: int\n    closed_on: int\n",
+        "focus.py": focus,
+    }
+    for name, source in (own | _OTHERS).items():
+        (package / name).write_text(source, encoding="utf-8")
+
+    checked = _check_alone(package / "focus.py", [rule()])
+
+    others = {unit.path.name: _was_parsed(unit) for unit in checked.source_units if unit.path.name in _OTHERS}
+    assert others == dict.fromkeys(_OTHERS, False)

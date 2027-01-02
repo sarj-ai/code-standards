@@ -217,8 +217,15 @@ async function verify() {
     redirect: "manual",
     signal: globalThis.AbortSignal.timeout(PROBE_TIMEOUT_MS),
   });
-  assert.equal(legacy.status, 301);
-  assert.equal(legacy.headers.get("location"), new URL("cli/?migration=1&keep=two", SITE_URL).href);
+  try {
+    assert.equal(legacy.status, 301);
+    assert.equal(
+      legacy.headers.get("location"),
+      new URL("cli/?migration=1&keep=two", SITE_URL).href,
+    );
+  } finally {
+    await legacy.body?.cancel();
+  }
 }
 
 function occurrences(source: string, pattern: RegExp) {

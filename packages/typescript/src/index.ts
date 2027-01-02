@@ -68,6 +68,7 @@ import noDeprecatedTailwindClasses from "./rules/no-deprecated-tailwind-classes.
 import noDeprecatedZodV3Api from "./rules/no-deprecated-zod-v3-api.js";
 import noDetachedGlobalFetch from "./rules/no-detached-global-fetch.js";
 import noDialogCloseWhileSaving from "./rules/no-dialog-close-while-saving.js";
+import noDisabledReactStrictMode from "./rules/no-disabled-react-strict-mode.js";
 import noDiscardedTaggedOutcome from "./rules/no-discarded-tagged-outcome.js";
 import noDiscardedValidationResult from "./rules/no-discarded-validation-result.js";
 import noDroppedLoadFailure from "./rules/no-dropped-load-failure.js";
@@ -168,6 +169,7 @@ import noPositionalBooleanOption from "./rules/no-positional-boolean-option.js";
 import noPositionalRegexCapture from "./rules/no-positional-regex-capture.js";
 import noPositionalTupleReturn from "./rules/no-positional-tuple-return.js";
 import noProductionBrowserSourceMaps from "./rules/no-production-browser-source-maps.js";
+import noProhibitedAriaLabel from "./rules/no-prohibited-aria-label.js";
 import noQuadraticLookupInLoop from "./rules/no-quadratic-lookup-in-loop.js";
 import noQueryErrorBeforeData from "./rules/no-query-error-before-data.js";
 import noRawEnv from "./rules/no-raw-env.js";
@@ -248,6 +250,7 @@ import noUnboundedPromiseAllFanout from "./rules/no-unbounded-promise-all-fanout
 import noUncheckedErrorStatusInResponse from "./rules/no-unchecked-error-status-in-response.js";
 import noUncheckedNumericParse from "./rules/no-unchecked-numeric-parse.js";
 import noUncheckedUserMediaRef from "./rules/no-unchecked-user-media-ref.js";
+import noUnconsumedFetchBody from "./rules/no-unconsumed-fetch-body.js";
 import noUnformattedCurrency from "./rules/no-unformatted-currency.js";
 import noUnguardedAsyncTransition from "./rules/no-unguarded-async-transition.js";
 import noUnguardedBrowserStorage from "./rules/no-unguarded-browser-storage.js";
@@ -311,6 +314,7 @@ import preferNamedComplexReturnType from "./rules/prefer-named-complex-return-ty
 import preferNamedLiteralUnion from "./rules/prefer-named-literal-union.js";
 import preferNativeFetchInServerActions from "./rules/prefer-native-fetch-in-server-actions.js";
 import preferNativeRandomUuid from "./rules/prefer-native-random-uuid.js";
+import preferNextRequestNextUrl from "./rules/prefer-next-request-next-url.js";
 import preferNodeCryptoHash from "./rules/prefer-node-crypto-hash.js";
 import preferNodeFsPromises from "./rules/prefer-node-fs-promises.js";
 import preferNominalIdMembers from "./rules/prefer-nominal-id-members.js";
@@ -340,6 +344,7 @@ import preferStrictRequestSchema from "./rules/prefer-strict-request-schema.js";
 import preferStubEnvInTests from "./rules/prefer-stub-env-in-tests.js";
 import preferSwitchForRepeatedEquality from "./rules/prefer-switch-for-repeated-equality.js";
 import preferTailwindShorthand from "./rules/prefer-tailwind-shorthand.js";
+import preferTailwindVarSyntax from "./rules/prefer-tailwind-var-syntax.js";
 import preferTestFixtureReuse from "./rules/prefer-test-fixture-reuse.js";
 import preferTotalUnionRecord from "./rules/prefer-total-union-record.js";
 import preferTypedCli from "./rules/prefer-typed-cli.js";
@@ -472,6 +477,7 @@ const RULES = {
   "no-deprecated-zod-v3-api": noDeprecatedZodV3Api,
   "no-detached-global-fetch": noDetachedGlobalFetch,
   "no-dialog-close-while-saving": noDialogCloseWhileSaving,
+  "no-disabled-react-strict-mode": noDisabledReactStrictMode,
   "no-discarded-tagged-outcome": noDiscardedTaggedOutcome,
   "no-discarded-validation-result": noDiscardedValidationResult,
   "no-dropped-load-failure": noDroppedLoadFailure,
@@ -572,6 +578,7 @@ const RULES = {
   "no-positional-regex-capture": noPositionalRegexCapture,
   "no-positional-tuple-return": noPositionalTupleReturn,
   "no-production-browser-source-maps": noProductionBrowserSourceMaps,
+  "no-prohibited-aria-label": noProhibitedAriaLabel,
   "no-quadratic-lookup-in-loop": noQuadraticLookupInLoop,
   "no-query-error-before-data": noQueryErrorBeforeData,
   "no-raw-env": noRawEnv,
@@ -652,6 +659,7 @@ const RULES = {
   "no-unchecked-error-status-in-response": noUncheckedErrorStatusInResponse,
   "no-unchecked-numeric-parse": noUncheckedNumericParse,
   "no-unchecked-user-media-ref": noUncheckedUserMediaRef,
+  "no-unconsumed-fetch-body": noUnconsumedFetchBody,
   "no-unformatted-currency": noUnformattedCurrency,
   "no-unguarded-async-transition": noUnguardedAsyncTransition,
   "no-unguarded-browser-storage": noUnguardedBrowserStorage,
@@ -715,6 +723,7 @@ const RULES = {
   "prefer-named-literal-union": preferNamedLiteralUnion,
   "prefer-native-fetch-in-server-actions": preferNativeFetchInServerActions,
   "prefer-native-random-uuid": preferNativeRandomUuid,
+  "prefer-next-request-next-url": preferNextRequestNextUrl,
   "prefer-node-crypto-hash": preferNodeCryptoHash,
   "prefer-node-fs-promises": preferNodeFsPromises,
   "prefer-nominal-id-members": preferNominalIdMembers,
@@ -744,6 +753,7 @@ const RULES = {
   "prefer-stub-env-in-tests": preferStubEnvInTests,
   "prefer-switch-for-repeated-equality": preferSwitchForRepeatedEquality,
   "prefer-tailwind-shorthand": preferTailwindShorthand,
+  "prefer-tailwind-var-syntax": preferTailwindVarSyntax,
   "prefer-test-fixture-reuse": preferTestFixtureReuse,
   "prefer-total-union-record": preferTotalUnionRecord,
   "prefer-typed-cli": preferTypedCli,
