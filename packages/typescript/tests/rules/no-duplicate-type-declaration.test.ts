@@ -58,6 +58,11 @@ files["src/enum-order-owner.ts"] = schema('export const EnumOrderSchema = z.enum
 files["src/obj-order-owner.ts"] = "export type ObjOrder = { a: string; b: number };";
 files["src/iface-order-owner.ts"] = "export interface IfaceOrder { a: string; b: number }";
 files["src/nullable-literal-owner.ts"] = 'export type NullableLiteral = "a" | null;';
+files["src/primitive-union-owner.ts"] = "export type PrimitiveUnion = string | number;";
+files["src/single-member-union-owner.ts"] = "export type SingleMemberUnion = { a: string } | null;";
+files["src/discriminated-owner.ts"] = "export type StorageRead = { error: unknown; ok: false } | { ok: true; value: null | string };";
+files["src/generic-step-owner.ts"] = "export type Step<T> = Refused | { ok: true; value: T };";
+files["src/chat-action-owner.ts"] = 'export type ChatAction =\n  | { type: "a"; id: string }\n  | { type: "b" };';
 files["src/reexport-owner.ts"] = "type Reexported = 'a' | 'b';\nexport type { Reexported } from './external';";
 const manyComments = "/** note */\n".repeat(200);
 files["src/comment-runs.ts"] = `const z = 1;\nexport const lowercaseCount = z ${manyComments}+ 1;\nexport const type = z;\nexport { type ${manyComments}};\n`;
@@ -147,6 +152,11 @@ ruleTester({ cwd: root }).run("no-duplicate-type-declaration", rule, {
     { filename: at("src/obj-order-copy.ts"), code: "type ObjOrder = { b: number; a: string };" },
     { filename: at("src/iface-order-copy.ts"), code: "interface IfaceOrder { b: number; a: string }" },
     { filename: at("src/nullable-literal-copy.ts"), code: 'type NullableLiteral = null | "a";' },
+    { filename: at("src/primitive-union-copy.ts"), code: "type PrimitiveUnion = string | number;" },
+    { filename: at("src/single-member-union-copy.ts"), code: "type SingleMemberUnion = { a: string } | null;" },
+    { filename: at("src/discriminated-reordered-arms.ts"), code: "type StorageRead = { ok: true; value: null | string } | { error: unknown; ok: false };" },
+    { filename: at("src/discriminated-reordered-props.ts"), code: "type StorageRead = { ok: false; error: unknown } | { ok: true; value: null | string };" },
+    { filename: at("src/chat-action-different-tag.ts"), code: 'type ChatAction = { type: "a"; id: string } | { type: "c" };' },
   ],
   invalid: [
     { name: "a copy inside one package", filename: at("apps/one/src/copy.ts"), code: PLAN, errors: [{ messageId: "duplicateType" }] },
@@ -177,5 +187,8 @@ ruleTester({ cwd: root }).run("no-duplicate-type-declaration", rule, {
     { filename: at("src/mixed-literal-copy.ts"), code: "type MixedLiteral = 1n | true | 1 | '1';", errors: [{ messageId: "duplicateType" }] },
     { filename: at("src/generic-union-copy.ts"), code: "type GenericUnion<T = 'x'> = 'b' | 'a';", errors: [{ messageId: "duplicateType" }] },
     { filename: at("src/ambient-union-dup.ts"), code: 'declare type AmbientUnion = "b" | "a";', errors: [{ messageId: "duplicateType" }] },
+    { filename: at("src/discriminated-copy.ts"), code: "type StorageRead = { error: unknown; ok: false } | { ok: true; value: null | string };", errors: [{ messageId: "duplicateType" }] },
+    { filename: at("src/generic-step-copy.ts"), code: "type Step<T> = Refused | { ok: true; value: T };", errors: [{ messageId: "duplicateType" }] },
+    { filename: at("src/chat-action-copy.ts"), code: 'type ChatAction = { type: "a"; id: string } | { type: "b" };', errors: [{ messageId: "duplicateType" }] },
   ],
 });

@@ -728,6 +728,14 @@ RULE_TESTER.run("no-sentinel-return-on-catch", rule, {
       code: "async function load(db, id) { if (!id) return null; try { const row = await db.prepare(`SELECT EXISTS (SELECT 1 FROM orders) AS found FROM users`).first(); return row?.found ?? null; } catch { return null; } }",
     },
     {
+      name: "allows null for EXISTS without an outer FROM",
+      code: "async function hasUser(db, id) { try { const row = await db.prepare(`SELECT EXISTS (SELECT 1 FROM users WHERE id = ?) AS ok`).bind(id).first(); return { row }; } catch { return { row: null }; } }",
+    },
+    {
+      name: "allows null for scalar subqueries without an outer FROM",
+      code: "async function countPair(db) { try { const row = await db.prepare(`SELECT (SELECT COUNT(*) FROM a) AS a, (SELECT COUNT(*) FROM b) AS b`).first(); return { row }; } catch { return { row: null }; } }",
+    },
+    {
       name: "allows null for a list with one count",
       code: "async function load(pool, id) { if (!id) return null; try { const { rows } = await pool.query('SELECT COUNT(*) AS n FROM messages'); return rows[0] ?? null; } catch { return null; } }",
     },
