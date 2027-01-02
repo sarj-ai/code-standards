@@ -167,6 +167,7 @@ import { NO_POSITIONAL_BOOLEAN_OPTION_DOCUMENTATION } from "./no-positional-bool
 import { NO_POSITIONAL_REGEX_CAPTURE_DOCUMENTATION } from "./no-positional-regex-capture.js";
 import { NO_POSITIONAL_TUPLE_RETURN_DOCUMENTATION } from "./no-positional-tuple-return.js";
 import { NO_PRODUCTION_BROWSER_SOURCE_MAPS_DOCUMENTATION } from "./no-production-browser-source-maps.js";
+import { NO_PROHIBITED_ARIA_LABEL_DOCUMENTATION } from "./no-prohibited-aria-label.js";
 import { NO_QUADRATIC_LOOKUP_IN_LOOP_DOCUMENTATION } from "./no-quadratic-lookup-in-loop.js";
 import { NO_QUERY_ERROR_BEFORE_DATA_DOCUMENTATION } from "./no-query-error-before-data.js";
 import { NO_RAW_ENV_DOCUMENTATION } from "./no-raw-env.js";
@@ -571,6 +572,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-positional-regex-capture": NO_POSITIONAL_REGEX_CAPTURE_DOCUMENTATION,
   "no-positional-tuple-return": NO_POSITIONAL_TUPLE_RETURN_DOCUMENTATION,
   "no-production-browser-source-maps": NO_PRODUCTION_BROWSER_SOURCE_MAPS_DOCUMENTATION,
+  "no-prohibited-aria-label": NO_PROHIBITED_ARIA_LABEL_DOCUMENTATION,
   "no-quadratic-lookup-in-loop": NO_QUADRATIC_LOOKUP_IN_LOOP_DOCUMENTATION,
   "no-query-error-before-data": NO_QUERY_ERROR_BEFORE_DATA_DOCUMENTATION,
   "no-raw-env": NO_RAW_ENV_DOCUMENTATION,
