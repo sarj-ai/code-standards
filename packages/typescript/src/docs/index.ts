@@ -49,6 +49,7 @@ import { NO_CONDITIONAL_EMPTY_OBJECT_SPREAD_DOCUMENTATION } from "./no-condition
 import { NO_CONTENT_LENGTH_ONLY_BODY_LIMIT_DOCUMENTATION } from "./no-content-length-only-body-limit.js";
 import { NO_CONTRADICTORY_OVERLOAD_RETURN_DOCUMENTATION } from "./no-contradictory-overload-return.js";
 import { NO_CONTRADICTORY_TYPE_PREDICATE_DOCUMENTATION } from "./no-contradictory-type-predicate.js";
+import { NO_COPIED_BEFORE_CLIPBOARD_WRITE_DOCUMENTATION } from "./no-copied-before-clipboard-write.js";
 import { NO_COPIED_GENERATED_ENUM_DOCUMENTATION } from "./no-copied-generated-enum.js";
 import { NO_COPIED_ZOD_ENUM_MEMBERS_DOCUMENTATION } from "./no-copied-zod-enum-members.js";
 import { NO_CORS_WILDCARD_WITH_CREDENTIALS_DOCUMENTATION } from "./no-cors-wildcard-with-credentials.js";
@@ -123,7 +124,7 @@ import { NO_LEAKED_CALL_ROOM_DOCUMENTATION } from "./no-leaked-call-room.js";
 import { NO_LEAKED_MEDIA_TRACK_DOCUMENTATION } from "./no-leaked-media-track.js";
 import { NO_LEGACY_VIEWPORT_HEIGHT_CLASS_DOCUMENTATION } from "./no-legacy-viewport-height-class.js";
 import { NO_LENGTH_GUARD_INDEX_ZERO_DOCUMENTATION } from "./no-length-guard-index-zero.js";
-import { NO_LETTER_SPACING_ON_ARABIC_DOCUMENTATION } from "./no-letter-spacing-on-arabic.js";
+import { NO_LETTER_SPACING_ON_JOINED_SCRIPT_DOCUMENTATION } from "./no-letter-spacing-on-joined-script.js";
 import { NO_LOG_ONLY_CATCH_DOCUMENTATION } from "./no-log-only-catch.js";
 import { NO_LOGICAL_OR_FALLBACK_DOCUMENTATION } from "./no-logical-or-fallback.js";
 import { NO_LONG_COMMENT_DOCUMENTATION } from "./no-long-comment.js";
@@ -146,6 +147,7 @@ import { NO_NONE_PASSTHROUGH_PARAMETER_DOCUMENTATION } from "./no-none-passthrou
 import { NO_NULL_AND_UNDEFINED_COMPARISON_DOCUMENTATION } from "./no-null-and-undefined-comparison.js";
 import { NO_NULLABLE_DEPENDENCY_FALLBACK_DOCUMENTATION } from "./no-nullable-dependency-fallback.js";
 import { NO_NUMERIC_SEARCH_PARAM_COERCION_DOCUMENTATION } from "./no-numeric-search-param-coercion.js";
+import { NO_OBSOLETE_SVG_FOCUSABLE_DOCUMENTATION } from "./no-obsolete-svg-focusable.js";
 import { NO_OFFSET_PAGINATION_DOCUMENTATION } from "./no-offset-pagination.js";
 import { NO_ONE_SIDED_NORMALIZED_COMPARISON_DOCUMENTATION } from "./no-one-sided-normalized-comparison.js";
 import { NO_OPEN_RECORD_FIXED_KEY_READ_DOCUMENTATION } from "./no-open-record-fixed-key-read.js";
@@ -217,6 +219,7 @@ import { NO_SPLIT_SQL_WRITES_DOCUMENTATION } from "./no-split-sql-writes.js";
 import { NO_SPY_OUTLIVING_TEST_DOCUMENTATION } from "./no-spy-outliving-test.js";
 import { NO_STALE_EFFECT_ANSWER_DOCUMENTATION } from "./no-stale-effect-answer.js";
 import { NO_STALE_SEARCH_PARAMS_IN_TIMER_DOCUMENTATION } from "./no-stale-search-params-in-timer.js";
+import { NO_STALE_SELECTED_SNAPSHOT_DOCUMENTATION } from "./no-stale-selected-snapshot.js";
 import { NO_STATE_UPDATE_BEFORE_TRANSITION_AWAIT_DOCUMENTATION } from "./no-state-update-before-transition-await.js";
 import { NO_STATIC_FILE_PARSER_IMPORT_DOCUMENTATION } from "./no-static-file-parser-import.js";
 import { NO_STATIC_HEAVY_CLIENT_IMPORT_DOCUMENTATION } from "./no-static-heavy-client-import.js";
@@ -245,6 +248,7 @@ import { NO_UNCHECKED_NUMERIC_PARSE_DOCUMENTATION } from "./no-unchecked-numeric
 import { NO_UNCHECKED_USER_MEDIA_REF_DOCUMENTATION } from "./no-unchecked-user-media-ref.js";
 import { NO_UNFORMATTED_CURRENCY_DOCUMENTATION } from "./no-unformatted-currency.js";
 import { NO_UNGUARDED_ASYNC_TRANSITION_DOCUMENTATION } from "./no-unguarded-async-transition.js";
+import { NO_UNGUARDED_BROWSER_STORAGE_DOCUMENTATION } from "./no-unguarded-browser-storage.js";
 import { NO_UNGUARDED_ORIGIN_URL_PARSE_DOCUMENTATION } from "./no-unguarded-origin-url-parse.js";
 import { NO_UNHANDLED_CLIPBOARD_WRITE_DOCUMENTATION } from "./no-unhandled-clipboard-write.js";
 import { NO_UNION_IN_COMMENT_DOCUMENTATION } from "./no-union-in-comment.js";
@@ -289,6 +293,7 @@ import { PREFER_GROUP_BY_DOCUMENTATION } from "./prefer-group-by.js";
 import { PREFER_IMMUTABLE_MODULE_CONSTANT_DOCUMENTATION } from "./prefer-immutable-module-constant.js";
 import { PREFER_INJECTED_COLLABORATOR_DOCUMENTATION } from "./prefer-injected-collaborator.js";
 import { PREFER_INPUT_GROUP_SEARCH_DOCUMENTATION } from "./prefer-input-group-search.js";
+import { PREFER_INTL_LIST_FORMAT_DOCUMENTATION } from "./prefer-intl-list-format.js";
 import { PREFER_LINK_FOR_NAVIGATION_DOCUMENTATION } from "./prefer-link-for-navigation.js";
 import { PREFER_LOGICAL_TAILWIND_UTILITIES_DOCUMENTATION } from "./prefer-logical-tailwind-utilities.js";
 import { PREFER_MILLISECOND_CONTROL_DURATION_SCHEMA_DOCUMENTATION } from "./prefer-millisecond-control-duration-schema.js";
@@ -447,6 +452,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-content-length-only-body-limit": NO_CONTENT_LENGTH_ONLY_BODY_LIMIT_DOCUMENTATION,
   "no-contradictory-overload-return": NO_CONTRADICTORY_OVERLOAD_RETURN_DOCUMENTATION,
   "no-contradictory-type-predicate": NO_CONTRADICTORY_TYPE_PREDICATE_DOCUMENTATION,
+  "no-copied-before-clipboard-write": NO_COPIED_BEFORE_CLIPBOARD_WRITE_DOCUMENTATION,
   "no-copied-generated-enum": NO_COPIED_GENERATED_ENUM_DOCUMENTATION,
   "no-copied-zod-enum-members": NO_COPIED_ZOD_ENUM_MEMBERS_DOCUMENTATION,
   "no-cors-wildcard-with-credentials": NO_CORS_WILDCARD_WITH_CREDENTIALS_DOCUMENTATION,
@@ -521,7 +527,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-leaked-media-track": NO_LEAKED_MEDIA_TRACK_DOCUMENTATION,
   "no-legacy-viewport-height-class": NO_LEGACY_VIEWPORT_HEIGHT_CLASS_DOCUMENTATION,
   "no-length-guard-index-zero": NO_LENGTH_GUARD_INDEX_ZERO_DOCUMENTATION,
-  "no-letter-spacing-on-arabic": NO_LETTER_SPACING_ON_ARABIC_DOCUMENTATION,
+  "no-letter-spacing-on-joined-script": NO_LETTER_SPACING_ON_JOINED_SCRIPT_DOCUMENTATION,
   "no-log-only-catch": NO_LOG_ONLY_CATCH_DOCUMENTATION,
   "no-logical-or-fallback": NO_LOGICAL_OR_FALLBACK_DOCUMENTATION,
   "no-long-comment": NO_LONG_COMMENT_DOCUMENTATION,
@@ -544,6 +550,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-null-and-undefined-comparison": NO_NULL_AND_UNDEFINED_COMPARISON_DOCUMENTATION,
   "no-nullable-dependency-fallback": NO_NULLABLE_DEPENDENCY_FALLBACK_DOCUMENTATION,
   "no-numeric-search-param-coercion": NO_NUMERIC_SEARCH_PARAM_COERCION_DOCUMENTATION,
+  "no-obsolete-svg-focusable": NO_OBSOLETE_SVG_FOCUSABLE_DOCUMENTATION,
   "no-offset-pagination": NO_OFFSET_PAGINATION_DOCUMENTATION,
   "no-one-sided-normalized-comparison": NO_ONE_SIDED_NORMALIZED_COMPARISON_DOCUMENTATION,
   "no-open-record-fixed-key-read": NO_OPEN_RECORD_FIXED_KEY_READ_DOCUMENTATION,
@@ -615,6 +622,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-spy-outliving-test": NO_SPY_OUTLIVING_TEST_DOCUMENTATION,
   "no-stale-effect-answer": NO_STALE_EFFECT_ANSWER_DOCUMENTATION,
   "no-stale-search-params-in-timer": NO_STALE_SEARCH_PARAMS_IN_TIMER_DOCUMENTATION,
+  "no-stale-selected-snapshot": NO_STALE_SELECTED_SNAPSHOT_DOCUMENTATION,
   "no-state-update-before-transition-await": NO_STATE_UPDATE_BEFORE_TRANSITION_AWAIT_DOCUMENTATION,
   "no-static-file-parser-import": NO_STATIC_FILE_PARSER_IMPORT_DOCUMENTATION,
   "no-static-heavy-client-import": NO_STATIC_HEAVY_CLIENT_IMPORT_DOCUMENTATION,
@@ -643,6 +651,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-unchecked-user-media-ref": NO_UNCHECKED_USER_MEDIA_REF_DOCUMENTATION,
   "no-unformatted-currency": NO_UNFORMATTED_CURRENCY_DOCUMENTATION,
   "no-unguarded-async-transition": NO_UNGUARDED_ASYNC_TRANSITION_DOCUMENTATION,
+  "no-unguarded-browser-storage": NO_UNGUARDED_BROWSER_STORAGE_DOCUMENTATION,
   "no-unguarded-origin-url-parse": NO_UNGUARDED_ORIGIN_URL_PARSE_DOCUMENTATION,
   "no-unhandled-clipboard-write": NO_UNHANDLED_CLIPBOARD_WRITE_DOCUMENTATION,
   "no-union-in-comment": NO_UNION_IN_COMMENT_DOCUMENTATION,
@@ -687,6 +696,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "prefer-immutable-module-constant": PREFER_IMMUTABLE_MODULE_CONSTANT_DOCUMENTATION,
   "prefer-injected-collaborator": PREFER_INJECTED_COLLABORATOR_DOCUMENTATION,
   "prefer-input-group-search": PREFER_INPUT_GROUP_SEARCH_DOCUMENTATION,
+  "prefer-intl-list-format": PREFER_INTL_LIST_FORMAT_DOCUMENTATION,
   "prefer-link-for-navigation": PREFER_LINK_FOR_NAVIGATION_DOCUMENTATION,
   "prefer-logical-tailwind-utilities": PREFER_LOGICAL_TAILWIND_UTILITIES_DOCUMENTATION,
   "prefer-millisecond-control-duration-schema": PREFER_MILLISECOND_CONTROL_DURATION_SCHEMA_DOCUMENTATION,

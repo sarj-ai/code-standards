@@ -42,6 +42,8 @@ ruleTester({ lang: "tsx" }).run("no-static-inline-style", rule, {
     { name: "allows a constant cast to something else", code: 'const BOX = { width: 200 } satisfies BoxSize; const V = () => <div style={BOX} />;', filename: COMPONENT },
     { name: "allows a reassigned variable", code: 'let box = { width: 200 }; box = other; const V = () => <div style={box} />;', filename: COMPONENT },
     { name: "allows a dynamic constant", code: 'const V = ({ pct }) => { const box = { width: `${pct}%` }; return <div style={box} />; };', filename: COMPONENT },
+    { name: "allows a dynamic scalar constant and arithmetic with runtime input", code: 'const STEP = 10; const V = ({ index, getColor }) => { const c = getColor(); return <><div style={{ color: c }} /><div style={{ top: index * STEP }} /></>; };', filename: COMPONENT },
+    { name: "allows a reassigned scalar binding", code: 'let h = 54; h = compute(); const V = () => <div style={{ marginTop: h }} />;', filename: COMPONENT },
     { name: "allows a constant of custom properties", code: 'const VARS = { "--size": "1px" }; const V = () => <div style={VARS} />;', filename: COMPONENT },
     { name: "allows a destructured value", code: 'const { box } = { box: { width: 200 } }; const V = () => <div style={box} />;', filename: COMPONENT },
     { name: "allows a function parameter with a default", code: 'const V = (box = { width: 200 }) => <div style={box} />;', filename: COMPONENT },
@@ -129,6 +131,24 @@ ruleTester({ lang: "tsx" }).run("no-static-inline-style", rule, {
       code: '<div style={{ pointerEvents: locked && "none" }} />',
       filename: COMPONENT,
       errors: [{ messageId: "staticInlineStyle" }],
+    },
+    {
+      name: "flags static local scalar const values",
+      code: 'const IOS_BLUE = "var(--ios-blue)"; const STATUS_H = 54; const V = () => <span style={{ color: IOS_BLUE, marginTop: STATUS_H }} />;',
+      filename: COMPONENT,
+      errors: [{ messageId: "staticInlineStyle" }],
+    },
+    {
+      name: "flags template literal with static conditional or const interpolation",
+      code: 'const ACCENT = "var(--accent)"; const V = ({ ok }) => <div style={{ border: `1px solid ${ok ? ACCENT : "var(--muted)"}` }} />;',
+      filename: COMPONENT,
+      errors: [{ messageId: "staticInlineStyle" }],
+    },
+    {
+      name: "flags static binary arithmetic over literals and constants",
+      code: 'const DESIGN_H = 1080; const HEADER_H = 64; const V = () => <><div style={{ height: 7 * 22 + 30 }} /><div style={{ height: DESIGN_H - HEADER_H }} /></>;',
+      filename: COMPONENT,
+      errors: [{ messageId: "staticInlineStyle" }, { messageId: "staticInlineStyle" }],
     },
   ],
 });

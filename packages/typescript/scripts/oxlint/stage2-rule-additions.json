@@ -91,6 +91,9 @@
     "@sarj/no-default-in-sql-coalesce": {
       "level": "warn"
     },
+    "@sarj/no-stale-selected-snapshot": {
+      "level": "warn"
+    },
     "@sarj/no-json-throw-before-safe-parse": {
       "level": "warn"
     },
@@ -1080,6 +1083,9 @@
     "@sarj/no-unguarded-async-transition": {
       "level": "error"
     },
+    "@sarj/no-unguarded-browser-storage": {
+      "level": "warn"
+    },
     "@sarj/no-hono-header-before-next": {
       "level": "warn"
     },
@@ -1116,7 +1122,7 @@
     "@sarj/agree-noun-with-count": {
       "level": "error"
     },
-    "@sarj/no-letter-spacing-on-arabic": {
+    "@sarj/no-letter-spacing-on-joined-script": {
       "level": "warn"
     },
     "@sarj/no-lost-error-cause": {
@@ -1243,6 +1249,9 @@
     "@sarj/no-deprecated-tailwind-classes": {
       "level": "warn"
     },
+    "@sarj/no-obsolete-svg-focusable": {
+      "level": "warn"
+    },
     "@sarj/no-zod-state-dependent-nullable": {
       "level": "warn"
     },
@@ -1264,6 +1273,9 @@
     "@sarj/prefer-union-from-list": {
       "level": "warn"
     },
+    "@sarj/prefer-intl-list-format": {
+      "level": "warn"
+    },
     "@sarj/prefer-link-for-navigation": {
       "level": "warn"
     },
@@ -1271,6 +1283,9 @@
       "level": "warn"
     },
     "@sarj/no-stale-effect-answer": {
+      "level": "warn"
+    },
+    "@sarj/no-copied-before-clipboard-write": {
       "level": "warn"
     },
     "@sarj/require-announced-action-error": {

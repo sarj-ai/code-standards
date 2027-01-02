@@ -8,6 +8,12 @@ import { findPackageRoot, isWithin, readSmallRegularFile } from "./_shadcn-proje
 
 interface Manifest {
   readonly name?: unknown;
+  readonly private?: unknown;
+  readonly exports?: unknown;
+  readonly main?: unknown;
+  readonly module?: unknown;
+  readonly types?: unknown;
+  readonly typings?: unknown;
   readonly workspaces?: unknown;
   readonly dependencies?: unknown;
   readonly devDependencies?: unknown;
@@ -18,13 +24,27 @@ const packages = new Map<string, string | null>();
 const workspaces = new Map<string, string | null>();
 const manifests = new Map<string, Manifest>();
 
-/** Two files of one package, of one workspace, or of packages where one manifest lists the other. */
+/** Two files of one package, of one workspace where at least one exposes an entry point, or of packages where one manifest lists the other. */
 export function canImport(files: { readonly from: string; readonly to: string }): boolean {
   const own = packageOf(dirname(files.from));
   const other = packageOf(dirname(files.to));
   if (own === other || own === null || other === null) return true;
+  const ownManifest = manifest(own);
+  const otherManifest = manifest(other);
+  if (lists(ownManifest, otherManifest) || lists(otherManifest, ownManifest)) return true;
   const workspace = workspaceOf(own);
-  return (workspace !== null && isWithin(workspace, other)) || lists(manifest(own), manifest(other)) || lists(manifest(other), manifest(own));
+  return workspace !== null && isWithin(workspace, other) &&
+    (exposesEntryPoint(ownManifest) || exposesEntryPoint(otherManifest));
+}
+
+// Sibling `"private": true` apps without entry points cannot import each other even inside one workspace.
+function exposesEntryPoint(pkg: Manifest): boolean {
+  return pkg.private !== true || hasEntry(pkg.exports) || hasEntry(pkg.main) ||
+    hasEntry(pkg.module) || hasEntry(pkg.types) || hasEntry(pkg.typings);
+}
+
+function hasEntry(value: unknown): boolean {
+  return value != null && value !== "";
 }
 
 function packageOf(directory: string): string | null {

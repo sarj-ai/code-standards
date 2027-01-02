@@ -2,9 +2,10 @@
  * @fileoverview no-magic-z-index — disallow arbitrary z-index utilities and high numeric inline zIndex values outside overlay primitives.
  */
 
-import { defineRule, type ESTree, type Node, type ObjectPropertyNode } from "../types.js";
+import { defineRule, type ESTree, type Node, type ObjectPropertyNode, type SourceCode } from "../types.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isStoryFile, isTestFile } from "../utils/paths.js";
+import { localValue } from "../utils/stable-value-binding.js";
 import {
   classTokens,
   CSS_CUSTOM_PROP_RE,
@@ -138,10 +139,12 @@ export default defineRule({
         return undefined;
       },
       "JSXAttribute[name.name='className']"(node: ESTree.JSXAttribute): void {
-        visitClassExpression(node.value, checkFragment);
+        const seen = new Set<Node>();
+        visitClassExpression(node.value, checkFragment, false, (id) => resolveLocalClassConst(id, context.sourceCode, seen));
       },
       CallExpression(node: ESTree.CallExpression): void {
-        visitClassCompositorArgs(node, checkFragment);
+        const seen = new Set<Node>();
+        visitClassCompositorArgs(node, checkFragment, (id) => resolveLocalClassConst(id, context.sourceCode, seen));
       },
       "JSXAttribute[name.name='style'] ObjectExpression > Property"(node: ObjectPropertyNode): void {
         if (staticPropertyKey(node.key, node.computed) !== "zIndex") return;
@@ -160,3 +163,15 @@ export default defineRule({
     };
   },
 });
+
+// Follow stable local bindings passed to className or class compositors without cycling.
+function resolveLocalClassConst(
+  identifier: ESTree.IdentifierReference,
+  sourceCode: Readonly<SourceCode>,
+  seen: Set<Node>,
+): Node | null {
+  const value = localValue(sourceCode, identifier);
+  if (value === null || seen.has(value)) return null;
+  seen.add(value);
+  return value;
+}

@@ -3457,7 +3457,7 @@ def _show_diagnostic_baseline(args: _Args) -> int:
     _note_unmatched_baseline_filters(root, paths, unknown_rules)
     findings = sum(row.count for row in rows)
     if args.output_format == _TextJsonFormat.JSON:
-        listed = [row.model_dump(by_alias=True) for row in rows]
+        listed = [row.model_dump(mode="json", by_alias=True) for row in rows]
         print(json.dumps({"baseline": name, "rows": len(rows), "findings": findings, "diagnostics": listed}, indent=2))
         return 0
     print(f"{name}: {findings} baselined finding(s) in {len(rows)} row(s) match")

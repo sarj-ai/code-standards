@@ -7,29 +7,35 @@
  */
 
 import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
-import { forEachOwnAstChild, isFunction, unwrapExpression } from "../utils/ast.js";
+import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isPresent } from "../utils/is-present.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { stableConstInitializer } from "../utils/stable-value-binding.js";
 import { getPropertyName, staticString } from "../utils/static-string.js";
-import { isAbsentLiteral, isDiscriminatedOption, onlyAddsIssues } from "./_zod-refinement.js";
-import { zodExtensionShape, zodFactory, zodObjectFields, zodObjectShape } from "./_zod-schema.js";
+import {
+  ABSENT_MARKERS,
+  type AbsenceState,
+  fieldReader,
+  isAbsentLiteral,
+  isAllowedFieldWrapper,
+  isDiscriminatedOption,
+  isReadOnlyArrayUsage,
+  itemPresenceCheck,
+  mayReturnEarly,
+  onlyAddsIssues,
+  PRESENT_MARKERS,
+  resolveSchemaFields,
+  returnedValue,
+  type SchemaFieldAdapter,
+  soleReturn,
+  unwrapSchemaAlias,
+  updateAbsenceState,
+} from "./_zod-refinement.js";
+import { zodFactory } from "./_zod-schema.js";
 
 const NAME = "no-zod-state-dependent-nullable";
 const REFINEMENTS: ReadonlySet<string> = new Set(["refine", "superRefine"]);
-const SHAPE_KEEPING: ReadonlySet<string> = new Set([
-  "strict", "strip", "passthrough", "loose", "catchall", "refine", "superRefine", "check", "describe", "meta", "readonly",
-]);
-const ABSENT_MARKERS: ReadonlySet<string> = new Set(["optional", "nullable", "nullish"]);
-const PRESENT_MARKERS: ReadonlySet<string> = new Set(["default", "prefault", "catch", "nonoptional"]);
-const PASSTHROUGH_WRAPPERS: ReadonlySet<string> = new Set([
-  "describe", "meta", "readonly", "refine", "superRefine", "check", "brand", "overwrite", "register",
-  "strict", "strip", "passthrough", "loose", "catchall",
-  "min", "max", "length", "nonempty", "trim", "toLowerCase", "toUpperCase",
-  "regex", "startsWith", "endsWith", "includes",
-  "int", "positive", "negative", "nonnegative", "nonpositive", "finite", "safe", "multipleOf", "gt", "gte", "lt", "lte",
-]);
 const BOOLEAN_FACTORIES: ReadonlySet<string> = new Set(["boolean", "coerce.boolean", "stringbool"]);
 const TRUTHY_FACTORIES: ReadonlySet<string> = new Set([
   "object", "strictObject", "looseObject", "discriminatedUnion",
@@ -45,13 +51,15 @@ type TagLiteral = string | number | boolean;
 type TagValue = TagLiteral | typeof OTHER_TAG;
 
 interface FieldMeta {
+  readonly nullable: boolean;
+  readonly optional: boolean;
   readonly absentable: boolean;
   readonly isBoolean: boolean;
   readonly truthyWhenPresent: boolean;
   readonly closedDomain: readonly TagLiteral[] | null;
 }
 
-type FactoryClassification = Omit<FieldMeta, "absentable">;
+type FactoryClassification = Omit<FieldMeta, "nullable" | "optional" | "absentable">;
 
 type SchemaFields = ReadonlyMap<string, FieldMeta>;
 
@@ -123,53 +131,27 @@ function fieldPresence(field: string, present: boolean): Formula {
   };
 }
 
-function schemaFields(receiver: Node, source: SourceCode, depth: number): Map<string, FieldMeta> | null {
-  if (depth > MAX_DEPTH) return null;
-  const node = unwrapExpression(receiver);
-  if (node.type === "Identifier") {
-    const initializer = stableConstInitializer(source, node)?.value;
-    return initializer === undefined ? null : schemaFields(initializer, source, depth + 1);
-  }
-  if (node.type !== "CallExpression" || node.optional) return null;
-  const callee = unwrapExpression(node.callee);
-  if (callee.type === "MemberExpression" && !callee.optional) {
-    const method = getPropertyName(callee);
-    if (method !== null && SHAPE_KEEPING.has(method)) return schemaFields(callee.object, source, depth + 1);
-    const extensionShape = zodExtensionShape(node);
-    if (extensionShape !== null) {
-      const base = schemaFields(callee.object, source, depth + 1);
-      return base === null ? null : applyShapeFields(base, extensionShape, source);
-    }
-  }
-  const shape = zodObjectShape(node, source);
-  return shape === null ? null : applyShapeFields(new Map(), shape, source);
-}
+const FIELD_META_ADAPTER: SchemaFieldAdapter<FieldMeta> = {
+  classify: classifyField,
+  setOptional: (meta, optional) => ({ ...meta, optional, absentable: meta.nullable || optional }),
+};
 
-function applyShapeFields(
-  base: Map<string, FieldMeta>,
-  shape: ESTree.ObjectExpression,
-  source: SourceCode,
-): Map<string, FieldMeta> | null {
-  if (shape.properties.some((property) => property.type !== "Property" || property.computed)) return null;
-  const fields = new Map(base);
-  for (const field of zodObjectFields(shape)) {
-    fields.set(field.name, classifyField(field.property.value, source));
-  }
-  return fields;
+function schemaFields(receiver: Node, source: SourceCode): Map<string, FieldMeta> | null {
+  return resolveSchemaFields(receiver, source, FIELD_META_ADAPTER);
 }
 
 function classifyField(value: Node, source: SourceCode): FieldMeta {
-  let node = unwrapSchemaAlias(value, source);
-  let absentable: boolean | null = null;
+  let node = unwrapSchemaAlias(value, source, MAX_DEPTH);
+  let absence: AbsenceState = { nullable: null, optional: null };
   let isBoolean = false;
   let truthyWhenPresent = false;
   let closedDomain: readonly TagLiteral[] | null = null;
   let sawOverwrite = false;
   while (node.type === "CallExpression" && !node.optional) {
     const step = wrapperStep(node, source);
-    if (step === null || (step.method !== null && !isAllowedWrapper(step.method))) break;
+    if (step === null || (step.method !== null && !isAllowedFieldWrapper(step.method))) break;
     const marker = step.factory ?? step.method;
-    if (absentable === null && marker !== null) absentable = absenceMarker(marker);
+    if (marker !== null) absence = updateAbsenceState(absence, marker, node, step.factory !== null);
     if (marker === "overwrite" || marker === "catch") sawOverwrite = true;
     if (step.factory !== null) {
       const leaf = classifyFactory(step.factory, node, source, sawOverwrite);
@@ -178,19 +160,11 @@ function classifyField(value: Node, source: SourceCode): FieldMeta {
       closedDomain = closedDomain ?? leaf.closedDomain;
     }
     if (step.next === null) break;
-    node = unwrapSchemaAlias(step.next, source);
+    node = unwrapSchemaAlias(step.next, source, MAX_DEPTH);
   }
-  return { absentable: absentable === true, isBoolean, truthyWhenPresent, closedDomain };
-}
-
-function isAllowedWrapper(method: string): boolean {
-  return ABSENT_MARKERS.has(method) || PRESENT_MARKERS.has(method) || PASSTHROUGH_WRAPPERS.has(method);
-}
-
-function absenceMarker(name: string): boolean | null {
-  if (ABSENT_MARKERS.has(name)) return true;
-  if (PRESENT_MARKERS.has(name)) return false;
-  return null;
+  const nullable = absence.nullable === true;
+  const optional = absence.optional === true;
+  return { nullable, optional, absentable: nullable || optional, isBoolean, truthyWhenPresent, closedDomain };
 }
 
 function wrapperStep(
@@ -227,7 +201,7 @@ function literalArgument(call: ESTree.CallExpression, source: SourceCode): reado
   if (call.arguments.length === 0 || call.arguments.length > 2) return null;
   const [arg] = call.arguments;
   if (arg === undefined || arg.type === "SpreadElement") return null;
-  const target = unwrapSchemaAlias(arg, source);
+  const target = unwrapSchemaAlias(arg, source, MAX_DEPTH);
   if (target.type === "ArrayExpression") return staticTagList(target, source);
   const single = staticTagLiteral(target, source);
   return single === null ? null : [single];
@@ -237,18 +211,8 @@ function enumArgument(call: ESTree.CallExpression, source: SourceCode): readonly
   if (call.arguments.length === 0 || call.arguments.length > 2) return null;
   const [arg] = call.arguments;
   if (arg === undefined || arg.type === "SpreadElement") return null;
-  const target = unwrapSchemaAlias(arg, source);
+  const target = unwrapSchemaAlias(arg, source, MAX_DEPTH);
   return target.type === "ArrayExpression" ? staticTagList(target, source) : null;
-}
-
-function unwrapSchemaAlias(value: Node, source: SourceCode): Node {
-  let node = unwrapExpression(value);
-  for (let depth = 0; depth < MAX_DEPTH && node.type === "Identifier"; depth += 1) {
-    const init = stableConstInitializer(source, node)?.value;
-    if (init === undefined) break;
-    node = unwrapExpression(init);
-  }
-  return node;
 }
 
 function staticTagList(list: ESTree.ArrayExpression, source: SourceCode): readonly TagLiteral[] | null {
@@ -281,26 +245,6 @@ function staticTagLiteral(node: Node, source: SourceCode, depth = 0): TagLiteral
     return init === undefined ? null : staticTagLiteral(init, source, depth + 1);
   }
   return null;
-}
-
-function fieldReader(parameter: Node | undefined, fields: SchemaFields): ((node: Node) => string | null) | null {
-  if (parameter?.type === "Identifier") {
-    const name = parameter.name;
-    return (node) => {
-      if (node.type !== "MemberExpression" || node.optional) return null;
-      const object = unwrapExpression(node.object);
-      const key = getPropertyName(node);
-      return object.type === "Identifier" && object.name === name && key !== null && fields.has(key) ? key : null;
-    };
-  }
-  if (parameter?.type !== "ObjectPattern") return null;
-  const locals = new Map<string, string>();
-  for (const property of parameter.properties) {
-    if (property.type !== "Property" || property.computed || property.value.type !== "Identifier") continue;
-    const key = getPropertyName(property);
-    if (key !== null && fields.has(key)) locals.set(property.value.name, key);
-  }
-  return (node) => (node.type === "Identifier" ? (locals.get(node.name) ?? null) : null);
 }
 
 function parseFormula(node: Node, env: Env): Formula | null {
@@ -423,31 +367,13 @@ function extractAbsentableArray(node: Node, env: Env): readonly string[] | null 
   return names;
 }
 
-function itemPresenceCheck(node: Node, paramName: string): { readonly present: boolean; readonly explicit: boolean } | null {
-  const expr = unwrapExpression(node);
-  if (expr.type === "Identifier" && expr.name === paramName) return { present: true, explicit: false };
-  if (expr.type === "UnaryExpression" && expr.operator === "!") {
-    const inner = unwrapExpression(expr.argument);
-    return inner.type === "Identifier" && inner.name === paramName ? { present: false, explicit: false } : null;
-  }
-  if (expr.type === "BinaryExpression" && EQUALITY.has(expr.operator)) {
-    const equal = expr.operator === "===" || expr.operator === "==";
-    const left = unwrapExpression(expr.left);
-    const right = unwrapExpression(expr.right);
-    const matchesLeft = left.type === "Identifier" && left.name === paramName && isAbsentLiteral(right);
-    const matchesRight = right.type === "Identifier" && right.name === paramName && isAbsentLiteral(left);
-    if (matchesLeft || matchesRight) return { present: !equal, explicit: true };
-  }
-  return null;
-}
-
 function parseComparison(value: Extract<Node, { type: "BinaryExpression" }>, env: Env): Formula | null {
   const equal = value.operator === "===" || value.operator === "==";
   const left = unwrapExpression(value.left);
   const right = unwrapExpression(value.right);
-  const leftResult = compareSide(left, right, equal, env);
+  const leftResult = compareSide(left, right, equal, env, 0);
   if (leftResult !== undefined) return leftResult;
-  const rightResult = compareSide(right, left, equal, env);
+  const rightResult = compareSide(right, left, equal, env, 0);
   if (rightResult !== undefined) return rightResult;
   const a = parseFormula(left, env);
   const b = parseFormula(right, env);
@@ -455,7 +381,7 @@ function parseComparison(value: Extract<Node, { type: "BinaryExpression" }>, env
   return combine([a, b], (tv, p) => (a.holds(tv, p) === b.holds(tv, p)) === equal);
 }
 
-function compareSide(side: Node, other: Node, equal: boolean, env: Env): Formula | null | undefined {
+function compareSide(side: Node, other: Node, equal: boolean, env: Env, depth: number): Formula | null | undefined {
   const absentField = absenceTested(side, other, env);
   if (absentField !== undefined) {
     return absentField !== null && env.fields.get(absentField)?.absentable ? fieldPresence(absentField, !equal) : null;
@@ -464,10 +390,29 @@ function compareSide(side: Node, other: Node, equal: boolean, env: Env): Formula
   if (field === null) return undefined;
   const meta = env.fields.get(field);
   if (meta === undefined) return null;
+  if (other.type === "ConditionalExpression") {
+    return compareConditional(side, other, equal, env, meta, depth);
+  }
   const literal = staticTagLiteral(other, env.source);
   if (literal === null) return !meta.absentable && meta.isBoolean ? undefined : null;
   if (!meta.absentable) return tagMatches(field, [literal], equal);
   return meta.closedDomain !== null && meta.closedDomain.length === 1 && meta.closedDomain[0] === literal ? fieldPresence(field, equal) : null;
+}
+
+function compareConditional(
+  side: Node,
+  other: ESTree.ConditionalExpression,
+  equal: boolean,
+  env: Env,
+  meta: FieldMeta,
+  depth: number,
+): Formula | null | undefined {
+  if (depth >= MAX_DEPTH) return null;
+  const test = parseFormula(other.test, env);
+  const yes = compareSide(side, unwrapExpression(other.consequent), equal, env, depth + 1);
+  const no = compareSide(side, unwrapExpression(other.alternate), equal, env, depth + 1);
+  if (test === null || yes == null || no == null) return !meta.absentable && meta.isBoolean ? undefined : null;
+  return combine([test, yes, no], (tv, p) => (test.holds(tv, p) ? yes.holds(tv, p) : no.holds(tv, p)));
 }
 
 function absenceTested(side: Node, other: Node, env: Env): string | null | undefined {
@@ -476,12 +421,6 @@ function absenceTested(side: Node, other: Node, env: Env): string | null | undef
     return env.readField(unwrapExpression(side.argument));
   }
   return undefined;
-}
-
-function soleReturn(block: ESTree.BlockStatement): Node | undefined {
-  if (block.body.length !== 1) return undefined;
-  const [stmt] = block.body;
-  return stmt?.type === "ReturnStatement" && stmt.argument !== null ? stmt.argument : undefined;
 }
 
 function collectLocals(body: ESTree.BlockStatement, baseEnv: Env): Env {
@@ -502,39 +441,6 @@ function collectLocals(body: ESTree.BlockStatement, baseEnv: Env): Env {
     }
   }
   return env;
-}
-
-function isReadOnlyArrayUsage(body: ESTree.BlockStatement, declId: Extract<Node, { type: "Identifier" }>): boolean {
-  let safe = true;
-  const visit = (node: Node, parent: Node | null, grandParent: Node | null): void => {
-    if (!safe || node === declId) return;
-    if (node.type === "Identifier" && node.name === declId.name) {
-      if (isPropertyKeyOnly(node, parent)) return;
-      if (!isArrayQueryTarget(node, parent, grandParent)) safe = false;
-      return;
-    }
-    forEachOwnAstChild(node, (child) => visit(child, node, parent));
-  };
-  visit(body, null, null);
-  return safe;
-}
-
-function isPropertyKeyOnly(node: Extract<Node, { type: "Identifier" }>, parent: Node | null): boolean {
-  return (
-    (parent?.type === "Property" && !parent.computed && parent.key === node && !parent.shorthand) ||
-    (parent?.type === "MemberExpression" && !parent.computed && parent.property === node)
-  );
-}
-
-function isArrayQueryTarget(node: Extract<Node, { type: "Identifier" }>, parent: Node | null, grandParent: Node | null): boolean {
-  return (
-    parent?.type === "MemberExpression" &&
-    !parent.optional &&
-    parent.object === node &&
-    (getPropertyName(parent) === "some" || getPropertyName(parent) === "every") &&
-    grandParent?.type === "CallExpression" &&
-    grandParent.callee === parent
-  );
 }
 
 function collectRefineReports(
@@ -578,11 +484,6 @@ function refineFormulas(body: Node, baseEnv: Env): Formula[] {
   return [combine(branches.flat(), (tv, p) => branches.find(([test]) => test.holds(tv, p))?.[1].holds(tv, p) ?? false)];
 }
 
-function returnedValue(statement: Node): Node | undefined {
-  const sole = statement.type === "BlockStatement" ? soleReturn(statement) : statement;
-  return sole?.type === "ReturnStatement" && sole.argument !== null ? sole.argument : undefined;
-}
-
 function splitAnd(node: Node): Node[] {
   const value = unwrapExpression(node);
   return value.type === "LogicalExpression" && value.operator === "&&" ? [...splitAnd(value.left), ...splitAnd(value.right)] : [value];
@@ -606,21 +507,6 @@ function collectSuperRefineReports(
     if (mayReturnEarly(statement)) break;
   }
   return reported.length > 0 && !isDiscriminatedOption(node, source) ? reported : [];
-}
-
-function mayReturnEarly(root: Node): boolean {
-  let found = false;
-  const visit = (node: Node): void => {
-    if (found) return;
-    if (node.type === "ReturnStatement" || node.type === "ThrowStatement") {
-      found = true;
-      return;
-    }
-    if (isFunction(node) || node.type === "ClassDeclaration" || node.type === "ClassExpression") return;
-    forEachOwnAstChild(node, visit);
-  };
-  visit(root);
-  return found;
 }
 
 function forbiddenClauses(expr: Node, env: Env): Formula[] {
@@ -772,7 +658,7 @@ export default defineRule({
         if (method === null || !REFINEMENTS.has(method) || callback === undefined) return;
         const fn = unwrapExpression(callback);
         if ((fn.type !== "ArrowFunctionExpression" && fn.type !== "FunctionExpression") || fn.body === null) return;
-        const fields = schemaFields(callee.object, context.sourceCode, 0);
+        const fields = schemaFields(callee.object, context.sourceCode);
         if (fields === null || ![...fields.values()].some((meta) => meta.absentable)) return;
         const [value, issues] = fn.params;
         const readField = fieldReader(value, fields);

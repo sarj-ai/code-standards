@@ -300,7 +300,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-per-call-client": RulePrefilter("prod"),
         "no-per-call-http-client": RulePrefilter("prod", ((False, ("httpx", "aiohttp")),)),
         "no-per-call-type-adapter": RulePrefilter("prod"),
-        "no-permissive-pydantic-input-config": RulePrefilter("prod", ((False, ("pydantic",)),)),
+        "no-permissive-pydantic-input-config": RulePrefilter("prod", ((False, ("pydantic", "fastapi")),)),
         "no-placeholder-field-default": RulePrefilter("prod"),
         "no-positional-psycopg-row-escape": RulePrefilter(
             "prod", ((False, ("cursor",)), (False, ("fetchone", "fetchall", "fetchmany")))
@@ -540,6 +540,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "require-finite-timedelta-input": RulePrefilter(None, ((False, ("timedelta",)),)),
         "require-injectable-retry-sleep": RulePrefilter("prod", ((False, ("tenacity",)),)),
         "require-keyword-only-swap-prone-params": RulePrefilter("prod"),
+        "require-masked-mcp-errors": RulePrefilter("prod", ((False, ("FastMCP",)),)),
         "require-nodecode-for-splitting-settings-field": RulePrefilter("prod", ((False, ("class",)),)),
         "require-none-default-in-override-settings": RulePrefilter("prod"),
         "require-oauth-callback-error-params": RulePrefilter(

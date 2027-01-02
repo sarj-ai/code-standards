@@ -74,6 +74,12 @@ function isAllowedArbitrary(
 function hasNoScaleEquivalent(prefix: string, inner: string): boolean {
   if (inner === "inherit") return true;
   if (prefix === "aspect-") return inner.includes(".");
+  if (
+    (prefix === "bg-" && inner.startsWith("length:") && inner.length > 7 && !NAMED_VALUE_RE.test(inner.slice(7))) ||
+    ((prefix === "text-" || prefix === "font-size:") && inner.includes("(") && VIEWPORT_UNIT_RE.test(inner))
+  ) {
+    return true;
+  }
   if (UNSCALED_PREFIX_RE.test(prefix)) return !NAMED_VALUE_RE.test(inner);
   const isSize = SIZE_PREFIX_RE.test(prefix);
   const isGapOrPadding = GAP_OR_PADDING_PREFIX_RE.test(prefix);
