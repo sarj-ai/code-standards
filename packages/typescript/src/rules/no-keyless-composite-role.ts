@@ -53,19 +53,6 @@ function compositeRole(element: ESTree.JSXElement): Composite | null {
   return role === "menu" || role === "tablist" ? role : null;
 }
 
-// Whether these items are buttons of this file that a user can move between.
-function areOwnItems(items: readonly ESTree.JSXElement[], group: ESTree.JSXElement, role: Composite): boolean {
-  const [first] = items;
-  if (first === undefined || items.length === 1 && enclosingFunction(first) === enclosingFunction(group)) return false;
-  const areLinks = items.some((item) => valuesOf(item, /^href$/u).length > 0);
-  return !(areLinks && role === "tablist") && (areLinks || items.some((item) => valuesOf(item, PRESS_HANDLER).length > 0)) &&
-    items.every((item) => !hasSpread(item) && (isNative(item) || isButtonOrLink(item)));
-}
-
-function isButtonOrLink({ openingElement: { name } }: ESTree.JSXElement): boolean {
-  return name.type === "JSXIdentifier" && (BUTTON.test(name.name) || LINK.test(name.name));
-}
-
 function isWritten(node: Node | null): boolean {
   return node === null || node.type === "Literal" && (typeof node.value === "string" || typeof node.value === "number" && !ARROW_CODE.test(String(node.value)));
 }
@@ -178,6 +165,19 @@ class KeyboardReader {
   #referencesTo(parameter: Node | undefined): readonly Node[] {
     return parameter === undefined ? [] : this.#functions.variable(parameter)?.references.map(({ identifier }) => identifier) ?? [];
   }
+}
+
+// Whether these items are buttons of this file that a user can move between.
+function areOwnItems(items: readonly ESTree.JSXElement[], group: ESTree.JSXElement, role: Composite): boolean {
+  const [first] = items;
+  if (first === undefined || items.length === 1 && enclosingFunction(first) === enclosingFunction(group)) return false;
+  const areLinks = items.some((item) => valuesOf(item, /^href$/u).length > 0);
+  return !(areLinks && role === "tablist") && (areLinks || items.some((item) => valuesOf(item, PRESS_HANDLER).length > 0)) &&
+    items.every((item) => !hasSpread(item) && (isNative(item) || isButtonOrLink(item)));
+}
+
+function isButtonOrLink({ openingElement: { name } }: ESTree.JSXElement): boolean {
+  return name.type === "JSXIdentifier" && (BUTTON.test(name.name) || LINK.test(name.name));
 }
 
 export default defineRule({

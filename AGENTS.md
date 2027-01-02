@@ -1,6 +1,7 @@
 # Standards routing
 
-Before editing a rule, state `Routing: <repository>, because <required evidence>`.
+Before editing a rule, state `Routing: <repository>, because <required evidence>` in your
+reply, not in the pull request or a commit: it says nothing about the change.
 
 - Use `sarj-ai/repo-standards` when a finding depends on the exact tracked Git tree: a
   filename's existence or placement, repository topology or migrations, pull-request size,
@@ -37,8 +38,8 @@ The `release-stamp` workflow assigns
 versions on main: it bumps each target changed since its tag, opens one stamp PR,
 waits for its complete CI and merges it; `release` then publishes. To merge a
 feature PR, squash-merge with `--admin` once the required checks pass; rebase only
-for conflicts. Without a body, GitHub pastes the list of commits into the message, so write
-the PR's own text first and merge with `--body-file "$TMPDIR/message"`:
+for conflicts. The PR's text becomes the commit message. Bring it up to date first, then
+merge with `--body-file "$TMPDIR/message"`:
 `gh pr view N --json author,body,commits | code-standards squash-message > "$TMPDIR/message"`.
 If it refuses, the pull request doesn't say what changed: write that first. Release refuses a main revision whose CI failed, so fix a red main
 forward. If the workflow cannot stamp, it keeps the "Release stamp is waiting for a manual run"

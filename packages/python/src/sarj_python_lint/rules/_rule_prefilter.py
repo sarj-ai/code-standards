@@ -480,6 +480,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "prefer-monkeypatch-for-process-state-in-test": RulePrefilter("test"),
         "prefer-monotonic-for-elapsed-time": RulePrefilter(None, ((False, ("time",)),)),
         "prefer-named-literal-alias": RulePrefilter(None, ((False, ("Literal",)),)),
+        "prefer-named-field-constraint-alias": RulePrefilter("prod", ((False, ("Field", "StringConstraints")),)),
         "prefer-named-sql-parameters": RulePrefilter(
             None, ((False, ("psycopg",)), (False, ("execute", "executemany")))
         ),

@@ -136,33 +136,6 @@ interface Helper {
   readonly expression: Node;
 }
 
-/** The object, array, template, conditional, logical or `+` expression that carries `value` into its result, or null. */
-function composedValue(parent: Node, value: Node): Node | null {
-  if (parent.type === "Property") {
-    const object = parentOf(parent);
-    return parent.value === value && object?.type === "ObjectExpression" ? object : null;
-  }
-  return parent.type === "ArrayExpression" || parent.type === "TemplateLiteral" ||
-    parent.type === "ConditionalExpression" || parent.type === "LogicalExpression" ||
-    (parent.type === "BinaryExpression" && parent.operator === "+") ? parent : null;
-}
-
-/** The parameter and result of a synchronous module-level `(detail: unknown): string` helper. */
-function helperShape(fn: FunctionNode | null): Helper | null {
-  const parameter = fn?.params[0] as Node | undefined;
-  if (fn === null || fn.async || fn.generator || isPresent(fn.typeParameters) ||
-    (isPresent(fn.returnType) && fn.returnType.typeAnnotation.type !== "TSStringKeyword") ||
-    fn.params.length !== 1 || parameter?.type !== "Identifier" ||
-    (isPresent(parameter.typeAnnotation) && parameter.typeAnnotation.typeAnnotation.type !== "TSUnknownKeyword") ||
-    functionOwner(fn) !== null) return null;
-  const body = fn.body as Node | null;
-  if (body?.type !== "BlockStatement") return body === null ? null : { parameter, expression: body };
-  const [statement] = body.body;
-  return body.body.length === 1 && statement?.type === "ReturnStatement" && statement.argument !== null
-    ? { parameter, expression: statement.argument }
-    : null;
-}
-
 class ActionResults {
   readonly #sourceCode: SourceCode;
   readonly #closedErrors = new Map<Variable, boolean>();
@@ -399,6 +372,33 @@ class ActionResults {
     if (value.type === "BinaryExpression" && value.operator === "+") return this.#helperDetail(value.left, parameter) || this.#helperDetail(value.right, parameter);
     return value.type === "TemplateLiteral" && value.expressions.some((expression) => this.#helperDetail(expression, parameter));
   }
+}
+
+/** The object, array, template, conditional, logical or `+` expression that carries `value` into its result, or null. */
+function composedValue(parent: Node, value: Node): Node | null {
+  if (parent.type === "Property") {
+    const object = parentOf(parent);
+    return parent.value === value && object?.type === "ObjectExpression" ? object : null;
+  }
+  return parent.type === "ArrayExpression" || parent.type === "TemplateLiteral" ||
+    parent.type === "ConditionalExpression" || parent.type === "LogicalExpression" ||
+    (parent.type === "BinaryExpression" && parent.operator === "+") ? parent : null;
+}
+
+/** The parameter and result of a synchronous module-level `(detail: unknown): string` helper. */
+function helperShape(fn: FunctionNode | null): Helper | null {
+  const parameter = fn?.params[0] as Node | undefined;
+  if (fn === null || fn.async || fn.generator || isPresent(fn.typeParameters) ||
+    (isPresent(fn.returnType) && fn.returnType.typeAnnotation.type !== "TSStringKeyword") ||
+    fn.params.length !== 1 || parameter?.type !== "Identifier" ||
+    (isPresent(parameter.typeAnnotation) && parameter.typeAnnotation.typeAnnotation.type !== "TSUnknownKeyword") ||
+    functionOwner(fn) !== null) return null;
+  const body = fn.body as Node | null;
+  if (body?.type !== "BlockStatement") return body === null ? null : { parameter, expression: body };
+  const [statement] = body.body;
+  return body.body.length === 1 && statement?.type === "ReturnStatement" && statement.argument !== null
+    ? { parameter, expression: statement.argument }
+    : null;
 }
 
 // --- escaping-action-return: exclude visibly dead or finalizer-overridden action results. ---

@@ -2256,6 +2256,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("prefer-named-field-constraint-alias"),
+        module="sarj_python_lint.rules.prefer_named_field_constraint_alias",
+        class_name="PreferNamedFieldConstraintAlias",
+        code="SARJ893",
+        description="Give a repeated constrained Pydantic field type one named Annotated alias instead of repeating constraints inline.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("prefer-named-literal-alias"),
         module="sarj_python_lint.rules.prefer_named_literal_alias",
         class_name="PreferNamedLiteralAlias",

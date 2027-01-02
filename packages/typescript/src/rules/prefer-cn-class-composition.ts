@@ -27,6 +27,7 @@ const MIN_SHARED_CLASSES = 5;
 const MERGE_CALLEES: ReadonlySet<string> = new Set(["cn", "cx", "twMerge"]);
 const CLASS_MERGE_CALLEES: ReadonlySet<string> = new Set([...MERGE_CALLEES, "clsx", "classnames", "classNames"]);
 const DEFAULT_CLASS_HELPER_SOURCES: ReadonlySet<string> = new Set(["clsx", "classnames"]);
+const TRIM_METHODS: ReadonlySet<string> = new Set(["trim", "trimStart", "trimEnd"]);
 const NON_CLASS_HELPER_SOURCE_RE = /(?:\/bind|\.(?:css|less|sass|scss))$/u;
 const SUPPRESSING_DIRECTIVE_TARGETS: ReadonlySet<string> = new Set([NAME, `@sarj/${NAME}`, "@sarj"]);
 
@@ -823,10 +824,11 @@ export default defineRule({
     }
 
     /** Reports string-built class names in the value or in any branch that yields it. */
-    function inspectClassValue(node: Node, attribute: string): void {
+    function inspectClassValue(node: Node, attribute: string, allowFix = true): void {
       const expression = unwrapExpression(node);
+      const directFix = allowFix && node === expression;
       if (expression.type === "Identifier") {
-        inspectLocalClassIdentifier(expression, attribute, true);
+        inspectLocalClassIdentifier(expression, attribute, directFix);
         reportDeadTernaries([expression]);
         return;
       }
@@ -835,54 +837,85 @@ export default defineRule({
           context.report({ node: expression, messageId: "identicalClassTernary" });
           return;
         }
-        if (reportSharedClassTernary(expression)) return;
-        inspectClassValue(expression.consequent, attribute);
-        inspectClassValue(expression.alternate, attribute);
+        if (
+          reportSharedClassTernary(expression, {
+            insideMerge: isInsideMergeCallee(expression, context.sourceCode),
+            allowFix: directFix,
+          })
+        ) {
+          return;
+        }
+        inspectClassValue(expression.consequent, attribute, directFix);
+        inspectClassValue(expression.alternate, attribute, directFix);
         return;
       }
       if (expression.type === "LogicalExpression") {
-        inspectClassValue(expression.left, attribute);
-        inspectClassValue(expression.right, attribute);
+        inspectClassValue(expression.left, attribute, directFix);
+        inspectClassValue(expression.right, attribute, directFix);
         return;
       }
-      if (inspectCompositionExpression(expression, attribute, true)) return;
+      if (inspectCompositionExpression(expression, attribute, directFix)) return;
       if (expression.type === "CallExpression") {
         const callee = unwrapExpression(expression.callee);
         if (callee.type === "Identifier" && CLASS_MERGE_CALLEES.has(callee.name) && isClassMergeCallee(callee, context.sourceCode)) {
-          inspectClassMergeCall(expression, callee.name, attribute, true);
+          inspectClassMergeCall(expression, callee.name, attribute, directFix);
         }
       }
       reportDeadTernaries([expression]);
     }
 
-    // Report template, concatenation, or array-join class composition; returns true when handled.
+    // Report template, concatenation, or array-join class composition (including `.trim()` wrappers); returns true when handled.
     function inspectCompositionExpression(expression: Node, attribute: string, allowFix: boolean): boolean {
-      if (expression.type === "TemplateLiteral") {
-        const parts = wholeClassParts(expression);
-        if (parts !== null) reportComposition(expression, "templateClassName", attribute, parts, { allowFix });
-        reportDeadTernaries(expression.expressions);
-        inspectLocalClassTemplateParts(expression.expressions, attribute, allowFix);
+      const { inner, erased } = unwrapTrimCalls(expression);
+      const effectiveAllowFix = allowFix && !erased;
+      if (inner.type === "TemplateLiteral") {
+        const parts = wholeClassParts(inner);
+        if (parts !== null) reportComposition(expression, "templateClassName", attribute, parts, { allowFix: effectiveAllowFix });
+        reportDeadTernaries(inner.expressions);
+        inspectLocalClassTemplateParts(inner.expressions, attribute, effectiveAllowFix);
         return true;
       }
-      if (expression.type === "BinaryExpression" && expression.operator === "+") {
-        const parts = wholeClassParts(expression);
+      if (inner.type === "BinaryExpression" && inner.operator === "+") {
+        const parts = wholeClassParts(inner);
         if (parts !== null) {
-          reportComposition(expression, "concatClassName", attribute, parts, { allowFix });
+          reportComposition(expression, "concatClassName", attribute, parts, { allowFix: effectiveAllowFix });
           return true;
         }
       }
-      if (expression.type === "CallExpression") {
-        const joined = arrayJoinElements(expression, context.sourceCode);
+      if (inner.type === "CallExpression") {
+        const joined = arrayJoinElements(inner, context.sourceCode);
         if (joined !== null) {
           reportComposition(expression, "concatClassName", attribute, joined.hasSpread ? null : joined.elements, {
             filtered: joined.filtered,
-            allowFix: allowFix && joined.allowFix,
+            allowFix: effectiveAllowFix && joined.allowFix,
           });
           reportDeadTernaries(joined.elements);
           return true;
         }
       }
       return false;
+    }
+
+    // Unwrap zero-arg non-optional `.trim()` / `.trimStart()` / `.trimEnd()` calls around a composition expression.
+    function unwrapTrimCalls(node: Node): { readonly inner: Node; readonly erased: boolean } {
+      let current = node;
+      let erased = false;
+      while (current.type === "CallExpression" && !current.optional && current.arguments.length === 0) {
+        const callee = unwrapExpression(current.callee);
+        if (
+          callee.type !== "MemberExpression" ||
+          callee.computed ||
+          callee.optional ||
+          callee.property.type !== "Identifier" ||
+          !TRIM_METHODS.has(callee.property.name)
+        ) {
+          break;
+        }
+        const next = unwrapExpression(callee.object);
+        if (callee !== current.callee || next !== callee.object) erased = true;
+        current = next;
+      }
+      return { inner: current, erased };
     }
 
     function inspectClassMergeCall(

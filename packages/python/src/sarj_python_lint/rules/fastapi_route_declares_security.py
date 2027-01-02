@@ -66,7 +66,7 @@ class FastapiRouteDeclaresSecurity(ProjectRule):
         summary="Declare an access decision on each FastAPI route that reads or changes data.",
         rationale=(
             "A POST, PUT, PATCH or DELETE route that no check reaches lets any caller write: a public seeding "
-            "endpoint or an open URL proxy. A GET route that no check reaches lets any caller read, and is a warning. "
+            "endpoint or an open URL proxy. A GET route that no check reaches lets any caller read. "
             "The route counts as checked when a Security dependency, a Depends on "
             "a function that declares one, uses a FastAPI security scheme or rejects with 401 or 403, its own "
             "handler rejects with 401 or 403, or its application has middleware that does, or is served on "
@@ -115,7 +115,7 @@ class FastapiRouteDeclaresSecurity(ProjectRule):
                 "treated as unserved. "
                 "Router ancestry is bounded to eight hops and 4096 visited receivers per route. "
                 "Route-copy timing and arbitrary runtime mutation are not modeled. "
-                "Ambiguous unpacking and mount cycles abstain; this warning is an explicit declaration contract, "
+                "Ambiguous unpacking and mount cycles abstain; this rule is an explicit declaration contract, "
                 "not proof that a route is unauthenticated."
             ),
             "Tests, test support modules such as mocks and stubs, and generated code are excluded.",
@@ -324,7 +324,6 @@ class FastapiRouteDeclaresSecurity(ProjectRule):
                 registration.call.col_offset + 1,
                 self.code,
                 _message(context, registration, graph),
-                severity=Severity.ERROR if registration.changes_state else Severity.WARNING,
             )
             for registration in registrations
             if _unprotected(context, registration, graph)

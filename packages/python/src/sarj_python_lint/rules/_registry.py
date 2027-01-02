@@ -490,6 +490,7 @@ from sarj_python_lint.rules.prefer_itertools_batched import PreferItertoolsBatch
 from sarj_python_lint.rules.prefer_literal_record_field import PreferLiteralRecordField
 from sarj_python_lint.rules.prefer_match_none_check import PreferMatchNoneCheck
 from sarj_python_lint.rules.prefer_model_validate_json import PreferModelValidateJson
+from sarj_python_lint.rules.prefer_named_field_constraint_alias import PreferNamedFieldConstraintAlias
 from sarj_python_lint.rules.prefer_named_literal_alias import PreferNamedLiteralAlias
 from sarj_python_lint.rules.prefer_named_sql_parameters import PreferNamedSqlParameters
 from sarj_python_lint.rules.prefer_named_state_transition import PreferNamedStateTransition
@@ -810,6 +811,7 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         PreferMatchNoneCheck.id: PreferMatchNoneCheck,
         ExitStackRequiresLifecycleOwner.id: ExitStackRequiresLifecycleOwner,
         PytestTestSizeBudget.id: PytestTestSizeBudget,
+        PreferNamedFieldConstraintAlias.id: PreferNamedFieldConstraintAlias,
         PreferNamedLiteralAlias.id: PreferNamedLiteralAlias,
         PreferNamedStateTransition.id: PreferNamedStateTransition,
         PreferNamedUnionAlias.id: PreferNamedUnionAlias,

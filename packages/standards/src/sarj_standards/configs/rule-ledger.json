@@ -386,6 +386,7 @@
       "prefer-module-level-constant",
       "prefer-monkeypatch-for-process-state-in-test",
       "prefer-monotonic-for-elapsed-time",
+      "prefer-named-field-constraint-alias",
       "prefer-named-literal-alias",
       "prefer-named-sql-parameters",
       "prefer-named-state-transition",
@@ -553,7 +554,8 @@
       "require-ordered-range-check",
       "require-org-column-on-child",
       "require-org-composite-fk",
-      "set-not-null-requires-validated-constraint"
+      "set-not-null-requires-validated-constraint",
+      "validate-new-column-constraint"
     ],
     "iac": [
       "canonical-terraform-declarations",
@@ -881,6 +883,7 @@
       "no-storage-in-stateless-modules",
       "no-string-concat-in-loop",
       "no-stuck-busy-flag",
+      "no-success-status-for-invalid-request",
       "no-swap-prone-positional-parameters",
       "no-tailwind-important",
       "no-tautological-expect",
@@ -1606,6 +1609,7 @@
       "SARJ890",
       "SARJ891",
       "SARJ892",
+      "SARJ893",
       "SARJ895",
       "SARJ896",
       "SARJ897"
@@ -1654,7 +1658,8 @@
       "SARJ147",
       "SARJ148",
       "SARJ149",
-      "SARJ150"
+      "SARJ150",
+      "SARJ151"
     ],
     "iac": [
       "SARJ201",
