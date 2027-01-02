@@ -840,7 +840,7 @@ def _binds_locally(function: ast.FunctionDef | ast.AsyncFunctionDef, name: str) 
     if name in argument_names(function.args):
         return True
     bound = False
-    for node in _own_nodes(function):
+    for node in _function_scope_nodes(function):
         match node:
             case ast.Nonlocal(names=names) if name in names:
                 return False
@@ -850,6 +850,21 @@ def _binds_locally(function: ast.FunctionDef | ast.AsyncFunctionDef, name: str) 
                 if _node_binds_name(node, name):
                     bound = True
     return bound
+
+
+def _function_scope_nodes(function: ast.FunctionDef | ast.AsyncFunctionDef) -> Iterator[ast.AST]:
+    stack: list[ast.AST] = list(function.body)
+    while stack:
+        node = stack.pop()
+        yield node
+        match node:
+            case ast.FunctionDef() | ast.AsyncFunctionDef() | ast.ClassDef() | ast.Lambda():
+                continue
+            case ast.comprehension():
+                stack.append(node.iter)
+                stack.extend(node.ifs)
+            case _:
+                stack.extend(children(node))
 
 
 def _node_binds_name(node: ast.AST, name: str) -> bool:

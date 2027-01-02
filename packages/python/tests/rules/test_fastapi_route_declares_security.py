@@ -1422,6 +1422,20 @@ def test_imported_scheme_on_an_include_keeps_its_auto_error(tmp_path: Path, *, a
         (
             "",
             "token: Annotated[Token | None, Security(HTTPBearer(auto_error=False))]",
+            "def inner():\n        labels = [token for token in items]\n        return verify(token)\n    return inner()",
+            0,
+            None,
+        ),
+        (
+            "",
+            "token: Annotated[Token | None, Security(HTTPBearer(auto_error=False))]",
+            "def inner():\n        return [token := item for item in items]\n    return inner()",
+            1,
+            "token",
+        ),
+        (
+            "",
+            "token: Annotated[Token | None, Security(HTTPBearer(auto_error=False))]",
             "return [token for _ in items]",
             0,
             None,
