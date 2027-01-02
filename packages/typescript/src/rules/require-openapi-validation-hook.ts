@@ -12,13 +12,18 @@ import { stableConstInitializer, stableValueBinding } from "../utils/stable-valu
 import { findVariable, getPropertyName, staticString } from "../utils/static-string.js";
 import { candidatePaths, declarationIndex } from "./_declaration-index.js";
 import { isHonoRouter, isOpenApiRouterParameter } from "./_http-hono-bindings.js";
+import { objectRefusesText } from "./_object-refuses-text.js";
+import { openApiRoute, propertyObject, propertyValue } from "./_openapi-route.js";
 import { findPackageRoot } from "./_shadcn-project.js";
 
 const NAME = "require-openapi-validation-hook";
 const MODULE = "@hono/zod-openapi";
 const DEFAULT_HOOK = "defaultHook";
-/** A path parameter is often a plain string, which cannot fail. */
+/** The parts that count without a look at their schema: a repeated query key or a body of the wrong shape fails almost any. */
 const FALLIBLE_TARGETS: ReadonlySet<string> = new Set(["form", "json", "query"]);
+const OPTIONAL_TEXT_PARTS = ["headers", "cookies"] as const;
+/** A path parameter whose pattern in the route may already enforce its schema. */
+const PATTERN_PARAMETER = /:\w+\{/u;
 /** A bound for constants that are defined through each other. */
 const MAX_CHAIN = 200;
 /** A contract that documents the library's own answer, by hand or with the helper from `stoker`. The library never sends `error` as text. */
@@ -27,6 +32,17 @@ const DOCUMENTS_LIBRARY_ERROR = /\bsuccess["']?\s*:\s*z\s*\.\s*literal\(\s*false
 const hookedPackages = new Map<string, boolean>();
 
 function unhookedRegistration(call: ESTree.CallExpression, source: SourceCode): ESTree.CallExpression | null {
+  const registration = getPropertyName(unwrapExpression(call.callee)) === "openapi" ? call : readingRegistration(call, source);
+  const [route, handler] = registration?.arguments ?? [];
+  if (registration?.arguments.length !== 2 || route === undefined || route.type === "SpreadElement" || handler?.type === "SpreadElement") return null;
+  const method = unwrapExpression(registration.callee);
+  if (method.type !== "MemberExpression" || getPropertyName(method) !== "openapi") return null;
+  const router = chainStart(method.object, source);
+  if (!isHonoRouter(router, source) && !isOpenApiRouterParameter(router, source)) return null;
+  return registration !== call || declaresFallibleText(route, source) ? registration : null;
+}
+
+function readingRegistration(call: ESTree.CallExpression, source: SourceCode): ESTree.CallExpression | null {
   // `call` is `c.req.valid("json")` in the handler; the result is the `openapi` call around that handler.
   const callee = unwrapExpression(call.callee);
   const [target] = call.arguments;
@@ -41,12 +57,20 @@ function unhookedRegistration(call: ESTree.CallExpression, source: SourceCode): 
   const handler = definition.node;
   if (!isFunction(handler) || handler.params[0] !== definition.name) return null;
   const registration = directArgumentCall(handler);
-  if (registration?.arguments.length !== 2 || registration.arguments[1] !== outerExpression(handler) ||
-    registration.arguments[0]?.type === "SpreadElement") return null;
-  const method = unwrapExpression(registration.callee);
-  if (method.type !== "MemberExpression" || getPropertyName(method) !== "openapi") return null;
-  const router = chainStart(method.object, source);
-  return isHonoRouter(router, source) || isOpenApiRouterParameter(router, source) ? registration : null;
+  return registration?.arguments[1] === outerExpression(handler) ? registration : null;
+}
+
+function declaresFallibleText(registered: Node, source: SourceCode): boolean {
+  const route = openApiRoute(registered, source);
+  const request = route === null ? null : propertyObject(route, "request", source);
+  if (route === null || request === null) return false;
+  const path = staticString(propertyValue(route, "path", source));
+  const params = propertyValue(request, "params", source);
+  if (params !== null && path !== null && !PATTERN_PARAMETER.test(path) && objectRefusesText(params, false, source)) return true;
+  return OPTIONAL_TEXT_PARTS.some((part) => {
+    const schema = propertyValue(request, part, source);
+    return schema !== null && objectRefusesText(schema, true, source);
+  });
 }
 
 function chainStart(node: Node, source: SourceCode): Node {

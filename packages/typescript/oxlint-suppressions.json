@@ -864,11 +864,6 @@
       "count": 1
     }
   },
-  "src/rules/no-throwing-parse-in-hono-handler.ts": {
-    "@sarj/no-frontend-comments": {
-      "count": 3
-    }
-  },
   "src/rules/no-time-derived-list-key.ts": {
     "@sarj/no-frontend-comments": {
       "count": 1
@@ -1316,7 +1311,7 @@
   },
   "src/rules/require-openapi-body-required.ts": {
     "@sarj/no-frontend-comments": {
-      "count": 4
+      "count": 1
     }
   },
   "src/rules/require-pascal-case-zod-schema-name.ts": {
