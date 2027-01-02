@@ -41467,7 +41467,7 @@
       "optionsSchemaSource": null
     },
     "python:no-sql-day-without-time-zone": {
-      "sourceSha256": "43db8f116af548106093f330b4e269b10c8568b30a17445118771f969891a26f",
+      "sourceSha256": "955a0d8743a3ed30e4bbc78a4561055aa490938448179f88012d57f6d21016a2",
       "examples": [
         {
           "expectedCount": 0,

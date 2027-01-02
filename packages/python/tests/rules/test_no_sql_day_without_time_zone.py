@@ -16,15 +16,15 @@ _REPORTED = {
     "week-of-a-day": "DATE_TRUNC(DATE(timestamp), WEEK)",
     "bigquery-month": "TIMESTAMP_TRUNC(created_at, MONTH)",
     "bigquery-week-start": "TIMESTAMP_TRUNC(created_at, WEEK(SUNDAY))",
-    "bigquery-today": "CURRENT_DATE()",
     "clickhouse": "toDate(created_at)",
     "clickhouse-month": "toStartOfMonth(created_at)",
-    "clickhouse-today": "today()",
+    "clickhouse-week-mode": "toStartOfWeek(created_at, 1)",
+    "clickhouse-monday": "toMonday(created_at)",
+    "bigquery-extract": "EXTRACT(DATE FROM created_at)",
     "postgres-cast": "c.created_at::date",
     "standard-cast": "CAST(created_at AS DATE)",
     "postgres-trunc": "date_trunc('day', created_at)",
     "postgres-now": "date_trunc('month', now())",
-    "postgres-today": "CURRENT_DATE",
 }
 
 _SILENT = {
@@ -43,7 +43,9 @@ _SILENT = {
     "local-column": "toDate(created_ksa)",
     "date-parts": "DATE(2027, 1, 1)",
     "stored-day": "event_date >= toDate(event_time)",
-    "own-function": "reporting.today()",
+    "stored-day-on-the-right": "toDate(event_time) = e.event_date",
+    "partition-filter": "event_date >= DATE_SUB(CURRENT_DATE(), INTERVAL 7 DAY)",
+    "range-to-today": "event_date BETWEEN CURRENT_DATE - 7 AND CURRENT_DATE",
     "quoted": "'DATE(timestamp)'",
     "comment": "1 -- DATE(timestamp)\n",
 }
@@ -90,3 +92,9 @@ def test_skips_files_that_no_reader_depends_on(subtests: pytest.Subtests) -> Non
     for path in ("tests/test_report.py", "scripts/report.py", "tools/usage.py", "app/migrations/0001_days.py"):
         with subtests.test(path=path):
             assert NoSqlDayWithoutTimeZone().check(Path(path), _selecting("DATE(timestamp)")) == []
+
+
+def test_names_today_beside_a_day_it_is_compared_with() -> None:
+    idle = "DATE_DIFF(CURRENT_DATE(), DATE(MAX(sent_at)), DAY)"
+    [finding] = NoSqlDayWithoutTimeZone().check(Path("app/report.py"), _selecting(idle))
+    assert finding.message.startswith("`DATE(MAX(sent_at))`, `CURRENT_DATE()` takes the day")

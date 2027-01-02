@@ -29,19 +29,23 @@ _NOW: Final = r"(?:now\(\s*\)|CURRENT_TIMESTAMP(?:\(\s*\))?)"
 _MOMENT: Final = rf"(?:{_COLUMN}|(?:MIN|MAX|ANY_VALUE)\(\s*{_COLUMN}\s*\)|{_NOW})"
 _LONG_UNIT: Final = r"(?:DAY|WEEK(?:\(\w+\))?|ISOWEEK|MONTH|QUARTER|YEAR|ISOYEAR)"
 _DAY: Final = re.compile(
-    rf"(?<![\w.$])(?:(?:DATE|toDate|toStartOf(?:Day|Week|Month|Quarter|Year))\(\s*{_MOMENT}\s*\)"
+    rf"(?<![\w.$])(?:(?:DATE|toDate|toMonday|toStartOf(?:Day|Month|Quarter|Year))\s*\(\s*{_MOMENT}\s*\)"
+    rf"|toStartOfWeek\(\s*{_MOMENT}\s*(?:,\s*\d\s*)?\)"
     rf"|TIMESTAMP_TRUNC\(\s*{_MOMENT}\s*,\s*{_LONG_UNIT}\s*\)"
     rf"|date_trunc\(\s*(?P<unit>\?\w*\s*),\s*{_MOMENT}\s*\)"
+    rf"|EXTRACT\(\s*DATE\s+FROM\s+{_MOMENT}\s*\)"
     rf"|CAST\(\s*{_MOMENT}\s+AS\s+DATE\s*\)"
-    rf"|{_MOMENT}\s*::\s*date\b"
-    r"|CURRENT_DATE(?:\(\s*\)|\b(?!\s*[(.]))"
-    r"|today\(\s*\))",
+    rf"|{_MOMENT}\s*::\s*date\b)",
     re.IGNORECASE,
 )
+_TODAY: Final = re.compile(r"(?<![\w.$`])(?:CURRENT_DATE(?:\(\s*\)|\b(?!\s*[(.`]))|today\(\s*\))", re.IGNORECASE)
 _LONG_QUOTED_UNIT: Final = re.compile(r"'(?:day|week|month|quarter|year)'", re.IGNORECASE)
 _STORED_DAY: Final = re.compile(r"(?:\b\w*date\s*(?:=|[<>]=?)|\bBETWEEN)\s*$", re.IGNORECASE)
-_QUERY: Final = re.compile(r"\bSELECT\b.*\bFROM\b", re.DOTALL)
+_COMPARED_TO_STORED_DAY: Final = re.compile(r"\s*(?:=|[<>]=?)\s*(?:\w+\.)*\w*date\b(?!\s*\()", re.IGNORECASE)
+_SELECT: Final = re.compile(r"\bSELECT\b")
+_FROM: Final = re.compile(r"\bFROM\b")
 _SESSION_ZONE: Final = re.compile(r"session_timezone|SET\s+(?:LOCAL\s+|SESSION\s+)?TIME\s*ZONE", re.IGNORECASE)
+_LOOK_BEHIND: Final = 80
 _ONE_OFF_DIRECTORIES: Final = frozenset({"migrations", "scripts", "tools"})
 _PATH: Final = "app/usage_report.py"
 _BODY: Final = '''\
@@ -62,14 +66,14 @@ class NoSqlDayWithoutTimeZone(Rule):
         summary="Name the time zone when SQL turns a moment into a day.",
         rationale=(
             "`DATE(created_at)` in BigQuery, `toDate(created_at)` in ClickHouse and `created_at::date` in PostgreSQL "
-            "use the zone of the server or the session, which is normally UTC. For readers in Riyadh that day starts "
+            "use the zone of the server or the session, normally UTC, unless the column has its own. For readers in Riyadh that day starts "
             "at 03:00: a call at 01:00 is counted on the day before, and on the first of a month in the month before. "
             "The totals still add up, so nobody notices."
         ),
         remediation=(
             "Name the zone of the people who read the day: `DATE(created_at, 'Asia/Riyadh')`, "
             "`toDate(created_at, 'Asia/Riyadh')`, `CURRENT_DATE('Asia/Riyadh')`, or "
-            "`(created_at AT TIME ZONE 'Asia/Riyadh')::date` in PostgreSQL. Change the date filter of the same query "
+            "`(created_at AT TIME ZONE 'Asia/Riyadh')::date` for a PostgreSQL `timestamptz`. Change the date filter of the same query "
             "too. If you mean the UTC day, write `'UTC'` there."
         ),
         category=RuleCategory.CORRECTNESS,
@@ -82,12 +86,13 @@ class NoSqlDayWithoutTimeZone(Rule):
             ),
             (
                 "A moment is recognized by its name: `timestamp`, `ts`, or an ending `_at`, `_time`, `_ts` or "
-                "`_timestamp`, also inside `MIN`, `MAX` or `ANY_VALUE`. The current time counts too. A column that "
-                "already holds a local time is reported if it has such a name."
+                "`_timestamp`, also inside `MIN`, `MAX` or `ANY_VALUE`. The type is not known: a ClickHouse column "
+                "with its own zone is reported too, and so is a BigQuery `DATETIME` or a PostgreSQL `timestamp`. Those "
+                "two hold no zone, so they must first be read in the zone they were written in."
             ),
             (
                 "Silent when the day is compared with a stored date column, as in `event_date >= toDate(event_time)`, "
-                "and in a file that sets the time zone of the session. A zone that is set for the connection "
+                "when a query only uses `CURRENT_DATE` or `today()` without such a day, and in a file that sets the time zone of the session. A zone that is set for the connection "
                 "elsewhere is not seen."
             ),
             "Hours, `TIMESTAMP(@from_date)` and days built from interpolated columns are not checked.",
@@ -137,13 +142,22 @@ def _is_internal(path: Path) -> bool:
 
 def _unzoned_days(query: ast.expr) -> Iterator[str]:
     text = sql_string_value(query) or ""
-    if _QUERY.search(text) is None:
+    select = _SELECT.search(text)
+    if select is None or _FROM.search(text, select.end()) is None:
         return
     code = strip_sql_noise(text, preserve_quoted_tokens=True)
-    for day in _DAY.finditer(code):
-        unit = text[slice(*day.span("unit"))]
-        if (not unit or _LONG_QUOTED_UNIT.match(unit)) and _STORED_DAY.search(code, 0, day.start()) is None:
-            yield " ".join(text[slice(*day.span())].split())
+    days = [day for day in _DAY.finditer(code) if _is_report_day(day, text)]
+    for day in (*days, *(_TODAY.finditer(code) if days else ())):
+        yield " ".join(text[slice(*day.span())].split())
+
+
+def _is_report_day(day: re.Match[str], text: str) -> bool:
+    unit = text[slice(*day.span("unit"))]
+    return (
+        (not unit or _LONG_QUOTED_UNIT.match(unit) is not None)
+        and _STORED_DAY.search(day.string[: day.start()][-_LOOK_BEHIND:]) is None
+        and _COMPARED_TO_STORED_DAY.match(day.string, day.end()) is None
+    )
 
 
 def _message(days: Sequence[str]) -> str:
