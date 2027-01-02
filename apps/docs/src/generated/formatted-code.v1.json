@@ -24426,7 +24426,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-tailwind-var-syntax": {
-      "sourceSha256": "2b65cee6b7cf467427e20939cd920fbda34fb77d8a20c6f3f838b0d31d77680b",
+      "sourceSha256": "f44ddf0c7c9cae674e0459e202250b9d8307c81d93e9dd207f77f5dc8b7a734a",
       "examples": [
         {
           "expectedCount": 1,
