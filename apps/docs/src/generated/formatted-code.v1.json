@@ -17360,8 +17360,38 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"zodMajorVersion\": {\n      \"description\": \"Installed Zod major version whose factory defaults preserve returned identity.\",\n      \"maximum\": 4,\n      \"minimum\": 4,\n      \"type\": \"integer\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:no-shared-request-and-server-error-status": {
-      "sourceSha256": "4301994c05873901103abe378bff97d5d8149c49c01298ccb747d4c14a7e6ded",
+      "sourceSha256": "897a2dde69fd75276b05a04f9a4c97f7b4833b0d704933a0ba640dd01e4d70da",
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/app.ts",
+              "source": "import { Hono } from \"hono\";\n\nimport { loadOrder } from \"./load-order\";\n\nconst app = new Hono<{ Bindings: { DB: D1Database } }>();\n\napp.get(\"/orders/:id\", async (c) => {\n  try {\n    return c.json(await loadOrder(c.env.DB, c.req.param(\"id\")));\n  } catch (error) {\n    const isMissing = error instanceof Error && error.message === \"Order not found\";\n    return c.json({ error: \"Could not load the order\" }, isMissing ? 404 : 400);\n  }\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app.ts",
+          "id": "failure-as-missing",
+          "outcome": "reject",
+          "scenarioId": "load-order",
+          "title": "A database outage is answered as a missing or wrong order"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/app.ts",
+              "source": "import { Hono } from \"hono\";\n\nimport { loadOrder } from \"./load-order\";\n\nconst app = new Hono<{ Bindings: { DB: D1Database } }>();\n\napp.get(\"/orders/:id\", async (c) => {\n  try {\n    const order = await loadOrder(c.env.DB, c.req.param(\"id\"));\n    return order === null ? c.json({ error: \"No such order\" }, 404) : c.json(order);\n  } catch (error) {\n    console.error(error);\n    return c.json({ error: \"Could not load the order\" }, 500);\n  }\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app.ts",
+          "id": "missing-separated",
+          "outcome": "accept",
+          "scenarioId": "load-order",
+          "title": "Answer 404 for a missing order and 500 for the rest"
+        },
         {
           "expectedCount": 1,
           "files": [
