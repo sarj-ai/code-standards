@@ -59879,6 +59879,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "sql:no-single-arg-trim-in-check": {
+      "sourceSha256": "5902b295b5961867bda7ddb5c136741697be6b668b7bae618a5578b6469c39a2",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "migrations/001_customers.sql",
+              "source": "CREATE TABLE customers (\n  id UUID PRIMARY KEY,\n  display_name TEXT NOT NULL CHECK (btrim(display_name, E' \\t\\r\\n') <> '')\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "migrations/001_customers.sql",
+          "id": "explicit-whitespace-btrim-check",
+          "outcome": "accept",
+          "scenarioId": "check-trim-whitespace",
+          "title": "Explicit whitespace characters reject tabs and newlines"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "migrations/001_customers.sql",
+              "source": "CREATE TABLE customers (\n  id UUID PRIMARY KEY,\n  display_name TEXT NOT NULL CHECK (btrim(display_name) <> '')\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "migrations/001_customers.sql",
+          "id": "single-arg-btrim-check",
+          "outcome": "reject",
+          "scenarioId": "check-trim-whitespace",
+          "title": "Single-argument BTRIM in CHECK lets tabs and newlines pass"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "sql:no-transaction-clock-after-lock": {
       "sourceSha256": "01268aba774e3f6f18ff5489591a5318d10e0f0e4d09cf4f42966f6c2b62d516",
       "examples": [
