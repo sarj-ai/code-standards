@@ -134,6 +134,143 @@ async def save() -> None:
 async def traced() -> None:
     await asyncio.sleep(1)
 """
+_JOIN = "await asyncio.gather(feeding, return_exceptions=True)"
+_JOINED = f"""import asyncio
+import contextlib
+
+
+async def heard(frames, stream) -> bool:
+    async def feed() -> None:
+        async for frame in frames:
+            stream.push(frame)
+
+    feeding = asyncio.create_task(feed())
+    try:
+        return await stream.any()
+    finally:
+        feeding.cancel()
+        {_JOIN}
+"""
+_FEED = "        async for frame in frames:\n            stream.push(frame)\n"
+_MANAGERS = """
+
+@contextlib.contextmanager
+def telemetry_guard():
+    try:
+        yield
+    except Exception:
+        roll_back()
+        raise
+
+
+@contextlib.contextmanager
+def guarded_stream():
+    try:
+        connect()
+    except Exception:
+        log()
+    try:
+        yield
+    finally:
+        close()
+
+
+@contextlib.contextmanager
+def ignored_disconnects():
+    with contextlib.suppress(OSError):
+        yield
+
+
+@contextlib.contextmanager
+def reported():
+    try:
+        yield
+    except Exception:
+        log()
+
+
+@contextlib.contextmanager
+def quiet():
+    with contextlib.suppress(Exception):
+        yield
+
+
+class Guard:
+    def ready(self) -> bool:
+        return True
+
+    def __exit__(self, *error) -> bool:
+        return False
+
+
+class Quiet:
+    def __exit__(self, *error) -> bool:
+        return True
+"""
+_CONSUMED = """import asyncio
+
+
+class Transcript:
+    def __init__(self) -> None:
+        self.texts: list[str] = []
+        self._readers: set[asyncio.Task[None]] = set()
+
+    def on_stream(self, reader) -> None:
+        reading = asyncio.create_task(self._consume(reader))
+        self._readers.add(reading)
+        reading.add_done_callback(self._readers.discard)
+
+    async def _consume(self, reader) -> None:
+        try:
+            self.texts.append(await reader.read_all())
+        finally:
+            self.completed.set()
+
+    async def aclose(self) -> None:
+        await asyncio.gather(*self._readers, return_exceptions=True)
+"""
+_JOINED_SET = "await asyncio.gather(*self._readers, return_exceptions=True)"
+_PROMPT = """import asyncio
+
+
+class Prompt:
+    def add_once_read(self, read):
+        adding = asyncio.create_task(self._add(read))
+        adding.add_done_callback(lambda _: self._detach())
+
+        async def stop() -> None:
+            adding.cancel()
+            await asyncio.gather(adding, return_exceptions=True)
+
+        return stop
+
+    async def _add(self, read) -> None:
+        await self._update(await read)
+        logger.info("section added to the prompt")
+"""
+_SYNC = """import asyncio
+
+
+class Rules:
+    async def keep_synced(self, stopping: asyncio.Event) -> None:
+        syncing = asyncio.create_task(self._sync_forever())
+        try:
+            await stopping.wait()
+        finally:
+            syncing.cancel()
+            await asyncio.gather(syncing, return_exceptions=True)
+
+    async def _sync_forever(self) -> None:
+        while True:
+            await self._pause()
+            await self._load()
+
+    async def _load(self) -> None:
+        try:
+            self.current = await self._read()
+        except Exception:
+            logger.exception("rules not read; keeping the ones in use")
+"""
 _GUARDED = "    try:\n        {}\n    except Exception:\n        log()\n"
 
 CASES = (
@@ -662,6 +799,194 @@ SHIELD_CASES = (
     ),
 )
 
+JOINED_CASES = (
+    EvaluationCase("nested-feeder", Language.PYTHON, _JOINED, ExpectedOutcome.MATCH),
+    EvaluationCase("set-only-joined-at-close", Language.PYTHON, _CONSUMED, ExpectedOutcome.MATCH),
+    EvaluationCase("callback-only-detaches", Language.PYTHON, _PROMPT, ExpectedOutcome.MATCH),
+    EvaluationCase("loop-guarded-by-the-step-it-calls", Language.PYTHON, _SYNC),
+    EvaluationCase(
+        "guarded-step-beside-an-unguarded-one",
+        Language.PYTHON,
+        _SYNC.replace("self._pause()", "self._refresh()"),
+        ExpectedOutcome.MATCH,
+    ),
+    *(
+        EvaluationCase(f"thrown-away-{case_id}", Language.PYTHON, _JOINED.replace(_JOIN, join), ExpectedOutcome.MATCH)
+        for case_id, join in {
+            "assigned-to-underscore": f"_ = {_JOIN}",
+            "gather-beside-another-task": "await asyncio.gather(other, feeding, return_exceptions=True)",
+            "gather-in-wait-for": "await asyncio.wait_for(asyncio.gather(feeding, return_exceptions=True), 5)",
+            "gather-in-shield": "await asyncio.shield(asyncio.gather(feeding, return_exceptions=True))",
+            "gather-of-a-list": "await asyncio.gather(*[each for each in (feeding,)], return_exceptions=True)",
+            "wait-with-timeout": "await asyncio.wait({feeding}, timeout=5)",
+            "wait-for-the-first": "await asyncio.wait([feeding, other], return_when=asyncio.FIRST_COMPLETED)",
+            "wait-assigned-to-underscore": "_ = await asyncio.wait([feeding])",
+            "wait-whose-done-tasks-are-ignored": "_, late = await asyncio.wait([feeding], timeout=5)\n"
+            "        for each in late:\n            each.cancel()",
+            "state-asserted": f"{_JOIN}\n        assert feeding.done()",
+            "cancellation-only-logged": f"{_JOIN}\n        log(feeding.cancelled() or 1)",
+        }.items()
+    ),
+    *(
+        EvaluationCase(f"read-{case_id}", Language.PYTHON, _JOINED.replace(_JOIN, join))
+        for case_id, join in {
+            "gather-assigned": f"results = {_JOIN}",
+            "gather-unpacked": f"[outcome] = {_JOIN}",
+            "gather-returned": f"return {_JOIN}",
+            "gather-iterated": f"for outcome in {_JOIN}:\n            report(outcome)",
+            "gather-passed-on": "await settle(asyncio.gather(feeding, return_exceptions=True))",
+            "gather-handed-to-a-plain-call": "settle(asyncio.gather(feeding, return_exceptions=True))",
+            "gather-that-raises": "await asyncio.gather(feeding)",
+            "gather-with-exceptions-off": "await asyncio.gather(feeding, return_exceptions=False)",
+            "done-tasks": "done, _ = await asyncio.wait([feeding], timeout=5)",
+            "late-tasks-awaited": "_, late = await asyncio.wait([feeding], timeout=5)\n"
+            "        for each in late:\n            await each",
+            "awaited-after-the-join": f"{_JOIN}\n        await feeding",
+            "result-after-the-join": f"{_JOIN}\n        if not feeding.cancelled():\n            feeding.result()",
+            "logging-callback": f"{_JOIN}\n        feeding.add_done_callback(log_failure)",
+            "cancellation-asserted": f"{_JOIN}\n        assert (feeding.cancelled(), stream.ended) == (True, True)",
+            "each-cancellation-asserted": f"{_JOIN}\n        assert all(each.cancelled() for each in (feeding,))",
+            "handed-to-a-step-of-the-gather": "await asyncio.gather(watch(feeding), return_exceptions=True)",
+            "unproven-gather": "await aio.gather(feeding, return_exceptions=True)",
+        }.items()
+    ),
+    *(
+        EvaluationCase(
+            f"fails-{case_id}", Language.PYTHON, _JOINED.replace(_FEED, body) + _MANAGERS, ExpectedOutcome.MATCH
+        )
+        for case_id, body in {
+            "narrow-handler": "        try:\n            await send()\n        except OSError:\n            log()\n",
+            "cancellation-handler": "        try:\n            await send()\n"
+            "        except asyncio.CancelledError:\n            log()\n",
+            "signal-in-finally": "        try:\n            await send()\n        finally:\n            ended.set()\n",
+            "handler-that-only-re-raises": "        try:\n            await send()\n"
+            "        except Exception:\n            await roll_back()\n            raise\n",
+            "handler-that-only-wraps": "        try:\n            await send()\n"
+            "        except Exception as error:\n            raise RuntimeError(error)\n",
+            "step-after-a-guarded-one": "        try:\n            await send()\n"
+            "        except Exception:\n            log()\n        await stream.end()\n",
+            "step-in-else": "        try:\n            await send()\n"
+            "        except Exception:\n            log()\n        else:\n            await stream.end()\n",
+            "cancellation-suppressed": "        with contextlib.suppress(asyncio.CancelledError):\n            await send()\n",
+            "step-with-a-deadline": "        ready = 1\n        await asyncio.wait_for(send(), 5)\n",
+            "gathered-steps": "        ready = 1\n        await asyncio.gather(asyncio.sleep(1), send())\n",
+            **{
+                f"step-in-{case_id}": f"        ready = 1\n        {manager}:\n            await send(ready)\n"
+                for case_id, manager in {
+                    "a-span": "with tracer.start_as_current_span('feed')",
+                    "a-lock": "async with lock_guard()",
+                    "a-guard-that-is-a-lock": "with self._readers_guard",
+                    "a-timeout": "async with asyncio.timeout(5)",
+                    "a-container": "with st.container()",
+                    "a-manager-that-re-raises": "with telemetry_guard()",
+                    "a-manager-that-only-closes": "with guarded_stream()",
+                    "a-class-that-re-raises": "with Guard()",
+                    "a-narrow-manager": "with ignored_disconnects()",
+                }.items()
+            },
+            "awaited-argument": "        await asyncio.sleep(await delay())\n",
+            "read-with-an-argument": "        ready = 1\n        await store.get(ready)\n",
+            "async-comprehension": "        stream.push([frame async for frame in frames])\n",
+            "callee-in-the-file": "        await feed_all(frames)\n\n"
+            "    async def feed_all(frames) -> None:\n        async for frame in frames:\n            stream.push(frame)\n",
+        }.items()
+    ),
+    *(
+        EvaluationCase(f"cannot-fail-{case_id}", Language.PYTHON, _JOINED.replace(_FEED, body) + _MANAGERS)
+        for case_id, body in {
+            "whole-body-guarded": "        try:\n            await send()\n        except Exception:\n            log()\n",
+            "guard-with-finally": "        try:\n            await send()\n        except (OSError, Exception):\n"
+            "            log()\n        finally:\n            ended.set()\n",
+            "bare-handler-in-a-loop": "        while True:\n            try:\n                await send()\n"
+            "            except:\n                log()\n",
+            "gathered-waits": "        ready = 1\n        await asyncio.gather(asyncio.sleep(1), started.wait())\n",
+            "guard-in-a-loop": "        while True:\n            try:\n                await send()\n"
+            "            except Exception:\n                log()\n            await asyncio.sleep(1)\n",
+            "failure-suppressed": "        with contextlib.suppress(Exception):\n            await send()\n",
+            "failure-logged-before-re-raising": "        try:\n            await send()\n"
+            "        except Exception:\n            logger.exception('not sent')\n            raise\n",
+            "failure-captured-before-re-raising": "        try:\n            await send()\n"
+            "        except Exception:\n            sentry_sdk.capture_exception()\n            raise\n",
+            **{
+                f"step-in-{case_id}": f"        ready = 1\n        {manager}:\n            await send(ready)\n"
+                for case_id, manager in {
+                    "an-imported-guard": "with telemetry.sampling_guard('sampler')",
+                    "an-imported-guard-class": "async with TelemetryGuard()",
+                    "an-imported-container-of-failures": "with contained('sampler')",
+                    "a-manager-that-logs": "with reported()",
+                    "a-manager-that-suppresses": "with quiet()",
+                    "a-class-that-swallows": "with Quiet()",
+                }.items()
+            },
+            "failure-recorded-before-re-raising": "        try:\n            await send()\n"
+            "        except Exception as error:\n            job.finish(error)\n            raise\n",
+            "event-and-queue": "        await started.wait()\n        stream.push(await frames.get())\n",
+            "deadline-on-a-wait": "        ready = 1\n        await asyncio.wait_for(started.wait(), 5)\n",
+            "gather-that-returns-failures": "        ready = 1\n        await asyncio.gather(send(), return_exceptions=True)\n",
+            "nested-wait": "        ready = 1\n        await asyncio.wait([ready])\n",
+            "step-only-in-a-nested-function": "        async def later() -> None:\n            await send()\n\n"
+            "        stream.push(later)\n",
+            "recursive-callee": "        await asyncio.sleep(1)\n        await feed()\n",
+            "only-forwards-to-unknown-code": "        await stream.feed(frames)\n",
+        }.items()
+    ),
+    *(
+        EvaluationCase(
+            f"method-manager-{case_id}",
+            Language.PYTHON,
+            _SYNC.replace("await self._load()", "with self._contained():\n                await self._read()")
+            + "\n    @contextlib.contextmanager\n    def _contained(self):\n        try:\n            yield\n"
+            f"        except {caught}:\n            log()\n",
+            expected,
+        )
+        for case_id, caught, expected in (
+            ("absorbs", "Exception", ExpectedOutcome.NO_MATCH),
+            ("catches-one-error", "OSError", ExpectedOutcome.MATCH),
+        )
+    ),
+    EvaluationCase(
+        "imported-guard-in-a-loop",
+        Language.PYTHON,
+        _SYNC.replace("await self._load()", "with telemetry_guard():\n                await self._read()"),
+    ),
+    EvaluationCase("unknown-coroutine", Language.PYTHON, _JOINED.replace("create_task(feed())", "create_task(send())")),
+    EvaluationCase(
+        "decorated-coroutine",
+        Language.PYTHON,
+        _JOINED.replace("    async def feed", "    @guarded\n    async def feed"),
+    ),
+    EvaluationCase(
+        "executor-future",
+        Language.PYTHON,
+        _EXECUTOR.replace("(None, produce)", "(executor=None, func=produce)")
+        + "        await asyncio.gather(future, return_exceptions=True)\n",
+    ),
+    *(
+        EvaluationCase(f"set-{case_id}", Language.PYTHON, _CONSUMED.replace(_JOINED_SET, join), ExpectedOutcome.MATCH)
+        for case_id, join in {
+            "waited-with-timeout": "await asyncio.wait(self._readers, timeout=5)",
+            "copied": "await asyncio.gather(*list(self._readers), return_exceptions=True)",
+        }.items()
+    ),
+    EvaluationCase(
+        "dict-values",
+        Language.PYTHON,
+        _CONSUMED.replace("set[asyncio.Task[None]] = set()", "dict[str, asyncio.Task[None]] = {}")
+        .replace("self._readers.add(reading)", "self._readers['key'] = reading")
+        .replace("        reading.add_done_callback(self._readers.discard)\n", "")
+        .replace("*self._readers,", "*self._readers.values(),"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "created-inside-the-gather",
+        Language.PYTHON,
+        "import asyncio\n\n\nasync def run() -> None:\n"
+        "    await asyncio.gather(asyncio.create_task(work()), return_exceptions=True)\n\n\n"
+        "async def work() -> None:\n    count = 1\n    await send(count)\n",
+        ExpectedOutcome.MATCH,
+    ),
+)
+
 
 @pytest.mark.parametrize("case", CASES, ids=tuple(case.case_id for case in CASES))
 def test_labeled_cases(case: EvaluationCase) -> None:
@@ -678,6 +1003,32 @@ def test_shield_cases(case: EvaluationCase) -> None:
     )
 
 
+@pytest.mark.parametrize("case", JOINED_CASES, ids=tuple(case.case_id for case in JOINED_CASES))
+def test_joined_cases(case: EvaluationCase) -> None:
+    findings = NoUnobservedTaskException().check(Path("app/transcript.py"), case.source)
+    assert [finding.severity for finding in findings] == (
+        [Severity.WARNING] if case.expected is ExpectedOutcome.MATCH else []
+    )
+
+
+@pytest.mark.parametrize(
+    "steps",
+    [
+        "    await step_0()\n"
+        + "".join(f"\n\nasync def step_{n}() -> None:\n    await step_{n + 1}()\n" for n in range(1500))
+        + "\n\nasync def step_1500() -> None:\n    await send(1)\n",
+        "    if kind == 0:\n        log()\n"
+        + "".join(f"    elif kind == {n}:\n        log()\n" for n in range(1, 700))
+        + "    else:\n        await send(1)\n",
+    ],
+    ids=["chained-helpers", "long-elif"],
+)
+def test_deeply_nested_steps_are_followed(steps: str) -> None:
+    source = f"import asyncio\n\n\nasync def run() -> None:\n    await asyncio.wait([asyncio.create_task(work())], timeout=5)\n\n\nasync def work() -> None:\n{steps}"
+    [finding] = NoUnobservedTaskException().check(Path("app/steps.py"), source)
+    assert finding.severity is Severity.WARNING
+
+
 def test_reports_the_creating_call() -> None:
     [finding] = NoUnobservedTaskException().check(Path("app/recorder.py"), _OWNED)
     assert (finding.line, finding.col) == (6, 24)
@@ -690,8 +1041,9 @@ def test_reports_the_creating_call() -> None:
         (_EXECUTOR, '"Future exception was never retrieved"'),
         (_THREADSAFE, "run_coroutine_threadsafe"),
         (_SHIELD, "asyncio.wait({task})"),
+        (_JOINED, "where the task is created, add a done callback"),
     ],
-    ids=["task", "executor", "threadsafe", "shield"],
+    ids=["task", "executor", "threadsafe", "shield", "joined"],
 )
 def test_message_names_how_the_failure_is_lost(source: str, expected: str) -> None:
     [finding] = NoUnobservedTaskException().check(Path("app/tasks.py"), source)

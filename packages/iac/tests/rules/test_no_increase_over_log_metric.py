@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pytest
 
+from sarj_iac_lint.rule_base import DefaultLevel
 from sarj_iac_lint.rules.no_increase_over_log_metric import NoIncreaseOverLogMetric
 
 
@@ -16,9 +17,10 @@ def _lines(source: str, path: str = "main.tf") -> list[int]:
     return [finding.line for finding in NoIncreaseOverLogMetric().check(Path(path), source)]
 
 
-def test_reports_interpolated_metric_name() -> None:
+def test_fails_on_an_interpolated_metric_name() -> None:
     query = '"sum(increase({\\"logging.googleapis.com/user/${google_logging_metric.m.name}\\"}[5m])) > 0"'
-    assert _lines(_policy(query)) == [4]
+    findings = NoIncreaseOverLogMetric().check(Path("main.tf"), _policy(query))
+    assert [(finding.line, finding.severity) for finding in findings] == [(4, DefaultLevel.ERROR)]
 
 
 def test_reports_one_finding_per_query_in_a_heredoc() -> None:

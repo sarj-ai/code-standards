@@ -174,9 +174,9 @@
       "task": "rule-audit/iac/no-increase-over-log-metric",
       "family": "iac",
       "ruleId": "no-increase-over-log-metric",
-      "state": "pending",
-      "evidence": "Labeled cases cover string and heredoc queries, dynamic condition blocks, the PromQL metric spelling, interpolated metric names, a metric reached through a local of the same file, and accepted sum_over_time, native counter, mixed and unresolved forms. Consumer corpus: 3 hits across 311 Terraform files, 0 false positives. Private sources and identifying provenance remain local.",
-      "outcome": "Introduce SARJ231 at WARNING without autofix. Keep broader field calibration pending."
+      "state": "complete",
+      "evidence": "Labeled cases cover string and heredoc queries, dynamic condition blocks, the PromQL metric spelling, interpolated metric names, a metric reached through a local of the same file, and accepted sum_over_time, native counter, mixed and unresolved forms. Consumer corpus: 3 hits across 311 Terraform files, 0 false positives. Following loops, nested locals and rate() raised this to 8 findings, all correct and all since repaired. On ten repository snapshots of 2027-01-01 with 973 Terraform files the rule reports none. Private sources and identifying provenance remain local.",
+      "outcome": "Promote SARJ231 to error after the warning release. Detection is unchanged. The window of the replacement needs a reviewer, so there is no autofix."
     },
     {
       "task": "rule-audit/iac/no-literal-identity-in-allowlist",
@@ -2678,6 +2678,14 @@
       "state": "complete",
       "evidence": "Forty-six focused tests cover import-time and class-body resolution, twelve long-lived store shapes, five memoiser forms, configured startup functions, ten allowed shapes, inactive configurations and option validation; five executable documentation examples pass. Without a manifest table the rule reports nothing, so the bundled corpus and every current consumer are unaffected. One maintained service repository (2,790 Python files, 42 naming the configured modules) was checked with a matching table: two findings, both inspected as flag reads in configured process-start functions, with zero known false positives; four violations seeded into a scratch copy were reported and a fifth, a store through a subscripted application object, was missed and is documented as a limitation. Private source, paths and identifying hashes remain local.",
       "outcome": "Promoted to error after consumer corpus calibration (0 findings on platform across 2,138 files; 2/2 true positives in configured service corpus, 0 false positives)."
+    },
+    {
+      "task": "rule-audit/python/no-reused-iterable-parameter",
+      "family": "python",
+      "ruleId": "no-reused-iterable-parameter",
+      "state": "pending",
+      "evidence": "Run on the production Python files of three consumer repositories that mention Iterable: 11 findings, all read, all a parameter read twice or once per round of a loop. Every caller found passes a list, tuple or mapping today, so the findings are weak contracts, not failures seen at run time.",
+      "outcome": "Introduce at WARNING without autofix, because a narrower parameter type can break an override. Iterator, Generator, AsyncIterable and calls of functions in other files remain open."
     },
     {
       "task": "rule-audit/python/no-secret-in-log",

@@ -1522,7 +1522,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-increase-over-log-metric": {
-      "sourceSha256": "7364b540f2822b827d3e043319cfb4b47606b519cae7b9e4892fa6b5de7ac6bd",
+      "sourceSha256": "6f8cd6fd4766d25413dc1a5a631b3caac90048c24b82091659195f873d10fe37",
       "examples": [
         {
           "expectedCount": 1,
@@ -17360,7 +17360,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"zodMajorVersion\": {\n      \"description\": \"Installed Zod major version whose factory defaults preserve returned identity.\",\n      \"maximum\": 4,\n      \"minimum\": 4,\n      \"type\": \"integer\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:no-shared-request-and-server-error-status": {
-      "sourceSha256": "897a2dde69fd75276b05a04f9a4c97f7b4833b0d704933a0ba640dd01e4d70da",
+      "sourceSha256": "8f898d7e15d117ac1f5ea39690262002507befe1f2981d6df47cc02383e2be37",
       "examples": [
         {
           "expectedCount": 1,
@@ -41754,6 +41754,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-reused-iterable-parameter": {
+      "sourceSha256": "58112b83d032f0e922f148072cae0dcf25d3f1bb816decd564789ca0681cfacb",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/ids.py",
+              "source": "from collections.abc import Collection\n\n\ndef unknown_ids(ids: Collection[str], known: set[str]) -> list[str]:\n    if any(not id_ for id_ in ids):\n        raise ValueError(\"an id is empty\")\n    return [id_ for id_ in ids if id_ not in known]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/ids.py",
+          "id": "collection-read-twice",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The type checker rejects a generator for a Collection"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/ids.py",
+              "source": "from collections.abc import Iterable\n\n\ndef unknown_ids(ids: Iterable[str], known: set[str]) -> list[str]:\n    if any(not id_ for id_ in ids):\n        raise ValueError(\"an id is empty\")\n    return [id_ for id_ in ids if id_ not in known]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/ids.py",
+          "id": "iterable-read-twice",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A generator is empty after the first check, so no id is reported"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-secret-in-log": {
       "sourceSha256": "090452a538ebfc0ee2408d8359fc9ccccfb82a9744b7044b0cee697e414ec4a6",
       "examples": [
@@ -44196,7 +44232,7 @@
       "optionsSchemaSource": null
     },
     "python:no-unobserved-task-exception": {
-      "sourceSha256": "4062038bb6345511e9ea2cdcd51c16996c0c9a34c81a1b4083faae68bb4861da",
+      "sourceSha256": "8fbcd7213464ba5899a1abbe76855725d44928af7b4c4a324e7835c2e04a5d50",
       "examples": [
         {
           "expectedCount": 1,
@@ -44217,8 +44253,38 @@
           "expectedCount": 0,
           "files": [
             {
+              "path": "app/frames.py",
+              "source": "import asyncio\nfrom collections.abc import AsyncIterable\n\n\nasync def copy(\n    frames: AsyncIterable[bytes], copied: asyncio.Queue[bytes], stopped: asyncio.Event\n) -> None:\n    async with asyncio.TaskGroup() as group:\n        copying = group.create_task(_copy(frames, copied))\n        await stopped.wait()\n        copying.cancel()\n\n\nasync def _copy(frames: AsyncIterable[bytes], copied: asyncio.Queue[bytes]) -> None:\n    async for frame in frames:\n        await copied.put(frame)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/frames.py",
+          "id": "copied-in-a-task-group",
+          "outcome": "accept",
+          "scenarioId": "joined",
+          "title": "The task group raises the failure and stops the wait"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/frames.py",
+              "source": "import asyncio\nfrom collections.abc import AsyncIterable\n\n\nasync def copy(\n    frames: AsyncIterable[bytes], copied: asyncio.Queue[bytes], stopped: asyncio.Event\n) -> None:\n    copying = asyncio.create_task(_copy(frames, copied))\n    await stopped.wait()\n    copying.cancel()\n    await asyncio.gather(copying, return_exceptions=True)\n\n\nasync def _copy(frames: AsyncIterable[bytes], copied: asyncio.Queue[bytes]) -> None:\n    async for frame in frames:\n        await copied.put(frame)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/frames.py",
+          "id": "gathered-without-reading",
+          "outcome": "reject",
+          "scenarioId": "joined",
+          "title": "The gather swallows the failure that stopped the copy"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
               "path": "app/recorder.py",
-              "source": "import asyncio\n\n\nclass Recorder:\n    def start(self) -> None:\n        self._upload = asyncio.create_task(self._send())\n\n    async def stop(self) -> None:\n        self._upload.cancel()\n        await asyncio.gather(self._upload, return_exceptions=True)\n\n    async def _send(self) -> None:\n        await asyncio.sleep(1)\n"
+              "source": "import asyncio\n\nfrom loguru import logger\n\n\nclass Recorder:\n    def start(self) -> None:\n        self._upload = asyncio.create_task(self._send())\n        self._upload.add_done_callback(_log_failure)\n\n    async def stop(self) -> None:\n        self._upload.cancel()\n        await asyncio.gather(self._upload, return_exceptions=True)\n\n    async def _send(self) -> None:\n        await asyncio.sleep(1)\n\n\ndef _log_failure(upload: asyncio.Task[None]) -> None:\n    if not upload.cancelled() and (error := upload.exception()) is not None:\n        logger.opt(exception=error).error(\"recording not uploaded\")\n"
             }
           ],
           "fixedFiles": [],
@@ -44226,7 +44292,7 @@
           "id": "owner-gathers-task",
           "outcome": "accept",
           "scenarioId": "primary",
-          "title": "The owner gathers the task when it stops"
+          "title": "A done callback logs the failure, and the owner waits for the task when it stops"
         },
         {
           "expectedCount": 1,

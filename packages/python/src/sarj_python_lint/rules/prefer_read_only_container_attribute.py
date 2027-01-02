@@ -286,10 +286,10 @@ class PreferReadOnlyContainerAttribute(ProjectRule):
         contexts = (
             PythonFileContext(unit.path, unit.source, context.session)
             for unit in units
-            if unit.tree is not None
-            and attribute.owner in unit.source
+            if attribute.owner in unit.source
             and attribute.name in unit.source
             and unit.path.resolve() != own
+            and unit.tree is not None
         )
         return attribute.name in _written_names(contexts, {attribute.name: attribute.kind}, declarations=0)
 
@@ -364,10 +364,10 @@ class PreferReadOnlyContainerAttribute(ProjectRule):
         own = context.path.resolve()
         for unit in units:
             if (
-                unit.tree is None
-                or attribute.owner not in unit.source
+                attribute.owner not in unit.source
                 or attribute.name not in unit.source
                 or unit.path.resolve() == own
+                or unit.tree is None
             ):
                 continue
             other = PythonFileContext(unit.path, unit.source, context.session)
@@ -384,6 +384,7 @@ class PreferReadOnlyContainerAttribute(ProjectRule):
             attribute.owner in unit.source
             and unit.path.resolve() != own
             and any(token in unit.source for token in _ANNOTATION_INTROSPECTION)
+            and unit.tree is not None
             for unit in units
         )
 
@@ -394,9 +395,7 @@ class PreferReadOnlyContainerAttribute(ProjectRule):
         root = context.session.first_party.project_root(context.path)
         if root not in self._units:
             self._units[root] = tuple(
-                unit
-                for unit in project.source_units
-                if (root is None or root in unit.path.parents) and unit.tree is not None
+                unit for unit in project.source_units if root is None or root in unit.path.parents
             )
         return self._units[root]
 

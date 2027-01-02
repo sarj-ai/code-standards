@@ -20,6 +20,7 @@ from sarj_python_lint.rule_base import (
 from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._async_lifecycle import AsyncApiProof, reflected_attributes
 from sarj_python_lint.rules._docstrings import without_docstring as _without_docstring
+from sarj_python_lint.rules._unguarded_awaits import UnguardedAwaits, returns_exceptions
 from sarj_python_lint.rules.cancel_owned_task_without_join import unjoined_lifespan_child
 
 
@@ -74,6 +75,11 @@ _SHIELD_MESSAGE = (
     "it and it can be garbage-collected mid-flight; store the task, shield that, and on CancelledError repeat "
     "asyncio.wait({task}) until it is done before re-raising"
 )
+_JOINED_MESSAGE = (
+    "every wait for this task throws its outcome away, so no code learns that it failed; where the task is created, add a done "
+    "callback that logs task.exception() unless task.cancelled(), or run the work in an asyncio.TaskGroup"
+)
+_WARNINGS = frozenset({_SHIELD_MESSAGE, _JOINED_MESSAGE})
 _BAD = """import asyncio
 
 
@@ -87,10 +93,45 @@ class Recorder:
     async def _send(self) -> None:
         await asyncio.sleep(1)
 """
-_GOOD = _BAD.replace(
-    "    def stop(self) -> None:\n        self._upload.cancel()\n",
-    "    async def stop(self) -> None:\n        self._upload.cancel()\n"
-    "        await asyncio.gather(self._upload, return_exceptions=True)\n",
+_GOOD = (
+    _BAD.replace(
+        "    def stop(self) -> None:\n        self._upload.cancel()\n",
+        "    async def stop(self) -> None:\n        self._upload.cancel()\n"
+        "        await asyncio.gather(self._upload, return_exceptions=True)\n",
+    )
+    .replace("(self._send())\n", "(self._send())\n        self._upload.add_done_callback(_log_failure)\n")
+    .replace("import asyncio\n", "import asyncio\n\nfrom loguru import logger\n")
+    + """
+
+def _log_failure(upload: asyncio.Task[None]) -> None:
+    if not upload.cancelled() and (error := upload.exception()) is not None:
+        logger.opt(exception=error).error("recording not uploaded")
+"""
+)
+_JOINED_BAD = """import asyncio
+from collections.abc import AsyncIterable
+
+
+async def copy(frames: AsyncIterable[bytes], copied: asyncio.Queue[bytes], stopped: asyncio.Event) -> None:
+    copying = asyncio.create_task(_copy(frames, copied))
+    await stopped.wait()
+    copying.cancel()
+    await asyncio.gather(copying, return_exceptions=True)
+
+
+async def _copy(frames: AsyncIterable[bytes], copied: asyncio.Queue[bytes]) -> None:
+    async for frame in frames:
+        await copied.put(frame)
+"""
+_JOINED_GOOD = _JOINED_BAD.replace(
+    "    copying = asyncio.create_task(_copy(frames, copied))\n"
+    "    await stopped.wait()\n"
+    "    copying.cancel()\n"
+    "    await asyncio.gather(copying, return_exceptions=True)\n",
+    "    async with asyncio.TaskGroup() as group:\n"
+    "        copying = group.create_task(_copy(frames, copied))\n"
+    "        await stopped.wait()\n"
+    "        copying.cancel()\n",
 )
 _SHIELD_BAD = """import asyncio
 
@@ -125,11 +166,24 @@ class _Kind(Enum):
     CONTAINER = auto()
 
 
+class _Outcome(Enum):
+    OBSERVED = auto()
+    THROWN_AWAY = auto()
+    UNOBSERVED = auto()
+
+
 @dataclass(frozen=True, slots=True)
 class _Slot:
     kind: _Kind
     owner: ast.AST
     name: str
+
+
+@dataclass(frozen=True, slots=True)
+class _Use:
+    slots: Sequence[_Slot]
+    thrown_away: bool
+    cancellation_asserted: bool
 
 
 type _Successors = list[_Slot] | None
@@ -148,13 +202,18 @@ class NoUnobservedTaskException(Rule):
             'its exception only as "Task exception was never retrieved" at garbage collection—late, without the '
             "logging context of the code that started it. A discarded run_coroutine_threadsafe future is worse: "
             "asyncio copies the exception onto it and reports nothing. asyncio.shield(work()) hides the same unstored "
-            "task: cancelling the caller, the case shield exists for, drops the caller's only reference to it."
+            "task: cancelling the caller, the case shield exists for, drops the caller's only reference to it. A gather "
+            "with return_exceptions=True whose results nobody reads is no better: for the tasks it "
+            "receives it also silences the garbage-collection report."
         ),
         remediation=(
             "Give every task or executor future one owner that retains a strong reference and observes its "
-            "outcome: await it, or gather it with return_exceptions=True where the owner stops; create it with "
-            "TaskGroup.create_task inside the scope that waits for it; or add a done callback that checks "
-            "task.cancelled() and logs task.exception() with the starting code's context. Returning the task or "
+            "outcome. Where the task is created, add a done callback that logs task.exception() with the starting code's "
+            "context unless task.cancelled(); it also covers a task that a discard callback has removed from its set. Or "
+            "create it with TaskGroup.create_task inside the scope that waits for it: the group raises failures as an "
+            "ExceptionGroup, and waits forever for an endless child unless that child is cancelled. Or await the task. "
+            "Reading the results of a gather with return_exceptions=True works only when every task stays in its "
+            "container until then; log the failures there, and raise one only when no other cleanup follows. Returning the task or "
             "passing it to the component that joins it also observes it. Before shielding work, store its task. When "
             "CancelledError arrives, repeat asyncio.wait until the task is done and then re-raise: awaiting the task "
             "itself would let a second cancellation cancel it. Or keep the task where shutdown waits for it."
@@ -164,9 +223,10 @@ class NoUnobservedTaskException(Rule):
         limitations=(
             "Recognizes import-proven asyncio.create_task, asyncio.ensure_future of a call, and create_task or run_in_executor on a loop from asyncio.get_running_loop, get_event_loop or new_event_loop, and asyncio.run_coroutine_threadsafe. TaskGroup tasks and custom factories are not reported. Never-read local bindings are left to Ruff RUF006 and F841, so an executor or threadsafe future assigned to _ is not reported.",
             "Follows a task through local and closure names, private module names, private attributes of its own class, and set, list or dict containers those names build. Public attributes, parameters, other objects' attributes, global or nonlocal rebinding and reflective attribute access abstain because another component may own the task. Subclasses in other files are not inspected.",
-            "Await, result(), exception(), return, yield, asyncio.gather/wait/wait_for/shield, asserting task.cancelled() and every unrecognized consumer count as observation. The exception is a statement that only awaits an import-proven asyncio.wait of one positional container without keywords: it retrieves no failure, so the task's other uses decide. A done callback observes unless it resolves in the file to a container discard/remove or to a function whose task parameter is only cancelled, inspected for state or discarded.",
+            "Await, result(), exception(), return, yield, asyncio.gather/wait/wait_for/shield, asserting task.cancelled() and every unrecognized consumer count as observation. The exception is a join that throws the outcome away: an awaited, import-proven asyncio.wait or asyncio.gather with return_exceptions=True, also inside asyncio.wait_for or asyncio.shield, whose result is not used or is assigned to _, or a wait whose done tasks are assigned to _. It retrieves no failure, so the task's other uses decide. A done callback observes unless it resolves in the file to a container discard/remove or to a function whose task parameter is only cancelled, inspected for state or discarded.",
             "A coroutine resolved in the file whose body is one try statement, after at most assignments of constants or empty lists and dicts, with a non-re-raising except Exception or BaseException handler observes its own failures; so does a stored executor function of that shape, passed directly or through functools.partial. Executor functions and run_coroutine_threadsafe coroutines may also have a finally block that does not raise. Lifespan tasks reported by cancel-owned-task-without-join are left to that rule.",
             "Warns on a directly awaited, import-proven asyncio.shield of an inline asyncio.create_task or event-loop create_task, or of an inline call, also inside asyncio.ensure_future, to an undecorated async function or own-class method in the same file. A shield that is stored, returned or passed on, shielded names, plain or imported functions, other objects' methods, gather, wrap_future, to_thread, custom task factories and files with a plain import temporalio or an import of temporalio.workflow are not reported. A coroutine that handles its own failures is still reported, because its task can still be lost or outlive the caller's cleanup; so are one that registers asyncio.current_task() itself and a method that a subclass overrides.",
+            "A task that only such a join waits for is a warning, and only when its coroutine is an undecorated function or own-class method in the file with an awaiting step that can fail unguarded. A task that only an asyncio.wait statement with one container and no keywords waits for stays an error. Guarded means inside try with an except Exception, BaseException or bare handler that does not re-raise or that logs or uses the error first, inside contextlib.suppress(Exception), inside a context manager that swallows errors, or in a same-file function that is guarded itself. A context manager swallows errors when its definition in the file does, or, when it is defined elsewhere, when its called name contains guard, suppress, contain, swallow or ignore as a word and no lock, span or timeout. Passing the error to capture_exception counts as logging it. Sleeps, pauses, asyncio.wait and wait(), get(), join() and acquire() without arguments count as unable to fail; failures of plain calls, raise statements and entering an async with are not considered. A coroutine that only forwards to a function outside the file is not reported, and neither is a task whose cancellation an assert checks.",
             "Observation is not flow-sensitive: an observation of any binding of the same name, attribute or container counts for every task stored there.",
         ),
         examples={
@@ -179,12 +239,30 @@ class NoUnobservedTaskException(Rule):
                 public=True,
             ),
             "owner-gathers-task": RuleExample(
-                title="The owner gathers the task when it stops",
+                title="A done callback logs the failure, and the owner waits for the task when it stops",
                 outcome=ExampleOutcome.NO_MATCH,
                 files={"app/recorder.py": _GOOD},
                 focus_path="app/recorder.py",
                 expected_count=0,
                 public=True,
+            ),
+            "gathered-without-reading": RuleExample(
+                title="The gather swallows the failure that stopped the copy",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/frames.py": _JOINED_BAD},
+                focus_path="app/frames.py",
+                expected_count=1,
+                public=True,
+                scenario="joined",
+            ),
+            "copied-in-a-task-group": RuleExample(
+                title="The task group raises the failure and stops the wait",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/frames.py": _JOINED_GOOD},
+                focus_path="app/frames.py",
+                expected_count=0,
+                public=True,
+                scenario="joined",
             ),
             "shielded-inline-coroutine": RuleExample(
                 title="Cancelling the caller leaves the shielded save without an owner",
@@ -225,8 +303,7 @@ class NoUnobservedTaskException(Rule):
         for call in context.nodes(ast.Call):
             if context.suppressions.is_suppressed(call.lineno, self.code):
                 continue
-            shielded = analysis.shields_unheld_task(call)
-            message = _SHIELD_MESSAGE if shielded else analysis.diagnostic_message(call)
+            message = _SHIELD_MESSAGE if analysis.shields_unheld_task(call) else analysis.diagnostic_message(call)
             if message is None:
                 continue
             diagnostics.append(
@@ -235,7 +312,7 @@ class NoUnobservedTaskException(Rule):
                     line=call.lineno,
                     col=call.col_offset + 1,
                     code=self.code,
-                    severity=Severity.WARNING if shielded else Severity.ERROR,
+                    severity=Severity.WARNING if message in _WARNINGS else Severity.ERROR,
                     message=message,
                 )
             )
@@ -266,7 +343,23 @@ class _TaskObservation:
             return _UNSTORED_MESSAGE
         if self._self_observing(call, source):
             return None
-        return source.value if discarded or self._unobserved(call) else None
+        if discarded:
+            return source.value
+        match self._outcome(call):
+            case _Outcome.UNOBSERVED:
+                return source.value
+            case _Outcome.THROWN_AWAY if source is _Source.TASK and self._may_lose_a_failure(call.args[0]):
+                return _JOINED_MESSAGE
+            case _:
+                return None
+
+    def _may_lose_a_failure(self, coroutine: ast.expr) -> bool:
+        function = self._resolved_function(coroutine.func, coroutine) if isinstance(coroutine, ast.Call) else None
+        return (
+            isinstance(function, ast.AsyncFunctionDef)
+            and not function.decorator_list
+            and UnguardedAwaits(self._proof, self._resolved_function).may_fail(function)
+        )
 
     def shields_unheld_task(self, call: ast.Call) -> bool:
         if (
@@ -300,31 +393,100 @@ class _TaskObservation:
             return _Source.THREADSAFE
         return None
 
-    def _unobserved(self, call: ast.Call) -> bool:
+    def _outcome(self, call: ast.Call) -> _Outcome:
         match self._parents.get(call):
             case ast.Assign(targets=[target]) | ast.AnnAssign(target=target) if target in self._lifespan_children:
-                return False
+                return _Outcome.OBSERVED
             case _:
                 pass
-        initial = self._expression_slots(call, _Kind.TASK)
-        if not initial or self._ruff_owned(initial):
-            return False
-        pending = list(initial)
+        initial = self._use(call, _Kind.TASK)
+        if (
+            initial is None
+            or (not initial.thrown_away and (not initial.slots or self._ruff_owned(initial.slots)))
+            or (uses := self._transitive_uses(initial)) is None
+        ):
+            return _Outcome.OBSERVED
+        if not any(use.thrown_away for use in uses):
+            return _Outcome.UNOBSERVED
+        return _Outcome.OBSERVED if any(use.cancellation_asserted for use in uses) else _Outcome.THROWN_AWAY
+
+    def _transitive_uses(self, initial: _Use) -> list[_Use] | None:
+        uses = [initial]
+        pending = list(initial.slots)
         seen: set[_Slot] = set()
         while pending:
             slot = pending.pop()
             if slot in seen:
                 continue
             seen.add(slot)
-            reads = self._slot_reads(slot)
-            if reads is None:
-                return False
-            for read in reads:
-                successors = self._expression_slots(read, slot.kind)
-                if successors is None:
-                    return False
-                pending.extend(successors)
-        return True
+            if (following := self._uses(slot)) is None:
+                return None
+            uses.extend(following)
+            pending.extend(successor for use in following for successor in use.slots)
+        return uses
+
+    def _uses(self, slot: _Slot) -> list[_Use] | None:
+        uses: list[_Use] = []
+        if (reads := self._slot_reads(slot)) is None:
+            return None
+        for read in reads:
+            if (use := self._use(read, slot.kind)) is None:
+                return None
+            uses.append(use)
+        return uses
+
+    def _use(self, node: ast.expr, kind: _Kind) -> _Use | None:
+        slots = self._expression_slots(node, kind)
+        thrown_away = slots is None
+        if slots is None:
+            slots = self._joined_slots(node)
+        return None if slots is None else _Use(slots, thrown_away, self._cancellation_asserted(node))
+
+    def _cancellation_asserted(self, task: ast.expr) -> bool:
+        parent = self._parents.get(task)
+        if not isinstance(parent, ast.Attribute) or parent.attr != "cancelled":
+            return False
+        while isinstance(parent, ast.expr | ast.comprehension | ast.keyword):
+            parent = self._parents.get(parent)
+        return isinstance(parent, ast.Assert)
+
+    def _joined_slots(self, node: ast.expr) -> _Successors:
+        parent = self._parents.get(node)
+        match parent:
+            case ast.Starred():
+                return self._joined_slots(parent)
+            case ast.expr() if _collection_element(node, parent):
+                return self._joined_slots(parent)
+            case ast.Attribute(attr="values"):
+                call = self._parents.get(parent)
+                return self._joined_slots(call) if isinstance(call, ast.Call) else None
+            case ast.Call(func=ast.Name(id=copied)) if copied in _CONTAINER_COPIES and self._builtin(copied, parent):
+                return self._joined_slots(parent)
+            case ast.Call() if self._proof.imported(parent.func, "asyncio.wait") or (
+                self._proof.imported(parent.func, "asyncio.gather") and returns_exceptions(parent)
+            ):
+                return self._ignored_result_slots(parent)
+            case _:
+                return None
+
+    def _ignored_result_slots(self, join: ast.Call) -> _Successors:
+        awaited = self._parents.get(join)
+        if isinstance(awaited, ast.Call) and any(
+            self._proof.imported(awaited.func, wrapper) for wrapper in ("asyncio.wait_for", "asyncio.shield")
+        ):
+            return self._ignored_result_slots(awaited)
+        if not isinstance(awaited, ast.Await):
+            return None
+        match self._parents.get(awaited):
+            case ast.Expr() | ast.Assign(targets=[ast.Name(id="_")]):
+                return []
+            case ast.Assign(targets=[ast.Tuple(elts=[ast.Name(id="_"), unfinished])]) if self._proof.imported(
+                join.func, "asyncio.wait"
+            ):
+                slot = self._storage_slot(unfinished, _Kind.CONTAINER)
+                return None if slot is None else [slot]
+            case _:
+                return None
 
     def _ruff_owned(self, slots: Sequence[_Slot]) -> bool:
         return all(
