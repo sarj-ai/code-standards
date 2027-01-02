@@ -23,6 +23,7 @@ from sarj_standards.libs.linting.text_rules.no_pull_request_voice_in_docs import
 from sarj_standards.libs.linting.text_rules.no_shell_comments import NoShellComments
 from sarj_standards.libs.linting.text_rules.no_tsconfig_strictness_relaxation import NoTsconfigStrictnessRelaxation
 from sarj_standards.libs.linting.text_rules.openapi_operation_id_carries_url import OpenapiOperationIdCarriesUrl
+from sarj_standards.libs.linting.text_rules.openapi_private_schema_name import OpenapiPrivateSchemaName
 from sarj_standards.libs.linting.text_rules.openapi_schema_module_path import OpenapiSchemaModulePath
 from sarj_standards.libs.linting.text_rules.pipefail_grep_quiet import PipefailGrepQuiet
 from sarj_standards.libs.linting.text_rules.poll_read_ends_wait import PollReadEndsWait
@@ -81,6 +82,7 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoBarePythonScriptLaunch.id: NoBarePythonScriptLaunch,
         NoCollapsedSecretsBaseline.id: NoCollapsedSecretsBaseline,
         OpenapiSchemaModulePath.id: OpenapiSchemaModulePath,
+        OpenapiPrivateSchemaName.id: OpenapiPrivateSchemaName,
         UncollectedTestFile.id: UncollectedTestFile,
         BaselineGateRegenerationCommand.id: BaselineGateRegenerationCommand,
         RepeatedInstructionText.id: RepeatedInstructionText,

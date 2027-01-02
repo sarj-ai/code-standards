@@ -1101,6 +1101,7 @@
       "no-unsafe-command-argument-interpolation",
       "no-wildcard-secret-read-permission",
       "openapi-operation-id-carries-url",
+      "openapi-private-schema-name",
       "openapi-schema-module-path",
       "pipefail-grep-quiet",
       "poll-read-ends-wait",
@@ -1810,7 +1811,8 @@
       "SARJ357",
       "SARJ358",
       "SARJ359",
-      "SARJ360"
+      "SARJ360",
+      "SARJ362"
     ]
   },
   "retired": [
