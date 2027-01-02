@@ -639,5 +639,6 @@
   "SARJ894": "no-stdlib-newer-than-target",
   "SARJ895": "no-uvicorn-default-log-config",
   "SARJ896": "no-sql-day-without-time-zone",
-  "SARJ897": "require-server-keep-alive-timeout"
+  "SARJ897": "require-server-keep-alive-timeout",
+  "SARJ877": "require-tenacity-reraise"
 }

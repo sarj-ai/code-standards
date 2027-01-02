@@ -545,6 +545,7 @@ from sarj_python_lint.rules.require_oauth_callback_error_params import RequireOa
 from sarj_python_lint.rules.require_request_model_length_bounds import RequireRequestModelLengthBounds
 from sarj_python_lint.rules.require_server_keep_alive_timeout import RequireServerKeepAliveTimeout
 from sarj_python_lint.rules.require_server_shutdown_timeout import RequireServerShutdownTimeout
+from sarj_python_lint.rules.require_tenacity_reraise import RequireTenacityReraise
 from sarj_python_lint.rules.require_total_enum_mapping import RequireTotalEnumMapping
 from sarj_python_lint.rules.server_proxied_file_upload import ServerProxiedFileUpload
 from sarj_python_lint.rules.service_singleton_delegates_to_bulk import ServiceSingletonDelegatesToBulk
@@ -891,6 +892,7 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoConflictingPydanticAliasValidation.id: NoConflictingPydanticAliasValidation,
         NoUnknownPydanticValidatorField.id: NoUnknownPydanticValidatorField,
         NoImpossiblePydanticFieldBounds.id: NoImpossiblePydanticFieldBounds,
+        RequireTenacityReraise.id: RequireTenacityReraise,
         RequireInjectableRetrySleep.id: RequireInjectableRetrySleep,
         NoFixedSleepInLoop.id: NoFixedSleepInLoop,
         NoInterpreterSourceArguments.id: NoInterpreterSourceArguments,
