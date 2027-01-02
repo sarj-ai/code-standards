@@ -1,4 +1,3 @@
-import re
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final, final, override
 
@@ -8,7 +7,7 @@ from yaml.nodes import MappingNode, ScalarNode, SequenceNode
 from sarj_standards.libs.linting.cloudbuild import compose_documents, mapping_fields
 from sarj_standards.libs.linting.text_rule_base import Finding, Rule, RuleMeta
 from sarj_standards.libs.rules import DefaultLevel, ExpectedOutcome, Language, RuleCategory, RuleExample
-from sarj_standards.libs.yaml_boundary import scalar_text, sequence_items
+from sarj_standards.libs.yaml_boundary import YAML_DOCUMENT_START, scalar_text, sequence_items
 
 
 if TYPE_CHECKING:
@@ -20,7 +19,6 @@ if TYPE_CHECKING:
 
 _CODE: Final = "SARJ352"
 _MANIFEST: Final = "backup.yaml"
-_DOCUMENT_START: Final = re.compile(r"^---(?:[ \t]+|$)", re.MULTILINE)
 _REQUIRED_WORDS: Final = ("CronJob", "jobTemplate", "restartPolicy")
 _HUNG_RUN: Final = MappingProxyType(
     {
@@ -125,7 +123,7 @@ class CronjobDeadline(Rule):
             return []
         findings: list[Finding] = []
         first_line = 1
-        for text in _DOCUMENT_START.split(source):
+        for text in YAML_DOCUMENT_START.split(source):
             findings.extend(_document_findings(path, text, first_line))
             first_line += text.count("\n")
         return findings

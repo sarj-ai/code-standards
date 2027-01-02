@@ -640,6 +640,7 @@
       "require-kubernetes-image-digest",
       "require-kubernetes-job-deadline",
       "require-kubernetes-object-reference",
+      "require-liveness-probe-timeout",
       "require-load-balancing-scheme",
       "require-log-metric-reference",
       "require-namespace-pod-security-level",
@@ -1103,6 +1104,7 @@
       "iac-source-coupled-test",
       "install-signature-check-disabled",
       "large-shell-program",
+      "liveness-probe-timeout",
       "no-bare-python-script-launch",
       "no-collapsed-secrets-baseline",
       "no-pull-request-voice-in-docs",
@@ -1770,7 +1772,8 @@
       "SARJ294",
       "SARJ295",
       "SARJ296",
-      "SARJ297"
+      "SARJ297",
+      "SARJ298"
     ],
     "text": [
       "SARJ300",
@@ -1827,7 +1830,8 @@
       "SARJ359",
       "SARJ360",
       "SARJ362",
-      "SARJ363"
+      "SARJ363",
+      "SARJ365"
     ]
   },
   "retired": [

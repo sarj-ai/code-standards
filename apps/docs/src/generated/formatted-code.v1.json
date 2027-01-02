@@ -4675,6 +4675,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:require-liveness-probe-timeout": {
+      "sourceSha256": "5d6ca6532e4a9b9b8de490de1e576650996e32f83edd214f30bca87d8102215e",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_deployment_v1\" \"api\" {\n  metadata {\n    name = \"api\"\n  }\n  spec {\n    template {\n      spec {\n        container {\n          name  = \"api\"\n          image = var.image\n          liveness_probe {\n            http_get {\n              path = \"/health/liveness\"\n              port = 8080\n            }\n            period_seconds    = 10\n            failure_threshold = 3\n          }\n        }\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "one-second-by-default",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A busy API is restarted after three checks of one second"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_deployment_v1\" \"api\" {\n  metadata {\n    name = \"api\"\n  }\n  spec {\n    template {\n      spec {\n        container {\n          name  = \"api\"\n          image = var.image\n          liveness_probe {\n            http_get {\n              path = \"/health/liveness\"\n              port = 8080\n            }\n            period_seconds    = 10\n            timeout_seconds   = 5\n            failure_threshold = 3\n          }\n        }\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "stated-timeout",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The API has five seconds for each answer"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:require-load-balancing-scheme": {
       "sourceSha256": "0d1bad96666e8253b3c990a7ef3ba856cabc8556a78b57fbe292acb2d748c3c3",
       "examples": [
@@ -60887,6 +60923,42 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "A thin shell adapter remains at the platform boundary"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "text:liveness-probe-timeout": {
+      "sourceSha256": "9fe3a0ee711c89fe56aba51d003bccd8f03ac80e332e13987eefccb1b43ed9af",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "api.yaml",
+              "source": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: api\nspec:\n  selector:\n    matchLabels: { app: api }\n  template:\n    metadata:\n      labels: { app: api }\n    spec:\n      containers:\n        - name: api\n          image: example/api\n          livenessProbe:\n            httpGet: { path: /health/liveness, port: 8080 }\n            periodSeconds: 10\n            failureThreshold: 3\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "api.yaml",
+          "id": "one-second-by-default",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A busy API is restarted after three checks of one second"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "api.yaml",
+              "source": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: api\nspec:\n  selector:\n    matchLabels: { app: api }\n  template:\n    metadata:\n      labels: { app: api }\n    spec:\n      containers:\n        - name: api\n          image: example/api\n          livenessProbe:\n            httpGet: { path: /health/liveness, port: 8080 }\n            periodSeconds: 10\n            timeoutSeconds: 5\n            failureThreshold: 3\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "api.yaml",
+          "id": "stated-timeout",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The API has five seconds for each answer"
         }
       ],
       "optionsSchemaSource": null
