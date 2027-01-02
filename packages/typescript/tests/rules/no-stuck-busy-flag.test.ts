@@ -19,12 +19,31 @@ ruleTester().run("no-stuck-busy-flag", rule, {
     { filename: "src/save.tsx", code: "declare function save(): Promise<void>;\nexport async function run(setSaving: (value: boolean) => void) { setSaving(true); await save(); setSaving(false); }\n" },
     { filename: "src/save.tsx", code: component("const run = async () => { setSaving(true); await new Promise((resolve) => setTimeout(resolve, 800)); setSaving(false); };") },
     { filename: "src/save.tsx", code: component("const run = async () => { setSaving(true); await new Promise((resolve) => { setTimeout(resolve, 800); }); setSaving(false); };") },
+    { filename: "src/save.tsx", code: component("const run = async (cond: boolean) => { if (cond) { setSaving(true); return; } await save(); setSaving(false); };") },
+    { filename: "src/save.tsx", code: component("const run = async (cond: boolean) => { if (cond) { setSaving(true); throw new Error('stop'); } await save(); setSaving(false); };") },
+    { filename: "src/save.tsx", code: component("const run = async (cond: boolean) => { for (const x of [1]) { if (cond) { setSaving(true); break; } await save(); setSaving(false); } };") },
+    { filename: "src/save.tsx", code: component("const run = async (cond: boolean) => { for (const x of [1]) { if (cond) { setSaving(true); continue; } await save(); setSaving(false); } };") },
+    { filename: "src/save.tsx", code: component("const run = async (cond: boolean, other: boolean) => { if (cond) { setSaving(true); if (other) return; else throw new Error('stop'); } await save(); setSaving(false); };") },
+    { filename: "src/save.tsx", code: component("const run = async (cond: boolean) => { if (cond) { setSaving(true); setSaving(false); } await save(); setSaving(false); };") },
+    { filename: "src/save.tsx", code: component("const run = async (cond: boolean) => { if (cond) { setSaving(true); try { await save(); } finally { setSaving(false); } } await save(); setSaving(false); };") },
+    { filename: "src/save.tsx", code: component("const run = async (cond: boolean) => { if (cond) setSaving(true); try { await save(); } finally { setSaving(false); } };") },
+    { filename: "src/save.tsx", code: component("const run = async (cond: boolean) => { try { if (cond) setSaving(true); await save(); setSaving(false); } finally { setSaving(false); } };") },
+    { filename: "src/save.tsx", code: component("const run = async (cond: boolean) => { if (cond) { setSaving(true); console.log('start'); } setSaving(false); };") },
+    { filename: "src/save.tsx", code: component("const run = async (navigate: () => void) => { setSaving(true); const ok = await save(); if (!ok) { setSaving(false); return; } navigate(); };") },
+    { filename: "src/save.tsx", code: component("const run = async (sync: boolean) => { if (sync) setSaving(true); await save(); if (sync) setSaving(false); };") },
   ],
   invalid: [
     { filename: "src/save.tsx", code: component("const run = async () => { setSaving(true); await new Promise((resolve) => setTimeout(resolve, 800)); await save(); setSaving(false); };"), errors: [{ messageId: "stuckFlag" }] },
     { filename: "src/save.tsx", code: component("const run = async () => { setSaving(true); await new Promise((resolve, reject) => setTimeout(reject, 800)); setSaving(false); };"), errors: [{ messageId: "stuckFlag" }] },
     { filename: "src/save.tsx", code: component("const run = async () => { setSaving(true); await save(); setSaving(false); };"), errors: [{ messageId: "stuckFlag" }] },
     { filename: "src/save.tsx", code: component("const run = async () => { try { setSaving(true); await save(); setSaving(false); } catch (error) { throw error; } };"), errors: [{ messageId: "stuckFlag" }] },
+    { filename: "src/save.tsx", code: component("const run = async (sync: boolean) => { if (sync) setSaving(true); await save(); setSaving(false); };"), errors: [{ messageId: "stuckFlag" }] },
+    { filename: "src/save.tsx", code: component("const run = async (sync: boolean) => { if (sync) { setSaving(true); } await save(); setSaving(false); };"), errors: [{ messageId: "stuckFlag" }] },
+    { filename: "src/save.tsx", code: component("const run = async (cached: boolean) => { if (cached) return; else setSaving(true); await save(); setSaving(false); };"), errors: [{ messageId: "stuckFlag" }] },
+    { filename: "src/save.tsx", code: component("const run = async (a: boolean, b: boolean) => { if (a) return; else if (b) { setSaving(true); } await save(); setSaving(false); };"), errors: [{ messageId: "stuckFlag" }] },
+    { filename: "src/save.tsx", code: component("const run = async (cond: boolean) => { if (cond) { setSaving(true); await save(); setSaving(false); } await save(); setSaving(false); };"), errors: [{ messageId: "stuckFlag" }] },
+    { filename: "src/save.tsx", code: component("const run = async (cond: boolean) => { if (cond) { setSaving(true); await save(); } setSaving(false); };"), errors: [{ messageId: "stuckFlag" }] },
+    { filename: "src/save.tsx", code: component("const run = async (early: boolean) => { setSaving(true); if (early) { setSaving(false); return; } await save(); setSaving(false); };"), errors: [{ messageId: "stuckFlag" }] },
   ],
 });
 
@@ -129,12 +148,46 @@ for (const [path, source] of [
   ["app/src/api.ts", `
     import { bodyInside as send, bodyOutside } from "@/http";
     import { missing } from "missing-package";
+    export { client as reExportedClient } from "./client";
     export async function save() { const saved = await send("/save"); return saved; }
     export async function load() { await bodyOutside("/load"); }
     export async function find() { await missing("/find"); }
     async function internal() { return null; }
     export { internal as renamed };
     export default async function byDefault() { return null; }
+  `],
+  ["app/src/client.ts", `
+    import { bodyInside } from "@/http";
+    const extra = { start: () => fetch("/") };
+    const dynamicKey = "start";
+    const syncClient = Object.freeze({ boom() { throw new Error("boom"); } });
+    export const client = Object.freeze({
+      start: async (path: string) => bodyInside(path),
+      async method(path: string) { try { await fetch(path); return { ok: true }; } catch { return { ok: false }; } },
+      ref: bodyInside,
+      bad: async (path: string) => fetch(path),
+      overwritten: async () => null,
+      ["overwritten"]: async (path: string) => fetch(path),
+    });
+    export const withSpreadBefore = Object.freeze({ ...extra, afterSpread: async () => null });
+    export const wrappedClient = (Object.freeze({ start: async () => null } as const)) satisfies Record<string, unknown>;
+    export const withSpreadAfter = Object.freeze({ start: async () => null, ...extra });
+    export const withDynamicKeyAfter = Object.freeze({ start: async () => null, [dynamicKey]: () => fetch("/") });
+    export const withGetter = Object.freeze({ get start() { return async () => null; } });
+    export const unfrozen = { start: async () => null };
+    export let mutableClient = Object.freeze({ start: async () => null });
+    export const selfClient = Object.freeze({
+      boom() { throw new Error("boom"); },
+      async helper() { return null; },
+      async start() { this.boom(); return null; },
+      async safeStart() { return this.helper(); },
+    });
+    export async function callsClient() { return client.start("/save"); }
+    export async function callsSyncThrow() { syncClient.boom(); return null; }
+  `],
+  ["app/src/shadowed-object.ts", `
+    const Object = { freeze: <T>(value: T) => value };
+    export const fakeClient = Object.freeze({ start: async () => null });
   `],
 ] as const) {
   mkdirSync(dirname(join(project, path)), { recursive: true });
@@ -167,12 +220,36 @@ ruleTester().run("no-stuck-busy-flag with helpers", rule, {
     page("send()", HTTP, 'const send = async () => bodyInside("/");'),
     page("send()", HTTP, 'const send = useCallback(async () => { await bodyInside("/"); }, []);'),
     page("send()", HTTP, 'const send = React.useCallback(async () => { await bodyInside("/"); }, []);'),
+    page('client.start("/")', 'import { client } from "./client";'),
+    page('client.method("/")', 'import { client } from "./client";'),
+    page('client.ref("/")', 'import { client } from "./client";'),
+    page("withSpreadBefore.afterSpread()", 'import { withSpreadBefore } from "./client";'),
+    page("wrappedClient.start()", 'import { wrappedClient } from "./client";'),
+    page('reExportedClient.start("/")', 'import { reExportedClient } from "@/api";'),
+    page("callsClient()", 'import { callsClient } from "./client";'),
+    page("selfClient.safeStart()", 'import { selfClient } from "./client";'),
+    page("local.start()", HTTP, 'const local = Object.freeze({ async start() { await bodyInside("/"); } });'),
   ],
   invalid: [
     ...[...REJECTING.map(([name]) => name), "rejectingArrow", "defaulted", "calledParameter", "generated", "replaced", "notExported"].map((name) => imported(name)),
     ...["load", "find"].map((name) => imported(name, "@/api")),
     imported("outside", "../../shared/http"),
     page('http.bodyInside("/")', 'import * as http from "./http";'),
+    page('client.bad("/")', 'import { client } from "./client";'),
+    page('client.overwritten("/")', 'import { client } from "./client";'),
+    page("withSpreadAfter.start()", 'import { withSpreadAfter } from "./client";'),
+    page("withDynamicKeyAfter.start()", 'import { withDynamicKeyAfter } from "./client";'),
+    page("withGetter.start()", 'import { withGetter } from "./client";'),
+    page("unfrozen.start()", 'import { unfrozen } from "./client";'),
+    page("mutableClient.start()", 'import { mutableClient } from "./client";'),
+    page("fakeClient.start()", 'import { fakeClient } from "./shadowed-object";'),
+    page("callsSyncThrow()", 'import { callsSyncThrow } from "./client";'),
+    page("selfClient.start()", 'import { selfClient } from "./client";'),
+    page('client["start"]("/")', 'import { client } from "./client";'),
+    page('client?.start("/")', 'import { client } from "./client";'),
+    page("local.start()", "", 'const Object = { freeze: (v: unknown) => v }; const local = Object.freeze({ start: async () => null });'),
+    page("local.start()", "", 'const local = { start: async () => null };'),
+    page("api.start()", "", 'const { api } = Object.freeze({ api: { start: () => fetch("/") }, start: async () => null });'),
     page("task"),
     page("onSave()"),
     page("onSave()", "", "const other = async () => { try { await task; } catch { return; } };"),

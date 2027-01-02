@@ -180,6 +180,10 @@ TYPED_TESTER.run("no-quadratic-lookup-in-loop", rule, typed({
       code: "const WORK_DAYS = 5; export function scan(meetings: { date: string }[], raw: { tag: string }[], allowed: string[]): { date: string }[] { const dates = Array.from({ length: WORK_DAYS }, (_, i) => String(i)); Array.from({ length: WORK_DAYS }, (_, i) => allowed.includes(String(i))); const pains: { tag: string }[] = []; for (const entry of raw.slice(0, 6)) { if (!pains.some((pain) => pain.tag === entry.tag)) pains.push(entry); } return meetings.filter((m) => dates.includes(m.date)); }",
     },
     {
+      name: "conditional small slice, loop, and Array.from bounds excluded",
+      code: "export function preview(raw: string[], allowed: string[], expanded: boolean, compact: boolean) { const limit = expanded ? 8 : 3; const a = raw.slice(0, expanded ? 4 : 3).map((x) => allowed.includes(x)); const b = raw.slice(compact ? 2 : 4, expanded ? 8 : 6).map((x) => allowed.includes(x)); const c = raw.slice(0, limit).map((x) => allowed.includes(x)); const d = Array.from({ length: expanded ? 4 : 3 }, (_, i) => allowed.includes(String(i))); let hits = 0; for (let i = 0; i < (expanded ? 4 : 3); i += 1) { if (allowed.includes(raw[i] ?? '')) hits += 1; } return { a, b, c, d, hits }; }",
+    },
+    {
       name: "array that loses or moves elements in the loop excluded",
       code: "export function prune(items: string[], list: string[]): number { const recent: string[] = []; let repeats = 0; for (const item of items) { const at = list.indexOf(item); if (at !== -1) list.splice(at, 1); if (recent.includes(item)) repeats += 1; recent.push(item); if (recent.length > 50) recent.shift(); } return repeats; }",
     },
@@ -461,6 +465,12 @@ TYPED_TESTER.run("no-quadratic-lookup-in-loop", rule, typed({
       errors: [{ messageId: "quadraticIncludes" }, { messageId: "quadraticIncludes" }],
     },
     {
+      name: "conditional slice and loop bounds with large, wide-span, dynamic, fractional, negative, or zero-step branches still report",
+      code: "export function preview(raw: string[], allowed: string[], cond: boolean, n: number): unknown[] { const a = raw.slice(0, cond ? 20 : 3).map((x) => allowed.includes(x)); const b = raw.slice(cond ? 0 : 5, 10).map((x) => allowed.includes(x)); const c = raw.slice(0, cond ? 4 : n).map((x) => allowed.includes(x)); const d = raw.slice(0, cond ? 4 : 3.5).map((x) => allowed.includes(x)); const e = raw.slice(0, cond ? 4 : -1).map((x) => allowed.includes(x)); let hits = 0; for (let i = 0; i < (cond ? 4 : 20); i += 1) { if (allowed.includes(raw[i] ?? '')) hits += 1; } for (let j = 0; j < 4; j += (cond ? 1 : 0)) { if (allowed.includes(raw[j] ?? '')) hits += 1; } return [a, b, c, d, e, hits]; }",
+      output: "export function preview(raw: string[], allowed: string[], cond: boolean, n: number): unknown[] { const allowedSet = new Set(allowed); const a = raw.slice(0, cond ? 20 : 3).map((x) => allowedSet.has(x)); const b = raw.slice(cond ? 0 : 5, 10).map((x) => allowed.includes(x)); const c = raw.slice(0, cond ? 4 : n).map((x) => allowed.includes(x)); const d = raw.slice(0, cond ? 4 : 3.5).map((x) => allowed.includes(x)); const e = raw.slice(0, cond ? 4 : -1).map((x) => allowed.includes(x)); let hits = 0; for (let i = 0; i < (cond ? 4 : 20); i += 1) { if (allowed.includes(raw[i] ?? '')) hits += 1; } for (let j = 0; j < 4; j += (cond ? 1 : 0)) { if (allowed.includes(raw[j] ?? '')) hits += 1; } return [a, b, c, d, e, hits]; }",
+      errors: Array.from({ length: 7 }, () => ({ messageId: "quadraticIncludes" as const })),
+    },
+    {
       name: "loop with a reassigned let bound still reports",
       code: "export function buildTicks(labels: string[], allowed: string[], n: number): string[] { let limit = 4; limit = n; const out: string[] = []; for (let i = 0; i < limit; i += 1) { const label = labels[i] ?? ''; if (allowed.includes(label)) out.push(label); } return out; }",
       errors: [{ messageId: "quadraticIncludes" }],
@@ -544,6 +554,22 @@ IMPORT_TESTER.run("no-quadratic-lookup-in-loop on imported lists", rule, typed({
       name: "a short imported list as the outer iterable",
       code: 'import { CITIES } from "./lists"; export const counts = (rows: readonly { city: string }[]) => CITIES.map((city) => rows.filter((row) => row.city === city.id).length);',
     },
+    {
+      name: "an imported list mapped from a short const array as the outer iterable",
+      code: 'import { PRIORITY_KEYS } from "./lists"; export const counts = (rows: readonly { priority: string }[]) => PRIORITY_KEYS.map((key) => rows.filter((row) => row.priority === key).length);',
+    },
+    {
+      name: "an imported list filtered and mapped from a short const array",
+      code: 'import { FILTERED_KEYS } from "./lists"; export const counts = (rows: readonly { priority: string }[]) => FILTERED_KEYS.map((key) => rows.filter((row) => row.priority === key).length);',
+    },
+    {
+      name: "an imported list mapped from a short const array as the receiver",
+      code: 'import { PRIORITY_KEYS } from "./lists"; export const keep = (rows: readonly { priority: string }[]) => rows.filter((row) => PRIORITY_KEYS.includes(row.priority));',
+    },
+    {
+      name: "a local list mapped from a short imported list as the outer iterable",
+      code: 'import { CITIES } from "./lists"; const CITY_IDS = CITIES.map((city) => city.id); export const counts = (rows: readonly { city: string }[]) => CITY_IDS.map((id) => rows.filter((row) => row.city === id).length);',
+    },
   ],
   invalid: [
     { name: "a list of nine", code: named("NINE"), errors: [{ messageId: "quadraticFind" }] },
@@ -556,6 +582,36 @@ IMPORT_TESTER.run("no-quadratic-lookup-in-loop on imported lists", rule, typed({
       name: "a short list that the importing module fills",
       code: `${named("CITIES")} export const add = (id: string) => list.push({ id, name: id });`,
       errors: [{ messageId: "quadraticFind" }],
+    },
+    {
+      name: "an imported list mapped from a nine-element array",
+      code: 'import { LONG_KEYS } from "./lists"; export const counts = (rows: readonly { city: string }[]) => LONG_KEYS.map((key) => rows.filter((row) => row.city === key).length);',
+      errors: [{ messageId: "quadraticFilter" }],
+    },
+    {
+      name: "an imported list expanded with flatMap from a short array",
+      code: 'import { EXPANDED_KEYS } from "./lists"; export const counts = (rows: readonly { city: string }[]) => EXPANDED_KEYS.map((key) => rows.filter((row) => row.city === key).length);',
+      errors: [{ messageId: "quadraticFilter" }],
+    },
+    {
+      name: "an imported list mapped from a grown array",
+      code: 'import { GROWN_KEYS } from "./lists"; export const counts = (rows: readonly { city: string }[]) => GROWN_KEYS.map((key) => rows.filter((row) => row.city === key).length);',
+      errors: [{ messageId: "quadraticFilter" }],
+    },
+    {
+      name: "an imported mapped list that its module mutates",
+      code: 'import { MUTATED_KEYS } from "./lists"; export const counts = (rows: readonly { city: string }[]) => MUTATED_KEYS.map((key) => rows.filter((row) => row.city === key).length);',
+      errors: [{ messageId: "quadraticFilter" }],
+    },
+    {
+      name: "an imported list mapped from a let binding",
+      code: 'import { REASSIGNED_KEYS } from "./lists"; export const counts = (rows: readonly { city: string }[]) => REASSIGNED_KEYS.map((key) => rows.filter((row) => row.city === key).length);',
+      errors: [{ messageId: "quadraticFilter" }],
+    },
+    {
+      name: "a local list mapped from an imported list that the importing module fills",
+      code: 'import { CITIES } from "./lists"; const CITY_IDS = CITIES.map((city) => city.id); export const add = (id: string) => CITIES.push({ id, name: id }); export const counts = (rows: readonly { city: string }[]) => CITY_IDS.map((id) => rows.filter((row) => row.city === id).length);',
+      errors: [{ messageId: "quadraticFilter" }],
     },
   ],
 }));
