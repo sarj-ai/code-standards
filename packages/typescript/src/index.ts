@@ -31,6 +31,7 @@ import noAmbientLocaleFormat from "./rules/no-ambient-locale-format.js";
 import noArbitraryTailwindValues from "./rules/no-arbitrary-tailwind-values.js";
 import noAsyncReduce from "./rules/no-async-reduce.js";
 import noAsyncTailRecursion from "./rules/no-async-tail-recursion.js";
+import noAwaitedSoundBeforeMicrophone from "./rules/no-awaited-sound-before-microphone.js";
 import noBareReturnFromTestCatch from "./rules/no-bare-return-from-test-catch.js";
 import noBarrelIconImport from "./rules/no-barrel-icon-import.js";
 import noBespokeApiCaseConversion from "./rules/no-bespoke-api-case-conversion.js";
@@ -466,6 +467,7 @@ const RULES = {
   "no-arbitrary-tailwind-values": noArbitraryTailwindValues,
   "no-async-reduce": noAsyncReduce,
   "no-async-tail-recursion": noAsyncTailRecursion,
+  "no-awaited-sound-before-microphone": noAwaitedSoundBeforeMicrophone,
   "no-bare-return-from-test-catch": noBareReturnFromTestCatch,
   "no-barrel-icon-import": noBarrelIconImport,
   "no-bespoke-api-case-conversion": noBespokeApiCaseConversion,

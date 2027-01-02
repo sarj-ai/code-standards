@@ -40,6 +40,9 @@
     "@sarj/no-leaked-media-track": {
       "level": "warn"
     },
+    "@sarj/no-awaited-sound-before-microphone": {
+      "level": "warn"
+    },
     "@sarj/no-missed-agent-departure": {
       "level": "warn"
     },
