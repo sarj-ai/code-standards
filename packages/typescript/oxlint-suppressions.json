@@ -1264,11 +1264,6 @@
       "count": 6
     }
   },
-  "src/rules/require-disclosure-state.ts": {
-    "@sarj/no-frontend-comments": {
-      "count": 9
-    }
-  },
   "src/rules/require-draggable-keyboard-alternative.ts": {
     "@sarj/no-frontend-comments": {
       "count": 4
