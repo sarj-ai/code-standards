@@ -42275,6 +42275,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-timedelta-seconds": {
+      "sourceSha256": "c084232266b77d078e3ab32e293bdbee4d940f12a38de1fba36ee2922dc31343",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/cleanup.py",
+              "source": "from datetime import timedelta\n\nRETENTION = timedelta(days=30)\n\n\ndef expires_in() -> int:\n    return RETENTION.seconds\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/cleanup.py",
+          "id": "days-left-out",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Thirty days become zero seconds"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/cleanup.py",
+              "source": "from datetime import timedelta\n\nRETENTION = timedelta(days=30)\n\n\ndef expires_in() -> int:\n    return RETENTION // timedelta(seconds=1)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/cleanup.py",
+          "id": "whole-length",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The whole length is counted"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-trailing-bare-return": {
       "sourceSha256": "dfca27c42a7e727f6e3c95e06e4b7bb930704e33a353f4026448ef978059cc98",
       "examples": [

@@ -2888,6 +2888,14 @@
       "outcome": "Promote the default to ERROR under the explicitly requested strict policy. Require a scoped patch or declared callback seam for source-resolved methods in tests; preserve intentional interception with an exact exception. Preserve reasoned exact exceptions; no autofix."
     },
     {
+      "task": "rule-audit/python/no-timedelta-seconds",
+      "family": "python",
+      "ruleId": "no-timedelta-seconds",
+      "state": "complete",
+      "evidence": "2027-01-01 scan of the three internal consumer repositories at their development heads (38 Python files read a `.seconds` attribute): 9 findings in 4 files of one repository, all read, no false positive. Each constant is under a day today, so none gives a wrong answer yet. 41 files of installed third-party packages that read `.seconds` gave none. At least two of them have the defect unreported, because the rule cannot resolve the value: google-api-core subtracts the current time from a deadline, so a passed deadline can read as 86399 seconds, and pyasn1 reads the seconds of a negative UTC offset.",
+      "outcome": "Ship SARJ890 at WARNING without autofix. Promote after the consumers have no finding left and a warning release shows no false positive."
+    },
+    {
       "task": "rule-audit/python/no-trailing-bare-return",
       "family": "python",
       "ruleId": "no-trailing-bare-return",

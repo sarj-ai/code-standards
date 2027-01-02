@@ -293,6 +293,7 @@
       "no-task-spawn-in-constructor",
       "no-test-comments",
       "no-test-method-grafting",
+      "no-timedelta-seconds",
       "no-trailing-bare-return",
       "no-trailing-numeric-unit-assignment-comment",
       "no-transport-error-text-in-log",
@@ -1590,6 +1591,7 @@
       "SARJ887",
       "SARJ888",
       "SARJ889",
+      "SARJ890",
       "SARJ891",
       "SARJ896"
     ],

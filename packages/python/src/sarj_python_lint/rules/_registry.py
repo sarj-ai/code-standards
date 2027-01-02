@@ -439,6 +439,7 @@ from sarj_python_lint.rules.no_slash_collection_root_under_prefix import NoSlash
 from sarj_python_lint.rules.no_state_dependent_nullable import NoStateDependentNullable
 from sarj_python_lint.rules.no_swallowed_exception import NoSwallowedException
 from sarj_python_lint.rules.no_sys_path_mutation import NoSysPathMutation
+from sarj_python_lint.rules.no_timedelta_seconds import NoTimedeltaSeconds
 from sarj_python_lint.rules.no_type_checking_only_model_annotation import NoTypeCheckingOnlyModelAnnotation
 from sarj_python_lint.rules.no_unclosed_forwarded_async_generator import NoUnclosedForwardedAsyncGenerator
 from sarj_python_lint.rules.no_ungrouped_currency import NoUngroupedCurrency
@@ -557,6 +558,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
         NoLegacyHttpStatusName.id: NoLegacyHttpStatusName,
+        NoTimedeltaSeconds.id: NoTimedeltaSeconds,
         RequireMaskedMcpErrors.id: RequireMaskedMcpErrors,
         NoPartialJsonGuard.id: NoPartialJsonGuard,
         NoJsonLogEnvelopeOverwrite.id: NoJsonLogEnvelopeOverwrite,
