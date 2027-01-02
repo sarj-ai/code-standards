@@ -388,16 +388,18 @@ function localCallCount(state: FileState, node: Node, owner: FunctionNode): numb
   const seen = new Set<TsVariable>();
   const pending = [node];
   let count = 0;
-  while (pending.length > 0) {
-    const current = pending.pop();
-    if (current === undefined || enclosingFunction(current) !== owner) return null;
+  for (let current = pending.pop(); current !== undefined; current = pending.pop()) {
+    if (enclosingFunction(current) !== owner) return null;
     const expression = wrappedExpression(current);
     const parent = parentOf(expression);
-    if (parent?.type === "CallExpression" && parent.callee === expression) {
+    if (parent === null) return null;
+    const role = directCallRole(expression, parent);
+    if (role === "call") {
       count += 1;
       continue;
     }
-    const variable = parent?.type === "VariableDeclarator" && parent.init === expression ? constAlias(state, parent) : null;
+    if (role === "close") continue;
+    const variable = parent.type === "VariableDeclarator" && parent.init === expression ? constAlias(state, parent) : null;
     if (variable === null || seen.has(variable)) return null;
     seen.add(variable);
     for (const reference of variable.references) {
@@ -405,6 +407,18 @@ function localCallCount(state: FileState, node: Node, owner: FunctionNode): numb
     }
   }
   return count;
+}
+
+// Direct invocation or JSX component render; closing tags match the opening render without pinning it.
+function directCallRole(expression: Node, parent: Node): "call" | "close" | null {
+  if (
+    (parent.type === "CallExpression" && parent.callee === expression) ||
+    (parent.type === "JSXOpeningElement" && parent.name === expression)
+  ) {
+    return "call";
+  }
+  if (parent.type === "JSXClosingElement" && parent.name === expression) return "close";
+  return null;
 }
 
 /** The stable binding of `const alias = value`. */

@@ -4,13 +4,14 @@
 
 import { twMerge } from "tailwind-merge";
 
-import { defineRule, type ESTree, type Node, type Scope, type SourceCode, tsVariable } from "../types.js";
+import { defineRule, type ESTree, type Node, type Scope, type SourceCode, type TsReference, tsVariable } from "../types.js";
 import { outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { importSpecifierName } from "../utils/import-specifier-name.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { findVariable, staticString } from "../utils/static-string.js";
 import {
+  allowsStringVariableInit,
   classCompositionFix,
   type ClassCompositionFix,
   type ClassPart,
@@ -270,13 +271,19 @@ function sharedClassSplit(node: ESTree.ConditionalExpression, inMergeCallee: boo
   return leaves.every((leaf) => leaf.only.length === 0) ? null : { shared, leaves };
 }
 
-function isInsideMergeCallee(node: Node): boolean {
+function isInsideMergeCallee(
+  node: Node,
+  sourceCode: Readonly<SourceCode>,
+  seen: Set<Node> = new Set(),
+): boolean {
   let value: Node = outerExpression(node);
   for (let parent = parentOf(value); parent !== null; value = outerExpression(parent), parent = parentOf(value)) {
     if (parent.type === "CallExpression") {
       const callee = unwrapExpression(parent.callee);
-      if (callee.type === "Identifier" && MERGE_CALLEES.has(callee.name)) return true;
-      if (callee.type !== "Identifier" || !CLASS_MERGE_CALLEES.has(callee.name)) break;
+      if (callee.type !== "Identifier" || !CLASS_MERGE_CALLEES.has(callee.name) || !isClassMergeCallee(callee, sourceCode)) break;
+      if (MERGE_CALLEES.has(callee.name)) return true;
+    } else if (parent.type === "VariableDeclarator" && parent.init === value) {
+      return followLocalConstRefs(parent, sourceCode, seen, "every", (ref) => isInsideMergeCallee(ref, sourceCode, seen));
     } else if (parent.type !== "ArrayExpression" && parent.type !== "ConditionalExpression" && parent.type !== "LogicalExpression") {
       break;
     }
@@ -295,6 +302,13 @@ function collectStaticLeaves(node: Node): readonly { readonly node: Node; readon
   return right === null ? null : [...left, ...right];
 }
 
+interface ResolvedLocalClassBinding {
+  readonly declarator: ESTree.VariableDeclarator;
+  readonly init: Node;
+  readonly insideMerge: boolean;
+  readonly allowFix: boolean;
+}
+
 interface ResolvedLocalClassTernary {
   readonly expression: ESTree.ConditionalExpression;
   readonly insideMerge: boolean;
@@ -305,6 +319,20 @@ function resolveLocalClassTernary(
   node: Node,
   sourceCode: Readonly<SourceCode>,
 ): ResolvedLocalClassTernary | null {
+  const resolved = resolveLocalClassBinding(node, sourceCode);
+  if (resolved === null || resolved.init.type !== "ConditionalExpression") return null;
+  return {
+    expression: resolved.init,
+    insideMerge: resolved.insideMerge,
+    allowFix: resolved.allowFix,
+  };
+}
+
+// Resolve a local non-exported const whose read references all flow into JSX class attributes.
+function resolveLocalClassBinding(
+  node: Node,
+  sourceCode: Readonly<SourceCode>,
+): ResolvedLocalClassBinding | null {
   const unwrapped = unwrapExpression(node);
   if (unwrapped.type !== "Identifier") return null;
   const binding = findVariable(sourceCode.getScope(unwrapped), unwrapped.name);
@@ -312,7 +340,104 @@ function resolveLocalClassTernary(
   const [definition] = binding.defs;
   if (definition?.type !== "Variable") return null;
   const declarator = definition.node as ESTree.VariableDeclarator;
-  if (declarator.id.type !== "Identifier" || declarator.init === null) return null;
+  if (declarator.init === null) return null;
+  const refs = localConstRefs(declarator, sourceCode);
+  if (refs === null || refs.some((ref) => !isClassAttributeReference(ref.identifier, sourceCode))) return null;
+  const init = unwrapExpression(declarator.init);
+  return {
+    declarator,
+    init,
+    insideMerge: refs.every((ref) => isInsideMergeCallee(ref.identifier, sourceCode)),
+    allowFix:
+      declarator.init === init &&
+      allowsStringVariableInit(declarator) &&
+      refs.every(
+        (ref) => !isInsideNonCnClassCallee(ref.identifier, sourceCode) && allowsStringClassReference(ref.identifier, sourceCode),
+      ),
+  };
+}
+
+// Whether widening a local class binding to `string` keeps downstream aliases and `satisfies` checks valid.
+function allowsStringClassReference(
+  identifier: Node,
+  sourceCode: Readonly<SourceCode>,
+  seen: Set<Node> = new Set(),
+): boolean {
+  let current: Node = identifier;
+  for (let parent = parentOf(current); parent !== null; current = parent, parent = parentOf(current)) {
+    if (parent.type === "TSSatisfiesExpression") return false;
+    if (parent.type === "JSXExpressionContainer") return true;
+    if (parent.type === "VariableDeclarator" && parent.init === current) {
+      if (parent.init !== unwrapExpression(parent.init) || !allowsStringVariableInit(parent)) return false;
+      return followLocalConstRefs(parent, sourceCode, seen, "every", (ref) => allowsStringClassReference(ref, sourceCode, seen));
+    }
+  }
+  return true;
+}
+
+function isInsideNonCnClassCallee(
+  identifier: Node,
+  sourceCode: Readonly<SourceCode>,
+  seen: Set<Node> = new Set(),
+): boolean {
+  let current: Node = outerExpression(identifier);
+  for (let parent = parentOf(current); parent !== null; current = outerExpression(parent), parent = parentOf(current)) {
+    if (parent.type === "CallExpression") {
+      const callee = unwrapExpression(parent.callee);
+      if (callee.type === "Identifier" && CLASS_MERGE_CALLEES.has(callee.name) && callee.name !== "cn") return true;
+    }
+    if (parent.type === "VariableDeclarator" && parent.init === current) {
+      return followLocalConstRefs(parent, sourceCode, seen, "some", (ref) => isInsideNonCnClassCallee(ref, sourceCode, seen));
+    }
+    if (parent.type === "JSXExpressionContainer") return false;
+  }
+  return false;
+}
+
+function isClassAttributeReference(
+  identifier: Node,
+  sourceCode: Readonly<SourceCode>,
+  seen: Set<Node> = new Set(),
+): boolean {
+  let current: Node = outerExpression(identifier);
+  for (let parent = parentOf(current); parent !== null; current = outerExpression(parent), parent = parentOf(current)) {
+    if (parent.type === "JSXExpressionContainer") {
+      const attr = parentOf(parent);
+      return attr?.type === "JSXAttribute" && attr.name.type === "JSXIdentifier" && isClassAttributeName(attr.name.name);
+    }
+    if (parent.type === "VariableDeclarator" && parent.init === current) {
+      return followLocalConstRefs(parent, sourceCode, seen, "every", (ref) => isClassAttributeReference(ref, sourceCode, seen));
+    }
+    if (!isTransparentClassParent(parent, current, sourceCode)) return false;
+  }
+  return false;
+}
+
+// Follow a non-exported local const declarator's read references with cycle protection.
+function followLocalConstRefs(
+  declarator: ESTree.VariableDeclarator,
+  sourceCode: Readonly<SourceCode>,
+  seen: Set<Node>,
+  mode: "every" | "some",
+  predicate: (identifier: Node) => boolean,
+): boolean {
+  if (seen.has(declarator)) return false;
+  const refs = localConstRefs(declarator, sourceCode);
+  if (refs === null) return false;
+  seen.add(declarator);
+  const result = mode === "every"
+    ? refs.every((ref) => predicate(ref.identifier))
+    : refs.some((ref) => predicate(ref.identifier));
+  seen.delete(declarator);
+  return result;
+}
+
+// Non-exported, single-definition local const read references, or null if reassigned/unused.
+function localConstRefs(
+  declarator: ESTree.VariableDeclarator,
+  sourceCode: Readonly<SourceCode>,
+): readonly TsReference[] | null {
+  if (declarator.id.type !== "Identifier") return null;
   const declaration = parentOf(declarator);
   if (
     declaration?.type !== "VariableDeclaration" ||
@@ -321,42 +446,14 @@ function resolveLocalClassTernary(
   ) {
     return null;
   }
-  const init = unwrapExpression(declarator.init);
-  if (init.type !== "ConditionalExpression") return null;
+  const declared = sourceCode.getDeclaredVariables(declarator)[0];
+  const binding = declared === undefined ? null : tsVariable(declared);
+  if (binding === null || binding.defs.length !== 1) return null;
   const refs = binding.references.filter((ref) => ref.identifier !== declarator.id);
-  if (refs.length === 0 || refs.some((ref) => ref.isWrite() || !isClassAttributeReference(ref.identifier))) return null;
-  return {
-    expression: init,
-    insideMerge: refs.every((ref) => isInsideMergeCallee(ref.identifier)),
-    allowFix: refs.every((ref) => !isInsideNonCnClassCallee(ref.identifier)),
-  };
+  return refs.length > 0 && !refs.some((ref) => ref.isWrite()) ? refs : null;
 }
 
-function isInsideNonCnClassCallee(identifier: Node): boolean {
-  let current: Node = outerExpression(identifier);
-  for (let parent = parentOf(current); parent !== null; current = outerExpression(parent), parent = parentOf(current)) {
-    if (parent.type === "CallExpression") {
-      const callee = unwrapExpression(parent.callee);
-      if (callee.type === "Identifier" && CLASS_MERGE_CALLEES.has(callee.name) && callee.name !== "cn") return true;
-    }
-    if (parent.type === "JSXExpressionContainer") return false;
-  }
-  return false;
-}
-
-function isClassAttributeReference(identifier: Node): boolean {
-  let current: Node = outerExpression(identifier);
-  for (let parent = parentOf(current); parent !== null; current = outerExpression(parent), parent = parentOf(current)) {
-    if (parent.type === "JSXExpressionContainer") {
-      const attr = parentOf(parent);
-      return attr?.type === "JSXAttribute" && attr.name.type === "JSXIdentifier" && isClassAttributeName(attr.name.name);
-    }
-    if (!isTransparentClassParent(parent, current)) return false;
-  }
-  return false;
-}
-
-function isTransparentClassParent(parent: Node, current: Node): boolean {
+function isTransparentClassParent(parent: Node, current: Node, sourceCode: Readonly<SourceCode>): boolean {
   if (parent.type === "TemplateLiteral") {
     const parts = templateParts(parent);
     const index = parts.indexOf(current);
@@ -364,7 +461,12 @@ function isTransparentClassParent(parent: Node, current: Node): boolean {
   }
   if (parent.type === "CallExpression") {
     const callee = unwrapExpression(parent.callee);
-    return callee.type === "Identifier" && CLASS_MERGE_CALLEES.has(callee.name) && parent.arguments.some((arg) => arg === current);
+    return (
+      callee.type === "Identifier" &&
+      CLASS_MERGE_CALLEES.has(callee.name) &&
+      isClassMergeCallee(callee, sourceCode) &&
+      parent.arguments.some((arg) => arg === current)
+    );
   }
   return (
     parent.type === "ArrayExpression" ||
@@ -432,6 +534,7 @@ export default defineRule({
     let withoutImport: PendingComposition[] = [];
     let hasRuleDisable = false;
     let visitedSharedTernaries = new Set<Node>();
+    let visitedLocalClassInits = new Set<Node>();
 
     function reportDeadTernaries(expressions: readonly Node[]): void {
       for (const expression of expressions) {
@@ -442,7 +545,7 @@ export default defineRule({
     function reportSharedClassTernary(
       expression: ESTree.ConditionalExpression,
       options: { readonly insideMerge: boolean; readonly allowFix: boolean } = {
-        insideMerge: isInsideMergeCallee(expression),
+        insideMerge: isInsideMergeCallee(expression, context.sourceCode),
         allowFix: true,
       },
     ): boolean {
@@ -504,6 +607,11 @@ export default defineRule({
     /** Reports string-built class names in the value or in any branch that yields it. */
     function inspectClassValue(node: Node, attribute: string): void {
       const expression = unwrapExpression(node);
+      if (expression.type === "Identifier") {
+        inspectLocalClassIdentifier(expression, attribute, true);
+        reportDeadTernaries([expression]);
+        return;
+      }
       if (expression.type === "ConditionalExpression") {
         if (isIdenticalClassTernary(expression)) {
           context.report({ node: expression, messageId: "identicalClassTernary" });
@@ -519,28 +627,94 @@ export default defineRule({
         inspectClassValue(expression.right, attribute);
         return;
       }
+      if (inspectCompositionExpression(expression, attribute, true)) return;
+      if (expression.type === "CallExpression") {
+        const callee = unwrapExpression(expression.callee);
+        if (callee.type === "Identifier" && CLASS_MERGE_CALLEES.has(callee.name) && isClassMergeCallee(callee, context.sourceCode)) {
+          inspectLocalClassArgs(expression.arguments, attribute);
+        }
+      }
+      reportDeadTernaries([expression]);
+    }
+
+    // Report template, concatenation, or array-join class composition; returns true when handled.
+    function inspectCompositionExpression(expression: Node, attribute: string, allowFix: boolean): boolean {
       if (expression.type === "TemplateLiteral") {
         const parts = wholeClassParts(expression);
-        if (parts !== null) reportComposition(expression, "templateClassName", attribute, parts);
+        if (parts !== null) reportComposition(expression, "templateClassName", attribute, parts, { allowFix });
         reportDeadTernaries(expression.expressions);
-        return;
+        inspectLocalClassTemplateParts(expression.expressions, attribute, allowFix);
+        return true;
       }
       if (expression.type === "BinaryExpression" && expression.operator === "+") {
         const parts = wholeClassParts(expression);
         if (parts !== null) {
-          reportComposition(expression, "concatClassName", attribute, parts);
-          return;
+          reportComposition(expression, "concatClassName", attribute, parts, { allowFix });
+          return true;
         }
       }
       if (expression.type === "CallExpression") {
         const joined = arrayJoinElements(expression, context.sourceCode);
         if (joined !== null) {
-          reportComposition(expression, "concatClassName", attribute, joined.hasSpread ? null : joined.elements, joined.filtered);
+          reportComposition(expression, "concatClassName", attribute, joined.hasSpread ? null : joined.elements, {
+            filtered: joined.filtered,
+            allowFix,
+          });
           reportDeadTernaries(joined.elements);
-          return;
+          return true;
         }
       }
-      reportDeadTernaries([expression]);
+      return false;
+    }
+
+    function inspectLocalClassArgs(nodes: readonly (Node | null)[], attribute: string): void {
+      for (const raw of nodes) {
+        if (raw === null || raw.type === "SpreadElement") continue;
+        const expression = unwrapExpression(raw);
+        if (expression.type === "Identifier") {
+          inspectLocalClassIdentifier(expression, attribute, true);
+        } else if (expression.type === "ArrayExpression") {
+          inspectLocalClassArgs(expression.elements, attribute);
+        } else if (expression.type === "ConditionalExpression") {
+          inspectLocalClassArgs([expression.consequent, expression.alternate], attribute);
+        } else if (expression.type === "LogicalExpression") {
+          inspectLocalClassArgs([expression.left, expression.right], attribute);
+        }
+      }
+    }
+
+    function inspectLocalClassTemplateParts(expressions: readonly Node[], attribute: string, allowFix: boolean): void {
+      for (const part of expressions) {
+        const unwrapped = unwrapExpression(part);
+        if (unwrapped.type === "Identifier") inspectLocalClassIdentifier(unwrapped, attribute, allowFix);
+      }
+    }
+
+    function inspectLocalClassIdentifier(identifier: Node, attribute: string, allowFix: boolean): void {
+      const resolved = resolveLocalClassBinding(identifier, context.sourceCode);
+      if (resolved === null || visitedLocalClassInits.has(resolved.declarator)) return;
+      visitedLocalClassInits.add(resolved.declarator);
+      inspectLocalClassInit(resolved.init, attribute, allowFix && resolved.allowFix);
+    }
+
+    function inspectLocalClassInit(node: Node, attribute: string, allowFix: boolean): void {
+      const expression = unwrapExpression(node);
+      const directFix = allowFix && node === expression;
+      if (expression.type === "Identifier") {
+        inspectLocalClassIdentifier(expression, attribute, directFix);
+        return;
+      }
+      if (expression.type === "ConditionalExpression") {
+        inspectLocalClassInit(expression.consequent, attribute, directFix);
+        inspectLocalClassInit(expression.alternate, attribute, directFix);
+        return;
+      }
+      if (expression.type === "LogicalExpression") {
+        inspectLocalClassInit(expression.left, attribute, directFix);
+        inspectLocalClassInit(expression.right, attribute, directFix);
+        return;
+      }
+      inspectCompositionExpression(expression, attribute, directFix);
     }
 
     function reportWithFix(report: PendingReportDescriptor, composition: ClassCompositionFix | null): void {
@@ -565,9 +739,11 @@ export default defineRule({
       messageId: CompositionMessage,
       attribute: string,
       parts: readonly ClassPart[] | null,
-      filtered = false,
+      { filtered = false, allowFix }: { readonly filtered?: boolean; readonly allowFix: boolean },
     ): void {
-      const composition = parts === null ? null : classCompositionFix(context.sourceCode, context.filename, node, parts, filtered);
+      const composition = !allowFix || parts === null
+        ? null
+        : classCompositionFix(context.sourceCode, context.filename, node, parts, filtered);
       reportWithFix({ node, messageId, data: { attribute } }, composition);
     }
 
@@ -575,6 +751,7 @@ export default defineRule({
       before() {
         withoutImport = [];
         visitedSharedTernaries = new Set();
+        visitedLocalClassInits = new Set();
         const file = { filename: context.filename, cwd: context.cwd };
         if (isTestFile(file) || isGeneratedFile(file, context.sourceCode.text)) return false;
         hasRuleDisable = maySuppressRule(context.sourceCode);

@@ -235,7 +235,7 @@ function ternaryFixPlacement(
   return null;
 }
 
-function allowsStringVariableInit(declarator: ESTree.VariableDeclarator): boolean {
+export function allowsStringVariableInit(declarator: ESTree.VariableDeclarator): boolean {
   if (declarator.id.type !== "Identifier") return false;
   const annotation = declarator.id.typeAnnotation?.typeAnnotation;
   return annotation === undefined || annotation.type === "TSStringKeyword";
