@@ -53,7 +53,7 @@ from sarj_standards.libs.diagnostics import (
     ToolReport,
     TrustMode,
 )
-from sarj_standards.libs.filesystem import contained_path as _contained_path
+from sarj_standards.libs.filesystem import contained_path as _contained_path, is_link_like
 from sarj_standards.libs.json_boundary import parse_json
 from sarj_standards.libs.staged_git import staged_environment
 from sarj_standards.libs.typed_containers import is_object_list, is_object_mapping
@@ -104,6 +104,8 @@ if TYPE_CHECKING:
     from typing import BinaryIO
 
     from pydantic import JsonValue
+
+    from sarj_standards.libs.diagnostics import AnalysisReport
 
     from .policy import Policy
 
@@ -1061,6 +1063,107 @@ def _oxlint_failure(issue: ExecutionIssue, invocation: InvocationId, file_count:
         invocation_id=invocation,
         file_count=file_count,
     )
+
+
+class _PruneStatus(StrEnum):
+    SKIPPED = "skipped"
+    UNCHANGED = "unchanged"
+    FAILED = "failed"
+
+
+def prune_stale_oxlint_suppressions(
+    root: Path,
+    paths: Sequence[str] | None,
+    report: AnalysisReport,
+    *,
+    scoped: bool,
+    can_edit: Callable[[str], bool] | None = None,
+) -> tuple[Path, ...]:
+    stale_ledgers = frozenset(
+        item.location.path for item in report.iter_diagnostics() if item.rule_id == oxlint.UNUSED_SUPPRESSION
+    )
+    if not stale_ledgers or (paths is not None and not paths):
+        return ()
+    repository = root.resolve()
+    ts_paths = _prunable_typescript_paths(repository, paths)
+    if not ts_paths:
+        return ()
+    selection = oxlint.select_oxlint_commands(repository, ts_paths, label="prune")
+    environment = {**_analysis_environment(), "NODE_OPTIONS": _node_options()}
+    changed = [
+        outcome
+        for command in selection.commands
+        if isinstance(
+            outcome := _prune_oxlint_target(
+                command,
+                repository=repository,
+                stale_ledgers=stale_ledgers,
+                scoped=scoped,
+                can_edit=can_edit,
+                environment=environment,
+            ),
+            Path,
+        )
+    ]
+    return tuple(dict.fromkeys(changed))
+
+
+def _prunable_typescript_paths(repository: Path, paths: Sequence[str] | None) -> tuple[str, ...]:
+    from .policy import Policy  # ruff: ignore[import-outside-top-level] -- policy is only needed for suppression pruning.
+
+    policy = Policy.from_manifest(repository, manifest.load(repository))
+    raw = (
+        (str(repository),)
+        if paths is None
+        else tuple(path if Path(path).is_absolute() else str(repository / path) for path in paths)
+    )
+    return tuple(group_paths(policy.filter_paths(raw), policy=policy).typescript)
+
+
+def _prune_oxlint_target(
+    command: Command,
+    *,
+    repository: Path,
+    stale_ledgers: frozenset[str],
+    scoped: bool,
+    can_edit: Callable[[str], bool] | None,
+    environment: Mapping[str, str],
+) -> Path | _PruneStatus:
+    ledger = command.cwd / OXLINT_SUPPRESSIONS
+    if is_link_like(ledger) or not ledger.is_file():
+        return _PruneStatus.SKIPPED
+    resolved_ledger = ledger.resolve()
+    if not resolved_ledger.is_relative_to(repository):
+        return _PruneStatus.SKIPPED
+    relative = resolved_ledger.relative_to(repository).as_posix()
+    if relative not in stale_ledgers or (can_edit is not None and not can_edit(relative)):
+        return _PruneStatus.SKIPPED
+    try:
+        target_command = _narrow_to_suppressed_files(command) if scoped else command
+        if target_command is None:
+            return _PruneStatus.SKIPPED
+        argv = local_node_binary_argv("oxlint", target_command.argv, target_command.cwd, repository) or tuple(
+            target_command.argv
+        )
+        with _SUPPRESSIONS_LOCK:
+            result = oxlint.prune_suppressions(
+                replace(target_command, argv=argv),
+                root=repository,
+                runner=DEFAULT_EXECUTOR,
+                environment=environment,
+                preserve_unselected=scoped,
+            )
+    except OSError, TypeError, ValueError, subprocess.SubprocessError:
+        return _PruneStatus.FAILED
+    return resolved_ledger if result.changed else _PruneStatus.UNCHANGED
+
+
+def _narrow_to_suppressed_files(command: Command) -> Command | None:
+    entries = oxlint.read_suppressions(command.cwd)
+    suppressed = tuple(
+        path for path in sorted(oxlint.command_files(command)) if oxlint.suppression_key(path, command.cwd) in entries
+    )
+    return oxlint.with_command_files(command, suppressed) if suppressed else None
 
 
 def _quality_reports(

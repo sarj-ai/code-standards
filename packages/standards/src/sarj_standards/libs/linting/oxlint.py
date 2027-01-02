@@ -401,6 +401,25 @@ def command_files(command: Command) -> frozenset[Path]:
     return frozenset((command.cwd / value).resolve() for value in command.argv[boundary + 1 :])
 
 
+def with_command_files(command: Command, files: Iterable[Path]) -> Command:
+    boundary = max((index for index, value in enumerate(command.argv) if value == "--"), default=None)
+    if boundary is None:
+        msg = "Oxlint command has no file operand separator"
+        raise ValueError(msg)
+    cwd = command.cwd.resolve()
+    return replace(
+        command,
+        argv=(*command.argv[: boundary + 1], *sorted(_operand(path.resolve(), cwd) for path in files)),
+    )
+
+
+def suppression_key(path: Path, cwd: Path) -> str:
+    resolved_path, resolved_cwd = path.resolve(), cwd.resolve()
+    if resolved_path.is_relative_to(resolved_cwd):
+        return resolved_path.relative_to(resolved_cwd).as_posix()
+    return Path(os.path.relpath(resolved_path, resolved_cwd)).as_posix()
+
+
 def local_binary(name: str, cwd: Path, root: Path) -> Path | None:
     repository = root.resolve()
     if (nearest := _nearest_binary(name, cwd.resolve(), repository)) is not None:
@@ -541,6 +560,7 @@ def prune_suppressions(
     root: Path,
     runner: ProcessExecutor,
     environment: Mapping[str, str],
+    preserve_unselected: bool = False,
 ) -> SuppressionPruneResult:
     repository = root.resolve()
     ledger = command.cwd / OXLINT_SUPPRESSIONS
@@ -552,6 +572,11 @@ def prune_suppressions(
     before = _parse_suppressions(original_bytes)
     if not before:
         return SuppressionPruneResult(ledger, changed=False, removed=0)
+    allowed_keys = (
+        frozenset(suppression_key(path, command.cwd) for path in command_files(command))
+        if preserve_unselected
+        else None
+    )
     variables = {**environment, **oxlint_environment(command.cwd, repository)}
     try:
         _run_prune_with_retry(
@@ -564,7 +589,12 @@ def prune_suppressions(
             variables=variables,
         )
         return _validate_pruned_suppressions(
-            repository, ledger, before=before, original=original_bytes, mode=original_mode
+            repository,
+            ledger,
+            before=before,
+            original=original_bytes,
+            mode=original_mode,
+            allowed_keys=allowed_keys,
         )
     except BaseException:
         _restore_suppressions(repository, ledger, original_bytes, original_mode)
@@ -638,6 +668,7 @@ def _validate_pruned_suppressions(
     before: Mapping[str, Mapping[str, int]],
     original: bytes,
     mode: int,
+    allowed_keys: frozenset[str] | None,
 ) -> SuppressionPruneResult:
     transaction.validate_targets(repository, (ledger,))
     if not ledger.is_file():
@@ -647,6 +678,9 @@ def _validate_pruned_suppressions(
     after = _parse_suppressions(after_bytes)
     if not _is_suppression_reduction_or_equal(before, after):
         msg = "oxlint --prune-suppressions added or increased suppressions"
+        raise ValueError(msg)
+    if allowed_keys is not None and not _preserves_unselected_suppressions(before, after, allowed_keys):
+        msg = "oxlint --prune-suppressions changed suppressions for unselected files"
         raise ValueError(msg)
     if after == before:
         _restore_suppressions(repository, ledger, original, mode)
@@ -666,6 +700,14 @@ def _is_suppression_reduction_or_equal(
             if old_count is None or count > old_count:
                 return False
     return True
+
+
+def _preserves_unselected_suppressions(
+    before: Mapping[str, Mapping[str, int]],
+    after: Mapping[str, Mapping[str, int]],
+    allowed_keys: frozenset[str],
+) -> bool:
+    return all(after.get(file_key) == rules for file_key, rules in before.items() if file_key not in allowed_keys)
 
 
 def _suppression_count(entries: Mapping[str, Mapping[str, int]]) -> NonNegativeInt:
@@ -861,7 +903,7 @@ def required_suppressions(command: Command, *, root: Path) -> tuple[Diagnostic, 
             tags=REQUIRED_TAGS,
         )
         for path in sorted(command_files(command))
-        for rule, count in sorted(entries.get(path.relative_to(command.cwd.resolve()).as_posix(), {}).items())
+        for rule, count in sorted(entries.get(suppression_key(path, command.cwd), {}).items())
         if canonical_rule_id(rule) in _REQUIRED_IDS
     )
 
