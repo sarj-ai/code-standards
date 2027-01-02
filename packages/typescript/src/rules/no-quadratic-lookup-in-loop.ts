@@ -7,7 +7,14 @@ import { forEachAstChild, isWrittenOrDeleted, outerExpression, parentOf, unwrapC
 import { type NativeTypes, nativeTypes } from "../utils/checked-native-source.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
-import { behindConstants, type StableConstInitializer, stableConstInitializer, writtenMember } from "../utils/stable-value-binding.js";
+import {
+  behindConstants,
+  enclosingFunction,
+  type StableConstInitializer,
+  stableConstInitializer,
+  stableValueBinding,
+  writtenMember,
+} from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName, staticString } from "../utils/static-string.js";
 import {
   type TsrsFile,
@@ -19,6 +26,7 @@ import {
 } from "../utils/tsrs-services.js";
 import { hasFewPossibleElements, isShortImportedList } from "./_fixed-list-size.js";
 import { type QuadraticIncludesFix, quadraticIncludesFix } from "./_quadratic-includes-fix.js";
+import { zodFactory } from "./_zod-schema.js";
 
 const NAME = "no-quadratic-lookup-in-loop";
 const SUMMARY = "Hoist repeated Array lookups out of loops into a Set or Map.";
@@ -34,7 +42,7 @@ const LOOP_TYPES: ReadonlySet<string> = new Set([
   "DoWhileStatement", "ForInStatement", "ForOfStatement", "ForStatement", "WhileStatement",
 ]);
 const ITERATION_CALLBACK_METHODS: ReadonlySet<string> = new Set([
-  "every", "filter", "find", "findIndex", "findLast", "findLastIndex", "flatMap", "forEach", "map", "reduce", "reduceRight", "some",
+  "every", "filter", "find", "findIndex", "findLast", "findLastIndex", "flatMap", "forEach", "map", "reduce", "reduceRight", "some", "sort", "toSorted",
 ]);
 const NON_EXPANDING_ARRAY_METHODS: ReadonlySet<string> = new Set([
   "filter", "map", "slice", "toSorted", "toReversed", "sort", "reverse", "with",
@@ -198,11 +206,13 @@ function staticNodeArrayLength(node: Node, sourceCode: Readonly<SourceCode>, dep
     case "ArrayExpression":
       return staticArrayLength(value, sourceCode, depth);
     case "Identifier": {
-      const local = stableConstInitializer(sourceCode, value);
+      const local = stableConstInitializer(sourceCode, value) ?? hoistedModuleConst(sourceCode, value);
       return local !== null && !growsInIteration(local, sourceCode, depth)
         ? staticNodeArrayLength(local.value, sourceCode, depth + 1)
         : null;
     }
+    case "MemberExpression":
+      return staticEnumOptionsLength(value, sourceCode, depth);
     case "ConditionalExpression": {
       const branches = [value.consequent, value.alternate].map((branch) => staticNodeArrayLength(branch, sourceCode, depth + 1));
       return branches.includes(null) ? null : Math.max(...branches.map(Number));
@@ -326,7 +336,7 @@ function staticNumericRange(node: Node, sourceCode: Readonly<SourceCode>, depth:
     return Number.isInteger(value.value) ? { min: value.value, max: value.value } : null;
   }
   if (value.type === "Identifier") {
-    const local = stableConstInitializer(sourceCode, value);
+    const local = stableConstInitializer(sourceCode, value) ?? hoistedModuleConst(sourceCode, value);
     return local === null ? null : staticNumericRange(local.value, sourceCode, depth + 1);
   }
   if (value.type === "ConditionalExpression") {
@@ -336,6 +346,64 @@ function staticNumericRange(node: Node, sourceCode: Readonly<SourceCode>, depth:
     return { min: Math.min(consequent.min, alternate.min), max: Math.max(consequent.max, alternate.max) };
   }
   return null;
+}
+
+// Resolves a forward-referenced module-level `const` when read inside a deferred function (stepdown order).
+function hoistedModuleConst(sourceCode: Readonly<SourceCode>, identifier: Identifier): StableConstInitializer | null {
+  if (!isDeferredExecution(identifier, sourceCode)) return null;
+  const variable = findVariable(sourceCode.getScope(identifier), identifier.name);
+  if (variable === null || variable.defs.length !== 1 || !stableValueBinding(variable)) return null;
+  const declaration = variable.defs[0]?.node;
+  if (
+    declaration?.type !== "VariableDeclarator" ||
+    declaration.id.type !== "Identifier" ||
+    declaration.init === null ||
+    isInsideNode(identifier, declaration)
+  ) {
+    return null;
+  }
+  const declList = parentOf(declaration);
+  if (declList?.type !== "VariableDeclaration" || declList.kind !== "const") return null;
+  const container = parentOf(declList);
+  const isModuleTopLevel =
+    container?.type === "Program" ||
+    (container?.type === "ExportNamedDeclaration" && parentOf(container)?.type === "Program");
+  return isModuleTopLevel ? { variable, declaration, value: declaration.init } : null;
+}
+
+// Whether `node` runs inside a deferred function rather than synchronously during module evaluation (IIFE or top-level array callback).
+function isDeferredExecution(node: Node, sourceCode: Readonly<SourceCode>): boolean {
+  for (let fn = enclosingFunction(node); fn !== null; fn = enclosingFunction(fn)) {
+    if (fn.type === "FunctionDeclaration") return true;
+    const outer = parentOf(outerExpression(fn));
+    if ((outer?.type === "CallExpression" && unwrapChain(outer.callee) === fn) || callbackIteration(fn, sourceCode) !== null) {
+      continue;
+    }
+    return true;
+  }
+  return false;
+}
+
+// Length of `<schema>.options` when `<schema>` resolves locally to a `z.enum(...)` call over a short static array.
+function staticEnumOptionsLength(
+  node: ESTree.MemberExpression,
+  sourceCode: Readonly<SourceCode>,
+  depth: number,
+): number | null {
+  if (node.optional || getPropertyName(node) !== "options") return null;
+  let schema = unwrapChain(node.object);
+  for (let steps = 0; steps < 3 && schema.type === "Identifier"; steps += 1) {
+    const local = stableConstInitializer(sourceCode, schema) ?? hoistedModuleConst(sourceCode, schema);
+    if (local === null) break;
+    schema = unwrapChain(local.value);
+  }
+  if (schema.type !== "CallExpression" || schema.optional || zodFactory(schema.callee, sourceCode) !== "enum") {
+    return null;
+  }
+  const [first] = schema.arguments;
+  return first !== undefined && first.type !== "SpreadElement"
+    ? staticNodeArrayLength(first, sourceCode, depth + 1)
+    : null;
 }
 
 function staticCollectionConstructorLength(
@@ -680,6 +748,74 @@ function containsUnlabeledBreak(node: Node, sourceCode: Readonly<SourceCode>): b
   if (node.type === "BreakStatement") return node.label === null;
   if (isFunctionOrLoop(node) || node.type === "SwitchStatement") return false;
   return forEachAstChild(node, sourceCode.visitorKeys, (child) => containsUnlabeledBreak(child, sourceCode));
+}
+
+// Whether a direct early-exit length guard (`if (arr.length >= K) break`) caps a growing array to at most SMALL_LITERAL_LIMIT.
+function hasSmallLengthCap(
+  iteration: IterationContext,
+  call: Node,
+  receiver: Node,
+  sourceCode: Readonly<SourceCode>,
+): boolean {
+  if (!iteration.isLoopStatement || iteration.body.type !== "BlockStatement") return false;
+  const statements = iteration.body.body;
+  const lookupIndex = statements.findIndex((stmt) => isInsideNode(call, stmt));
+  if (lookupIndex === -1) return false;
+  const receiverName = sourceCode.getText(receiver);
+  for (let index = 0; index < statements.length; index += 1) {
+    const stmt = statements[index];
+    if (stmt === undefined || !isSmallLengthExitGuard(stmt, receiverName, sourceCode)) continue;
+    if (
+      index < lookupIndex ||
+      (index > lookupIndex && !statements.slice(lookupIndex, index).some((step) => mayContinueLoop(step, sourceCode)))
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isSmallLengthExitGuard(
+  stmt: ESTree.Statement,
+  receiverName: string,
+  sourceCode: Readonly<SourceCode>,
+): boolean {
+  if (stmt.type !== "IfStatement" || stmt.alternate !== null || !alwaysExitsLoop(stmt.consequent, false, sourceCode)) {
+    return false;
+  }
+  const test = unwrapChain(stmt.test);
+  if (test.type !== "BinaryExpression") return false;
+  if (isReceiverLength(test.left, receiverName, sourceCode)) {
+    return isSmallUpperBound(test.right, test.operator, ">=", ">", sourceCode);
+  }
+  if (isReceiverLength(test.right, receiverName, sourceCode)) {
+    return isSmallUpperBound(test.left, test.operator, "<=", "<", sourceCode);
+  }
+  return false;
+}
+
+function isReceiverLength(node: Node, receiverName: string, sourceCode: Readonly<SourceCode>): boolean {
+  const member = unwrapChain(node);
+  return (
+    member.type === "MemberExpression" &&
+    !member.optional &&
+    getPropertyName(member) === "length" &&
+    sourceCode.getText(unwrapChain(member.object)) === receiverName
+  );
+}
+
+function isSmallUpperBound(
+  node: Node,
+  operator: string,
+  inclusive: string,
+  exclusive: string,
+  sourceCode: Readonly<SourceCode>,
+): boolean {
+  if (operator !== inclusive && operator !== exclusive) return false;
+  const bound = staticNumericRange(node, sourceCode, 0);
+  if (bound === null || bound.min < 0) return false;
+  const maxLength = operator === exclusive ? bound.max + 1 : bound.max;
+  return maxLength <= SMALL_LITERAL_LIMIT;
 }
 
 function resolveLookupCall(node: ESTree.CallExpression, sourceCode: Readonly<SourceCode>): LookupCallMatch | null {
@@ -1148,7 +1284,12 @@ export default defineRule({
       // Neither an index built earlier nor one kept beside the array fits elements that move or leave.
       if (change === "rearranged") return;
       const changing = change === "appended";
-      if (!isStableOuterReceiver(lookup.receiver, iteration.node, changing ? iteration.accumulator : null, sourceCode)) return;
+      if (
+        (changing && hasSmallLengthCap(iteration, node, lookup.receiver, sourceCode)) ||
+        !isStableOuterReceiver(lookup.receiver, iteration.node, changing ? iteration.accumulator : null, sourceCode)
+      ) {
+        return;
+      }
       const invariantKey = (lookup.predicateKeys ?? node.arguments).every(
         (key) => key.type !== "SpreadElement" && isPureLoopInvariant(key, iteration.node, sourceCode),
       );

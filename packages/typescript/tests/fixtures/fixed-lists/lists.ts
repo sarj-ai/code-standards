@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 export interface City { readonly id: string; readonly name: string }
 
 const A: City = { id: "a", name: "A" };
@@ -30,3 +32,20 @@ export function add(city: City): void {
   MUTATED_KEYS.push(city.id);
   reassigned = [...reassigned, city];
 }
+
+export const StatusSchema = z.enum(["open", "pending", "resolved", "closed"]);
+export const StatusSchemaAlias = StatusSchema;
+export const STATUS_OPTIONS = StatusSchemaAlias.options.map((status) => ({ key: status, label: status.toUpperCase() }));
+const ENUM_VALUES = ["a", "b", "c"] as const;
+export const ConstValuesEnumSchema = z.enum(ENUM_VALUES);
+export const WideEnumSchema = z.enum(["a", "b", "c", "d", "e", "f", "g", "h", "i"]);
+export const WIDE_STATUS_OPTIONS = WideEnumSchema.options.map((status) => ({ key: status }));
+export declare const AmbientEnumSchema: z.ZodEnum<{ a: "a"; b: "b"; c: "c" }>;
+export const AMBIENT_OPTIONS = AmbientEnumSchema.options.map((status) => ({ key: status }));
+export declare const WideAmbientEnumSchema: z.ZodEnum<{
+  a: "a"; b: "b"; c: "c"; d: "d"; e: "e"; f: "f"; g: "g"; h: "h"; i: "i";
+}>;
+export const WIDE_AMBIENT_OPTIONS = WideAmbientEnumSchema.options.map((status) => ({ key: status }));
+export const NotZodEnum = { options: ["a", "b"] as readonly ("a" | "b")[] };
+export const NOT_ZOD_OPTIONS = NotZodEnum.options.map((status) => ({ key: status }));
+export let mutableEnumSchema = z.enum(["a", "b"]);
