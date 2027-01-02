@@ -256,6 +256,7 @@ import { NO_TEST_COMMENTS_DOCUMENTATION } from "./no-test-comments.js";
 import { NO_TEST_METHOD_GRAFTING_DOCUMENTATION } from "./no-test-method-grafting.js";
 import { NO_THREE_DEEP_CONDITIONAL_DOCUMENTATION } from "./no-three-deep-conditional.js";
 import { NO_THROWING_PARSE_IN_HONO_HANDLER_DOCUMENTATION } from "./no-throwing-parse-in-hono-handler.js";
+import { NO_THROWING_ZOD_REFINEMENT_DOCUMENTATION } from "./no-throwing-zod-refinement.js";
 import { NO_TIME_DERIVED_LIST_KEY_DOCUMENTATION } from "./no-time-derived-list-key.js";
 import { NO_TRAILING_VALUE_NARRATION_DOCUMENTATION } from "./no-trailing-value-narration.js";
 import { NO_TRANSITION_ALL_DOCUMENTATION } from "./no-transition-all.js";
@@ -422,6 +423,7 @@ import { REQUIRE_REQUEST_SCHEMA_LENGTH_BOUNDS_DOCUMENTATION } from "./require-re
 import { REQUIRE_SCHEMA_FOR_SERVER_ACTION_INPUT_DOCUMENTATION } from "./require-schema-for-server-action-input.js";
 import { REQUIRE_SQL_ACCESS_CLASS_DOCUMENTATION } from "./require-sql-access-class.js";
 import { REQUIRE_STATIC_NEXT_MATCHER_DOCUMENTATION } from "./require-static-next-matcher.js";
+import { REQUIRE_STREAM_ENCODING_DOCUMENTATION } from "./require-stream-encoding.js";
 import { REQUIRE_SVG_ACCESSIBLE_NAME_DOCUMENTATION } from "./require-svg-accessible-name.js";
 import { REQUIRE_TAILWIND_REDUCED_MOTION_DOCUMENTATION } from "./require-tailwind-reduced-motion.js";
 import { REQUIRE_TIME_UNIT_IN_NAME_DOCUMENTATION } from "./require-time-unit-in-name.js";
@@ -690,6 +692,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-test-method-grafting": NO_TEST_METHOD_GRAFTING_DOCUMENTATION,
   "no-three-deep-conditional": NO_THREE_DEEP_CONDITIONAL_DOCUMENTATION,
   "no-throwing-parse-in-hono-handler": NO_THROWING_PARSE_IN_HONO_HANDLER_DOCUMENTATION,
+  "no-throwing-zod-refinement": NO_THROWING_ZOD_REFINEMENT_DOCUMENTATION,
   "no-time-derived-list-key": NO_TIME_DERIVED_LIST_KEY_DOCUMENTATION,
   "no-trailing-value-narration": NO_TRAILING_VALUE_NARRATION_DOCUMENTATION,
   "no-transition-all": NO_TRANSITION_ALL_DOCUMENTATION,
@@ -856,6 +859,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "require-schema-for-server-action-input": REQUIRE_SCHEMA_FOR_SERVER_ACTION_INPUT_DOCUMENTATION,
   "require-sql-access-class": REQUIRE_SQL_ACCESS_CLASS_DOCUMENTATION,
   "require-static-next-matcher": REQUIRE_STATIC_NEXT_MATCHER_DOCUMENTATION,
+  "require-stream-encoding": REQUIRE_STREAM_ENCODING_DOCUMENTATION,
   "require-svg-accessible-name": REQUIRE_SVG_ACCESSIBLE_NAME_DOCUMENTATION,
   "require-tailwind-reduced-motion": REQUIRE_TAILWIND_REDUCED_MOTION_DOCUMENTATION,
   "require-time-unit-in-name": REQUIRE_TIME_UNIT_IN_NAME_DOCUMENTATION,

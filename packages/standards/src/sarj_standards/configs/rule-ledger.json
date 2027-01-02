@@ -645,6 +645,7 @@
       "require-kubernetes-image-digest",
       "require-kubernetes-job-deadline",
       "require-kubernetes-object-reference",
+      "require-liveness-probe-timeout",
       "require-load-balancing-scheme",
       "require-log-metric-reference",
       "require-namespace-pod-security-level",
@@ -912,6 +913,7 @@
       "no-test-method-grafting",
       "no-three-deep-conditional",
       "no-throwing-parse-in-hono-handler",
+      "no-throwing-zod-refinement",
       "no-time-derived-list-key",
       "no-trailing-value-narration",
       "no-transition-all",
@@ -1078,6 +1080,7 @@
       "require-schema-for-server-action-input",
       "require-sql-access-class",
       "require-static-next-matcher",
+      "require-stream-encoding",
       "require-svg-accessible-name",
       "require-tailwind-reduced-motion",
       "require-time-unit-in-name",
@@ -1121,6 +1124,7 @@
       "iac-source-coupled-test",
       "install-signature-check-disabled",
       "large-shell-program",
+      "liveness-probe-timeout",
       "no-bare-python-script-launch",
       "no-collapsed-secrets-baseline",
       "no-pull-request-voice-in-docs",
@@ -1128,6 +1132,7 @@
       "no-tsconfig-strictness-relaxation",
       "no-unsafe-command-argument-interpolation",
       "no-wildcard-secret-read-permission",
+      "openapi-generic-schema-name",
       "openapi-operation-id-carries-url",
       "openapi-private-schema-name",
       "openapi-schema-module-path",
@@ -1137,6 +1142,7 @@
       "repeated-instruction-text",
       "require-download-checksum",
       "require-download-retry",
+      "shell-wait-without-limit",
       "slack-event-text-in-mrkdwn",
       "subshell-masked-pipeline-failure",
       "test-file-outside-testpaths",
@@ -1796,7 +1802,8 @@
       "SARJ294",
       "SARJ295",
       "SARJ296",
-      "SARJ297"
+      "SARJ297",
+      "SARJ298"
     ],
     "text": [
       "SARJ300",
@@ -1857,7 +1864,10 @@
       "SARJ363",
       "SARJ364",
       "SARJ365",
-      "SARJ367"
+      "SARJ366",
+      "SARJ367",
+      "SARJ368",
+      "SARJ373"
     ]
   },
   "retired": [

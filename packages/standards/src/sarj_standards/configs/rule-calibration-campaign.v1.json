@@ -623,6 +623,14 @@
       "outcome": "Promote SARJ267 to ERROR without autofix, because the fix also removes a depends_on entry. Cycles inside the module, token Secrets of a service account, and claims and certificates that Terraform waits for are skipped."
     },
     {
+      "task": "rule-audit/iac/require-liveness-probe-timeout",
+      "family": "iac",
+      "ruleId": "require-liveness-probe-timeout",
+      "state": "pending",
+      "evidence": "In the Terraform files of three product repositories nine liveness probes set no timeout, eight in one and one in another; all were read. Replayed on the commit before a merged fix for restarted telephony containers, the rule reports two probes in that file, and none after the fix. A merged test in one repository already listed its own cases by hand. Tests cover HTTP, gRPC and command probes, port probes, dynamic blocks, null, expressions, overrides and ignored changes.",
+      "outcome": "Introduce at WARNING without an autofix, because the right time depends on the program and a change replaces its pods."
+    },
+    {
       "task": "rule-audit/iac/require-load-balancing-scheme",
       "family": "iac",
       "ruleId": "require-load-balancing-scheme",
@@ -5203,6 +5211,14 @@
       "outcome": "Clarify physical nonblank/noncomment line counting rather than semantic complexity. Keep decomposition a manual policy decision. Preserve existing severity; no promotion or new autofix."
     },
     {
+      "task": "rule-audit/text/liveness-probe-timeout",
+      "family": "text",
+      "ruleId": "liveness-probe-timeout",
+      "state": "pending",
+      "evidence": "Seven liveness probes in 365 YAML files of four repositories set no timeout, and 47 in 3,855 files of seven public repositories. Replayed on the commit before a merged fix for a sign-in container that was restarted while it was busy, the rule reports its probe, and none after the fix. Tests cover HTTP, gRPC and command probes, port probes, several documents, aliases, merge keys, null, partial objects and Helm templates.",
+      "outcome": "Introduce at WARNING without an autofix, because the right time depends on the program and a change replaces its pods."
+    },
+    {
       "task": "rule-audit/text/no-bare-python-script-launch",
       "family": "text",
       "ruleId": "no-bare-python-script-launch",
@@ -5255,6 +5271,14 @@
       "state": "complete",
       "evidence": "Three independent reviews and 466 focused Python/text cases cover admitted regressions. A bounded frozen eight-source corpus visits 877 files and 7,197,145 bytes in nine fresh-process batches: 91 helper-order policy findings and nine raw command/query interpolation findings remain in both versions. Installed public packages and capped private inventories are not full fleet coverage; zero matches for other owners are not positive detection evidence.",
       "outcome": "Document argument and credential scope. Wrapper names do not establish input validation and this rule does not audit cloud IAM permissions. Preserve existing severity; no promotion or new autofix."
+    },
+    {
+      "task": "rule-audit/text/openapi-generic-schema-name",
+      "family": "text",
+      "ruleId": "openapi-generic-schema-name",
+      "state": "pending",
+      "evidence": "Five of eleven repositories hold 23 OpenAPI JSON files. The rule reported 14 generic classes with 45 variants in five of them and nothing in the other 18. Every name came from a Pydantic generic model or type alias. A `type` statement for the variant gave the schema its name in Pydantic 2.14, while `model_parametrized_name` changed only the title. The largest file, 2.2 MB, takes under a second on a busy host.",
+      "outcome": "Ship SARJ368 at warning with one report per generic class and file. The trailing underscore comes from the closing bracket of a Python annotation. FastAPI form schemas can end the same way, so names that start with Body_ are skipped. There is no automatic fix because the file does not show the Python code and a published client may use the name."
     },
     {
       "task": "rule-audit/text/openapi-operation-id-carries-url",
@@ -5327,6 +5351,14 @@
       "state": "pending",
       "evidence": "Read over 858 shell scripts, Dockerfiles, Makefiles and GitHub Actions files of this repository and five consumers: 39 downloads of a release file or package are tried once, all read and none wrong. The same check over 599 public files found by a code search for curl and releases/download reports 313 calls. Of 34 random ones read, one was a status probe that saves nothing, which the rule now skips along with uploads and output to stdout. No existing rule asks for a retry. Against a local server, one attempt fails on a 504 and on a cut transfer, and both flags together recover from each.",
       "outcome": "Ship SARJ343 at warning, without autofix, because how long to keep trying depends on the caller. Two sites in this repository are fixed alongside. Promote to error when the consumers' sites are cleared."
+    },
+    {
+      "task": "rule-audit/text/shell-wait-without-limit",
+      "family": "text",
+      "ruleId": "shell-wait-without-limit",
+      "state": "pending",
+      "evidence": "On the 667 shell scripts of nine repositories the rule reports nine loops in seven files; all were read. Seven never end when the service did not start: three wait for a local database and four for a local web server or its tunnel. Two are stopped by a limit outside the script, a Kubernetes Job deadline and a CI step timeout, and then do not say what was missing. Measured with a database container that exits at once: the loop still ran when it was stopped after 45 seconds, and docker compose up --wait failed after 2.4 seconds. On 1,752 scripts of 20 public repositories it reports 25 loops, and all were read: 18 are copies of one upgrade script that waits for a search index, and the other seven wait for a server, a release file or an API without a limit. Seven more in functions started in the background were dropped, because they hold nothing up.",
+      "outcome": "Ship SARJ366 at warning, without autofix, because the limit and the message depend on the service. Promote to error after a warning release."
     },
     {
       "task": "rule-audit/text/slack-event-text-in-mrkdwn",
@@ -7443,6 +7475,14 @@
       "outcome": "Publish as a warning without autofix, because the 400 response is the application's choice. Skip schemas that accept every value the client can send, a parse inside a try with a catch, and files that test for ZodError. An onError handler in another file that converts ZodError is a known false positive."
     },
     {
+      "task": "rule-audit/typescript/no-throwing-zod-refinement",
+      "family": "typescript",
+      "ruleId": "no-throwing-zod-refinement",
+      "state": "pending",
+      "evidence": "Zod 4.6.7 runs refine and superRefine after a failed string format or length check, also on an object whose field failed it, so a URL constructor in the callback makes safeParse throw a TypeError. A check with abort: true, a pipe and a transform stop first. The rule reports 13 sites in eight consumer repositories. All 13 were read: each constructs a URL after z.url() without abort.",
+      "outcome": "Publish as a warning without autofix. Skip imported schemas, unions, arrays and check callbacks, and every call in a try or after a test that calls a function."
+    },
+    {
       "task": "rule-audit/typescript/no-time-derived-list-key",
       "family": "typescript",
       "ruleId": "no-time-derived-list-key",
@@ -8746,6 +8786,14 @@
       "state": "complete",
       "evidence": "Latest-50 adversarial review reproduced a static-computed-key bypass for exported Next.js matcher configuration. Focused cases now distinguish matcher and ['matcher'] from unrelated computed keys, dynamic keys and valid static values; the pinned <private-corpus> scan retained no findings.",
       "outcome": "Keep the existing severity. Resolve identifier, literal and static-computed matcher keys while leaving matcher syntax validity to Next.js; abstain on dynamic keys and unknown exported configuration."
+    },
+    {
+      "task": "rule-audit/typescript/require-stream-encoding",
+      "family": "typescript",
+      "ruleId": "require-stream-encoding",
+      "state": "pending",
+      "evidence": "11 findings in a repository of demo applications, 1 in an automation repository, none in three product repositories, 53 in 10 public repositories. Every finding was read: each joins chunks as text without an encoding, and a few of those streams carry only ASCII. A child process that printed 200 KB of Arabic JSON left 6 replacement characters and the JSON still parsed; with setEncoding there were none.",
+      "outcome": "Introduce at WARNING without an autofix, because code that counts chunk bytes counts characters afterwards."
     },
     {
       "task": "rule-audit/typescript/require-svg-accessible-name",

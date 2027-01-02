@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._first_party import FirstPartyFacts
     from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit
+from sarj_python_lint.rules._qualified_names import may_define_any, names_in
 
 
 _MIN_UNION_ARMS: Final = 3
@@ -249,7 +250,6 @@ _OCCURRENCES: WeakKeyDictionary[ProjectIndexSet, Mapping[Path, tuple[_UnionSite,
 _SEARCHES: WeakKeyDictionary[ProjectIndexSet, int] = WeakKeyDictionary()
 _MOST_SEARCHES: Final = 4
 _MOST_MODULES: Final = 20
-_QUALIFIED_NAME: Final = re.compile(r"(?<![\w.])(?!builtins\.|collections\.abc\.|typing\.)(?:\w+\.)+(\w+)")
 
 
 @final
@@ -398,18 +398,14 @@ def _locations_in(
         shared = {_ascii_names_to_share(item.arms) for item in own if item.shareable}
         similar = [item for item in project.source_units if item.path == unit.path or _may_name(item, shared, project)]
         if len(similar) <= _MOST_MODULES:
-            names = frozenset[str]().union(*map(_names_in, (item.arms for item in own)))
+            names = frozenset[str]().union(*map(names_in, (item.arms for item in own)))
             return _sites_in(project, facts, similar, typevar_names=names).get(unit.path, ())
     found = _OCCURRENCES[project] = _sites_in(project, facts, project.source_units, typevar_names=None)
     return found.get(unit.path, ())
 
 
 def _ascii_names_to_share(arms: Sequence[str]) -> tuple[str, ...]:
-    return tuple(sorted(filter(str.isascii, _names_in(arm for arm in arms if "Literal" not in arm))))
-
-
-def _names_in(arms: Iterable[str]) -> frozenset[str]:
-    return frozenset(name[1] for arm in arms for name in _QUALIFIED_NAME.finditer(arm))
+    return tuple(sorted(filter(str.isascii, names_in(arm for arm in arms if "Literal" not in arm))))
 
 
 def _may_name(unit: SourceUnit, unions: Iterable[tuple[str, ...]], project: ProjectIndexSet) -> bool:
@@ -469,7 +465,7 @@ def _collect_project_typevars(project: ProjectIndexSet, names: Collection[str] |
     for unit in project.source_units:
         if (
             not _is_typevar_candidate(project, unit)
-            or not (names is None or _may_define_any(names, unit, project))
+            or not (names is None or may_define_any(names, unit, project))
             or unit.module is None
             or (tree := unit.tree_without_keeping_it()) is None
         ):
@@ -479,10 +475,6 @@ def _collect_project_typevars(project: ProjectIndexSet, names: Collection[str] |
         definitions = _collect_module_definitions(statements, collected_imports.candidates)
         qualified.update(f"{unit.module}.{name}" for name in definitions.typevar_names)
     return frozenset(qualified)
-
-
-def _may_define_any(names: Collection[str], unit: SourceUnit, project: ProjectIndexSet) -> bool:
-    return any(not name.isascii() for name in names) or project.unit_may_contain_any(unit, tuple(names))
 
 
 def _is_typevar_candidate(project: ProjectIndexSet, unit: SourceUnit) -> bool:

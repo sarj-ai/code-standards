@@ -25,6 +25,7 @@ from sarj_iac_lint.rules.require_cloud_sql_encrypted_connections import RequireC
 from sarj_iac_lint.rules.require_config_checksum import RequireConfigChecksum
 from sarj_iac_lint.rules.require_kubernetes_image_digest import RequireKubernetesImageDigest
 from sarj_iac_lint.rules.require_kubernetes_object_reference import RequireKubernetesObjectReference
+from sarj_iac_lint.rules.require_liveness_probe_timeout import RequireLivenessProbeTimeout
 from sarj_iac_lint.rules.require_log_metric_reference import RequireLogMetricReference
 from sarj_iac_lint.rules.require_namespace_reference import RequireNamespaceReference
 from sarj_iac_lint.rules.require_precise_variable_type import RequirePreciseVariableType
@@ -63,6 +64,7 @@ SESSION_RULES: Final = MappingProxyType(
         RequireKubernetesObjectReference.id: RequireKubernetesObjectReference,
         RequireLogMetricReference.id: RequireLogMetricReference,
         RequirePubsubSubscriptionExpirationPolicy.id: RequirePubsubSubscriptionExpirationPolicy,
+        RequireLivenessProbeTimeout.id: RequireLivenessProbeTimeout,
         RequireSchedulerRetryCount.id: RequireSchedulerRetryCount,
         RequireUniformBucketLevelAccess.id: RequireUniformBucketLevelAccess,
         RequireUptimeCheckCreateFirst.id: RequireUptimeCheckCreateFirst,

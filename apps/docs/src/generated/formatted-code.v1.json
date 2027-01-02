@@ -4675,6 +4675,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:require-liveness-probe-timeout": {
+      "sourceSha256": "70dd90349b7f3de767b601a15f60e90a50abd0079d5f061b86247ac9704f1bd6",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_deployment_v1\" \"api\" {\n  metadata {\n    name = \"api\"\n  }\n  spec {\n    template {\n      spec {\n        automount_service_account_token = false\n        container {\n          name  = \"api\"\n          image = var.image\n          liveness_probe {\n            http_get {\n              path = \"/health/liveness\"\n              port = 8080\n            }\n            period_seconds    = 10\n            failure_threshold = 3\n          }\n        }\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "one-second-by-default",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A busy API is restarted after three checks of one second"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_deployment_v1\" \"api\" {\n  metadata {\n    name = \"api\"\n  }\n  spec {\n    template {\n      spec {\n        automount_service_account_token = false\n        container {\n          name  = \"api\"\n          image = var.image\n          liveness_probe {\n            http_get {\n              path = \"/health/liveness\"\n              port = 8080\n            }\n            period_seconds    = 10\n            timeout_seconds   = 5\n            failure_threshold = 3\n          }\n        }\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "stated-timeout",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The API has five seconds for each answer"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:require-load-balancing-scheme": {
       "sourceSha256": "0d1bad96666e8253b3c990a7ef3ba856cabc8556a78b57fbe292acb2d748c3c3",
       "examples": [
@@ -19477,6 +19513,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-throwing-zod-refinement": {
+      "sourceSha256": "1c21c171b05691b4e9a73793bc92bca33686136aab4751bac44ad91f3bac85d5",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/webhook-settings.ts",
+              "source": "import { z } from \"zod\";\n\nexport const OriginSchema = z\n  .url({ abort: true })\n  .refine((value) => new URL(value).origin === value, \"Expected an origin\");\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/webhook-settings.ts",
+          "id": "aborting-url",
+          "outcome": "accept",
+          "scenarioId": "origin",
+          "title": "The failed URL check stops the chain"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/webhook-settings.ts",
+              "source": "import { z } from \"zod\";\n\nexport const OriginSchema = z\n  .url()\n  .refine((value) => new URL(value).origin === value, \"Expected an origin\");\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/webhook-settings.ts",
+          "id": "throwing-url",
+          "outcome": "reject",
+          "scenarioId": "origin",
+          "title": "The refinement parses text that is not a URL"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-time-derived-list-key": {
       "sourceSha256": "3b2516e6482f4607e877edee8fe291b02ab8a93910ca1bf74e3a0ec27bd0a767",
       "examples": [
@@ -28535,6 +28607,42 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Use a literal matcher"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:require-stream-encoding": {
+      "sourceSha256": "ce5a9b1f6726eb88552f782dfabd68749eea2c0f409d42c8861308301fb12e30",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "run.ts",
+              "source": "import { spawn } from \"node:child_process\";\nimport { once } from \"node:events\";\n\nexport async function run(command: string): Promise<string> {\n  const child = spawn(command, { stdio: [\"ignore\", \"pipe\", \"inherit\"] });\n  let output = \"\";\n  child.stdout.setEncoding(\"utf8\");\n  child.stdout.on(\"data\", (chunk) => {\n    output += chunk;\n  });\n  await once(child, \"close\");\n  return output;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "run.ts",
+          "id": "accepts-encoding",
+          "outcome": "accept",
+          "scenarioId": "child-output",
+          "title": "Node keeps split letters together"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "run.ts",
+              "source": "import { spawn } from \"node:child_process\";\nimport { once } from \"node:events\";\n\nexport async function run(command: string): Promise<string> {\n  const child = spawn(command, { stdio: [\"ignore\", \"pipe\", \"inherit\"] });\n  let output = \"\";\n  child.stdout.on(\"data\", (chunk) => {\n    output += chunk;\n  });\n  await once(child, \"close\");\n  return output;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "run.ts",
+          "id": "rejects-chunk-as-text",
+          "outcome": "reject",
+          "scenarioId": "child-output",
+          "title": "Each chunk is decoded alone"
         }
       ],
       "optionsSchemaSource": null
@@ -61995,6 +62103,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "text:liveness-probe-timeout": {
+      "sourceSha256": "9d88a165dcc1822835d9a04efe93c5c5d793c257052ee1f7fee84f86cb1f675d",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "api.yaml",
+              "source": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: api\nspec:\n  selector:\n    matchLabels: { app: api }\n  template:\n    metadata:\n      labels: { app: api }\n    spec:\n      containers:\n        - name: api\n          image: example/api\n          livenessProbe:\n            httpGet: { path: /health/liveness, port: 8080 }\n            periodSeconds: 10\n            failureThreshold: 3\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "api.yaml",
+          "id": "one-second-by-default",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A busy API is restarted after three checks of one second"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "api.yaml",
+              "source": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: api\nspec:\n  selector:\n    matchLabels: { app: api }\n  template:\n    metadata:\n      labels: { app: api }\n    spec:\n      containers:\n        - name: api\n          image: example/api\n          livenessProbe:\n            httpGet: { path: /health/liveness, port: 8080 }\n            periodSeconds: 10\n            timeoutSeconds: 5\n            failureThreshold: 3\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "api.yaml",
+          "id": "stated-timeout",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The API has five seconds for each answer"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "text:no-bare-python-script-launch": {
       "sourceSha256": "16a63769e4c789a0dad655c06593ceeefa3728b1798d6035e7eda35acc474809",
       "examples": [
@@ -62299,6 +62443,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not preapprove every secret-value read"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "text:openapi-generic-schema-name": {
+      "sourceSha256": "735dee7eae5172df088f86d392512440ac20c6d2110e8cfe48cc297e8d3f281a",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "openapi.json",
+              "source": "{\n  \"openapi\": \"3.1.0\",\n  \"components\": {\n    \"schemas\": {\n      \"OrderPage\": {\n        \"properties\": { \"total\": { \"type\": \"integer\" } },\n        \"type\": \"object\"\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "openapi.json",
+          "id": "chosen-name",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A `type` statement names the variant"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "openapi.json",
+              "source": "{\n  \"openapi\": \"3.1.0\",\n  \"components\": {\n    \"schemas\": {\n      \"Page_Order_\": {\n        \"properties\": { \"total\": { \"type\": \"integer\" } },\n        \"type\": \"object\"\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "openapi.json",
+          "id": "generated-name",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The schema name of `Page[Order]` is built from its brackets"
         }
       ],
       "optionsSchemaSource": null
@@ -62623,6 +62803,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "One failed request ends the script"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "text:shell-wait-without-limit": {
+      "sourceSha256": "7c758e54f3072292afcc0054fb01085285efe072efaab950c07e51dfc0668518",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "start-database.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\ndocker compose up -d db\ntries=0\nuntil docker compose exec -T db pg_isready -U app > /dev/null 2>&1; do\n  tries=$((tries + 1))\n  if [ \"$tries\" -ge 60 ]; then\n    echo \"db is not ready after 60 attempts\" >&2\n    docker compose logs --tail 20 db >&2\n    exit 1\n  fi\n  sleep 1\ndone\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "start-database.sh",
+          "id": "gives-up-with-a-reason",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The wait ends after 60 attempts and shows the reason"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "start-database.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\ndocker compose up -d db\nuntil docker compose exec -T db pg_isready -U app > /dev/null 2>&1; do\n  sleep 1\ndone\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "start-database.sh",
+          "id": "waits-forever",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A database that failed to start is awaited forever"
         }
       ],
       "optionsSchemaSource": null

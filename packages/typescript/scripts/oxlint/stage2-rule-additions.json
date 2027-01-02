@@ -43,6 +43,9 @@
     "@sarj/no-missed-agent-departure": {
       "level": "warn"
     },
+    "@sarj/require-stream-encoding": {
+      "level": "warn"
+    },
     "@sarj/no-silent-call-room-failure": {
       "level": "warn"
     },
@@ -1202,6 +1205,9 @@
       "level": "warn"
     },
     "@sarj/no-success-status-for-missing-configuration": {
+      "level": "warn"
+    },
+    "@sarj/no-throwing-zod-refinement": {
       "level": "warn"
     },
     "@sarj/no-throwing-parse-in-hono-handler": {

@@ -19,11 +19,13 @@ from sarj_standards.libs.linting.text_rules.docker_uvicorn_shutdown_timeout impo
 from sarj_standards.libs.linting.text_rules.gcloud_secret_out_file import GcloudSecretOutFile
 from sarj_standards.libs.linting.text_rules.gh_list_filter_without_limit import GhListFilterWithoutLimit
 from sarj_standards.libs.linting.text_rules.install_signature_check_disabled import InstallSignatureCheckDisabled
+from sarj_standards.libs.linting.text_rules.liveness_probe_timeout import LivenessProbeTimeout
 from sarj_standards.libs.linting.text_rules.no_bare_python_script_launch import NoBarePythonScriptLaunch
 from sarj_standards.libs.linting.text_rules.no_collapsed_secrets_baseline import NoCollapsedSecretsBaseline
 from sarj_standards.libs.linting.text_rules.no_pull_request_voice_in_docs import NoPullRequestVoiceInDocs
 from sarj_standards.libs.linting.text_rules.no_shell_comments import NoShellComments
 from sarj_standards.libs.linting.text_rules.no_tsconfig_strictness_relaxation import NoTsconfigStrictnessRelaxation
+from sarj_standards.libs.linting.text_rules.openapi_generic_schema_name import OpenapiGenericSchemaName
 from sarj_standards.libs.linting.text_rules.openapi_operation_id_carries_url import OpenapiOperationIdCarriesUrl
 from sarj_standards.libs.linting.text_rules.openapi_private_schema_name import OpenapiPrivateSchemaName
 from sarj_standards.libs.linting.text_rules.openapi_schema_module_path import OpenapiSchemaModulePath
@@ -33,6 +35,7 @@ from sarj_standards.libs.linting.text_rules.pytest_strict_mode import PytestStri
 from sarj_standards.libs.linting.text_rules.repeated_instruction_text import RepeatedInstructionText
 from sarj_standards.libs.linting.text_rules.require_download_checksum import RequireDownloadChecksum
 from sarj_standards.libs.linting.text_rules.require_download_retry import RequireDownloadRetry
+from sarj_standards.libs.linting.text_rules.shell_wait_without_limit import ShellWaitWithoutLimit
 from sarj_standards.libs.linting.text_rules.slack_event_text_in_mrkdwn import SlackEventTextInMrkdwn
 from sarj_standards.libs.linting.text_rules.subshell_masked_pipeline_failure import SubshellMaskedPipelineFailure
 from sarj_standards.libs.linting.text_rules.uncollected_test_file import UncollectedTestFile
@@ -91,6 +94,7 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         CloudBuildExplicitLogging.id: CloudBuildExplicitLogging,
         NoBarePythonScriptLaunch.id: NoBarePythonScriptLaunch,
         NoCollapsedSecretsBaseline.id: NoCollapsedSecretsBaseline,
+        OpenapiGenericSchemaName.id: OpenapiGenericSchemaName,
         OpenapiSchemaModulePath.id: OpenapiSchemaModulePath,
         OpenapiPrivateSchemaName.id: OpenapiPrivateSchemaName,
         UncollectedTestFile.id: UncollectedTestFile,
@@ -98,8 +102,10 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         RepeatedInstructionText.id: RepeatedInstructionText,
         WorkflowToolVersionMatchesMise.id: WorkflowToolVersionMatchesMise,
         CurlWithoutFail.id: CurlWithoutFail,
+        ShellWaitWithoutLimit.id: ShellWaitWithoutLimit,
         GhListFilterWithoutLimit.id: GhListFilterWithoutLimit,
         InstallSignatureCheckDisabled.id: InstallSignatureCheckDisabled,
+        LivenessProbeTimeout.id: LivenessProbeTimeout,
         RequireDownloadChecksum.id: RequireDownloadChecksum,
         RequireDownloadRetry.id: RequireDownloadRetry,
         OpenapiOperationIdCarriesUrl.id: OpenapiOperationIdCarriesUrl,

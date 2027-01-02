@@ -257,6 +257,7 @@ import noTestComments from "./rules/no-test-comments.js";
 import noTestMethodGrafting from "./rules/no-test-method-grafting.js";
 import noThreeDeepConditional from "./rules/no-three-deep-conditional.js";
 import noThrowingParseInHonoHandler from "./rules/no-throwing-parse-in-hono-handler.js";
+import noThrowingZodRefinement from "./rules/no-throwing-zod-refinement.js";
 import noTimeDerivedListKey from "./rules/no-time-derived-list-key.js";
 import noTrailingValueNarration from "./rules/no-trailing-value-narration.js";
 import noTransitionAll from "./rules/no-transition-all.js";
@@ -423,6 +424,7 @@ import requireRequestSchemaLengthBounds from "./rules/require-request-schema-len
 import requireSchemaForServerActionInput from "./rules/require-schema-for-server-action-input.js";
 import requireSqlAccessClass from "./rules/require-sql-access-class.js";
 import requireStaticNextMatcher from "./rules/require-static-next-matcher.js";
+import requireStreamEncoding from "./rules/require-stream-encoding.js";
 import requireSvgAccessibleName from "./rules/require-svg-accessible-name.js";
 import requireTailwindReducedMotion from "./rules/require-tailwind-reduced-motion.js";
 import requireTimeUnitInName from "./rules/require-time-unit-in-name.js";
@@ -691,6 +693,7 @@ const RULES = {
   "no-test-method-grafting": noTestMethodGrafting,
   "no-three-deep-conditional": noThreeDeepConditional,
   "no-throwing-parse-in-hono-handler": noThrowingParseInHonoHandler,
+  "no-throwing-zod-refinement": noThrowingZodRefinement,
   "no-time-derived-list-key": noTimeDerivedListKey,
   "no-trailing-value-narration": noTrailingValueNarration,
   "no-transition-all": noTransitionAll,
@@ -857,6 +860,7 @@ const RULES = {
   "require-schema-for-server-action-input": requireSchemaForServerActionInput,
   "require-sql-access-class": requireSqlAccessClass,
   "require-static-next-matcher": requireStaticNextMatcher,
+  "require-stream-encoding": requireStreamEncoding,
   "require-svg-accessible-name": requireSvgAccessibleName,
   "require-tailwind-reduced-motion": requireTailwindReducedMotion,
   "require-time-unit-in-name": requireTimeUnitInName,
