@@ -12,7 +12,6 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
@@ -23,6 +22,7 @@ if TYPE_CHECKING:
 
 
 type _ExceptionOrigin = Literal["fastapi", "starlette"]
+type _IfChainRelation = Literal["narrow", "split", "redundant"]
 
 _FASTAPI_EXCEPTION_MODULES: Final = frozenset({"fastapi", "fastapi.exceptions"})
 _STARLETTE_EXCEPTION_MODULES: Final = frozenset({"starlette.exceptions"})
@@ -32,7 +32,7 @@ _CONTEXTLIB_SOURCES: Final = frozenset({"contextlib"})
 _SCOPE_TYPES: Final = (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
 _BASE_PREFILTER_MARKERS: Final = ("HTTPException", "fastapi")
 _REGISTRATION_MARKER: Final = "exception_handler"
-_RUNTIME_MARKERS: Final = ("except", "isinstance", "issubclass", "suppress", "case ")
+_RUNTIME_MARKERS: Final = ("except", "isinstance", "issubclass", "suppress", "match")
 _TYPECHECK_ARITY: Final = 2
 
 _MISSING_STARLETTE_MESSAGE: Final = (
@@ -329,7 +329,7 @@ def _check_runtime_handlers(context: PythonFileContext, code: str) -> list[Diagn
         diagnostics.extend(_check_except_handlers(context, code))
     if "isinstance" in context.source or "issubclass" in context.source or "suppress" in context.source:
         diagnostics.extend(_check_runtime_calls(context, code))
-    if "case " in context.source:
+    if "match" in context.source:
         diagnostics.extend(_check_match_cases(context, code))
     return diagnostics
 
@@ -361,7 +361,7 @@ def _check_match_cases(context: PythonFileContext, code: str) -> list[Diagnostic
         clauses = [
             _ClauseMatches(
                 line=case.pattern.lineno,
-                partition=_partition_nodes(context, _subject_match_classes(case.pattern)),
+                partition=_partition_match_case(context, case),
             )
             for case in match_stmt.cases
         ]
@@ -441,16 +441,21 @@ def _check_runtime_calls(context: PythonFileContext, code: str) -> list[Diagnost
 
 def _check_typecheck_call(context: PythonFileContext, call: ast.Call, code: str) -> list[Diagnostic]:
     partition = _partition_nodes(context, _unpack_type_arg(call.args[1]))
-    if not partition.fastapi_nodes:
+    if not partition.fastapi_nodes or not isinstance(call.func, ast.Name):
         return []
+    func_name = call.func.id
     if partition.has_starlette:
         message = _REDUNDANT_TYPECHECK_MESSAGE
-    elif isinstance(call.func, ast.Name) and call.func.id == "isinstance":
-        if _is_starlette_bound_expr(context, call.args[0], call) or _if_chain_checks_starlette(context, call):
-            return []
-        message = _NARROW_ISINSTANCE_MESSAGE
+    elif func_name == "isinstance" and _is_starlette_bound_expr(context, call.args[0], call):
+        return []
     else:
-        message = _NARROW_ISSUBCLASS_MESSAGE
+        relation = _if_chain_starlette_relation(context, call, func_name)
+        if relation == "split":
+            return []
+        if relation == "redundant":
+            message = _REDUNDANT_TYPECHECK_MESSAGE
+        else:
+            message = _NARROW_ISINSTANCE_MESSAGE if func_name == "isinstance" else _NARROW_ISSUBCLASS_MESSAGE
     return [
         _diagnostic(context, node, code, message)
         for node in partition.fastapi_nodes
@@ -531,12 +536,24 @@ def _unpack_type_arg(expr: ast.expr) -> list[ast.expr]:
             return [expr]
 
 
-def _subject_match_classes(pattern: ast.pattern) -> list[ast.expr]:
+def _partition_match_case(context: PythonFileContext, case: ast.match_case) -> _ExceptionPartition:
+    fastapi_nodes: list[ast.expr] = []
+    has_unconditional_starlette = False
+    for match_cls in _subject_match_classes(case.pattern):
+        kind = _resolve_http_exception_kind(context, match_cls.cls)
+        if kind == "fastapi":
+            fastapi_nodes.append(match_cls.cls)
+        elif kind == "starlette" and case.guard is None and not match_cls.patterns and not match_cls.kwd_attrs:
+            has_unconditional_starlette = True
+    return _ExceptionPartition(tuple(fastapi_nodes), has_unconditional_starlette)
+
+
+def _subject_match_classes(pattern: ast.pattern) -> list[ast.MatchClass]:
     match pattern:
-        case ast.MatchClass(cls=cls):
-            return [cls]
+        case ast.MatchClass():
+            return [pattern]
         case ast.MatchOr(patterns=patterns):
-            found: list[ast.expr] = []
+            found: list[ast.MatchClass] = []
             for sub in patterns:
                 found.extend(_subject_match_classes(sub))
             return found
@@ -554,12 +571,17 @@ def _is_starlette_bound_expr(context: PythonFileContext, expr: ast.expr, start: 
     while current is not None:
         match current:
             case ast.ExceptHandler(name=bound_name, type=exc_type) if bound_name == name:
-                return _partition_exception_nodes(context, exc_type).has_starlette
+                return (
+                    isinstance(context.parents.get(current), ast.Try)
+                    and exc_type is not None
+                    and _resolve_http_exception_kind(context, exc_type) == "starlette"
+                )
             case ast.FunctionDef(args=args) | ast.AsyncFunctionDef(args=args):
                 for arg in (*args.posonlyargs, *args.args, *args.kwonlyargs):
                     if arg.arg == name:
-                        return arg.annotation is not None and _annotation_is_starlette_http_exception(
-                            context, arg.annotation
+                        return (
+                            arg.annotation is not None
+                            and _resolve_http_exception_kind(context, arg.annotation) == "starlette"
                         )
             case _:
                 pass
@@ -567,32 +589,35 @@ def _is_starlette_bound_expr(context: PythonFileContext, expr: ast.expr, start: 
     return False
 
 
-def _annotation_is_starlette_http_exception(context: PythonFileContext, annotation: ast.expr) -> bool:
-    if _resolve_http_exception_kind(context, annotation) == "starlette":
-        return True
-    return (
-        isinstance(annotation, ast.BinOp)
-        and isinstance(annotation.op, ast.BitOr)
-        and (
-            _annotation_is_starlette_http_exception(context, annotation.left)
-            or _annotation_is_starlette_http_exception(context, annotation.right)
-        )
-    )
-
-
-def _if_chain_checks_starlette(context: PythonFileContext, call: ast.Call) -> bool:
+def _if_chain_starlette_relation(context: PythonFileContext, call: ast.Call, func_name: str) -> _IfChainRelation:
     target_key = ast.unparse(call.args[0])
     if (if_node := _enclosing_if_test(context, call)) is None:
-        return False
+        return "narrow"
     root = if_node
     while isinstance((parent := context.parents.get(root)), ast.If) and parent.orelse == [root]:
         root = parent
+    seen_self = False
     branch: ast.If | None = root
     while branch is not None:
-        if branch is not if_node and _test_checks_starlette_for(context, branch.test, target_key):
-            return True
+        if branch is if_node:
+            seen_self = True
+        elif _is_unconditional_starlette_check(context, branch.test, func_name, target_key):
+            if not seen_self:
+                return "redundant"
+            if _is_positive_conjunct(if_node.test, call):
+                return "split"
         branch = branch.orelse[0] if len(branch.orelse) == 1 and isinstance(branch.orelse[0], ast.If) else None
-    return False
+    return "narrow"
+
+
+def _is_positive_conjunct(test: ast.expr, target: ast.expr) -> bool:
+    if test is target:
+        return True
+    return (
+        isinstance(test, ast.BoolOp)
+        and isinstance(test.op, ast.And)
+        and any(_is_positive_conjunct(value, target) for value in test.values)
+    )
 
 
 def _enclosing_if_test(context: PythonFileContext, node: ast.AST) -> ast.If | None:
@@ -606,17 +631,18 @@ def _enclosing_if_test(context: PythonFileContext, node: ast.AST) -> ast.If | No
     return None
 
 
-def _test_checks_starlette_for(context: PythonFileContext, test: ast.expr, target_key: str) -> bool:
-    return any(
-        isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Name)
-        and node.func.id == "isinstance"
-        and context.imports.builtin_is_unshadowed("isinstance")
-        and len(node.args) == _TYPECHECK_ARITY
-        and not node.keywords
-        and ast.unparse(node.args[0]) == target_key
-        and _partition_nodes(context, _unpack_type_arg(node.args[1])).has_starlette
-        for node in walk_ast(test)
+def _is_unconditional_starlette_check(
+    context: PythonFileContext, test: ast.expr, func_name: str, target_key: str
+) -> bool:
+    return (
+        isinstance(test, ast.Call)
+        and isinstance(test.func, ast.Name)
+        and test.func.id == func_name
+        and context.imports.builtin_is_unshadowed(func_name)
+        and len(test.args) == _TYPECHECK_ARITY
+        and not test.keywords
+        and ast.unparse(test.args[0]) == target_key
+        and _partition_nodes(context, _unpack_type_arg(test.args[1])).has_starlette
     )
 
 
