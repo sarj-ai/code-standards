@@ -38,6 +38,10 @@ export function findVariable(initialScope: Scope, name: string): TsVariable | nu
   return null;
 }
 
+export function variableOf(node: Node, source: SourceCode): TsVariable | null {
+  return node.type === "Identifier" ? findVariable(source.getScope(node), node.name) : null;
+}
+
 const SCOPED_STRING_VALUES = new WeakMap<object, WeakMap<TsVariable, string | null>>();
 
 /** Follow stable local aliases without evaluating function or object-derived values. */

@@ -79,6 +79,7 @@ from sarj_iac_lint.rules.require_https_proxy_tls_policy import RequireHttpsProxy
 from sarj_iac_lint.rules.require_kubernetes_image_digest import RequireKubernetesImageDigest
 from sarj_iac_lint.rules.require_kubernetes_job_deadline import RequireKubernetesJobDeadline
 from sarj_iac_lint.rules.require_kubernetes_object_reference import RequireKubernetesObjectReference
+from sarj_iac_lint.rules.require_liveness_probe_timeout import RequireLivenessProbeTimeout
 from sarj_iac_lint.rules.require_load_balancing_scheme import RequireLoadBalancingScheme
 from sarj_iac_lint.rules.require_log_metric_reference import RequireLogMetricReference
 from sarj_iac_lint.rules.require_namespace_pod_security_level import RequireNamespacePodSecurityLevel
@@ -110,6 +111,7 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoNamespaceWideExternalEgress.id: NoNamespaceWideExternalEgress,
         RequireConfigChecksum.id: RequireConfigChecksum,
         RequireCloudRunJobRetries.id: RequireCloudRunJobRetries,
+        RequireLivenessProbeTimeout.id: RequireLivenessProbeTimeout,
         RequireSchedulerRetryCount.id: RequireSchedulerRetryCount,
         RequireArtifactRegistryCleanupMode.id: RequireArtifactRegistryCleanupMode,
         RequirePubsubSubscriptionExpirationPolicy.id: RequirePubsubSubscriptionExpirationPolicy,
