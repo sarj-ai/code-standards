@@ -216,7 +216,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
             (
                 (False, ("HTTPException",)),
                 (False, ("fastapi",)),
-                (False, ("exception_handler", "except", "isinstance", "issubclass", "suppress", "case ")),
+                (False, ("exception_handler", "except", "isinstance", "issubclass", "suppress", "match")),
             ),
         ),
         "no-fastapi-on-event": RulePrefilter(None, ((False, ("on_event",)),)),
