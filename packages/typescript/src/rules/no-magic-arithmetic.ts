@@ -1,7 +1,7 @@
 /** @fileoverview no-magic-arithmetic — Name nontrivial numeric factors and timing limits. */
 
 import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
-import { outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
+import { isFunction, outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
 import { GLOBAL_RECEIVERS } from "../utils/built-in-names.js";
 import { splitIdentifier } from "../utils/comments.js";
 import { docsUrl } from "../utils/docs-url.js";
@@ -36,6 +36,7 @@ const DIGITS_ONLY = /^\d+$/u;
 /** `days - 30` still holds an amount without a name. */
 const OTHER_NUMBER = /(?<![\w$.])(?![012](?![\w.]))\d/u;
 const NUMERIC_CALL = /^(?:Number|Math\.\w+)$/u;
+const MAX_CONST_TRACE_DEPTH = 3;
 
 /** The operands of a whole product, without signs. */
 function factors(input: Node): readonly Node[] {
@@ -157,7 +158,7 @@ function elapsedUnitDivision(
     return false;
   }
   const dividend = unwrapExpression(parent.left);
-  return timestampCall(dividend, source) || isTimestampSubtraction(dividend, source);
+  return isTimestampValue(dividend, source) || isTimestampSubtraction(dividend, source);
 }
 
 function elapsedComparison(
@@ -168,14 +169,7 @@ function elapsedComparison(
 ): boolean {
   if (!RELATIONAL_OPERATORS.has(parent.operator) || !isElapsedThreshold(product)) return false;
   const other = parent.left === whole ? parent.right : parent.left;
-  let candidate = unwrapExpression(other);
-  if (candidate.type === "CallExpression" && isMathMethodCall(candidate, MATH_ABS_METHODS, source)) {
-    const [only, extra] = candidate.arguments;
-    if (only !== undefined && extra === undefined && only.type !== "SpreadElement") {
-      candidate = unwrapExpression(only);
-    }
-  }
-  return isTimestampSubtraction(candidate, source);
+  return isTimestampSubtraction(other, source);
 }
 
 function timestampStep(
@@ -267,12 +261,69 @@ function isTimestampVariable(node: Node, source: Readonly<SourceCode>): boolean 
   const binding = findVariable(source.getScope(target), target.name);
   const definition = binding?.defs[0]?.node;
   if (binding?.defs.length !== 1 || definition?.type !== "VariableDeclarator") return false;
-  return definition.id.type === "Identifier" && definition.init !== null && timestampCall(definition.init, source);
+  return definition.id.type === "Identifier" && definition.init !== null && isTimestampValue(definition.init, source);
 }
 
-function isTimestampSubtraction(node: Node, source: Readonly<SourceCode>): boolean {
-  return node.type === "BinaryExpression" && node.operator === "-" &&
-    (timestampCall(node.left, source) || timestampCall(node.right, source));
+function isTimestampSubtraction(input: Node, source: Readonly<SourceCode>, depth = 0): boolean {
+  const node = unwrapMathAbs(input, source);
+  if (node.type === "BinaryExpression" && node.operator === "-") {
+    return isTimestampValue(node.left, source, depth) || isTimestampValue(node.right, source, depth);
+  }
+  if (depth >= MAX_CONST_TRACE_DEPTH || node.type !== "Identifier") return false;
+  const init = constInitializer(node, source);
+  return init !== null && isTimestampSubtraction(init, source, depth + 1);
+}
+
+function unwrapMathAbs(input: Node, source: Readonly<SourceCode>): Node {
+  const node = unwrapExpression(input);
+  if (node.type === "CallExpression" && isMathMethodCall(node, MATH_ABS_METHODS, source)) {
+    const [only, extra] = node.arguments;
+    if (only !== undefined && extra === undefined && only.type !== "SpreadElement") {
+      return unwrapExpression(only);
+    }
+  }
+  return node;
+}
+
+function isTimestampValue(input: Node, source: Readonly<SourceCode>, depth = 0): boolean {
+  const node = unwrapExpression(input);
+  if (timestampCall(node, source)) return true;
+  if (depth >= MAX_CONST_TRACE_DEPTH || node.type !== "Identifier") return false;
+  const init = constInitializer(node, source);
+  return init !== null && isTimestampValue(init, source, depth + 1);
+}
+
+// Resolves a prior immutable same-function/module const initializer for a local identifier.
+function constInitializer(
+  identifier: Extract<Node, { type: "Identifier" }>,
+  source: Readonly<SourceCode>,
+): Node | null {
+  const binding = findVariable(source.getScope(identifier), identifier.name);
+  if (binding === null || binding.defs.length !== 1) return null;
+  const definition = binding.defs[0]?.node;
+  if (definition?.type !== "VariableDeclarator" || definition.id.type !== "Identifier" || definition.init === null) {
+    return null;
+  }
+  const declaration = parentOf(definition);
+  if (
+    declaration?.type !== "VariableDeclaration" ||
+    declaration.kind !== "const" ||
+    enclosingFunction(identifier) !== enclosingFunction(definition) ||
+    definition.range[0] >= identifier.range[0] ||
+    binding.references.some((reference) => reference.isWrite() && reference.init !== true)
+  ) {
+    return null;
+  }
+  return definition.init;
+}
+
+function enclosingFunction(node: Node): Node | null {
+  let current = parentOf(node);
+  while (current !== null) {
+    if (isFunction(current)) return current;
+    current = parentOf(current);
+  }
+  return null;
 }
 
 function isMathMethodCall(
@@ -314,7 +365,7 @@ function leftmostAdditiveTerm(node: Node): Node {
 function hasPositiveTimestampCall(node: Node, excluded: Node, source: Readonly<SourceCode>): boolean {
   if (node === excluded) return false;
   const unwrapped = unwrapExpression(node);
-  if (timestampCall(unwrapped, source)) return true;
+  if (isTimestampValue(unwrapped, source)) return true;
   if (unwrapped.type !== "BinaryExpression") return false;
   if (unwrapped.operator === "+") {
     return hasPositiveTimestampCall(unwrapped.left, excluded, source) ||
@@ -414,7 +465,7 @@ function runtimeUse(expression: Node): boolean {
     }
     child = parent;
   }
-  return false;
+  return true;
 }
 
 export default defineRule({

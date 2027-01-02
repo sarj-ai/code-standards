@@ -642,6 +642,102 @@ RULE_TESTER.run("stepdown", rule, {
       name: "allows a module helper already placed below its sole class caller",
       code: "export class Service { run() { return helper(); } }\nfunction helper() { return 1; }",
     },
+    {
+      name: "does not resolve a forward-referenced const as a pure literal before a hoisted function",
+      code: "const load = () => 1;\nconst SET = new Set(ACTIONS);\nconst ACTIONS = ['a'] as const;\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not resolve a self-referential const cycle as a pure literal before a hoisted function",
+      code: "const load = () => 1;\nconst LOOP: unknown = { self: LOOP };\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not resolve a let binding as a pure literal before a hoisted function",
+      code: "let MAX = 1024;\nconst load = () => 1;\nconst LIMITS = { EXIF: MAX };\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not resolve a var binding as a pure literal before a hoisted function",
+      code: "var MAX = 1024;\nconst load = () => 1;\nconst LIMITS = { EXIF: MAX };\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not resolve an imported binding as a pure literal before a hoisted function",
+      code: "import { ACTIONS } from './actions';\nconst load = () => 1;\nconst SET = new Set(ACTIONS);\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not resolve a non-pure prior const as a pure literal before a hoisted function",
+      code: "const X = getValue();\nconst load = () => 1;\nconst Y = { a: X };\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not move a const helper across Object.freeze of a prior pure const object",
+      code: "const BASE = { a: 1 };\nconst load = () => 1;\nconst FROZEN = Object.freeze(BASE);\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not move a const helper across Object.freeze of a type-asserted prior pure const object",
+      code: "const BASE = { a: 1 };\nconst load = () => 1;\nconst FROZEN = Object.freeze(BASE as { a: number });\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not resolve a getter-valued const in an object spread before a hoisted function",
+      code: "const WITH_GETTER = { get a() { return 1; } };\nconst load = () => 1;\nconst COMBINED = { ...WITH_GETTER };\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not resolve a function-valued const as a pure literal property before a hoisted function",
+      code: "const fn = () => 1;\nconst load = () => 1;\nconst MAP = { fn };\nfunction run() { return load(); }",
+    },
+    {
+      name: "drops non-primitive pure bindings across an earlier runtime barrier",
+      code: "const ACTIONS = ['a'];\nmutate(ACTIONS);\nconst load = () => 1;\nconst SET = new Set(ACTIONS);\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not allow new Set over a prior pure plain object before a hoisted function",
+      code: "const OBJ = { a: 1 };\nconst load = () => 1;\nconst SET = new Set(OBJ as never);\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not allow array spread of a prior pure plain object before a hoisted function",
+      code: "const OBJ = { a: 1 };\nconst load = () => 1;\nconst ARR = [...(OBJ as never)];\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not allow object spread of a prior pure array before a hoisted function",
+      code: "const ARR = ['a'];\nconst load = () => 1;\nconst OBJ = { ...ARR };\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not allow template interpolation of a prior pure non-primitive const",
+      code: "const OBJ = { a: 1 };\nconst load = () => 1;\nconst LABEL = `${OBJ}`;\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not allow binary arithmetic over a prior pure non-primitive const",
+      code: "const OBJ = { a: 1 };\nconst load = () => 1;\nconst VAL = (OBJ as unknown as number) + 1;\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not allow unary operations over a prior pure non-primitive const",
+      code: "const OBJ = { a: 1 };\nconst load = () => 1;\nconst VAL = !OBJ;\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not resolve an outer-scope const inside a nested function body",
+      code: "const MAX = 1024;\nfunction outer() { const load = () => 1; const LIMITS = { EXIF: MAX }; function run() { return load(); } return run(); }",
+    },
+    {
+      name: "does not resolve a parameter that shadows an outer pure const",
+      code: "const MAX = 1024;\nfunction outer(MAX: number) { const load = () => 1; const LIMITS = { EXIF: MAX }; function run() { return load(); } return run(); }",
+    },
+    {
+      name: "does not treat a class static field spreading a barrier-tainted prior object as deferred",
+      code: "const BASE = { a: 1 };\nmutate(BASE);\nconst helper = () => 1;\nclass Service { static CFG = { ...BASE }; run() { return helper(); } }",
+    },
+    {
+      name: "does not allow new RegExp with a prior pure numeric pattern",
+      code: "const NUM = 123;\nconst load = () => 1;\nconst RE = new RegExp(NUM as never);\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not allow new RegExp with prior pure numeric flags",
+      code: "const PAT = 'a';\nconst FLAGS = 123;\nconst load = () => 1;\nconst RE = new RegExp(PAT, FLAGS as never);\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not record an earlier declarator from a multi-declarator statement that fails purity",
+      code: "const A = 1, B = init();\nconst load = () => 1;\nconst C = { a: A };\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not resolve a const binding that has a write reference",
+      code: "const MAX = 1024;\nfunction mutate() { MAX = 2048; }\nconst load = () => 1;\nconst LIMITS = { EXIF: MAX };\nfunction run() { return load(); }",
+    },
   ],
   invalid: [
     {
@@ -1550,6 +1646,60 @@ RULE_TESTER.run("stepdown", rule, {
       code: "const helper = () => 1;\ninit();\nexport class Service extends Base {\n  static tag = 'svc';\n  run() { return helper(); }\n}",
       output: null,
       errors: [helperAbove({ helper: "helper", caller: "Service" })],
+    },
+    {
+      name: "reports a const helper above a hoisted caller across Set constructed from prior pure const array or Set",
+      code: "const ACTIONS = ['a', 'b'] as const;\nconst load = () => 1;\nconst SET = new Set(ACTIONS);\nconst SET2 = new Set(SET);\nexport function run() { return load(); }",
+      output: null,
+      errors: [helperAbove({ helper: "load", caller: "run" })],
+    },
+    {
+      name: "reports a const helper above a hoisted caller across object spreads and fresh Object.freeze over prior pure const objects",
+      code: "const BASE = { a: 1 } as const;\nconst EXTRA = Object.freeze({ b: 2 });\nconst load = () => 1;\nconst COMBINED = { ...BASE, ...EXTRA, c: 3 };\nconst FROZEN_COPY = Object.freeze({ ...BASE });\nexport function run() { return load(); }",
+      output: null,
+      errors: [helperAbove({ helper: "load", caller: "run" })],
+    },
+    {
+      name: "reports a const helper above a hoisted caller across object values and shorthand referencing prior pure consts",
+      code: "const MAX_CHUNK_BYTES = 1024;\nconst load = () => 1;\nconst LIMITS = { EXIF: MAX_CHUNK_BYTES, MAX_CHUNK_BYTES };\nexport function run() { return load(); }",
+      output: null,
+      errors: [helperAbove({ helper: "load", caller: "run" })],
+    },
+    {
+      name: "reports a const helper above a hoisted caller across array spreads of prior pure arrays and Sets",
+      code: "const BASE_ITEMS = ['a'] as const;\nconst PRIOR_SET = new Set(BASE_ITEMS);\nconst load = () => 1;\nconst ALL = [...BASE_ITEMS, ...PRIOR_SET, 'extra'];\nexport function run() { return load(); }",
+      output: null,
+      errors: [helperAbove({ helper: "load", caller: "run" })],
+    },
+    {
+      name: "reports a const helper above a hoisted caller across templates, arithmetic, RegExp, and Map using prior pure primitive consts",
+      code: "const PREFIX = 'api';\nconst MAX = 10;\nconst load = () => 1;\nconst PATH = `/${PREFIX}/${MAX}`;\nconst DOUBLE = MAX * 2;\nconst NEG = -MAX;\nconst FULL = PREFIX + '/v1';\nconst RE = new RegExp(FULL, 'u');\nconst MAP = new Map([[PREFIX, MAX]]);\nexport function run() { return load(); }",
+      output: null,
+      errors: [helperAbove({ helper: "load", caller: "run" })],
+    },
+    {
+      name: "keeps prior pure primitive consts usable after an earlier barrier",
+      code: "const MAX = 1024;\ninit();\nconst load = () => 1;\nconst LIMITS = { EXIF: MAX };\nexport function run() { return load(); }",
+      output: null,
+      errors: [helperAbove({ helper: "load", caller: "run" })],
+    },
+    {
+      name: "reports a const helper across a pure multi-declarator const referencing an earlier declarator",
+      code: "const load = () => 1;\nconst A = 1, B = A + 2;\nexport function run() { return load(); }",
+      output: null,
+      errors: [helperAbove({ helper: "load", caller: "run" })],
+    },
+    {
+      name: "reports a const helper above a deferred class whose static field uses prior pure consts",
+      code: "const BASE = { a: 1 } as const;\nconst MAX = 10;\nconst helper = () => 1;\nexport class Service {\n  static CFG = { ...BASE, max: MAX };\n  run() { return helper(); }\n}",
+      output: null,
+      errors: [helperAbove({ helper: "helper", caller: "Service" })],
+    },
+    {
+      name: "reports a nested const helper across Set over a prior same-scope pure const array",
+      code: "function outer() {\n  const BASE = ['a'] as const;\n  const load = () => 1;\n  const SET = new Set(BASE);\n  function run() { return load(); }\n  return run();\n}",
+      output: null,
+      errors: [helperAbove({ helper: "load", caller: "run" })],
     },
   ],
 });

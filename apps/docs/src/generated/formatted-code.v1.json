@@ -12708,7 +12708,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-magic-arithmetic": {
-      "sourceSha256": "753f3b373c56d2603222821b17345e07fd1509f7fc3514ba2e1bf16e793c23b8",
+      "sourceSha256": "cc6f880e3d669cf5e84e8a3404c5d3daecce4df89f4ca6c1655c23473f1c1187",
       "examples": [
         {
           "expectedCount": 0,
@@ -29014,7 +29014,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:stepdown": {
-      "sourceSha256": "b670fd18795e92663b34cf9d865cd8bc328ced44d58c8e3382139933ebc5af22",
+      "sourceSha256": "e5a39e7d209a56dd321abba65fcc46a63569f98ccddd97c31f23991bd35d69d8",
       "examples": [
         {
           "expectedCount": 0,
@@ -56482,7 +56482,7 @@
       "optionsSchemaSource": null
     },
     "python:require-server-keep-alive-timeout": {
-      "sourceSha256": "8369713ac3c6a65a89d05a7cd28050db1c1a671c85e8df788f4a04320556e6ca",
+      "sourceSha256": "2847bf5f4d5fc49d31591704cf4ada09550e9613831f999fc7010a361436cfc4",
       "examples": [
         {
           "expectedCount": 0,
@@ -56518,7 +56518,7 @@
       "optionsSchemaSource": null
     },
     "python:require-server-shutdown-timeout": {
-      "sourceSha256": "b0a6cc267a7cde26cd5910e4105718e97bb5a7cee54c498f4bb84f0174fe3268",
+      "sourceSha256": "1fa7749ad9516078bd50e72acd607acfb9d4bcc3bf09faf80e2ab49f29c3b3f9",
       "examples": [
         {
           "expectedCount": 0,
@@ -63037,6 +63037,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A job runs terraform init twice without TF_PLUGIN_CACHE_DIR"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "text:workflow-token-opens-pull-request": {
+      "sourceSha256": "5ffe809c5cffdce005299c373381904cf64fbd87a1f2dd690cbae94a99ca8de4",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": ".github/workflows/update.yml",
+              "source": "on: workflow_dispatch\njobs:\n  update:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 10\n    steps:\n      - uses: actions/create-github-app-token@v3\n        id: bot\n        with:\n          client-id: ${{ vars.BOT_CLIENT_ID }}\n          private-key: ${{ secrets.BOT_PRIVATE_KEY }}\n          permission-contents: write\n          permission-pull-requests: write\n      - run: gh pr create --head update-prices --fill\n        env:\n          GH_TOKEN: ${{ steps.bot.outputs.token }}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": ".github/workflows/update.yml",
+          "id": "bot-token",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A GitHub App opens it, so the checks start"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": ".github/workflows/update.yml",
+              "source": "on: workflow_dispatch\njobs:\n  update:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 10\n    steps:\n      - run: gh pr create --head update-prices --fill\n        env:\n          GH_TOKEN: ${{ github.token }}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": ".github/workflows/update.yml",
+          "id": "workflow-token",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The pull request waits for a person before any check runs"
         }
       ],
       "optionsSchemaSource": null

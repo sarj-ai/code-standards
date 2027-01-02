@@ -12,14 +12,14 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._ast_names import is_none
-from sarj_python_lint.rules._binding_inventory import BindingInventory
-from sarj_python_lint.rules._uvicorn_server import public_uvicorn_calls
+from sarj_python_lint.rules._uvicorn_server import public_uvicorn_invocations
 
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from sarj_python_lint._file_context import PythonFileContext
+    from sarj_python_lint.rules._binding_inventory import BindingInventory
 
 
 _OPTION: Final = "timeout_keep_alive"
@@ -47,10 +47,10 @@ class RequireServerKeepAliveTimeout(Rule):
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Checks uvicorn.run, uvicorn.Config, and calls through a parameter whose default is uvicorn.run.",
+            "Checks uvicorn.run, uvicorn.Config, calls through a parameter or class attribute whose default is uvicorn.run, and single-assigned local dict-literal **config unpackings.",
             "Reports when timeout_keep_alive is omitted, None, or statically resolves to 5 seconds or less.",
-            "A server on a loopback address, which is the default host, and one with a literal reload=True are treated as local tools.",
-            "Calls that unpack arguments, or use an import made inside a function, are not reported, and dynamic values are not compared with the proxy's limit.",
+            "A server on a loopback address, which is the default host, and one with an unconditional literal reload=True are treated as local tools.",
+            "Calls that unpack positional *args or non-literal **kwargs are not reported, and dynamic values are not compared with the proxy's limit.",
             "Uvicorn started from a shell command or a Dockerfile, and other servers, are not checked. Neither are tests.",
         ),
         examples={
@@ -84,23 +84,22 @@ class RequireServerKeepAliveTimeout(Rule):
         tree = context.tree
         if tree is None:
             return []
-        calls = public_uvicorn_calls(context)
-        if not calls:
+        invocations = public_uvicorn_invocations(context)
+        if not invocations:
             return []
         inventory: BindingInventory | None = None
         diagnostics: list[Diagnostic] = []
-        for call in calls:
+        for invocation in invocations:
+            call = invocation.call
             if context.suppressions.is_suppressed(call.lineno, self.code):
                 continue
-            value = _keep_alive_value(call)
-            if value is None or _is_literal_short_or_none(value):
+            values = invocation.options.get(_OPTION)
+            if not values:
                 is_short = True
-            elif isinstance(value, ast.Name):
-                if inventory is None:
-                    inventory = BindingInventory.from_context(context)
-                is_short = _name_resolves_short_or_none(value.id, call, inventory, tree)
             else:
-                is_short = False
+                if inventory is None and any(isinstance(value, ast.Name) for value in values):
+                    inventory = context.binding_inventory
+                is_short = all(_value_is_short_or_none(value, call, inventory, tree) for value in values)
             if is_short:
                 diagnostics.append(
                     Diagnostic(
@@ -119,8 +118,17 @@ class RequireServerKeepAliveTimeout(Rule):
         return diagnostics
 
 
-def _keep_alive_value(call: ast.Call) -> ast.expr | None:
-    return next((keyword.value for keyword in call.keywords if keyword.arg == _OPTION), None)
+def _value_is_short_or_none(
+    value: ast.expr,
+    call: ast.Call,
+    inventory: BindingInventory | None,
+    tree: ast.Module,
+) -> bool:
+    if _is_literal_short_or_none(value):
+        return True
+    if isinstance(value, ast.Name) and inventory is not None:
+        return _name_resolves_short_or_none(value.id, call, inventory, tree)
+    return False
 
 
 def _is_literal_short_or_none(value: ast.expr) -> bool:
