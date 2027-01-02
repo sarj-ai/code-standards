@@ -261,7 +261,7 @@ wheels = [
 
 [[package]]
 name = "sarj-iac-lint"
-version = "0.199.0"
+version = "0.200.0"
 source = { editable = "." }
 dependencies = [
     { name = "sarj-rule-contracts" },
@@ -290,7 +290,7 @@ dev = [
 
 [[package]]
 name = "sarj-rule-contracts"
-version = "0.15.0"
+version = "0.16.0"
 source = { editable = "../contracts" }
 
 [package.metadata]
