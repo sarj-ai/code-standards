@@ -4,7 +4,7 @@ import pytest
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
-from sarj_python_lint.rules.no_repeated_livekit_model_retry import NoRepeatedLivekitModelRetry
+from sarj_python_lint.rules.no_repeated_voice_model_retry import NoRepeatedVoiceModelRetry
 
 
 _IMPORTS = """\
@@ -18,12 +18,12 @@ _FIRST = _IMPORTS.count("\n") + 1
 
 
 def _lines(source: str, path: str = "agent/models.py") -> list[int]:
-    found = NoRepeatedLivekitModelRetry().check(Path(path), _IMPORTS + source)
+    found = NoRepeatedVoiceModelRetry().check(Path(path), _IMPORTS + source)
     return [finding.line - _FIRST + 1 for finding in found]
 
 
 def test_documented_examples() -> None:
-    verify_native_rule(NoRepeatedLivekitModelRetry, analyze)
+    verify_native_rule(NoRepeatedVoiceModelRetry, analyze)
 
 
 def test_reports_a_client_that_retries_inside_a_livekit_model(subtests: pytest.Subtests) -> None:
