@@ -542,6 +542,7 @@
       "no-leaked-migration-session-setting",
       "no-migration-comment-cruft",
       "no-migration-comments",
+      "no-nan-vulnerable-numeric-check",
       "no-narrow-one-to-one-table",
       "no-noop-migration-down",
       "no-null-comparison",
@@ -1713,7 +1714,8 @@
       "SARJ150",
       "SARJ151",
       "SARJ152",
-      "SARJ153"
+      "SARJ153",
+      "SARJ154"
     ],
     "iac": [
       "SARJ201",

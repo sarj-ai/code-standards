@@ -610,6 +610,7 @@
 {"code":"SARJ152","family":"sql","id":"no-leaked-migration-session-setting","source":"packages/sql/src/sarj_sql_lint/rules/no_leaked_migration_session_setting.py","test":"packages/sql/tests/rules/test_no_leaked_migration_session_setting.py"},
 {"code":"SARJ113","family":"sql","id":"no-migration-comment-cruft","source":"packages/sql/src/sarj_sql_lint/rules/no_comment_cruft.py","test":"packages/sql/tests/rules/test_no_comment_cruft.py"},
 {"code":"SARJ128","family":"sql","id":"no-migration-comments","source":"packages/sql/src/sarj_sql_lint/rules/no_migration_comments.py","test":"packages/sql/tests/rules/test_no_migration_comments.py"},
+{"code":"SARJ154","family":"sql","id":"no-nan-vulnerable-numeric-check","source":"packages/sql/src/sarj_sql_lint/rules/no_nan_vulnerable_numeric_check.py","test":"packages/sql/tests/rules/test_no_nan_vulnerable_numeric_check.py"},
 {"code":"SARJ149","family":"sql","id":"no-narrow-one-to-one-table","source":"packages/sql/src/sarj_sql_lint/rules/no_narrow_one_to_one_table.py","test":"packages/sql/tests/rules/test_no_narrow_one_to_one_table.py"},
 {"code":"SARJ127","family":"sql","id":"no-noop-migration-down","source":"packages/sql/src/sarj_sql_lint/rules/no_noop_migration_down.py","test":"packages/sql/tests/rules/test_no_noop_migration_down.py"},
 {"code":"SARJ124","family":"sql","id":"no-null-comparison","source":"packages/sql/src/sarj_sql_lint/rules/no_null_comparison.py","test":"packages/sql/tests/rules/test_no_null_comparison.py"},
