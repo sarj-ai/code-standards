@@ -19,6 +19,9 @@
     }
   ],
   "rules": {
+    "@sarj/no-unconsumed-fetch-body": {
+      "level": "warn"
+    },
     "@sarj/no-content-length-only-body-limit": {
       "level": "warn"
     },
@@ -89,6 +92,9 @@
       "level": "warn"
     },
     "@sarj/no-default-in-sql-coalesce": {
+      "level": "warn"
+    },
+    "@sarj/no-stale-selected-snapshot": {
       "level": "warn"
     },
     "@sarj/no-json-throw-before-safe-parse": {
@@ -1219,6 +1225,9 @@
     "@sarj/no-next-image-priority": {
       "level": "warn"
     },
+    "@sarj/prefer-next-request-next-url": {
+      "level": "warn"
+    },
     "@sarj/no-error-boundary-reset": {
       "level": "warn"
     },
@@ -1243,10 +1252,16 @@
     "@sarj/prefer-tailwind-shorthand": {
       "level": "warn"
     },
+    "@sarj/prefer-tailwind-var-syntax": {
+      "level": "warn"
+    },
     "@sarj/no-deprecated-tailwind-classes": {
       "level": "warn"
     },
     "@sarj/no-obsolete-svg-focusable": {
+      "level": "warn"
+    },
+    "@sarj/no-prohibited-aria-label": {
       "level": "warn"
     },
     "@sarj/no-zod-state-dependent-nullable": {
@@ -1274,6 +1289,9 @@
       "level": "warn"
     },
     "@sarj/prefer-link-for-navigation": {
+      "level": "warn"
+    },
+    "@sarj/no-dead-button": {
       "level": "warn"
     },
     "@sarj/no-server-data-in-effect": {

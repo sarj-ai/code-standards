@@ -259,6 +259,677 @@ def test_labeled_cases(case: EvaluationCase) -> None:
     assert all(finding.severity is Severity.ERROR and not finding.fixes for finding in findings)
 
 
+WARNING_CASES = (
+    EvaluationCase(
+        "awaited-local-with-logging-and-override",
+        Language.PYTHON,
+        """\
+import asyncio
+from typing import override
+
+CONCURRENCY = 8
+
+class Refresher:
+    @override
+    async def refresh_due(self, logger) -> None:
+        due = await self.tokens.list_expiring()
+        logger.info("candidates", count=len(due), ids=[item.id for item in due])
+        if not due:
+            return
+        semaphore = asyncio.Semaphore(CONCURRENCY)
+
+        async def refresh_one(item):
+            async with semaphore:
+                return await self.refresh(item)
+
+        await asyncio.gather(*(refresh_one(item) for item in due), return_exceptions=True)
+""",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "mapping-items-filtered-task-group",
+        Language.PYTHON,
+        """\
+import asyncio
+from collections.abc import Mapping
+
+class Store:
+    async def fetch_missing(self, versions: Mapping[str, int]) -> None:
+        limit = asyncio.Semaphore(8)
+
+        async def fetch(name: str, version: int) -> None:
+            async with limit:
+                await self.download(name, version)
+            self.record(name, version)
+
+        async with asyncio.TaskGroup() as group:
+            for name, version in versions.items():
+                if (name, version) not in self.cached:
+                    group.create_task(fetch(name, version))
+""",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "self-semaphore-from-init",
+        Language.PYTHON,
+        """\
+import asyncio
+from collections.abc import Awaitable, Iterable
+
+CONCURRENCY = 4
+
+class Runner:
+    def __init__(self) -> None:
+        self._limit = asyncio.Semaphore(CONCURRENCY)
+
+    async def run_all(self, work: Iterable[Awaitable[None]]) -> None:
+        async def bounded(step: Awaitable[None]) -> None:
+            async with self._limit:
+                await step
+
+        async with asyncio.TaskGroup() as group:
+            for step in work:
+                group.create_task(bounded(step))
+""",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "semaphore-parameter-sequence",
+        Language.PYTHON,
+        """\
+import asyncio
+from collections.abc import Sequence
+
+async def process(items: Sequence[str], turn: asyncio.Semaphore, handle) -> list[str]:
+    async def one(item: str) -> str:
+        async with turn:
+            return await handle(item)
+
+    return await asyncio.gather(*(one(item) for item in items))
+""",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "cartesian-comprehension-in-try-finally",
+        Language.PYTHON,
+        """\
+import asyncio
+
+async def evaluate(options, dataset, run_case) -> None:
+    gate = asyncio.Semaphore(options.concurrency)
+    cases = [case for case in dataset.cases if options.only is None or case.name in options.only]
+
+    async def one(case, run: int) -> None:
+        async with gate:
+            await run_case(case, run)
+
+    try:
+        await asyncio.gather(*(one(case, run) for case in cases for run in range(options.runs)))
+    finally:
+        await options.close()
+""",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "variadic-tuple-param",
+        Language.PYTHON,
+        """\
+import asyncio
+
+async def process(items: tuple[str, ...], handle) -> list[str]:
+    limit = asyncio.Semaphore(4)
+
+    async def one(item: str) -> str:
+        async with limit:
+            return await handle(item)
+
+    return await asyncio.gather(*(one(item) for item in items))
+""",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "task-group-dict-comprehension",
+        Language.PYTHON,
+        """\
+import asyncio
+
+async def load_all(keys: list[str], fetch) -> dict[str, object]:
+    limit = asyncio.Semaphore(4)
+
+    async def load(key: str) -> object:
+        async with limit:
+            return await fetch(key)
+
+    async with asyncio.TaskGroup() as group:
+        tasks = {key: group.create_task(load(key)) for key in keys}
+    return {key: task.result() for key, task in tasks.items()}
+""",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "awaited-local-with-limit-keyword",
+        Language.PYTHON,
+        """\
+import asyncio
+
+async def refresh_page(store, handle) -> None:
+    due = await store.list_due(limit=20)
+    semaphore = asyncio.Semaphore(4)
+
+    async def work(item):
+        async with semaphore:
+            await handle(item)
+
+    await asyncio.gather(*(work(item) for item in due))
+""",
+    ),
+    EvaluationCase(
+        "sliced-parameter-rebound",
+        Language.PYTHON,
+        """\
+import asyncio
+from collections.abc import Sequence
+
+async def process(items: Sequence[str], handle) -> None:
+    items = items[:10]
+    limit = asyncio.Semaphore(4)
+
+    async def one(item: str) -> None:
+        async with limit:
+            await handle(item)
+
+    await asyncio.gather(*(one(item) for item in items))
+""",
+    ),
+    EvaluationCase(
+        "length-checked-parameter",
+        Language.PYTHON,
+        """\
+import asyncio
+from collections.abc import Sequence
+
+async def process(items: Sequence[str], handle) -> None:
+    if len(items) > 16:
+        raise ValueError("too many")
+    limit = asyncio.Semaphore(4)
+
+    async def one(item: str) -> None:
+        async with limit:
+            await handle(item)
+
+    await asyncio.gather(*(one(item) for item in items))
+""",
+    ),
+    EvaluationCase(
+        "method-mutated-before-dispatch",
+        Language.PYTHON,
+        """\
+import asyncio
+
+async def process(items: list[str], handle) -> None:
+    items.clear()
+    limit = asyncio.Semaphore(4)
+
+    async def one(item: str) -> None:
+        async with limit:
+            await handle(item)
+
+    await asyncio.gather(*(one(item) for item in items))
+""",
+    ),
+    EvaluationCase(
+        "reassigned-self-semaphore",
+        Language.PYTHON,
+        """\
+import asyncio
+from collections.abc import Sequence
+
+class Runner:
+    def __init__(self) -> None:
+        self._limit = asyncio.Semaphore(4)
+
+    def resize(self, n: int) -> None:
+        self._limit = asyncio.Semaphore(n)
+
+    async def run_all(self, items: Sequence[int], handle) -> None:
+        async def one(item: int) -> None:
+            async with self._limit:
+                await handle(item)
+
+        await asyncio.gather(*(one(item) for item in items))
+""",
+    ),
+    EvaluationCase(
+        "counter-capped-task-group-loop",
+        Language.PYTHON,
+        """\
+import asyncio
+from collections.abc import Sequence
+
+async def run_capped(items: Sequence[int], handle) -> None:
+    limit = asyncio.Semaphore(4)
+
+    async def one(item: int) -> None:
+        async with limit:
+            await handle(item)
+
+    sent = 0
+    async with asyncio.TaskGroup() as group:
+        for item in items:
+            if sent >= 8:
+                continue
+            sent += 1
+            group.create_task(one(item))
+""",
+    ),
+    EvaluationCase(
+        "unknown-outer-decorator",
+        Language.PYTHON,
+        """\
+import asyncio
+from collections.abc import Sequence
+
+@custom_batcher
+async def process(items: Sequence[str], handle) -> None:
+    limit = asyncio.Semaphore(4)
+
+    async def one(item: str) -> None:
+        async with limit:
+            await handle(item)
+
+    await asyncio.gather(*(one(item) for item in items))
+""",
+    ),
+    EvaluationCase(
+        "batched-call-inside-task-group",
+        Language.PYTHON,
+        """\
+import asyncio
+from collections.abc import Sequence
+from itertools import batched
+
+async def process(items: Sequence[int], handle) -> None:
+    limit = asyncio.Semaphore(4)
+
+    async def one(batch: tuple[int, ...]) -> None:
+        async with limit:
+            await handle(batch)
+
+    async with asyncio.TaskGroup() as group:
+        [group.create_task(one(batch)) for batch in batched(items, 50, strict=False)]
+""",
+    ),
+    EvaluationCase(
+        "unknown-semaphore-attr-not-in-init",
+        Language.PYTHON,
+        """\
+import asyncio
+from collections.abc import Sequence
+
+class Runner:
+    async def run_all(self, items: Sequence[int], handle) -> None:
+        async def one(item: int) -> None:
+            async with self._limit:
+                await handle(item)
+
+        await asyncio.gather(*(one(item) for item in items))
+""",
+    ),
+    EvaluationCase(
+        "qualified-typing-override-decorator",
+        Language.PYTHON,
+        """\
+import asyncio
+import typing
+
+class Refresher:
+    @typing.override
+    async def refresh_due(self) -> None:
+        due = await self.tokens.list_expiring()
+        semaphore = asyncio.Semaphore(4)
+
+        async def work(item) -> None:
+            async with semaphore:
+                await self.refresh(item)
+
+        await asyncio.gather(*(work(item) for item in due))
+""",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "annotated-semaphore-parameter",
+        Language.PYTHON,
+        """\
+import asyncio
+from collections.abc import Sequence
+from typing import Annotated
+
+async def process(items: Sequence[str], turn: Annotated[asyncio.Semaphore, "limit"], handle) -> None:
+    async def one(item: str) -> None:
+        async with turn:
+            await handle(item)
+
+    await asyncio.gather(*(one(item) for item in items))
+""",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "cyclic-comprehension-does-not-crash",
+        Language.PYTHON,
+        """\
+import asyncio
+
+async def process(handle) -> None:
+    limit = asyncio.Semaphore(4)
+
+    async def one(item) -> None:
+        async with limit:
+            await handle(item)
+
+    a = [i for i in a]
+    await asyncio.gather(*(one(i) for i in a))
+""",
+    ),
+    EvaluationCase(
+        "comprehension-shadows-same-function-param",
+        Language.PYTHON,
+        """\
+import asyncio
+
+async def inner(items: list[str], groups: tuple[tuple[str, str], tuple[str, str]], handle) -> None:
+    limit = asyncio.Semaphore(4)
+
+    async def one(x: str) -> None:
+        async with limit:
+            await handle(x)
+
+    await asyncio.gather(*(one(x) for items in groups for x in items))
+""",
+    ),
+    EvaluationCase(
+        "closure-parameter-capped-in-outer",
+        Language.PYTHON,
+        """\
+import asyncio
+from collections.abc import Sequence
+
+async def outer(items: Sequence[str], handle) -> None:
+    if len(items) > 10:
+        raise ValueError("too many")
+
+    async def inner() -> None:
+        limit = asyncio.Semaphore(4)
+
+        async def one(item: str) -> None:
+            async with limit:
+                await handle(item)
+
+        await asyncio.gather(*(one(item) for item in items))
+
+    await inner()
+""",
+    ),
+    EvaluationCase(
+        "guard-inside-task-group-before-loop",
+        Language.PYTHON,
+        """\
+import asyncio
+from collections.abc import Sequence
+
+async def process(items: Sequence[str], handle) -> None:
+    limit = asyncio.Semaphore(4)
+
+    async def one(item: str) -> None:
+        async with limit:
+            await handle(item)
+
+    async with asyncio.TaskGroup() as group:
+        if len(items) > 10:
+            raise ValueError("too many")
+        for item in items:
+            group.create_task(one(item))
+""",
+    ),
+    EvaluationCase(
+        "stored-len-variable-guard",
+        Language.PYTHON,
+        """\
+import asyncio
+from collections.abc import Sequence
+
+async def process(items: Sequence[str], handle) -> None:
+    count = len(items)
+    if count > 16:
+        raise ValueError("too many")
+    limit = asyncio.Semaphore(4)
+
+    async def one(item: str) -> None:
+        async with limit:
+            await handle(item)
+
+    await asyncio.gather(*(one(item) for item in items))
+""",
+    ),
+    EvaluationCase(
+        "same-line-semicolon-validation",
+        Language.PYTHON,
+        """\
+import asyncio
+
+async def process(store, validate, handle) -> None:
+    due = await store.list_due(); validate(due)
+    limit = asyncio.Semaphore(4)
+
+    async def one(item) -> None:
+        async with limit:
+            await handle(item)
+
+    await asyncio.gather(*(one(item) for item in due))
+""",
+    ),
+    EvaluationCase(
+        "task-group-if-len-tasks-cap",
+        Language.PYTHON,
+        """\
+import asyncio
+from collections.abc import Sequence
+
+async def process(items: Sequence[str], handle) -> None:
+    limit = asyncio.Semaphore(4)
+
+    async def one(item: str) -> None:
+        async with limit:
+            await handle(item)
+
+    tasks = []
+    async with asyncio.TaskGroup() as group:
+        for item in items:
+            if len(tasks) < 10:
+                tasks.append(group.create_task(one(item)))
+""",
+    ),
+    EvaluationCase(
+        "attribute-comp-source-length-guarded",
+        Language.PYTHON,
+        """\
+import asyncio
+
+async def process(dataset, handle) -> None:
+    if len(dataset.cases) > 10:
+        raise ValueError("too many")
+    cases = [case for case in dataset.cases]
+    limit = asyncio.Semaphore(4)
+
+    async def one(case) -> None:
+        async with limit:
+            await handle(case)
+
+    await asyncio.gather(*(one(case) for case in cases))
+""",
+    ),
+    EvaluationCase(
+        "annotated-constrained-list",
+        Language.PYTHON,
+        """\
+import asyncio
+from typing import Annotated
+
+async def process(items: Annotated[list[str], Field(max_length=10)], handle) -> None:
+    limit = asyncio.Semaphore(4)
+
+    async def one(item: str) -> None:
+        async with limit:
+            await handle(item)
+
+    await asyncio.gather(*(one(item) for item in items))
+""",
+    ),
+    EvaluationCase(
+        "fixed-arity-awaited-gather",
+        Language.PYTHON,
+        """\
+import asyncio
+
+async def process(get_a, get_b, handle) -> None:
+    pair = await asyncio.gather(get_a(), get_b())
+    limit = asyncio.Semaphore(4)
+
+    async def one(item) -> None:
+        async with limit:
+            await handle(item)
+
+    await asyncio.gather(*(one(item) for item in pair))
+""",
+    ),
+    EvaluationCase(
+        "fixed-tuple-annotated-awaited-local",
+        Language.PYTHON,
+        """\
+import asyncio
+
+async def process(fetch_pair, handle) -> None:
+    pair: tuple[str, str] = await fetch_pair()
+    limit = asyncio.Semaphore(4)
+
+    async def one(item: str) -> None:
+        async with limit:
+            await handle(item)
+
+    await asyncio.gather(*(one(item) for item in pair))
+""",
+    ),
+    EvaluationCase(
+        "self-attribute-comp-source-excluded",
+        Language.PYTHON,
+        """\
+import asyncio
+
+class Runner:
+    async def process(self, handle) -> None:
+        items = [x for x in self.fixed_pair]
+        limit = asyncio.Semaphore(4)
+
+        async def one(item) -> None:
+            async with limit:
+                await handle(item)
+
+        await asyncio.gather(*(one(item) for item in items))
+""",
+    ),
+    EvaluationCase(
+        "classmethod-attribute-comp-source-excluded",
+        Language.PYTHON,
+        """\
+import asyncio
+
+class Runner:
+    FIXED = (1, 2)
+
+    @classmethod
+    async def process(cls, handle) -> None:
+        items = [x for x in cls.FIXED]
+        limit = asyncio.Semaphore(4)
+
+        async def one(item) -> None:
+            async with limit:
+                await handle(item)
+
+        await asyncio.gather(*(one(item) for item in items))
+""",
+    ),
+    EvaluationCase(
+        "wait-for-bounded-awaited-call",
+        Language.PYTHON,
+        """\
+import asyncio
+
+async def process(store, handle) -> None:
+    due = await asyncio.wait_for(store.list_due(limit=20), timeout=5.0)
+    limit = asyncio.Semaphore(4)
+
+    async def one(item) -> None:
+        async with limit:
+            await handle(item)
+
+    await asyncio.gather(*(one(item) for item in due))
+""",
+    ),
+    EvaluationCase(
+        "multiply-bound-shadowed-list-type",
+        Language.PYTHON,
+        """\
+import asyncio
+
+if True:
+    list = tuple
+else:
+    list = tuple
+
+async def process(items: list[str], handle) -> None:
+    limit = asyncio.Semaphore(4)
+
+    async def one(item: str) -> None:
+        async with limit:
+            await handle(item)
+
+    await asyncio.gather(*(one(item) for item in items))
+""",
+    ),
+)
+
+
+def test_deep_comprehension_chain_and_dag_stay_linear() -> None:
+    header = [
+        "import asyncio",
+        "async def f(handle) -> None:",
+        "    limit = asyncio.Semaphore(4)",
+        "    async def one(x):",
+        "        async with limit:",
+        "            await handle(x)",
+        "    x0 = [1, 2]",
+    ]
+    dag = [
+        *header,
+        *(f"    x{i} = [a for a in x{i - 1} for b in x{i - 1}]" for i in range(1, 25)),
+        "    await asyncio.gather(*(one(a) for a in x24))",
+    ]
+    assert NoEagerAsyncioTaskFanout().check(_CASE_PATH, "\n".join(dag) + "\n") == []
+
+    chain = [
+        *header,
+        *(f"    x{i} = [a for a in x{i - 1}]" for i in range(1, 400)),
+        "    await asyncio.gather(*(one(a) for a in x399))",
+    ]
+    assert NoEagerAsyncioTaskFanout().check(_CASE_PATH, "\n".join(chain) + "\n") == []
+
+
+@pytest.mark.parametrize("case", WARNING_CASES, ids=tuple(case.case_id for case in WARNING_CASES))
+def test_broad_warning_cases(case: EvaluationCase) -> None:
+    findings = NoEagerAsyncioTaskFanout().check(_CASE_PATH, case.source)
+    assert len(findings) == (1 if case.expected is ExpectedOutcome.MATCH else 0)
+    assert all(finding.severity is Severity.WARNING and not finding.fixes for finding in findings)
+
+
 def test_diagnostic_points_to_task_creation() -> None:
     [finding] = NoEagerAsyncioTaskFanout().check(_CASE_PATH, _EAGER)
     task_line = _EAGER.splitlines()[finding.line - 1]

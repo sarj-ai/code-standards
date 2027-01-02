@@ -1,6 +1,6 @@
 /** @fileoverview _class-composition-fix — rewrite a string-built class name as arguments of an imported `cn(...)`. */
 
-import { basename, dirname } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 import type { Fix, Fixer } from "@oxlint/plugins";
 import { twMerge } from "tailwind-merge";
@@ -13,7 +13,7 @@ import { classTokens } from "../utils/tailwind.js";
 import { booleanProof, formatWithParens, isEmptyClassAlternate, NEEDS_LOGICAL_PARENS, negateConditionText } from "./_cn-ternary.js";
 import { hasDirective, hasServerBoundary } from "./_import-binding.js";
 import { relativeModulePath } from "./_relative-module.js";
-import { findPackageRoot, parseModuleSource, readJsonc, readSmallRegularFile, resolveAlias, stringProperty } from "./_shadcn-project.js";
+import { fileFingerprint, findPackageRoot, parseModuleSource, readJsonc, readSmallRegularFile, resolveAlias, stringProperty } from "./_shadcn-project.js";
 
 const HELPER = "cn";
 const HELPER_MODULES = ["@/lib/utils", "@/lib/cn"] as const;
@@ -28,6 +28,50 @@ const CSS_MODULE_RE =
   /(?:^|\/)(?!(?:accent|bg|border|caret|decoration|divide|fill|font|from|index|outline|placeholder|ring|shadow|stroke|text|to|via)\.)\w+\.module\.(?:css|less|sass|scss)$/u;
 const COMPARISON_RE = /^(?:[!=]==?|[<>]=?|in|instanceof)$/u;
 const NON_HTML_WHITESPACE = /[^\S\t\n\f\r ]/u;
+const HTML_WHITESPACE_RE = /[\t\n\f\r ]+/u;
+const SAFE_TAILWIND_MERGE_V3_RE = /^(?:[~^]|>=)?\s*(?:[3-9]|\d{2,})(?:\.\d+){0,2}(?:-[\w.-]+)?$/u;
+const DEPENDENCY_SECTIONS = ["dependencies", "devDependencies", "peerDependencies"] as const;
+type TailwindMergeStatus = "absent" | "compatible" | "incompatible";
+const TAILWIND_MERGE_STATUS_CACHE = new Map<
+  string,
+  { readonly fingerprint: string; readonly status: TailwindMergeStatus }
+>();
+const NEEDS_CONDITIONAL_TEST_PARENS: ReadonlySet<string> = new Set([
+  "ArrowFunctionExpression",
+  "AssignmentExpression",
+  "ConditionalExpression",
+  "SequenceExpression",
+  "YieldExpression",
+]);
+
+/** Split a class list on HTML ASCII whitespace without splitting non-breaking spaces. */
+export function htmlClassTokens(value: string): readonly string[] {
+  return value.split(HTML_WHITESPACE_RE).filter(Boolean);
+}
+
+/** Resolve a static string literal, no-expression template literal, or static `+` chain of them. */
+export function staticClassString(node: Node): string | null {
+  const direct = staticString(node);
+  if (direct !== null) return direct;
+  const unwrapped = unwrapExpression(node);
+  if (unwrapped.type !== "BinaryExpression" || unwrapped.operator !== "+") return null;
+  const left = staticClassString(unwrapped.left);
+  const right = left === null ? null : staticClassString(unwrapped.right);
+  return left !== null && right !== null ? left + right : null;
+}
+
+/** One static branch leaf of a shared-class ternary chain. */
+export interface SharedClassLeaf {
+  readonly node: Node;
+  readonly raw: string;
+  readonly only: readonly string[];
+}
+
+/** Shared and branch-only classes of a static-string class ternary or ternary chain. */
+export interface SharedClassSplit {
+  readonly shared: readonly string[];
+  readonly leaves: readonly SharedClassLeaf[];
+}
 
 /** One static run of class names, or one expression that yields whole class names. */
 export type ClassPart = string | Node;
@@ -71,6 +115,178 @@ export function classCompositionFix(
   const onlyModules = cleanTernaries && values.every((value) => value !== null) &&
     plainClasses + values.reduce((sum, value) => sum + value, 0) <= 1;
   return { keepsClasses: onlyModules || (unchanged && isPlainHelper(modulePath(filename, source))), fix, importFix: null };
+}
+
+/** Extract shared classes of a ternary into `cn(...)` when tailwind-merge preserves every class in all branches. */
+export function sharedClassTernaryFix(
+  sourceCode: Readonly<SourceCode>,
+  filename: string,
+  expression: ESTree.ConditionalExpression,
+  split: SharedClassSplit,
+  minSharedClasses: number,
+): ClassCompositionFix | null {
+  if (
+    sourceCode.getCommentsInside(expression).length > 0 ||
+    testsTruthiness(expression) ||
+    split.leaves.some((leaf) => NON_HTML_WHITESPACE.test(leaf.raw)) ||
+    hasIncompatibleTailwindMerge(filename) ||
+    outerSiblingSharesClasses(expression, split.shared, minSharedClasses)
+  ) {
+    return null;
+  }
+  const placement = ternaryFixPlacement(expression, sourceCode);
+  if (placement === null) return null;
+  const sharedText = split.shared.join(" ");
+  const leafOnly = new Map<Node, string>();
+  for (const leaf of split.leaves) {
+    const onlyText = leaf.only.join(" ");
+    if (!branchMergeSafe(htmlClassTokens(leaf.raw), sharedText, onlyText)) return null;
+    leafOnly.set(leaf.node, onlyText);
+  }
+  const branchText = formatBranchTree(expression, leafOnly, sourceCode);
+  if (branchText === null) return null;
+  if (placement.kind === "splice") {
+    const source = importedHelper(placement.call.callee, sourceCode);
+    if (source === null || !isPlainHelper(modulePath(filename, source))) return null;
+    const replacement = `${JSON.stringify(sharedText)}, ${branchText}`;
+    return { keepsClasses: true, fix: (fixer) => fixer.replaceText(expression, replacement), importFix: null };
+  }
+  const source = importedHelper(expression, sourceCode);
+  const importFix = source === null ? helperImportFix(sourceCode, filename) : null;
+  if (source === null ? importFix === null : !isPlainHelper(modulePath(filename, source))) return null;
+  const replacement = `${HELPER}(${JSON.stringify(sharedText)}, ${branchText})`;
+  return { keepsClasses: true, fix: (fixer) => fixer.replaceText(expression, replacement), importFix };
+}
+
+function hasIncompatibleTailwindMerge(filename: string): boolean {
+  let root = findPackageRoot(dirname(filename));
+  while (root !== null) {
+    const status = packageTailwindMergeStatus(join(root, "package.json"));
+    if (status !== "absent") return status === "incompatible";
+    const parent = dirname(root);
+    root = parent === root ? null : findPackageRoot(parent);
+  }
+  return false;
+}
+
+function packageTailwindMergeStatus(manifestPath: string): TailwindMergeStatus {
+  const fingerprint = fileFingerprint(manifestPath);
+  const cached = TAILWIND_MERGE_STATUS_CACHE.get(manifestPath);
+  if (cached?.fingerprint === fingerprint) return cached.status;
+  const status = readTailwindMergeStatus(manifestPath);
+  TAILWIND_MERGE_STATUS_CACHE.set(manifestPath, { fingerprint, status });
+  return status;
+}
+
+function readTailwindMergeStatus(manifestPath: string): TailwindMergeStatus {
+  const manifest = readJsonc(manifestPath);
+  let found = false;
+  for (const section of DEPENDENCY_SECTIONS) {
+    const spec = stringProperty(manifest, section, "tailwind-merge");
+    if (spec === null) continue;
+    found = true;
+    if (!SAFE_TAILWIND_MERGE_V3_RE.test(spec.trim())) return "incompatible";
+  }
+  return found ? "compatible" : "absent";
+}
+
+function outerSiblingSharesClasses(
+  expression: ESTree.ConditionalExpression,
+  shared: readonly string[],
+  minSharedClasses: number,
+): boolean {
+  const sharedSet = new Set(shared);
+  let current: Node = outerExpression(expression);
+  for (let parent = parentOf(current); parent !== null; current = outerExpression(parent), parent = parentOf(current)) {
+    if (parent.type === "ConditionalExpression") {
+      const sibling = parent.consequent === current ? parent.alternate : parent.consequent;
+      const siblingText = staticClassString(sibling);
+      if (siblingText !== null) {
+        const overlap = [...new Set(htmlClassTokens(siblingText))].filter((token) => sharedSet.has(token)).length;
+        if (overlap >= minSharedClasses) return true;
+      }
+      continue;
+    }
+    if (parent.type !== "LogicalExpression") break;
+  }
+  return false;
+}
+
+function ternaryFixPlacement(
+  expression: ESTree.ConditionalExpression,
+  sourceCode: Readonly<SourceCode>,
+): { readonly kind: "splice"; readonly call: ESTree.CallExpression } | { readonly kind: "wrap" } | null {
+  const directParent = parentOf(expression);
+  if (directParent === null) return null;
+  if (directParent.type === "CallExpression" && directParent.arguments.includes(expression)) {
+    const callee = unwrapExpression(directParent.callee);
+    if (callee.type !== "Identifier" || callee.name !== HELPER) return null;
+    return isParenthesizedCallArg(directParent, expression, sourceCode) ? null : { kind: "splice", call: directParent };
+  }
+  let current: Node = expression;
+  for (let parent: Node | null = directParent; parent !== null; current = parent, parent = parentOf(parent)) {
+    if (parent.type === "JSXExpressionContainer") return { kind: "wrap" };
+    if (parent.type === "VariableDeclarator" && parent.init === current) {
+      return allowsStringVariableInit(parent) ? { kind: "wrap" } : null;
+    }
+    if (parent.type === "ConditionalExpression" || parent.type === "LogicalExpression") continue;
+    return null;
+  }
+  return null;
+}
+
+function allowsStringVariableInit(declarator: ESTree.VariableDeclarator): boolean {
+  if (declarator.id.type !== "Identifier") return false;
+  const annotation = declarator.id.typeAnnotation?.typeAnnotation;
+  return annotation === undefined || annotation.type === "TSStringKeyword";
+}
+
+function isParenthesizedCallArg(
+  call: ESTree.CallExpression,
+  argument: Node,
+  sourceCode: Readonly<SourceCode>,
+): boolean {
+  const before = sourceCode.getTokenBefore(argument);
+  const after = sourceCode.getTokenAfter(argument);
+  if (before?.value !== "(" || after?.value !== ")") return false;
+  const openParen = sourceCode.getTokenAfter(call.typeArguments ?? call.callee, (token) => token.value === "(");
+  return openParen === null || before.range[0] > openParen.range[0];
+}
+
+function branchMergeSafe(origTokens: readonly string[], sharedText: string, onlyText: string): boolean {
+  const origJoined = origTokens.join(" ");
+  if (twMerge(origJoined) !== origJoined) return false;
+  const reordered = onlyText === "" ? sharedText : `${sharedText} ${onlyText}`;
+  return twMerge(sharedText, onlyText) === reordered;
+}
+
+function formatBranchTree(
+  node: Node,
+  leafOnly: ReadonlyMap<Node, string>,
+  sourceCode: Readonly<SourceCode>,
+): string | null {
+  if (isErasedExpression(node)) return null;
+  const direct = leafOnly.get(node);
+  if (direct !== undefined) return direct === "" ? "" : JSON.stringify(direct);
+  if (node.type !== "ConditionalExpression") return null;
+  const consequentText = formatBranchTree(node.consequent, leafOnly, sourceCode);
+  const alternateText = formatBranchTree(node.alternate, leafOnly, sourceCode);
+  if (consequentText === null || alternateText === null || (consequentText === "" && alternateText === "")) return null;
+  if (consequentText !== "" && alternateText !== "") {
+    const testText = formatWithParens(node.test, sourceCode, NEEDS_CONDITIONAL_TEST_PARENS);
+    const wrappedConsequent = leafOnly.has(node.consequent) ? consequentText : `(${consequentText})`;
+    return `${testText} ? ${wrappedConsequent} : ${alternateText}`;
+  }
+  if (alternateText === "") {
+    if (booleanProof(node.test, sourceCode) === null) return null;
+    const testText = formatWithParens(node.test, sourceCode, NEEDS_LOGICAL_PARENS);
+    const wrappedConsequent = leafOnly.has(node.consequent) ? consequentText : `(${consequentText})`;
+    return `${testText} && ${wrappedConsequent}`;
+  }
+  const negatedTest = negateConditionText(node.test, sourceCode);
+  if (negatedTest === null) return null;
+  const wrappedAlternate = leafOnly.has(node.alternate) ? alternateText : `(${alternateText})`;
+  return `${negatedTest} && ${wrappedAlternate}`;
 }
 
 // Whether `cn` returns exactly the classes of the original string for every combination of branches.

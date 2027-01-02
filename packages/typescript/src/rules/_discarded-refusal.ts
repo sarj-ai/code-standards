@@ -3,15 +3,15 @@
 import { dirname } from "node:path";
 
 import type { ESTree, Identifier, Node, SourceCode } from "../types.js";
-import { forEachOwnAstChild, isFunction, parentOf, rootIdentifier, unconditionallyTerminates, unwrapChain, unwrapExpression } from "../utils/ast.js";
+import { forEachOwnAstChild, isErasedExpression, isFunction, parentOf, rootIdentifier, unconditionallyTerminates, unwrapChain, unwrapExpression } from "../utils/ast.js";
 import { enclosingFunction, localValue } from "../utils/stable-value-binding.js";
-import { findVariable, getPropertyName } from "../utils/static-string.js";
+import { findVariable, getPropertyName, staticValue } from "../utils/static-string.js";
 import { caughtRequest, isBestEffort, MUTATING_METHODS } from "./_discarded-response.js";
 import { importBinding } from "./_import-binding.js";
 import { memberValue, type ModuleBindings, moduleBindings, type ModuleValue, moduleValue } from "./_module-bindings.js";
 import { contains, localValues } from "./_settling-helper.js";
 import { findPackageRoot } from "./_shadcn-project.js";
-import type { FunctionNode } from "./_syntax-shape.js";
+import { type FunctionNode, patternNames } from "./_syntax-shape.js";
 
 const NATIVE_FETCH = /^(?:(?:globalThis|self|window)\.)?fetch(?:\.bind\(\w+\))?$/u;
 const MAX_NAMES = 6;
@@ -19,8 +19,6 @@ const VERDICT = /^(?:ok|success)$/u;
 /** Calls that tell the user nothing. */
 const SILENT_ROOTS: ReadonlySet<string> = new Set(["Array", "Boolean", "JSON", "Number", "String", "clearInterval", "clearTimeout", "console", "log", "logger"]);
 const SILENT_CLASSES: ReadonlySet<string> = new Set(["AbortController", "Blob", "Date", "Error", "FormData", "Headers", "Map", "Request", "Set", "TextDecoder", "TextEncoder", "URL", "URLSearchParams"]);
-/** A method, or a mode whose reply shows no status. */
-const METHOD_OR_MODE = /^(?:DELETE|GET|HEAD|OPTIONS|PATCH|POST|PUT|no-cors)$/u;
 
 const SCHEMA_READ = /^(?:parse|safeParse)$/u;
 const BODY_READ = /^(?:arrayBuffer|blob|bytes|formData|json|text)$/u;
@@ -143,6 +141,7 @@ class Client {
   /** The inner helper answers with a plain value, which is falsy when the change was refused. */
   #isVerdict = false;
   #givesVerdict = false;
+  readonly #answered = new Map<Node, number>();
   readonly #proofs = new Map<Node, number>();
   readonly #tainted = new Map<Node, boolean>();
 
@@ -244,6 +243,7 @@ class Client {
 
   #answer(input: Node | null, stage: Stage): void {
     const node = input === null ? null : this.#value(input);
+    if (node !== null && !this.#markAnswered(node, stage)) return;
     if (node?.type === "ConditionalExpression") {
       for (const branch of [node.consequent, node.alternate]) this.#answer(branch, this.#stageOf(branch, node, stage));
       return;
@@ -260,11 +260,20 @@ class Client {
       this.refusal = this.inner?.refusal ?? "a `Response` whose `ok` is `false`";
       return;
     }
-    const verdict = failureValue(node, (value) => this.#proof(value) === 1);
+    const verdict = failureValue(node, (value) => this.#proof(value) === 1) ??
+      (this.inner !== null && isTruthyChainCheck(node, (root) => this.#proof(root) === 1) ? "`false`" : null);
     this.refusal ??= verdict;
     this.#givesVerdict ||= verdict !== null;
     // Another value for a refusal, such as `{ error }`, isn't one that the message can name.
     this.#mayTell ||= verdict === null && stage === "refused";
+  }
+
+  #markAnswered(node: Node, stage: Stage): boolean {
+    const bit = stage === "saved" ? 4 : stage === "refused" ? 2 : 1;
+    const seen = this.#answered.get(node) ?? 0;
+    if ((seen & bit) !== 0) return false;
+    this.#answered.set(node, seen | bit);
+    return true;
   }
 
   /** 1 when a truthy value means that the change was saved, -1 when it means the opposite, 0 when it means neither. */
@@ -296,7 +305,11 @@ class Client {
   /** What a name in the helper stands for. */
   #value(input: Node): Node {
     let node = plain(input);
-    for (let hops = 0; hops < MAX_NAMES; hops++) node = plain((node.type === "Identifier" ? this.#local(node.name) : null) ?? node);
+    for (let hops = 0; hops < MAX_NAMES && node.type === "Identifier"; hops++) {
+      const next = this.#local(node.name);
+      if (next === null) break;
+      node = plain(next);
+    }
     return node;
   }
 
@@ -402,26 +415,345 @@ function isZeroOrEmpty(value: Node): boolean {
     (value.type === "NewExpression" && value.arguments.length === 0 && value.callee.type === "Identifier" && EMPTY_COLLECTION.test(value.callee.name));
 }
 
+function isTruthyChainCheck(node: Node, isInnerAnswer: (root: Node) => boolean): boolean {
+  if (node.type !== "BinaryExpression" || !/^===?$/u.test(node.operator) ||
+    node.right.type !== "Literal" || node.right.value !== true) return false;
+  let member = unwrapExpression(node.left);
+  if (member.type === "ChainExpression") member = unwrapExpression(member.expression);
+  let rootOptional = false;
+  while (member.type === "MemberExpression") {
+    rootOptional = member.optional;
+    member = unwrapExpression(member.object);
+  }
+  return rootOptional && isInnerAnswer(member);
+}
+
+interface CallFrame {
+  readonly find: Find;
+  readonly params: readonly Node[];
+  readonly body: FunctionNode["body"] | null;
+  readonly call: Node | null;
+  readonly args: readonly Node[];
+  readonly caller: CallFrame | null;
+}
+
+interface ResolvedValue {
+  readonly node: Node;
+  readonly frame: CallFrame;
+}
+
+interface ResolveState {
+  readonly seen: Set<Node>;
+  budget: number;
+  exhausted: boolean;
+}
+
 // `keepalive` means that the page is leaving, so nobody is there to hear of a refusal.
 function sendsChange(client: Client, call: ESTree.CallExpression, find: Find): boolean {
-  const methods = new Set<string>();
-  const defaults = new Set<Node>();
-  const seen = new Set<Node>();
-  const collect = (input: Node, names: Find): void => {
-    if (seen.has(input)) return;
-    seen.add(input);
-    contains(input, (node) => {
-      if ((node.type === "AssignmentPattern" || node.type === "LogicalExpression") && node.right.type === "Literal" && node.right.value === "GET") defaults.add(node.right);
-      if (node.type === "Literal" && typeof node.value === "string" && METHOD_OR_MODE.test(node.value) && !defaults.has(node)) methods.add(node.value);
-      if (node.type === "Property" && getPropertyName(node) === "keepalive" && getPropertyName(node.value) !== "keepalive") methods.add("keepalive");
-      const built = node.type === "CallExpression" ? calledFunction(node.callee, names) : null;
-      const value = node.type === "Identifier" ? names(node) : built?.node.body != null ? { ...built, node: built.node.body } : null;
-      if (value != null && /^(?:Block|Conditional|Object|Literal)/u.test(unwrapExpression(value.node).type)) collect(value.node, namesOf(value));
-      return false;
-    });
+  let frame: CallFrame = { find, params: [], body: enclosingFunction(call)?.body ?? null, call, args: [], caller: null };
+  let leaf: Client = client;
+  for (let step: Client | null = client, current = call; step !== null; step = step.inner) {
+    frame = { find: step.find, params: step.helper.node.params, body: step.helper.node.body, call: step.request, args: current.arguments, caller: frame };
+    leaf = step;
+    if (step.request === null) return false;
+    current = step.request;
+  }
+  const init = fetchInit(leaf.request, frame);
+  if (init === null) return false;
+  const leafFrame: CallFrame = { ...frame, call: init.owner };
+  const state: ResolveState = { seen: new Set(), budget: 128, exhausted: false };
+  return isMutatingInit(init.node, leafFrame, state) && !state.exhausted;
+}
+
+function fetchInit(request: ESTree.CallExpression | null, frame: CallFrame): { readonly node: Node; readonly owner: Node } | null {
+  if (request === null || request.arguments[0]?.type === "SpreadElement") return null;
+  if (request.arguments[1] !== undefined) return { node: request.arguments[1], owner: request };
+  const first = request.arguments[0] === undefined ? null : unwrapExpression(request.arguments[0]);
+  if (first?.type === "NewExpression" && first.callee.type === "Identifier" && first.callee.name === "Request" &&
+    frame.find(first.callee) === undefined && first.arguments[0]?.type !== "SpreadElement" && first.arguments[1] !== undefined) {
+    return { node: first.arguments[1], owner: first };
+  }
+  return null;
+}
+
+function isMutatingInit(input: Node, frame: CallFrame, state: ResolveState): boolean {
+  const resolved = resolveExpr(input, frame, state);
+  if (resolved == null) return false;
+  if (resolved.node.type === "ConditionalExpression") {
+    return isMutatingInit(resolved.node.consequent, resolved.frame, state) &&
+      isMutatingInit(resolved.node.alternate, resolved.frame, state);
+  }
+  if (resolved.node.type !== "ObjectExpression") return false;
+  const method = lookupProperty(resolved, "method", state);
+  return method != null && isMutatingMethodNode(method, state) &&
+    !hasOpaqueMode(resolved, state) && !hasKeepalive(resolved, state);
+}
+
+function hasOpaqueMode(object: ResolvedValue, state: ResolveState): boolean {
+  const mode = lookupProperty(object, "mode", state);
+  const resolved = mode == null ? mode : resolveExpr(mode.node, mode.frame, state);
+  if (resolved === null) return false;
+  const value = resolved === undefined ? undefined : staticValue(resolved.node)?.value;
+  return typeof value !== "string" || value === "no-cors";
+}
+
+function hasKeepalive(object: ResolvedValue, state: ResolveState): boolean {
+  const keepalive = lookupProperty(object, "keepalive", state);
+  const resolved = keepalive == null ? keepalive : resolveExpr(keepalive.node, keepalive.frame, state);
+  return resolved === undefined || (resolved !== null && staticValue(resolved.node)?.value !== false);
+}
+
+function isMutatingMethodNode(entry: ResolvedValue, state: ResolveState): boolean {
+  const resolved = resolveExpr(entry.node, entry.frame, state);
+  if (resolved == null) return false;
+  if (resolved.node.type === "ConditionalExpression") {
+    return isMutatingMethodNode({ node: resolved.node.consequent, frame: resolved.frame }, state) &&
+      isMutatingMethodNode({ node: resolved.node.alternate, frame: resolved.frame }, state);
+  }
+  const value = staticValue(resolved.node)?.value;
+  return typeof value === "string" && MUTATING_METHODS.has(value.toUpperCase());
+}
+
+function resolveExpr(input: Node, frame: CallFrame, state: ResolveState): ResolvedValue | null | undefined {
+  const node = unwrapChain(input);
+  if (state.budget <= 0) {
+    state.exhausted = true;
+    return undefined;
+  }
+  if (state.seen.has(node)) return undefined;
+  state.budget -= 1;
+  state.seen.add(node);
+  try {
+    switch (node.type) {
+      case "Identifier":
+        return resolveIdentifier(node, frame, state);
+      case "MemberExpression":
+        return resolveMember(node, frame, state);
+      case "LogicalExpression":
+        return node.operator === "??" || node.operator === "||" ? resolveLogical(node, frame, state) : { node, frame };
+      case "CallExpression":
+        return resolveCall(node, frame, state);
+      default:
+        return { node, frame };
+    }
+  } finally {
+    state.seen.delete(node);
+  }
+}
+
+function resolveMember(node: ESTree.MemberExpression, frame: CallFrame, state: ResolveState): ResolvedValue | null | undefined {
+  const key = getPropertyName(node);
+  if (key === null) return undefined;
+  const prop = lookupProperty(resolveExpr(node.object, frame, state), key, state);
+  return prop == null ? prop : resolveExpr(prop.node, prop.frame, state);
+}
+
+function resolveLogical(node: ESTree.LogicalExpression, frame: CallFrame, state: ResolveState): ResolvedValue | null | undefined {
+  const left = resolveExpr(node.left, frame, state);
+  if (left === undefined) return undefined;
+  if (left === null) return resolveExpr(node.right, frame, state);
+  const folded = staticValue(left.node);
+  const fallsThrough = folded !== null && (node.operator === "??" ? folded.value == null : !folded.value);
+  return fallsThrough ? resolveExpr(node.right, frame, state) : left;
+}
+
+const NOT_FOUND = Symbol("not-found");
+
+function resolveIdentifier(node: Identifier, frame: CallFrame, state: ResolveState): ResolvedValue | null | undefined {
+  if (node.name === "undefined") return null;
+  const lexical = resolveLexicalLocal(node, frame, state);
+  if (lexical !== NOT_FOUND) return lexical;
+  const param = resolveParameter(node.name, frame, state);
+  if (param !== NOT_FOUND) return param;
+  const found = frame.find(node);
+  if (found == null) return undefined;
+  const nextFrame: CallFrame = found.find === frame.find ? frame : { find: namesOf(found), params: [], body: null, call: null, args: [], caller: null };
+  return isMutatedObject(found.module.program, node.name, found.node, frame.call) ? undefined : resolveExpr(found.node, nextFrame, state);
+}
+
+function resolveLexicalLocal(node: Identifier, frame: CallFrame, state: ResolveState): ResolvedValue | null | undefined | typeof NOT_FOUND {
+  for (const scope of enclosingScopes(frame.body, node)) {
+    if (scope.type !== "BlockStatement") return undefined;
+    const binding = findBlockBinding(scope, node.name);
+    if (binding === NOT_FOUND) continue;
+    if (binding === null) return undefined;
+    if (binding.id.type === "Identifier") {
+      return isMutatedObject(scope, node.name, binding.init, frame.call, binding.id) ? undefined : resolveExpr(binding.init, frame, state);
+    }
+    if (binding.id.type === "ObjectPattern") {
+      const resolved = resolveFromObjectPattern(binding.id, node.name, resolveExpr(binding.init, frame, state), frame, state);
+      return resolved != null && isMutatedObject(scope, node.name, resolved.node, frame.call, binding.id) ? undefined : resolved;
+    }
+    return undefined;
+  }
+  return NOT_FOUND;
+}
+
+function enclosingScopes(root: Node | null, target: Identifier): Node[] {
+  if (root === null || target.start < root.start || target.end > root.end) return [];
+  const scopes: Node[] = [];
+  const visit = (node: Node): boolean => {
+    if (target.start < node.start || target.end > node.end) return false;
+    if (node.type === "BlockStatement" || bindsLoopOrCatch(node, target.name)) scopes.push(node);
+    return (node === root || !isFunction(node)) && forEachOwnAstChild(node, visit);
   };
-  for (const argument of call.arguments) collect(argument, find);
-  for (let step: Client | null = client; step !== null; step = step.inner)
-    for (const part of [...step.helper.node.params, ...step.request?.arguments ?? []]) collect(part, step.find);
-  return methods.size > 0 && [...methods].every((method) => MUTATING_METHODS.has(method));
+  visit(root);
+  return scopes.toReversed();
+}
+
+function bindsLoopOrCatch(node: Node, name: string): boolean {
+  if (node.type === "CatchClause") return node.param !== null && patternNames(node.param).includes(name);
+  if (node.type === "ForOfStatement" || node.type === "ForInStatement") {
+    return node.left.type === "VariableDeclaration" && node.left.declarations.some((entry) => patternNames(entry.id).includes(name));
+  }
+  if (node.type === "ForStatement") {
+    return node.init?.type === "VariableDeclaration" && node.init.declarations.some((entry) => patternNames(entry.id).includes(name));
+  }
+  return false;
+}
+
+function findBlockBinding(block: ESTree.BlockStatement, name: string): { readonly id: Node; readonly init: Node } | null | typeof NOT_FOUND {
+  for (const statement of block.body) {
+    if (statement.type === "FunctionDeclaration" && statement.id?.name === name) return null;
+    if (statement.type !== "VariableDeclaration") continue;
+    const declarator = statement.declarations.find((entry) => patternNames(entry.id).includes(name));
+    if (declarator !== undefined) {
+      return statement.kind === "const" && declarator.init !== null ? { id: declarator.id, init: declarator.init } : null;
+    }
+  }
+  return NOT_FOUND;
+}
+
+function isMutatedObject(scope: Node, name: string, init: Node, allowedCall: Node | null, declId: Node | null = null): boolean {
+  if (staticValue(init) !== null) return false;
+  const visit = (node: Node, parent: Node | null, inWrite: boolean): boolean => {
+    if (node.type.startsWith("TS") && !isErasedExpression(node)) return false;
+    if (node.type === "Identifier" && node.name === name) return isUnsafeObjectUse(node, parent, init, allowedCall, declId, inWrite);
+    const effectiveParent = isErasedExpression(node) ? parent : node;
+    const nextWrite = (child: Node) => inWrite ||
+      (node.type === "AssignmentExpression" && child === node.left) ||
+      node.type === "UpdateExpression" ||
+      (node.type === "UnaryExpression" && node.operator === "delete");
+    return forEachOwnAstChild(node, (child) => visit(child, effectiveParent, nextWrite(child)));
+  };
+  return visit(scope, null, false);
+}
+
+function isUnsafeObjectUse(node: Identifier, parent: Node | null, init: Node, allowedCall: Node | null, declId: Node | null, inWrite: boolean): boolean {
+  if (parent === null ||
+    (declId !== null && node.start >= declId.start && node.end <= declId.end) ||
+    (parent.type === "VariableDeclarator" && parent.id === node && parent.init === init) ||
+    (parent.type === "Property" && parent.key === node && !parent.computed) ||
+    (parent.type === "MemberExpression" && parent.property === node && !parent.computed)) return false;
+  if (inWrite) return true;
+  if ((parent === allowedCall && (parent.type === "CallExpression" || parent.type === "NewExpression")) ||
+    (parent.type === "VariableDeclarator" && parent.id.type === "ObjectPattern" && parent.init === node) ||
+    (parent.type === "MemberExpression" && parent.object === node)) return false;
+  return !/^(?:BinaryExpression|ChainExpression|ConditionalExpression|LogicalExpression|ReturnStatement|SpreadElement)$/u.test(parent.type);
+}
+
+function resolveParameter(name: string, frame: CallFrame, state: ResolveState): ResolvedValue | null | undefined | typeof NOT_FOUND {
+  for (const [index, parameter] of frame.params.entries()) {
+    const resolved = matchParameter(parameter, index, name, frame, state);
+    if (resolved === NOT_FOUND) continue;
+    if (isReassigned(frame.body, name)) return undefined;
+    return resolved != null && frame.body !== null && isMutatedObject(frame.body, name, resolved.node, frame.call) ? undefined : resolved;
+  }
+  return NOT_FOUND;
+}
+
+function matchParameter(parameter: Node, index: number, name: string, frame: CallFrame, state: ResolveState): ResolvedValue | null | undefined | typeof NOT_FOUND {
+  const param = parameter.type === "AssignmentPattern" ? parameter.left : parameter;
+  const paramDefault = parameter.type === "AssignmentPattern" ? parameter.right : null;
+  if (param.type === "Identifier" && param.name === name) return resolveArgAt(index, paramDefault, frame, state);
+  if (param.type === "ObjectPattern" && objectPatternProperty(param, name) !== null) {
+    return resolveFromObjectPattern(param, name, resolveArgAt(index, paramDefault, frame, state), frame, state);
+  }
+  return NOT_FOUND;
+}
+
+function isReassigned(body: FunctionNode["body"] | null, name: string): boolean {
+  return body !== null && contains(body, (node) =>
+    (node.type === "AssignmentExpression" && patternNames(node.left).includes(name)) ||
+    (node.type === "UpdateExpression" && node.argument.type === "Identifier" && node.argument.name === name));
+}
+
+function resolveArgAt(index: number, paramDefault: Node | null, frame: CallFrame, state: ResolveState): ResolvedValue | null | undefined {
+  if (frame.args.some(({ type }) => type === "SpreadElement")) return undefined;
+  const arg = frame.args[index];
+  const resolved = arg === undefined ? null : frame.caller === null ? undefined : resolveExpr(arg, frame.caller, state);
+  return resolved === null && paramDefault !== null ? resolveExpr(paramDefault, frame, state) : resolved;
+}
+
+type ObjectPatternNode = Extract<Node, { type: "ObjectPattern" }>;
+type ObjectPatternPropertyNode = Extract<ObjectPatternNode["properties"][number], { type: "Property" }>;
+
+function objectPatternProperty(pattern: ObjectPatternNode, name: string): ObjectPatternPropertyNode | null {
+  for (const entry of pattern.properties) {
+    if (entry.type !== "Property") continue;
+    const target = entry.value.type === "AssignmentPattern" ? entry.value.left : entry.value;
+    if (target.type === "Identifier" && target.name === name) return entry;
+  }
+  return null;
+}
+
+function resolveFromObjectPattern(
+  pattern: ObjectPatternNode,
+  name: string,
+  object: ResolvedValue | null | undefined,
+  frame: CallFrame,
+  state: ResolveState,
+): ResolvedValue | null | undefined {
+  const match = objectPatternProperty(pattern, name);
+  const propKey = match === null ? null : getPropertyName(match);
+  if (match === null || propKey === null) return undefined;
+  const prop = lookupProperty(object, propKey, state);
+  const resolved = prop == null ? prop : resolveExpr(prop.node, prop.frame, state);
+  return resolved === null && match.value.type === "AssignmentPattern" ? resolveExpr(match.value.right, frame, state) : resolved;
+}
+
+function resolveCall(node: ESTree.CallExpression, frame: CallFrame, state: ResolveState): ResolvedValue | null | undefined {
+  const helper = calledFunction(node.callee, frame.find);
+  if (helper === null || helper.node.body === null) return undefined;
+  const helperFrame: CallFrame = { find: helper.find, params: helper.node.params, body: helper.node.body, call: null, args: node.arguments, caller: frame };
+  const { body } = helper.node;
+  if (body.type !== "BlockStatement") return resolveExpr(body, helperFrame, state);
+  const last = body.body.at(-1);
+  if (last?.type !== "ReturnStatement" || last.argument === null ||
+    body.body.slice(0, -1).some((statement) => contains(statement, (child) => child.type === "ReturnStatement"))) return undefined;
+  return resolveExpr(last.argument, helperFrame, state);
+}
+
+function lookupProperty(object: ResolvedValue | null | undefined, key: string, state: ResolveState): ResolvedValue | null | undefined {
+  if (object === null) return null;
+  if (object === undefined) return undefined;
+  if (object.node.type === "ConditionalExpression") {
+    const left = lookupProperty(resolveExpr(object.node.consequent, object.frame, state), key, state);
+    const right = lookupProperty(resolveExpr(object.node.alternate, object.frame, state), key, state);
+    return left === null && right === null ? null : undefined;
+  }
+  if (object.node.type !== "ObjectExpression") return undefined;
+  let found: ResolvedValue | null | undefined = null;
+  for (const entry of object.node.properties) {
+    found = mergePropertyEntry(entry, object.frame, key, found, state);
+  }
+  return found;
+}
+
+function mergePropertyEntry(
+  entry: ESTree.ObjectExpression["properties"][number],
+  frame: CallFrame,
+  key: string,
+  current: ResolvedValue | null | undefined,
+  state: ResolveState,
+): ResolvedValue | null | undefined {
+  if (entry.type === "SpreadElement") {
+    const spread = resolveExpr(entry.argument, frame, state);
+    if (spread === null) return current;
+    const fromSpread = lookupProperty(spread, key, state);
+    return fromSpread === null ? current : fromSpread;
+  }
+  const propName = getPropertyName(entry);
+  if (propName === null) return undefined;
+  return propName === key ? { node: entry.value, frame } : current;
 }

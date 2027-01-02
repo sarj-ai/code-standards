@@ -57,6 +57,7 @@ import noCorsWildcardWithCredentials from "./rules/no-cors-wildcard-with-credent
 import noCredentialInBrowserStorage from "./rules/no-credential-in-browser-storage.js";
 import noCrossRequestPromise from "./rules/no-cross-request-promise.js";
 import noDangerouslyAllowSvg from "./rules/no-dangerously-allow-svg.js";
+import noDeadButton from "./rules/no-dead-button.js";
 import noDeclarationCommentWall from "./rules/no-declaration-comment-wall.js";
 import noDefaultBeforeComparison from "./rules/no-default-before-comparison.js";
 import noDefaultInSqlCoalesce from "./rules/no-default-in-sql-coalesce.js";
@@ -167,6 +168,7 @@ import noPositionalBooleanOption from "./rules/no-positional-boolean-option.js";
 import noPositionalRegexCapture from "./rules/no-positional-regex-capture.js";
 import noPositionalTupleReturn from "./rules/no-positional-tuple-return.js";
 import noProductionBrowserSourceMaps from "./rules/no-production-browser-source-maps.js";
+import noProhibitedAriaLabel from "./rules/no-prohibited-aria-label.js";
 import noQuadraticLookupInLoop from "./rules/no-quadratic-lookup-in-loop.js";
 import noQueryErrorBeforeData from "./rules/no-query-error-before-data.js";
 import noRawEnv from "./rules/no-raw-env.js";
@@ -220,6 +222,7 @@ import noSplitSqlWrites from "./rules/no-split-sql-writes.js";
 import noSpyOutlivingTest from "./rules/no-spy-outliving-test.js";
 import noStaleEffectAnswer from "./rules/no-stale-effect-answer.js";
 import noStaleSearchParamsInTimer from "./rules/no-stale-search-params-in-timer.js";
+import noStaleSelectedSnapshot from "./rules/no-stale-selected-snapshot.js";
 import noStateUpdateBeforeTransitionAwait from "./rules/no-state-update-before-transition-await.js";
 import noStaticFileParserImport from "./rules/no-static-file-parser-import.js";
 import noStaticHeavyClientImport from "./rules/no-static-heavy-client-import.js";
@@ -246,6 +249,7 @@ import noUnboundedPromiseAllFanout from "./rules/no-unbounded-promise-all-fanout
 import noUncheckedErrorStatusInResponse from "./rules/no-unchecked-error-status-in-response.js";
 import noUncheckedNumericParse from "./rules/no-unchecked-numeric-parse.js";
 import noUncheckedUserMediaRef from "./rules/no-unchecked-user-media-ref.js";
+import noUnconsumedFetchBody from "./rules/no-unconsumed-fetch-body.js";
 import noUnformattedCurrency from "./rules/no-unformatted-currency.js";
 import noUnguardedAsyncTransition from "./rules/no-unguarded-async-transition.js";
 import noUnguardedBrowserStorage from "./rules/no-unguarded-browser-storage.js";
@@ -309,6 +313,7 @@ import preferNamedComplexReturnType from "./rules/prefer-named-complex-return-ty
 import preferNamedLiteralUnion from "./rules/prefer-named-literal-union.js";
 import preferNativeFetchInServerActions from "./rules/prefer-native-fetch-in-server-actions.js";
 import preferNativeRandomUuid from "./rules/prefer-native-random-uuid.js";
+import preferNextRequestNextUrl from "./rules/prefer-next-request-next-url.js";
 import preferNodeCryptoHash from "./rules/prefer-node-crypto-hash.js";
 import preferNodeFsPromises from "./rules/prefer-node-fs-promises.js";
 import preferNominalIdMembers from "./rules/prefer-nominal-id-members.js";
@@ -338,6 +343,7 @@ import preferStrictRequestSchema from "./rules/prefer-strict-request-schema.js";
 import preferStubEnvInTests from "./rules/prefer-stub-env-in-tests.js";
 import preferSwitchForRepeatedEquality from "./rules/prefer-switch-for-repeated-equality.js";
 import preferTailwindShorthand from "./rules/prefer-tailwind-shorthand.js";
+import preferTailwindVarSyntax from "./rules/prefer-tailwind-var-syntax.js";
 import preferTestFixtureReuse from "./rules/prefer-test-fixture-reuse.js";
 import preferTotalUnionRecord from "./rules/prefer-total-union-record.js";
 import preferTypedCli from "./rules/prefer-typed-cli.js";
@@ -459,6 +465,7 @@ const RULES = {
   "no-credential-in-browser-storage": noCredentialInBrowserStorage,
   "no-cross-request-promise": noCrossRequestPromise,
   "no-dangerously-allow-svg": noDangerouslyAllowSvg,
+  "no-dead-button": noDeadButton,
   "no-declaration-comment-wall": noDeclarationCommentWall,
   "no-default-before-comparison": noDefaultBeforeComparison,
   "no-default-in-sql-coalesce": noDefaultInSqlCoalesce,
@@ -569,6 +576,7 @@ const RULES = {
   "no-positional-regex-capture": noPositionalRegexCapture,
   "no-positional-tuple-return": noPositionalTupleReturn,
   "no-production-browser-source-maps": noProductionBrowserSourceMaps,
+  "no-prohibited-aria-label": noProhibitedAriaLabel,
   "no-quadratic-lookup-in-loop": noQuadraticLookupInLoop,
   "no-query-error-before-data": noQueryErrorBeforeData,
   "no-raw-env": noRawEnv,
@@ -622,6 +630,7 @@ const RULES = {
   "no-spy-outliving-test": noSpyOutlivingTest,
   "no-stale-effect-answer": noStaleEffectAnswer,
   "no-stale-search-params-in-timer": noStaleSearchParamsInTimer,
+  "no-stale-selected-snapshot": noStaleSelectedSnapshot,
   "no-state-update-before-transition-await": noStateUpdateBeforeTransitionAwait,
   "no-static-file-parser-import": noStaticFileParserImport,
   "no-static-heavy-client-import": noStaticHeavyClientImport,
@@ -648,6 +657,7 @@ const RULES = {
   "no-unchecked-error-status-in-response": noUncheckedErrorStatusInResponse,
   "no-unchecked-numeric-parse": noUncheckedNumericParse,
   "no-unchecked-user-media-ref": noUncheckedUserMediaRef,
+  "no-unconsumed-fetch-body": noUnconsumedFetchBody,
   "no-unformatted-currency": noUnformattedCurrency,
   "no-unguarded-async-transition": noUnguardedAsyncTransition,
   "no-unguarded-browser-storage": noUnguardedBrowserStorage,
@@ -711,6 +721,7 @@ const RULES = {
   "prefer-named-literal-union": preferNamedLiteralUnion,
   "prefer-native-fetch-in-server-actions": preferNativeFetchInServerActions,
   "prefer-native-random-uuid": preferNativeRandomUuid,
+  "prefer-next-request-next-url": preferNextRequestNextUrl,
   "prefer-node-crypto-hash": preferNodeCryptoHash,
   "prefer-node-fs-promises": preferNodeFsPromises,
   "prefer-nominal-id-members": preferNominalIdMembers,
@@ -740,6 +751,7 @@ const RULES = {
   "prefer-stub-env-in-tests": preferStubEnvInTests,
   "prefer-switch-for-repeated-equality": preferSwitchForRepeatedEquality,
   "prefer-tailwind-shorthand": preferTailwindShorthand,
+  "prefer-tailwind-var-syntax": preferTailwindVarSyntax,
   "prefer-test-fixture-reuse": preferTestFixtureReuse,
   "prefer-total-union-record": preferTotalUnionRecord,
   "prefer-typed-cli": preferTypedCli,

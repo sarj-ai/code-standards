@@ -77,6 +77,7 @@ interface IterationContext {
   readonly node: Node;
   readonly body: Node;
   readonly iterable: Node | null;
+  readonly arrayLikeIterable?: boolean;
   readonly isLoopStatement: boolean;
   /** The value that a `reduce` callback carries from one element to the next. */
   readonly accumulator: Node | null;
@@ -185,6 +186,8 @@ function isSmallStaticArray(node: Node, sourceCode: Readonly<SourceCode>): boole
 
 function staticNodeArrayLength(node: Node, sourceCode: Readonly<SourceCode>, depth: number): number | null {
   if (depth > 3) return null;
+  const sliced = staticSliceLength(node, sourceCode);
+  if (sliced !== null) return sliced;
   const value = unwrapNonExpandingIterable(node);
   switch (value.type) {
     case "ArrayExpression":
@@ -206,6 +209,38 @@ function staticNodeArrayLength(node: Node, sourceCode: Readonly<SourceCode>, dep
     default:
       return null;
   }
+}
+
+// Length bound for `.slice(start, end)` (including behind non-expanding wrappers like `.filter`/`.map`) when both bounds are small non-negative integers.
+function staticSliceLength(node: Node, sourceCode: Readonly<SourceCode>): number | null {
+  let current = unwrapChain(node);
+  for (let steps = 0; steps < 4; steps += 1) {
+    if (current.type !== "CallExpression" || current.optional) break;
+    const callee = unwrapChain(current.callee);
+    if (callee.type !== "MemberExpression" || callee.computed) break;
+    const method = getPropertyName(callee);
+    if (method === "slice") {
+      const span = smallSliceSpan(current.arguments, sourceCode);
+      if (span !== null) return span;
+    }
+    if (method === null || !NON_EXPANDING_ARRAY_METHODS.has(method)) break;
+    current = unwrapChain(callee.object);
+  }
+  return null;
+}
+
+function smallSliceSpan(args: readonly ESTree.Argument[], sourceCode: Readonly<SourceCode>): number | null {
+  const [startArg, endArg] = args;
+  if (startArg === undefined || endArg === undefined || startArg.type === "SpreadElement" || endArg.type === "SpreadElement") {
+    return null;
+  }
+  const start = staticNumericBound(startArg, sourceCode, 0);
+  const end = staticNumericBound(endArg, sourceCode, 0);
+  if (start === null || end === null || start < 0 || end < 0 || !Number.isInteger(start) || !Number.isInteger(end)) {
+    return null;
+  }
+  const span = Math.max(0, end - start);
+  return span <= SMALL_LITERAL_LIMIT ? span : null;
 }
 
 /** Whether a loop or a spread adds an unknown number of elements to a collection that starts as a literal. */
@@ -239,7 +274,8 @@ function isRepeated(node: Node, declaration: Node, sourceCode: Readonly<SourceCo
   ) {
     const fewPasses = iteration.iterable === null
       ? hasSmallBound(iteration.node, sourceCode)
-      : staticNodeArrayLength(iteration.iterable, sourceCode, depth + 1) !== null;
+      : (iteration.arrayLikeIterable === true && staticArrayLikeLength(iteration.iterable, sourceCode) !== null) ||
+        staticNodeArrayLength(iteration.iterable, sourceCode, depth + 1) !== null;
     if (!fewPasses && !(iteration.isLoopStatement && isUnconditionalLoopExitAfter(node, iteration.node, sourceCode))) return true;
   }
   return false;
@@ -318,7 +354,7 @@ function staticObjectCallLength(
   }
   const method = getPropertyName(callee);
   if (method === "from" && isUnshadowedGlobal(callee.object, "Array", sourceCode)) {
-    return staticNodeArrayLength(first, sourceCode, depth + 1);
+    return staticArrayLikeLength(first, sourceCode) ?? staticNodeArrayLength(first, sourceCode, depth + 1);
   }
   if (extra !== undefined || !isUnshadowedGlobal(callee.object, "Object", sourceCode)) {
     return null;
@@ -328,6 +364,22 @@ function staticObjectCallLength(
     return staticObjectPropertyCount(first, sourceCode, depth + 1);
   }
   return null;
+}
+
+// Length of `{ length: N }` passed to `Array.from` when `N` is a small non-negative integer literal or stable constant.
+function staticArrayLikeLength(node: Node, sourceCode: Readonly<SourceCode>): number | null {
+  const value = unwrapChain(node);
+  if (value.type !== "ObjectExpression") return null;
+  let lengthValue: Node | null = null;
+  for (const prop of value.properties) {
+    if (prop.type === "SpreadElement") return null;
+    const name = getPropertyName(prop);
+    if (name === null || (name === "__proto__" && !prop.computed)) return null;
+    if (name === "length") lengthValue = prop.kind === "init" ? prop.value : null;
+  }
+  if (lengthValue === null) return null;
+  const bound = staticNumericBound(lengthValue, sourceCode, 0);
+  return bound !== null && bound >= 0 && Number.isInteger(bound) && bound <= SMALL_LITERAL_LIMIT ? bound : null;
 }
 
 function staticObjectPropertyCount(node: Node, sourceCode: Readonly<SourceCode>, depth: number): number | null {
@@ -417,7 +469,14 @@ function callbackIteration(fn: ESTree.ArrowFunctionExpression | ESTree.Function,
     const iterable = firstArg !== undefined && firstArg.type !== "SpreadElement" ? firstArg : null;
     for (const [globalName, expectedMethod] of STATIC_ITERATION_CALLBACKS) {
       if (method === expectedMethod && isUnshadowedGlobal(callee.object, globalName, sourceCode)) {
-        return { node: fn, body: fn, iterable, isLoopStatement: false, accumulator: null };
+        return {
+          node: fn,
+          body: fn,
+          iterable,
+          arrayLikeIterable: globalName === "Array",
+          isLoopStatement: false,
+          accumulator: null,
+        };
       }
     }
   }
@@ -1063,10 +1122,11 @@ export default defineRule({
         return;
       }
       const outerIterable = iteration.iterable !== null ? unwrapNonExpandingIterable(iteration.iterable) : null;
-      if (
-        isSmallStaticArray(lookup.receiver, sourceCode) ||
-        (outerIterable === null ? hasSmallBound(iteration.node, sourceCode) : isSmallStaticArray(outerIterable, sourceCode))
-      ) {
+      const smallOuter = iteration.iterable === null
+        ? hasSmallBound(iteration.node, sourceCode)
+        : (iteration.arrayLikeIterable === true && staticArrayLikeLength(iteration.iterable, sourceCode) !== null) ||
+          isSmallStaticArray(iteration.iterable, sourceCode);
+      if (isSmallStaticArray(lookup.receiver, sourceCode) || smallOuter) {
         return;
       }
       const change = arrayChange(iteration.body, lookup.receiver, sourceCode);

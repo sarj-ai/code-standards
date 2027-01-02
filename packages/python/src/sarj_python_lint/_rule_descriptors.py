@@ -6,6 +6,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-legacy-http-status-name"),
+        module="sarj_python_lint.rules.no_legacy_http_status_name",
+        class_name="NoLegacyHttpStatusName",
+        code="SARJ889",
+        description="Use canonical RFC 9110 HTTP status constant names instead of legacy aliases.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("require-masked-mcp-errors"),
         module="sarj_python_lint.rules.require_masked_mcp_errors",
         class_name="RequireMaskedMcpErrors",

@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass, field
+from enum import Enum
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from sarj_python_lint.rules._ast_index import walk as walk_ast
+from sarj_python_lint.rules._ast_index import children, walk as walk_ast
+from sarj_python_lint.rules._ast_names import argument_names
 from sarj_python_lint.rules._fastapi import HTTP_METHODS
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._project_index import SymbolRef
@@ -14,7 +16,7 @@ from sarj_python_lint.rules._store_writes import own_nodes
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterable, Iterator, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._fastapi import Route
@@ -691,6 +693,208 @@ def _alias_graph(context: PythonFileContext) -> dict[ast.AST, set[ast.AST]]:
     return aliases
 
 
+class _SecurityKind(Enum):
+    NONE = "none"
+    OPTIONAL = "optional"
+    ENFORCING = "enforcing"
+
+
+def _strongest_security(kinds: Iterable[_SecurityKind]) -> _SecurityKind:
+    best = _SecurityKind.NONE
+    for kind in kinds:
+        if kind is _SecurityKind.ENFORCING:
+            return _SecurityKind.ENFORCING
+        if kind is _SecurityKind.OPTIONAL:
+            best = _SecurityKind.OPTIONAL
+    return best
+
+
+@dataclass(frozen=True, slots=True)
+class _Parameter:
+    arg: ast.arg
+    default: ast.expr | None
+
+
+def _paired_parameters(function: ast.FunctionDef | ast.AsyncFunctionDef) -> list[_Parameter]:
+    arguments = function.args
+    positional = [*arguments.posonlyargs, *arguments.args]
+    positional_defaults: list[ast.expr | None] = [None] * (len(positional) - len(arguments.defaults)) + list(
+        arguments.defaults
+    )
+    return [
+        *(_Parameter(arg, default) for arg, default in zip(positional, positional_defaults, strict=True)),
+        *(_Parameter(arg, default) for arg, default in zip(arguments.kwonlyargs, arguments.kw_defaults, strict=True)),
+    ]
+
+
+def _is_stub_body(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    statements = list(function.body)
+    if (
+        statements
+        and isinstance(statements[0], ast.Expr)
+        and isinstance(statements[0].value, ast.Constant)
+        and isinstance(statements[0].value.value, str)
+    ):
+        statements = statements[1:]
+    if not statements:
+        return True
+    if len(statements) != 1:
+        return False
+    only = statements[0]
+    return isinstance(only, ast.Pass) or (
+        isinstance(only, ast.Expr) and isinstance(only.value, ast.Constant) and only.value.value is Ellipsis
+    )
+
+
+_SCOPED_NODES = (*_FUNCTIONS, ast.Lambda, ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictComp, ast.ClassDef)
+
+
+def _parameter_is_read(function: ast.FunctionDef | ast.AsyncFunctionDef, name: str) -> bool:
+    return _reads_name_in_nodes(function.body, name, allow_dynamic_locals=True)
+
+
+def _reads_name_in_nodes(nodes: Iterable[ast.AST], name: str, *, allow_dynamic_locals: bool) -> bool:
+    stack: list[ast.AST] = list(nodes)
+    while stack:
+        node = stack.pop()
+        if _is_direct_read(node, name, allow_dynamic_locals=allow_dynamic_locals) or _reads_in_nested_scope(
+            node, name, allow_dynamic_locals=allow_dynamic_locals
+        ):
+            return True
+        if not isinstance(node, _SCOPED_NODES):
+            stack.extend(children(node))
+    return False
+
+
+def _is_direct_read(node: ast.AST, name: str, *, allow_dynamic_locals: bool) -> bool:
+    return (isinstance(node, ast.Name) and node.id == name and isinstance(node.ctx, ast.Load)) or (
+        allow_dynamic_locals
+        and isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id in {"locals", "vars"}
+        and not node.args
+        and not node.keywords
+    )
+
+
+def _reads_in_nested_scope(node: ast.AST, name: str, *, allow_dynamic_locals: bool) -> bool:
+    match node:
+        case ast.FunctionDef() | ast.AsyncFunctionDef():
+            enclosing = _function_enclosing_nodes(node)
+            return _reads_name_in_nodes(enclosing, name, allow_dynamic_locals=allow_dynamic_locals) or (
+                not _binds_locally(node, name) and _reads_name_in_nodes(node.body, name, allow_dynamic_locals=False)
+            )
+        case ast.Lambda():
+            enclosing = _default_nodes(node.args)
+            return _reads_name_in_nodes(enclosing, name, allow_dynamic_locals=allow_dynamic_locals) or (
+                name not in argument_names(node.args)
+                and _reads_name_in_nodes((node.body,), name, allow_dynamic_locals=False)
+            )
+        case ast.ListComp() | ast.SetComp() | ast.GeneratorExp():
+            return _reads_in_comprehension(
+                node.generators, (node.elt,), name, allow_dynamic_locals=allow_dynamic_locals
+            )
+        case ast.DictComp():
+            return _reads_in_comprehension(
+                node.generators, (node.key, node.value), name, allow_dynamic_locals=allow_dynamic_locals
+            )
+        case ast.ClassDef():
+            enclosing = [*node.decorator_list, *node.bases, *node.keywords]
+            return _reads_name_in_nodes(enclosing, name, allow_dynamic_locals=allow_dynamic_locals) or (
+                _reads_name_in_nodes(node.body, name, allow_dynamic_locals=False)
+            )
+        case _:
+            return False
+
+
+def _function_enclosing_nodes(node: ast.FunctionDef | ast.AsyncFunctionDef) -> list[ast.AST]:
+    return [*node.decorator_list, *_default_nodes(node.args)]
+
+
+def _default_nodes(arguments: ast.arguments) -> list[ast.AST]:
+    return [*arguments.defaults, *(default for default in arguments.kw_defaults if default is not None)]
+
+
+def _reads_in_comprehension(
+    generators: Sequence[ast.comprehension],
+    outputs: Sequence[ast.AST],
+    name: str,
+    *,
+    allow_dynamic_locals: bool,
+) -> bool:
+    if not generators:
+        return False
+    first, *rest = generators
+    if _reads_name_in_nodes((first.iter,), name, allow_dynamic_locals=allow_dynamic_locals):
+        return True
+    if _comprehension_binds(generators, name):
+        return False
+    inner: list[ast.AST] = [*outputs, *first.ifs]
+    for generator in rest:
+        inner.append(generator.iter)
+        inner.extend(generator.ifs)
+    return _reads_name_in_nodes(inner, name, allow_dynamic_locals=False)
+
+
+def _binds_locally(function: ast.FunctionDef | ast.AsyncFunctionDef, name: str) -> bool:
+    if name in argument_names(function.args):
+        return True
+    bound = False
+    for node in _function_scope_nodes(function):
+        match node:
+            case ast.Nonlocal(names=names) if name in names:
+                return False
+            case ast.Global(names=names) if name in names:
+                return True
+            case _:
+                if _node_binds_name(node, name):
+                    bound = True
+    return bound
+
+
+def _function_scope_nodes(function: ast.FunctionDef | ast.AsyncFunctionDef) -> Iterator[ast.AST]:
+    stack: list[ast.AST] = list(function.body)
+    while stack:
+        node = stack.pop()
+        yield node
+        match node:
+            case ast.FunctionDef() | ast.AsyncFunctionDef() | ast.ClassDef() | ast.Lambda():
+                continue
+            case ast.comprehension():
+                stack.append(node.iter)
+                stack.extend(node.ifs)
+            case _:
+                stack.extend(children(node))
+
+
+def _node_binds_name(node: ast.AST, name: str) -> bool:
+    match node:
+        case ast.Name(id=identifier, ctx=ast.Store() | ast.Del()):
+            return identifier == name
+        case (
+            ast.FunctionDef(name=identifier)
+            | ast.AsyncFunctionDef(name=identifier)
+            | ast.ClassDef(name=identifier)
+            | ast.ExceptHandler(name=identifier)
+            | ast.MatchAs(name=identifier)
+            | ast.MatchStar(name=identifier)
+            | ast.MatchMapping(rest=identifier)
+        ):
+            return identifier == name
+        case ast.Import(names=aliases) | ast.ImportFrom(names=aliases):
+            return any((alias.asname or alias.name.partition(".")[0]) == name for alias in aliases)
+        case _:
+            return False
+
+
+def _comprehension_binds(generators: Sequence[ast.comprehension], name: str) -> bool:
+    return any(
+        isinstance(item, ast.Name) and item.id == name and isinstance(item.ctx, ast.Store)
+        for generator in generators
+        for item in walk_ast(generator.target)
+    )
+
+
 class SecurityResolver:
     def __init__(self, context: PythonFileContext, graph: FastapiAccessGraph, *, hops: int) -> None:
         self._context = context
@@ -727,52 +931,82 @@ class SecurityResolver:
         return self._declares(node, 0)
 
     def parameters_declare_security(self, function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
-        arguments = function.args
-        parameters = [*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs]
-        defaults = [default for default in (*arguments.defaults, *arguments.kw_defaults) if default is not None]
-        return any(
-            self._annotation_declares(parameter.annotation, parameter.annotation, 0) for parameter in parameters
-        ) or any(self._is_security(default, default, annotation=False) for default in defaults)
+        stub = _is_stub_body(function)
+        for parameter in _paired_parameters(function):
+            kind = self._parameter_security_kind(parameter)
+            if kind is _SecurityKind.ENFORCING or (
+                kind is _SecurityKind.OPTIONAL and (stub or _parameter_is_read(function, parameter.arg.arg))
+            ):
+                return True
+        return False
 
-    def _annotation_declares(self, annotation: ast.expr | None, at: ast.AST | None, depth: int) -> bool:
+    def unused_optional_security_parameter(self, function: ast.FunctionDef | ast.AsyncFunctionDef) -> str | None:
+        if _is_stub_body(function):
+            return None
+        for parameter in _paired_parameters(function):
+            if self._parameter_security_kind(parameter) is _SecurityKind.OPTIONAL and not _parameter_is_read(
+                function, parameter.arg.arg
+            ):
+                return parameter.arg.arg
+        return None
+
+    def _parameter_security_kind(self, parameter: _Parameter) -> _SecurityKind:
+        annotation_kind = self._annotation_security_kind(parameter.arg.annotation, parameter.arg.annotation, 0)
+        default_kind = (
+            _SecurityKind.NONE
+            if parameter.default is None
+            else self._marker_security_kind(parameter.default, parameter.default, annotation=False)
+        )
+        return _strongest_security((annotation_kind, default_kind))
+
+    def _marker_security_kind(self, node: ast.expr, at: ast.AST | None, *, annotation: bool) -> _SecurityKind:
+        if not isinstance(node, ast.Call) or not self._is_security(node, at, annotation=annotation):
+            return _SecurityKind.NONE
+        return (
+            _SecurityKind.OPTIONAL if self._admits_anyone(node, at, annotation=annotation) else _SecurityKind.ENFORCING
+        )
+
+    def _annotation_security_kind(self, annotation: ast.expr | None, at: ast.AST | None, depth: int) -> _SecurityKind:
         if annotation is None or depth > _MAX_ALIAS_DEPTH:
-            return False
+            return _SecurityKind.NONE
         match annotation:
             case ast.Constant() if isinstance(annotation.value, str):
                 try:
                     parsed = ast.parse(annotation.value, mode="eval").body
                 except SyntaxError:
-                    return False
-                return self._annotation_declares(parsed, at, depth + 1)
+                    return _SecurityKind.NONE
+                return self._annotation_security_kind(parsed, at, depth + 1)
             case ast.Name() if at is not None:
-                return self._alias_declares(annotation, at, depth)
+                return self._alias_security_kind(annotation, at, depth)
             case ast.Subscript() if self.import_name(annotation.value, at, annotation=True) in {
                 "typing.Annotated",
                 "typing_extensions.Annotated",
             }:
                 parts = annotation.slice.elts if isinstance(annotation.slice, ast.Tuple) else [annotation.slice]
-                return any(self._is_security(item, at, annotation=True) for item in parts[1:])
+                return _strongest_security(self._marker_security_kind(item, at, annotation=True) for item in parts[1:])
             case ast.Attribute() if at is not None:
-                return self._imported_declares(annotation, at, depth)
+                return self._imported_security_kind(annotation, at, depth)
             case _:
-                pass
-        return False
+                return _SecurityKind.NONE
 
-    def _alias_declares(self, annotation: ast.Name, at: ast.AST, depth: int) -> bool:
+    def _alias_security_kind(self, annotation: ast.Name, at: ast.AST, depth: int) -> _SecurityKind:
         binding = self._context.static_resource_provenance.binding(annotation.id, at)
         value = None if binding is None else self._bound_value(binding)
         if value is not None:
-            return self._annotation_declares(value, value, depth + 1)
+            return self._annotation_security_kind(value, value, depth + 1)
         if isinstance(binding, ast.alias):
-            return self._index.is_imported_security_alias(annotation) or self._imported_declares(annotation, at, depth)
-        return False
+            imported = self._imported_security_kind(annotation, at, depth)
+            if imported is not _SecurityKind.NONE:
+                return imported
+            return _SecurityKind.ENFORCING if self._index.is_imported_security_alias(annotation) else _SecurityKind.NONE
+        return _SecurityKind.NONE
 
-    def _imported_declares(self, annotation: ast.Name | ast.Attribute, at: ast.AST, depth: int) -> bool:
+    def _imported_security_kind(self, annotation: ast.Name | ast.Attribute, at: ast.AST, depth: int) -> _SecurityKind:
         match self._graph.definition(self._context, annotation, at, annotation=True):
             case _Definition(context=context, binding=ast.Name() as binding):
-                return SecurityResolver(context, self._graph, hops=self._hops).binding_declares(binding, depth + 1)
+                return SecurityResolver(context, self._graph, hops=self._hops).binding_security_kind(binding, depth + 1)
             case _:
-                return False
+                return _SecurityKind.NONE
 
     def _is_security(self, node: ast.expr, at: ast.AST | None, *, annotation: bool) -> bool:
         if not isinstance(node, ast.Call):
@@ -816,16 +1050,28 @@ class SecurityResolver:
         return None if method is None else _Definition(found.context, method)
 
     def binding_declares(self, binding: ast.AST, depth: int) -> bool:
+        return self.binding_security_kind(binding, depth) is not _SecurityKind.NONE
+
+    def binding_security_kind(self, binding: ast.AST, depth: int) -> _SecurityKind:
         match binding:
             case ast.FunctionDef() | ast.AsyncFunctionDef():
-                return self._hops >= 0 and (self.parameters_declare_security(binding) or self.rejects(binding))
-            case ast.Name():
-                value = self._bound_value(binding)
-                return value is not None and (
-                    self._is_scheme(value, value, annotation=False) or self._annotation_declares(value, value, depth)
+                return (
+                    _SecurityKind.ENFORCING
+                    if self._hops >= 0 and (self.parameters_declare_security(binding) or self.rejects(binding))
+                    else _SecurityKind.NONE
                 )
+            case ast.Name():
+                if (value := self._bound_value(binding)) is None:
+                    return _SecurityKind.NONE
+                if self._is_scheme(value, value, annotation=False):
+                    return (
+                        _SecurityKind.OPTIONAL
+                        if self._is_optional_scheme(value, value, annotation=False)
+                        else _SecurityKind.ENFORCING
+                    )
+                return self._annotation_security_kind(value, value, depth)
             case _:
-                return False
+                return _SecurityKind.NONE
 
     def rejects(self, function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
         return self._hops >= 0 and any(self._denies(node) for node in _own_nodes(function))
@@ -846,7 +1092,7 @@ class SecurityResolver:
             case _:
                 return False
 
-    def _is_scheme(self, node: ast.expr, at: ast.AST, *, annotation: bool) -> bool:
+    def _is_scheme(self, node: ast.expr, at: ast.AST | None, *, annotation: bool) -> bool:
         if not isinstance(node, ast.Call):
             return False
         name = self.import_name(node.func, at, annotation=annotation) or ""
@@ -869,25 +1115,48 @@ class SecurityResolver:
             resolved.owner.marker_declares_security(resolved.call) for resolved in self.resolved_markers(node, depth)
         )
 
-    def _admits_anyone(self, marker: ast.Call) -> bool:
+    def _admits_anyone(self, marker: ast.Call, at: ast.AST | None = None, *, annotation: bool = False) -> bool:
+        anchor = marker if at is None else at
         dependency = marker.args[0] if marker.args else _keyword(marker, "dependency")
-        if dependency is None:
+        return dependency is not None and self._resolves_to_optional_scheme(
+            dependency, anchor, annotation=annotation, depth=0
+        )
+
+    def _resolves_to_optional_scheme(
+        self, expression: ast.expr, at: ast.AST | None, *, annotation: bool, depth: int
+    ) -> bool:
+        if depth > _MAX_ALIAS_DEPTH:
             return False
-        if self._is_optional_scheme(dependency):
+        if self._is_optional_scheme(expression, at, annotation=annotation):
             return True
-        found = self._graph.definition(self._context, dependency, marker, annotation=False)
-        if found is None:
+        if (
+            at is None
+            or (found := self._graph.definition(self._context, expression, at, annotation=annotation)) is None
+        ):
             return False
         owner = SecurityResolver(found.context, self._graph, hops=self._hops)
         value = owner._bound_value(found.binding)
-        return value is not None and owner._is_optional_scheme(value)
+        return value is not None and owner._resolves_to_optional_scheme(value, value, annotation=False, depth=depth + 1)
 
-    def _is_optional_scheme(self, node: ast.expr) -> bool:
-        if not isinstance(node, ast.Call) or not self._is_scheme(node, node, annotation=False):
+    def _is_optional_scheme(self, node: ast.expr, at: ast.AST | None, *, annotation: bool) -> bool:
+        if not isinstance(node, ast.Call) or not self._is_scheme(node, at, annotation=annotation):
             return False
-        match _keyword(node, "auto_error"):
-            case ast.Constant(value=False):
-                return True
+        auto_error = _keyword(node, "auto_error")
+        return auto_error is not None and self._is_falsy_constant(auto_error, at, annotation=annotation, depth=0)
+
+    def _is_falsy_constant(self, expression: ast.expr, at: ast.AST | None, *, annotation: bool, depth: int) -> bool:
+        if depth > _MAX_ALIAS_DEPTH:
+            return False
+        match expression:
+            case ast.Constant(value=value):
+                return not value
+            case ast.Name() | ast.Attribute() if at is not None:
+                found = self._graph.definition(self._context, expression, at, annotation=annotation)
+                if found is None:
+                    return False
+                owner = SecurityResolver(found.context, self._graph, hops=self._hops)
+                value = owner._bound_value(found.binding)
+                return value is not None and owner._is_falsy_constant(value, value, annotation=False, depth=depth + 1)
             case _:
                 return False
 

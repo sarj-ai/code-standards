@@ -183,6 +183,7 @@
       "no-json-log-envelope-overwrite",
       "no-json-schema-example-values",
       "no-keyed-accessor-helper",
+      "no-legacy-http-status-name",
       "no-length-assert-before-unpacking",
       "no-literal-flag-argument",
       "no-logical-or-fallback",
@@ -695,6 +696,7 @@
       "no-credential-in-browser-storage",
       "no-cross-request-promise",
       "no-dangerously-allow-svg",
+      "no-dead-button",
       "no-declaration-comment-wall",
       "no-default-before-comparison",
       "no-default-in-sql-coalesce",
@@ -805,6 +807,7 @@
       "no-positional-regex-capture",
       "no-positional-tuple-return",
       "no-production-browser-source-maps",
+      "no-prohibited-aria-label",
       "no-quadratic-lookup-in-loop",
       "no-query-error-before-data",
       "no-raw-env",
@@ -858,6 +861,7 @@
       "no-spy-outliving-test",
       "no-stale-effect-answer",
       "no-stale-search-params-in-timer",
+      "no-stale-selected-snapshot",
       "no-state-update-before-transition-await",
       "no-static-file-parser-import",
       "no-static-heavy-client-import",
@@ -884,6 +888,7 @@
       "no-unchecked-error-status-in-response",
       "no-unchecked-numeric-parse",
       "no-unchecked-user-media-ref",
+      "no-unconsumed-fetch-body",
       "no-unformatted-currency",
       "no-unguarded-async-transition",
       "no-unguarded-browser-storage",
@@ -947,6 +952,7 @@
       "prefer-named-literal-union",
       "prefer-native-fetch-in-server-actions",
       "prefer-native-random-uuid",
+      "prefer-next-request-next-url",
       "prefer-node-crypto-hash",
       "prefer-node-fs-promises",
       "prefer-nominal-id-members",
@@ -976,6 +982,7 @@
       "prefer-stub-env-in-tests",
       "prefer-switch-for-repeated-equality",
       "prefer-tailwind-shorthand",
+      "prefer-tailwind-var-syntax",
       "prefer-test-fixture-reuse",
       "prefer-total-union-record",
       "prefer-typed-cli",
@@ -1061,6 +1068,7 @@
       "curl-without-fail",
       "declarative-deployment-boundary",
       "docker-uv-sync-cache",
+      "docker-uvicorn-shutdown-timeout",
       "ephemeral-execution-artifact",
       "exact-config-comment-restatement",
       "gcloud-secret-out-file",
@@ -1096,6 +1104,7 @@
       "workflow-pull-request-concurrency",
       "workflow-runner-image-version",
       "workflow-setup-terraform-wrapper",
+      "workflow-terraform-plugin-cache",
       "workflow-tool-version-matches-mise"
     ]
   },
@@ -1578,6 +1587,7 @@
       "SARJ886",
       "SARJ887",
       "SARJ888",
+      "SARJ889",
       "SARJ896"
     ],
     "sql": [
@@ -1771,7 +1781,9 @@
       "SARJ352",
       "SARJ354",
       "SARJ355",
-      "SARJ357"
+      "SARJ357",
+      "SARJ358",
+      "SARJ359"
     ]
   },
   "retired": [

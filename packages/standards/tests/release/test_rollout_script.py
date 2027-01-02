@@ -2683,6 +2683,156 @@ jobs:
         assert failure.returncode == 8
         assert runner.commands == [("npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund")]
 
+    @pytest.mark.parametrize(
+        "exclusion_section",
+        [
+            pytest.param('[exclude]\npaths = ["standalone/**"]\nrules = []\n', id="exclude-paths"),
+            pytest.param('[doctor]\nexclude = ["standalone/**"]\n', id="doctor-exclude"),
+            pytest.param('[doctor]\nexclude = ["standalone/*"]\n', id="doctor-exclude-single-star"),
+        ],
+    )
+    def test_skips_excluded_secondary_javascript_roots_during_bootstrap(
+        self, tmp_path: Path, exclusion_section: str
+    ) -> None:
+        _write(tmp_path / "package.json", '{"packageManager":"npm@12.2.1"}\n')
+        _write(tmp_path / "package-lock.json", "{}\n")
+        (tmp_path / "node_modules").mkdir()
+        _write(tmp_path / "standalone" / "pkg-a" / "package-lock.json", "{}\n")
+        _write(tmp_path / "standalone" / "pkg-b" / "package-lock.json", "{}\n")
+        kept = tmp_path / "services" / "active"
+        _write(kept / "package-lock.json", "{}\n")
+        _write(
+            tmp_path / ".sarj-standards.toml",
+            f'schema = 4\nbundle = "9.2.3"\n\n[dest]\npython = "."\ntypescript = "."\n\n{exclusion_section}',
+        )
+        runner = FakeRunner([(0, "installed")])
+
+        failure = rollout.run_consumer_bootstrap(tmp_path, (), runner, {})
+
+        assert failure is None
+        assert runner.working_directories == [kept]
+
+    def test_secondary_javascript_roots_honors_negation_within_section_and_isolates_sections(
+        self, tmp_path: Path
+    ) -> None:
+        _write(tmp_path / "package.json", '{"packageManager":"npm@12.2.1"}\n')
+        _write(tmp_path / "package-lock.json", "{}\n")
+        _write(tmp_path / "standalone" / "drop" / "package-lock.json", "{}\n")
+        kept = tmp_path / "standalone" / "keep"
+        _write(kept / "package-lock.json", "{}\n")
+        _write(tmp_path / "archived" / "blocked" / "pnpm-lock.yaml", "lockfileVersion: '9.0'\n")
+
+        roots = rollout.secondary_javascript_roots(
+            tmp_path,
+            tmp_path,
+            excluded_paths=("archived/**",),
+            doctor_excluded_paths=("standalone/**", "!standalone/keep/**", "!archived/blocked/**"),
+        )
+
+        assert roots == (kept,)
+
+    def test_secondary_javascript_workspace_skips_nested_member_lockfiles(self, tmp_path: Path) -> None:
+        primary = tmp_path / "primary"
+        _write(primary / "package.json", '{"packageManager":"pnpm@12.10.1"}\n')
+        _write(primary / "pnpm-lock.yaml", "lockfileVersion: '9.0'\n")
+        secondary = tmp_path / "secondary"
+        _write(secondary / "package.json", '{"packageManager":"npm@12.2.1","workspaces":["member"]}\n')
+        _write(secondary / "package-lock.json", "{}\n")
+        _write(secondary / "member" / "package-lock.json", "{}\n")
+
+        assert rollout.secondary_javascript_roots(tmp_path, primary) == (secondary,)
+
+    def test_secondary_javascript_root_without_package_json_keeps_nested_roots(self, tmp_path: Path) -> None:
+        primary = tmp_path / "primary"
+        _write(primary / "package.json", '{"packageManager":"pnpm@12.10.1"}\n')
+        _write(primary / "pnpm-lock.yaml", "lockfileVersion: '9.0'\n")
+        outer = tmp_path / "outer"
+        _write(outer / "package-lock.json", "{}\n")
+        inner = outer / "inner"
+        _write(inner / "package-lock.json", "{}\n")
+
+        assert rollout.secondary_javascript_roots(tmp_path, primary) == (outer, inner)
+
+    @pytest.mark.parametrize(
+        "package_json",
+        [
+            pytest.param("{", id="malformed-package-json"),
+            pytest.param('{"name":"outer","private":true}\n', id="non-workspace-package-json"),
+        ],
+    )
+    def test_secondary_javascript_root_without_workspace_keeps_nested_roots(
+        self, tmp_path: Path, package_json: str
+    ) -> None:
+        primary = tmp_path / "primary"
+        _write(primary / "package.json", '{"packageManager":"pnpm@12.10.1"}\n')
+        _write(primary / "pnpm-lock.yaml", "lockfileVersion: '9.0'\n")
+        outer = tmp_path / "outer"
+        _write(outer / "package-lock.json", "{}\n")
+        _write(outer / "package.json", package_json)
+        inner = outer / "inner"
+        _write(inner / "package-lock.json", "{}\n")
+
+        assert rollout.secondary_javascript_roots(tmp_path, primary) == (outer, inner)
+
+    @pytest.mark.parametrize(
+        ("patterns", "lock_rel", "expected_included"),
+        [
+            pytest.param(
+                ("standalone/**", "!standalone/keep/*"),
+                "standalone/keep/sub/package-lock.json",
+                True,
+                id="later-dir-negation",
+            ),
+            pytest.param(
+                ("!standalone/keep/package-lock.json", "standalone/*"),
+                "standalone/keep/package-lock.json",
+                False,
+                id="later-dir-exclude",
+            ),
+            pytest.param(
+                ("standalone/*", "!standalone/keep/**", "standalone/*"),
+                "standalone/keep/package-lock.json",
+                False,
+                id="re-excluded-after-negation",
+            ),
+            pytest.param(
+                ("!standalone/keep/*", "standalone/*"),
+                "standalone/keep/sub/package-lock.json",
+                False,
+                id="later-shallow-exclude",
+            ),
+            pytest.param(("standalone/",), "standalone/app/package-lock.json", False, id="dir-slash-pattern"),
+            pytest.param(("standalone",), "standalone/app/package-lock.json", False, id="bare-dir-pattern"),
+            pytest.param(("standalone/*",), "standalone/a/b/package-lock.json", False, id="nested-under-single-star"),
+        ],
+    )
+    def test_secondary_javascript_roots_follows_gitignore_last_rule_precedence(
+        self, tmp_path: Path, patterns: tuple[str, ...], lock_rel: str, *, expected_included: bool
+    ) -> None:
+        _write(tmp_path / "package.json", '{"packageManager":"npm@12.2.1"}\n')
+        _write(tmp_path / "package-lock.json", "{}\n")
+        lockfile = _write(tmp_path / lock_rel, "{}\n")
+
+        roots = rollout.secondary_javascript_roots(tmp_path, tmp_path, doctor_excluded_paths=patterns)
+
+        assert roots == ((lockfile.parent,) if expected_included else ())
+
+    def test_lockfile_only_exclusion_and_root_secondary_javascript_lockfile(self, tmp_path: Path) -> None:
+        primary = tmp_path / "web"
+        _write(primary / "package.json", '{"packageManager":"pnpm@12.10.1"}\n')
+        _write(primary / "pnpm-lock.yaml", "lockfileVersion: '9.0'\n")
+        _write(tmp_path / "package-lock.json", "{}\n")
+        _write(tmp_path / "services" / "outer" / "package-lock.json", "{}\n")
+        inner = tmp_path / "services" / "outer" / "inner"
+        _write(inner / "package-lock.json", "{}\n")
+
+        assert rollout.secondary_javascript_roots(
+            tmp_path, primary, excluded_paths=("services/outer/package-lock.json",)
+        ) == (tmp_path, inner)
+        assert rollout.secondary_javascript_roots(
+            tmp_path, primary, excluded_paths=("/package-lock.json", "services/outer/package-lock.json")
+        ) == (inner,)
+
     def test_existing_verification_block_does_not_stop_later_consumers(self, monkeypatch: pytest.MonkeyPatch) -> None:
         blocked = rollout.Outcome(
             consumer(),

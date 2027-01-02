@@ -2014,6 +2014,14 @@
       "state": "pending"
     },
     {
+      "task": "rule-audit/python/no-legacy-http-status-name",
+      "family": "python",
+      "ruleId": "no-legacy-http-status-name",
+      "state": "pending",
+      "evidence": "Calibrated across three product repositories and this repository (9,674 Python files): 393 findings in 86 files (384, 9, 0, 0). Zero findings in projects targeting Python <= 3.12 (13 legacy uses cleanly skipped by requires-python >= 3.13 gating). All 9 findings in the smaller product repository and a deterministic SHA256-ranked stratified sample of 50 findings in the larger repository were inspected: 59/59 true positives, 0 false positives. In-memory safe autofix converged in one pass on all 86 files with zero syntax errors or second-pass diffs. Five-round timing median on 1,460 Python files: 2,058 ms.",
+      "outcome": "Introduce SARJ889 at WARNING with safe autofix for resolved attribute accesses and aliased from-imports. Keep unaliased from-imports manual so callers and re-exports stay explicit."
+    },
+    {
       "task": "rule-audit/python/no-length-assert-before-unpacking",
       "family": "python",
       "ruleId": "no-length-assert-before-unpacking",
@@ -4979,6 +4987,14 @@
       "outcome": "Promoted SARJ342 to ERROR. A plain final-stage uv sync now fails the text check. Disabling the cache or mounting it with BuildKit passes. Detection stays limited to simple final-stage commands, so base image settings and project configuration remain outside this check. There is no autofix because the right choice depends on how the image is built."
     },
     {
+      "task": "rule-audit/text/docker-uvicorn-shutdown-timeout",
+      "family": "text",
+      "ruleId": "docker-uvicorn-shutdown-timeout",
+      "state": "pending",
+      "evidence": "Verified on Uvicorn 0.58.0 CLI that --timeout-graceful-shutdown defaults to None (auto_envvar_prefix=UVICORN) and waits forever for open streams on SIGTERM until SIGKILL skips lifespan cleanup. Scanned every Dockerfile across six repositories: 4 findings across 3 repositories (exec-form CMD, sh -c exec wrapper, and shell-form CMD), all verified true positives, and 0 findings on Dockerfiles passing --timeout-graceful-shutdown or commenting on uvicorn.",
+      "outcome": "Introduce SARJ358 at WARNING without autofix because the graceful shutdown limit must fit the deployment platform's SIGTERM-to-SIGKILL grace period, request duration, and lifespan teardown budget."
+    },
+    {
       "task": "rule-audit/text/ephemeral-execution-artifact",
       "family": "text",
       "ruleId": "ephemeral-execution-artifact",
@@ -5255,6 +5271,14 @@
       "state": "complete",
       "evidence": "Across 16 hashicorp/setup-terraform steps in workflow and composite-action files of 12 repositories, 12 already set terraform_wrapper: false and four omit it (two in each of two adopters); all four omissions were inspected and confirmed true, with none reading wrapper step outputs. Across 62 immutable public GitHub Actions workflow YAML files (74 hashicorp/setup-terraform steps: 37 implicit and 37 explicit false), the detector matched an independent YAML parse exactly (37 true positives, 0 false positives, 0 false negatives, 37 true negatives). All 30 randomly selected distinct public findings (seed 5027) were inspected and confirmed genuine omissions. After the warning shipped in 9.1020.0, a check of 228 workflow and composite action files in 12 repositories found all 16 setup steps explicitly disabled the wrapper. The corrected workflows have no SARJ340 findings.",
       "outcome": "Promoted SARJ340 to ERROR. Omitting the wrapper setting or using an invalid literal now fails the text check. Both explicit choices pass. There is no autofix because later steps may consume wrapper outputs."
+    },
+    {
+      "task": "rule-audit/text/workflow-terraform-plugin-cache",
+      "family": "text",
+      "ruleId": "workflow-terraform-plugin-cache",
+      "state": "pending",
+      "evidence": "Motivated by a workflow validation job running 25 sequential terraform init calls (10 inline workflow steps plus helper scripts) with no TF_PLUGIN_CACHE_DIR, taking 91-95 s; configuring TF_PLUGIN_CACHE_DIR via GITHUB_ENV with actions/cache reduced that job to 70 s cold and 61 s warm (-34%). Scanned 133 workflow and composite action files across five repositories (0 findings on current heads, 1 true positive on the pre-fix validation workflow) and 34 public GitHub Actions workflows containing terraform init (6 findings across 6 workflows, 6 of 6 inspected true positives, 0 false positives).",
+      "outcome": "Ship SARJ359 at warning, without autofix, because the cache directory and optional actions/cache key depend on runner layout and lockfile paths. Promote to error after a warning release."
     },
     {
       "task": "rule-audit/text/workflow-tool-version-matches-mise",
@@ -5646,6 +5670,14 @@
       "state": "complete",
       "evidence": "Latest-50 review reproduced a false positive for Next.js's documented hardened SVG configuration and adversarially checked weak, duplicated, dynamic, inline, and script-capable CSP variants. The pinned <private-corpus> scan had zero findings; 20 focused cases pass.",
       "outcome": "Keep the existing severity. Accept only effective SVG enablement protected by attachment disposition, exactly one script-src 'none' directive, and a sandbox directive without script allowances; continue to abstain on unknown exported configuration."
+    },
+    {
+      "task": "rule-audit/typescript/no-dead-button",
+      "family": "typescript",
+      "ruleId": "no-dead-button",
+      "state": "pending",
+      "evidence": "86 focused unit and executable documentation tests pass (25 of 30 mutation probes killed). Consumer snapshot scans across demo applications produced 138 findings in 20 applications, with an independent 30-finding random sample verified at 30/30 true positives, and zero findings across two product web repositories and 15 adversarial valid controls.",
+      "outcome": "Introduce at warning severity without autofix so interactive buttons without handlers, submit behavior, or acting wrappers are wired, disabled with an explanation, or converted to non-interactive markup."
     },
     {
       "task": "rule-audit/typescript/no-declaration-comment-wall",
@@ -6520,6 +6552,14 @@
       "outcome": "Inspect only effective exported Next configuration rather than arbitrary object properties."
     },
     {
+      "task": "rule-audit/typescript/no-prohibited-aria-label",
+      "family": "typescript",
+      "ruleId": "no-prohibited-aria-label",
+      "state": "pending",
+      "evidence": "Run across 9,090 TSX/JSX files of three consumer repositories in 3.9s (0 errors): 89 findings across 75 files (26 across two product repositories and 63 across 30 demo applications; all inspected with 0 false positives) and 0 findings in 1,055 files of code-standards dogfood. Closes an enforcement gap where upstream jsx-a11y/role-supports-aria-props reports explicit role=\"presentation\" but misses implicit generic/paragraph/code/time elements without a role.",
+      "outcome": "Introduce at WARNING without autofix for naming-prohibited HTML elements and Framer Motion equivalents that carry aria-label or aria-labelledby without an explicit role or prop spread."
+    },
+    {
       "task": "rule-audit/typescript/no-quadratic-lookup-in-loop",
       "family": "typescript",
       "ruleId": "no-quadratic-lookup-in-loop",
@@ -6938,6 +6978,14 @@
       "outcome": "Promoted to ERROR; deterministic Next.js App Router searchParams timer invariant."
     },
     {
+      "task": "rule-audit/typescript/no-stale-selected-snapshot",
+      "family": "typescript",
+      "ruleId": "no-stale-selected-snapshot",
+      "state": "pending",
+      "evidence": "8 findings across 5 distinct views (3 independent origins) in 20,400 TypeScript files of demo applications, and 0 findings across 5,709 TypeScript files in three product repositories. All 8 findings were read in full and each keeps a stale copy of a row from a polled collection in useState while rendering status and actions in a detail panel. Static lists, unrelated timers, separate detail fetches, edit/wizard seeds, confirmation dialogs, controlled table/picker props, render-time or effect-synced snapshots, and live lookup fallbacks stay silent.",
+      "outcome": "Introduce at WARNING without an autofix, because choosing between storing an ID, deriving a live fallback for server-paged views, or fetching the detail by ID depends on the view."
+    },
+    {
       "task": "rule-audit/typescript/no-state-update-before-transition-await",
       "family": "typescript",
       "ruleId": "no-state-update-before-transition-await",
@@ -7141,6 +7189,14 @@
       "state": "complete",
       "evidence": "Consumer snapshot calibration (0 findings, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
       "outcome": "Promoted no-unchecked-user-media-ref from warning to error."
+    },
+    {
+      "task": "rule-audit/typescript/no-unconsumed-fetch-body",
+      "family": "typescript",
+      "ruleId": "no-unconsumed-fetch-body",
+      "state": "pending",
+      "evidence": "Scanned private TypeScript files across demo applications (20,399 files: 91 findings including Worker service bindings and Durable Object stubs; 20/20 sampled true positives), three product repositories (5,635 files: 7 genuine server/Node leaks in one repository, 0 in the other two), and code-standards (974 files: 0 findings). Browser-only fetch options, browser globals and APIs, unproved web-app modules, and relative/base-path URLs stay silent.",
+      "outcome": "Introduce at WARNING without an autofix, because callers decide whether to read the error body, return the response, or cancel the stream."
     },
     {
       "task": "rule-audit/typescript/no-unformatted-currency",
@@ -7642,6 +7698,14 @@
       "outcome": "Require native binding and withhold suggestions that discard comments."
     },
     {
+      "task": "rule-audit/typescript/prefer-next-request-next-url",
+      "family": "typescript",
+      "ruleId": "prefer-next-request-next-url",
+      "state": "pending",
+      "evidence": "46 findings across 14 Next.js 15 and 16 apps in a demo repository (0 in product apps, 0 in a wiki app, 0 in dogfood), with 6 near misses cleanly excluded (3 searchParams mutations, 2 URL-typed helper arguments, and 1 pathname read). Safe autofix replaces new URL(req.url) with req.nextUrl and converges on a second pass.",
+      "outcome": "Introduce at WARNING with a safe autofix."
+    },
+    {
       "task": "rule-audit/typescript/prefer-node-crypto-hash",
       "family": "typescript",
       "ruleId": "prefer-node-crypto-hash",
@@ -7866,6 +7930,14 @@
       "state": "pending",
       "evidence": "Run across 9,003 TSX files of four consumer repositories in 4.0s (0 errors): 5,720 findings across 951 files (35 across two product web repositories and 5,685 across 73 demo applications). All 35 product findings and 30 non-trivial demo findings were inspected and confirmed true positives. Verified compiled Tailwind v4 stylesheet order (shorthand utilities precede axis utilities) and tailwind-merge v3.7 parity. Single-pass Oxlint --fix resolved all 5,720 findings across all 951 files to 0 remaining diagnostics in 2.3s with 0 parse errors.",
       "outcome": "Introduce at WARNING with safe autofix covering version-universal Tailwind 3.4+ and Tailwind 4 shorthands (`size-*`, `p*`, `m*`, `inset*`, `gap-*`, `overflow-*`, `overscroll-*`, `scale-*`, `scroll-p*`, `scroll-m*`), excluding unsupported viewport/container `size-*` keywords and skipping pairs with same-variant overlapping utilities."
+    },
+    {
+      "task": "rule-audit/typescript/prefer-tailwind-var-syntax",
+      "family": "typescript",
+      "ruleId": "prefer-tailwind-var-syntax",
+      "state": "pending",
+      "evidence": "Run across 9,090 TSX/JSX files of three consumer repositories in 2.7s (0 errors): 4,355 diagnostics across 211 files in 17 Tailwind v4 demo applications, 0 findings across two product web repositories (already using v4 parenthesized syntax), 0 false positives across all Tailwind v3 projects, and 0 findings in 1,055 files of code-standards dogfood. Verified byte-for-byte Tailwind v4 compiler parity across 52 utility and typed-value prefixes. Single-pass Oxlint --fix resolved all 4,355 diagnostics to 0 remaining in 824ms with 0 parse errors.",
+      "outcome": "Introduce at WARNING with safe autofix gated on nearest package.json declaring tailwindcss >= 4.0, rewriting single-argument `prefix-[var(--name)]` and `prefix-[type:var(--name)]` utilities while preserving fallbacks, CSS functions, arbitrary properties, and glued template interpolations."
     },
     {
       "task": "rule-audit/typescript/prefer-test-fixture-reuse",
