@@ -107,7 +107,8 @@ function shapes(statement: ESTree.Node): [string, string, ESTree.Node, ESTree.No
 
 function isTypeShape(type: ESTree.TSType): boolean {
   if (type.type === "TSTypeLiteral") return type.members.length >= MIN_MEMBERS;
-  return type.type === "TSUnionType" && type.types.length >= MIN_MEMBERS && type.types.every((member) => member.type === "TSLiteralType");
+  if (type.type !== "TSUnionType" || type.types.length < MIN_MEMBERS) return false;
+  return isLiteralUnion(type) || type.types.some((member) => member.type === "TSTypeLiteral" && member.members.length >= MIN_MEMBERS);
 }
 
 /** `z.object({...})`, `z.enum([...])` and the other compound Zod factories, optionally followed by method calls, or any schema with a named brand. */
@@ -133,10 +134,15 @@ function hasMembers(argument: ESTree.Node): boolean {
 
 /** Preserve literal boundaries and values while normalizing formatting in the gaps between them. */
 function normalize(body: ESTree.Node, source: string) {
-  if (body.type === "TSTypeAliasDeclaration" && body.typeAnnotation.type === "TSUnionType") {
+  if (body.type === "TSTypeAliasDeclaration" && body.typeAnnotation.type === "TSUnionType" && isLiteralUnion(body.typeAnnotation)) {
     return normalizeLiteralUnion(body, body.typeAnnotation, source);
   }
   return normalizeSource(body, source);
+}
+
+// Whether every arm of a union type is a literal type.
+function isLiteralUnion(type: ESTree.TSUnionType): boolean {
+  return type.types.every((member) => member.type === "TSLiteralType");
 }
 
 // Canonicalize literal union aliases independently of member order and duplicates while keeping header identity.
@@ -182,6 +188,7 @@ function normalizeFormatting(text: string): string {
   return text
     .replaceAll(/\/\*[\s\S]*?\*\/|\/\/[^\r\n\u2028\u2029]*/gu, "")
     .replaceAll(/\s+/gu, "")
+    .replaceAll("=|", "=")
     .replaceAll(";", ",")
     .replaceAll(/,(?=[}\])>])/gu, "");
 }
