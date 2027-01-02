@@ -14788,7 +14788,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-raw-content-type-comparison": {
-      "sourceSha256": "fbd5a7d527578ab401ac65476706777a4d84ea9cd77771889ad8046f982b0b12",
+      "sourceSha256": "e0e7216a3bf52e0f514da2fa60c82bce11849c93b35b16d23d2695b5ddbb0c98",
       "examples": [
         {
           "expectedCount": 0,
