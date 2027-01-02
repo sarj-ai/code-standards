@@ -692,6 +692,7 @@
       "no-boolean-state-soup",
       "no-broad-return-type",
       "no-browser-blocking-dialogs",
+      "no-browser-iterator-helper",
       "no-browser-read-in-state-init",
       "no-busy-label-in-closing-action",
       "no-canceled-effect-guard",

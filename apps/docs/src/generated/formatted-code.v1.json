@@ -6997,6 +6997,72 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-browser-iterator-helper": {
+      "sourceSha256": "8fcc62693ac314670b8fd7ea65581b223bbb0281b5cdbe0fcf66c436d0e85ec3",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/components/tag-list.tsx",
+              "source": "import { useState } from \"react\";\n\nexport function useTagCount(tags: Iterable<string>): number {\n  const [limit] = useState(5);\n  return Array.from(tags).slice(0, limit).length;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/components/tag-list.tsx",
+          "id": "array-from-iterable",
+          "outcome": "accept",
+          "scenarioId": "global-iterator-static",
+          "title": "Avoid global Iterator static helpers in browser components"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/components/items-panel.tsx",
+              "source": "\"use client\";\n\nexport function collectNames(byId: ReadonlyMap<string, string>): string[] {\n  return [...byId.values()].filter((name) => name.length > 0);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/components/items-panel.tsx",
+          "id": "array-from-values",
+          "outcome": "accept",
+          "scenarioId": "iterator-helper-method",
+          "title": "Materialize built-in map iterators without Iterator.prototype helpers"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/components/tag-list.tsx",
+              "source": "import { useState } from \"react\";\n\nexport function useTagCount(tags: Iterable<string>): number {\n  const [limit] = useState(5);\n  return Iterator.from(tags).take(limit).toArray().length;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/components/tag-list.tsx",
+          "id": "global-iterator-from",
+          "outcome": "reject",
+          "scenarioId": "global-iterator-static",
+          "title": "Avoid global Iterator static helpers in browser components"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/components/items-panel.tsx",
+              "source": "\"use client\";\n\nexport function collectNames(byId: ReadonlyMap<string, string>): string[] {\n  return byId\n    .values()\n    .filter((name) => name.length > 0)\n    .toArray();\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/components/items-panel.tsx",
+          "id": "iterator-helper-values-to-array",
+          "outcome": "reject",
+          "scenarioId": "iterator-helper-method",
+          "title": "Materialize built-in map iterators without Iterator.prototype helpers"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-browser-read-in-state-init": {
       "sourceSha256": "c563c4c4f20d5fa70dfe5282e4601d7ecb3abb707588af1dc14bc25356a998d2",
       "examples": [

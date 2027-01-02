@@ -5692,6 +5692,14 @@
       "outcome": "Promoted no-browser-blocking-dialogs from warning to error."
     },
     {
+      "task": "rule-audit/typescript/no-browser-iterator-helper",
+      "family": "typescript",
+      "ruleId": "no-browser-iterator-helper",
+      "state": "pending",
+      "evidence": "30 findings across 27,020 source files: 28 in demo applications across 13 apps and 2 in one product web application, none in two other product repositories. All 30 were inspected with surrounding context and 0 were wrong. 118 focused unit and example tests pass (48/48 mutation probes killed, 22/22 adversarial valid snippets silent). Silent on server modules, feature-detected guards, typeof window server branches, async server components, and custom non-iterator methods.",
+      "outcome": "Introduce at WARNING without an autofix because replacing iterator helper chains requires choosing between spreading into an array, Array.from(), or for...of loops while preserving short-circuiting and flatMap semantics."
+    },
+    {
       "task": "rule-audit/typescript/no-browser-read-in-state-init",
       "family": "typescript",
       "ruleId": "no-browser-read-in-state-init",

@@ -13,28 +13,32 @@ type FrontendContext = Pick<Context, "filename" | "sourceCode">;
 export const FRONTEND_PACKAGES: ReadonlySet<string> = new Set(["react", "react-dom", "next", "preact", "vue", "svelte", "@angular/core", "solid-js", "@sveltejs/kit", "astro"]);
 const FRONTEND_IMPORT = /^(?:react(?:-dom)?|next|preact|vue|svelte|@angular\/core|solid-js|@sveltejs\/kit)(?:\/|$)/u;
 const MANIFEST_DEPS = new Map<string, { readonly fingerprint: string; readonly deps: ReadonlySet<string> }>();
+const EMPTY_DEPS: ReadonlySet<string> = new Set();
 
 
 export function isFrontendSource(context: FrontendContext): boolean {
   return /\.[jt]sx$/u.test(context.filename) || frontendModule(context.sourceCode.ast) || declaresPackage(context.filename, FRONTEND_PACKAGES);
 }
 
-/** Whether the nearest `package.json` above `filename` depends on any of `packages`. */
-export function declaresPackage(filename: string, packages: ReadonlySet<string>): boolean {
+/** Dependencies declared in the nearest `package.json` above `filename`. */
+export function nearestPackageDependencies(filename: string): ReadonlySet<string> {
   let directory = dirname(resolve(filename));
   for (;;) {
     const manifestPath = join(directory, "package.json");
-    if (existsSync(manifestPath)) {
-      const deps = manifestDependencies(manifestPath);
-      for (const name of packages) {
-        if (deps.has(name)) return true;
-      }
-      return false;
-    }
+    if (existsSync(manifestPath)) return manifestDependencies(manifestPath);
     const parent = dirname(directory);
-    if (parent === directory) return false;
+    if (parent === directory) return EMPTY_DEPS;
     directory = parent;
   }
+}
+
+/** Whether the nearest `package.json` above `filename` depends on any of `packages`. */
+export function declaresPackage(filename: string, packages: ReadonlySet<string>): boolean {
+  const deps = nearestPackageDependencies(filename);
+  for (const name of packages) {
+    if (deps.has(name)) return true;
+  }
+  return false;
 }
 
 function manifestDependencies(manifestPath: string): ReadonlySet<string> {

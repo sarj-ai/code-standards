@@ -1019,6 +1019,7 @@ const RULES = {
   "@sarj/no-ambient-locale-format": "warn",
   "@sarj/no-barrel-icon-import": "error",
   "@sarj/no-browser-blocking-dialogs": "error",
+  "@sarj/no-browser-iterator-helper": "warn",
   "@sarj/no-busy-label-in-closing-action": "warn",
   "@sarj/no-react-fc": "error",
   "@sarj/no-zustand-unselected-store": "error",

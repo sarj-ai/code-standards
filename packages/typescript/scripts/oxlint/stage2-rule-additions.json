@@ -678,6 +678,9 @@
       "level": "error",
       "note": "Ban blocking window.alert/confirm/prompt dialogs in favor of accessible AlertDialog primitives."
     },
+    "@sarj/no-browser-iterator-helper": {
+      "level": "warn"
+    },
     "@sarj/no-react-fc": {
       "level": "error",
       "note": "Ban legacy React.FC/FunctionComponent annotations in favor of typed props parameters."

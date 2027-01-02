@@ -41,6 +41,7 @@ import noBooleanSelectorParameter from "./rules/no-boolean-selector-parameter.js
 import noBooleanStateSoup from "./rules/no-boolean-state-soup.js";
 import noBroadReturnType from "./rules/no-broad-return-type.js";
 import noBrowserBlockingDialogs from "./rules/no-browser-blocking-dialogs.js";
+import noBrowserIteratorHelper from "./rules/no-browser-iterator-helper.js";
 import noBrowserReadInStateInit from "./rules/no-browser-read-in-state-init.js";
 import noBusyLabelInClosingAction from "./rules/no-busy-label-in-closing-action.js";
 import noCanceledEffectGuard from "./rules/no-canceled-effect-guard.js";
@@ -470,6 +471,7 @@ const RULES = {
   "no-boolean-state-soup": noBooleanStateSoup,
   "no-broad-return-type": noBroadReturnType,
   "no-browser-blocking-dialogs": noBrowserBlockingDialogs,
+  "no-browser-iterator-helper": noBrowserIteratorHelper,
   "no-browser-read-in-state-init": noBrowserReadInStateInit,
   "no-busy-label-in-closing-action": noBusyLabelInClosingAction,
   "no-canceled-effect-guard": noCanceledEffectGuard,

@@ -40,6 +40,7 @@ import { NO_BOOLEAN_SELECTOR_PARAMETER_DOCUMENTATION } from "./no-boolean-select
 import { NO_BOOLEAN_STATE_SOUP_DOCUMENTATION } from "./no-boolean-state-soup.js";
 import { NO_BROAD_RETURN_TYPE_DOCUMENTATION } from "./no-broad-return-type.js";
 import { NO_BROWSER_BLOCKING_DIALOGS_DOCUMENTATION } from "./no-browser-blocking-dialogs.js";
+import { NO_BROWSER_ITERATOR_HELPER_DOCUMENTATION } from "./no-browser-iterator-helper.js";
 import { NO_BROWSER_READ_IN_STATE_INIT_DOCUMENTATION } from "./no-browser-read-in-state-init.js";
 import { NO_BUSY_LABEL_IN_CLOSING_ACTION_DOCUMENTATION } from "./no-busy-label-in-closing-action.js";
 import { NO_CANCELED_EFFECT_GUARD_DOCUMENTATION } from "./no-canceled-effect-guard.js";
@@ -469,6 +470,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-boolean-state-soup": NO_BOOLEAN_STATE_SOUP_DOCUMENTATION,
   "no-broad-return-type": NO_BROAD_RETURN_TYPE_DOCUMENTATION,
   "no-browser-blocking-dialogs": NO_BROWSER_BLOCKING_DIALOGS_DOCUMENTATION,
+  "no-browser-iterator-helper": NO_BROWSER_ITERATOR_HELPER_DOCUMENTATION,
   "no-browser-read-in-state-init": NO_BROWSER_READ_IN_STATE_INIT_DOCUMENTATION,
   "no-busy-label-in-closing-action": NO_BUSY_LABEL_IN_CLOSING_ACTION_DOCUMENTATION,
   "no-canceled-effect-guard": NO_CANCELED_EFFECT_GUARD_DOCUMENTATION,
