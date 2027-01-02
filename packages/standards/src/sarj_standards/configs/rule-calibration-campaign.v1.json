@@ -4458,6 +4458,14 @@
       "outcome": "Introduce at WARNING without autofix, because the right number depends on the platform's time between SIGTERM and SIGKILL. Promote after consumers upgrade."
     },
     {
+      "task": "rule-audit/python/require-tenacity-reraise",
+      "family": "python",
+      "ruleId": "require-tenacity-reraise",
+      "state": "pending",
+      "evidence": "Run on the 7,327 Python files of three consumer repositories: 3 findings, all read. Each gives up with RetryError, so logs name that instead of the timeout or refused connection; no caller there catches the narrower error today. Two earlier fixes in those repositories removed the same wrapping. 26 other policies in those repositories pass reraise=True. 4,629 files of other internal repositories gave none. Tenacity 9.1.4 was run to confirm every ending the rule accepts.",
+      "outcome": "Introduce at WARNING without autofix, because callers or tests may expect RetryError. A handler in another file remains open."
+    },
+    {
       "task": "rule-audit/python/require-total-enum-mapping",
       "family": "python",
       "ruleId": "require-total-enum-mapping",

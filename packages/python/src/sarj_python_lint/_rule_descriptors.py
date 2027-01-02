@@ -2976,6 +2976,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("require-tenacity-reraise"),
+        module="sarj_python_lint.rules.require_tenacity_reraise",
+        class_name="RequireTenacityReraise",
+        code="SARJ877",
+        description="Let a tenacity retry policy raise the real error when its attempts run out.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("require-injectable-retry-sleep"),
         module="sarj_python_lint.rules.require_injectable_retry_sleep",
         class_name="RequireInjectableRetrySleep",

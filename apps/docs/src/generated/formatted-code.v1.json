@@ -55725,6 +55725,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:require-tenacity-reraise": {
+      "sourceSha256": "8394d6399c78b8d2f1c4b6f6bc198305f3a2520ae891abba0d2eb8877c1919d3",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/bank_client.py",
+              "source": "import httpx\nfrom tenacity import AsyncRetrying, retry_if_exception_type, stop_after_attempt\n\n\nasync def read_balance(client: httpx.AsyncClient) -> float | None:\n    policy = AsyncRetrying(\n        stop=stop_after_attempt(3), retry=retry_if_exception_type(httpx.TransportError)\n    )\n    try:\n        response = await policy(client.get, \"/balance\")\n    except httpx.TransportError:\n        return None\n    return float(response.text)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/bank_client.py",
+          "id": "hidden-transport-error",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The handler never sees the transport error"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/bank_client.py",
+              "source": "import httpx\nfrom tenacity import AsyncRetrying, retry_if_exception_type, stop_after_attempt\n\n\nasync def read_balance(client: httpx.AsyncClient) -> float | None:\n    policy = AsyncRetrying(\n        stop=stop_after_attempt(3),\n        retry=retry_if_exception_type(httpx.TransportError),\n        reraise=True,\n    )\n    try:\n        response = await policy(client.get, \"/balance\")\n    except httpx.TransportError:\n        return None\n    return float(response.text)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/bank_client.py",
+          "id": "reraised-transport-error",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The last error reaches the handler"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:require-total-enum-mapping": {
       "sourceSha256": "7e84daabed9a9a876b4c6d611ec5a08f86fad577b8a7cf2311d9b64abb36f534",
       "examples": [
