@@ -151,7 +151,7 @@ function onlyStatus(handler: ESTree.CatchClause, source: SourceCode): FixedStatu
 }
 
 function fixedStatus(answer: Node, source: SourceCode): FixedStatus | null {
-  // The status in `c.json(body, 500)`, `Response.json(body, { status: 500 })` or `jsonError(message, 500)`.
+  // The status after the body, in `c.json(body, status)`, `Response.json(body, { status })` or `jsonError(message, status)`.
   const call = unwrapChain(answer);
   if (call.type !== "CallExpression" && call.type !== "NewExpression") return null;
   const callee = unwrapChain(call.callee);
