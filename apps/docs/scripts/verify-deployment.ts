@@ -11,6 +11,7 @@ import { array, record, text } from "./_json.ts";
 import { LEGACY_HOSTNAME, SITE_URL, siteHref } from "../src/lib/site.ts";
 
 const PROBE_TIMEOUT_MS = 10_000;
+const VERIFY_RETRY_DELAY_MS = 3_000;
 const expectedCommit = text(process.env["EXPECTED_COMMIT"], "EXPECTED_COMMIT");
 assert.ok(expectedCommit, "EXPECTED_COMMIT is required");
 const base = new URL(
@@ -127,7 +128,7 @@ async function verify() {
   );
   assert.match(
     ruffIndexResponse.headers.get("content-type") ?? "",
-    /^application\/json\b/u,
+    /^application\/json\s*(?:;|$)/iu,
   );
   for (const { indexResponse, indexText, provider, providerPage, providerResponse } of mobileProviders) {
     assert.ok(
@@ -155,7 +156,7 @@ async function verify() {
     );
     assert.match(
       indexResponse.headers.get("content-type") ?? "",
-      /^application\/json\b/u,
+      /^application\/json\s*(?:;|$)/iu,
     );
     assert.ok(page.includes(`href="${siteHref(`/third-party-linters/${provider}/`)}"`));
   }
@@ -265,7 +266,7 @@ for (let attempt = 1; attempt <= 10; attempt += 1) {
     process.stderr.write(
       `deployment verification attempt ${String(attempt)} failed: ${String(error)}\n`,
     );
-    if (attempt < 10) await sleep(3_000);
+    if (attempt < 10) await sleep(VERIFY_RETRY_DELAY_MS);
   }
 }
 if (lastError !== undefined) throw lastError;

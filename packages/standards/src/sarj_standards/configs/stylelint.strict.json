@@ -10,6 +10,18 @@
         "severity": "warning"
       }
     ],
+    "@sarj/no-fixed-font-size": [
+      true,
+      {
+        "severity": "warning"
+      }
+    ],
+    "@sarj/no-fixed-line-height": [
+      true,
+      {
+        "severity": "warning"
+      }
+    ],
     "@sarj/no-literal-color-outside-token": [
       true,
       {

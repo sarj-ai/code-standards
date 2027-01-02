@@ -61,7 +61,6 @@ _BOUNDING_CALL_NAMES: Final = frozenset({"batched", "bounded", "islice"})
 _LOGGER_NAMES: Final = frozenset({"log", "logger", "logging"})
 _SEMAPHORE_TYPES: Final = frozenset({"asyncio.BoundedSemaphore", "asyncio.Semaphore"})
 _NESTED_SCOPES: Final = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
-_COMPOUND_BLOCKS: Final = (ast.If, ast.Try, ast.TryStar, ast.With, ast.AsyncWith, ast.For, ast.AsyncFor, ast.While)
 _CREATE_TASK_KEYWORDS: Final = frozenset({"context", "eager_start", "name"})
 _ENUMERATE_MAX_ARGS: Final = 2
 _MAP_MIN_ARGS: Final = 2
@@ -131,6 +130,11 @@ class _SelfAttrAssign(NamedTuple):
     value: ast.expr
 
 
+class _Position(NamedTuple):
+    line: int
+    col: int
+
+
 class _SourceTarget(NamedTuple):
     name: ast.Name
     is_mapping_view: bool
@@ -141,9 +145,14 @@ class _ScanFrame(NamedTuple):
     in_logger: bool
 
 
-class _Position(NamedTuple):
-    line: int
-    col: int
+class _CappingSite(NamedTuple):
+    pos: _Position
+    node: ast.AST
+
+
+class _CappingKey(NamedTuple):
+    name: str
+    attr: str | None
 
 
 class _SourceCheck(NamedTuple):
@@ -158,7 +167,7 @@ class _LoopTaskEntry(NamedTuple):
     is_dict: bool
 
 
-class _FanoutContext(NamedTuple):
+class FanoutContext(NamedTuple):
     function: ast.AsyncFunctionDef
     params: frozenset[ast.arg]
     receiver_param: ast.arg | None
@@ -167,6 +176,22 @@ class _FanoutContext(NamedTuple):
     locals_map: Mapping[str, _LocalDef]
     mutated: frozenset[str]
     proof: AsyncApiProof
+    capping_index: Mapping[_CappingKey, tuple[_CappingSite, ...]]
+
+
+def build_source_context(function: ast.AsyncFunctionDef, proof: AsyncApiProof) -> FanoutContext:
+    bindings = _local_definitions(function)
+    return FanoutContext(
+        function=function,
+        params=frozenset(all_params(function)),
+        receiver_param=_method_receiver_param(function, proof),
+        workers={},
+        sibling_workers={},
+        locals_map=bindings.defs,
+        mutated=bindings.mutated,
+        proof=proof,
+        capping_index=_build_capping_index(function),
+    )
 
 
 def broad_fanout_dispatches(
@@ -186,15 +211,16 @@ def broad_fanout_dispatches(
     sibling_workers = _discover_sibling_workers(function, semaphores, bindings.mutated, proof, cache)
     if not workers and not sibling_workers:
         return []
-    ctx = _FanoutContext(
+    ctx = FanoutContext(
         function=function,
-        params=frozenset(_all_params(function)),
+        params=frozenset(all_params(function)),
         receiver_param=_method_receiver_param(function, proof),
         workers=workers,
         sibling_workers=sibling_workers,
         locals_map=bindings.defs,
         mutated=bindings.mutated,
         proof=proof,
+        capping_index=_build_capping_index(function),
     )
     found: list[BroadFanout] = []
     _collect_dispatches(function.body, ctx, found)
@@ -204,11 +230,9 @@ def broad_fanout_dispatches(
 def _safe_decorators(function: ast.AsyncFunctionDef, proof: AsyncApiProof) -> bool:
     for decorator in function.decorator_list:
         match decorator:
-            case ast.Name(id=name) if name in _BUILTIN_SAFE_DECORATORS and _is_unshadowed_builtin(
-                name, function, proof
-            ):
+            case ast.Name(id=name) if name in _BUILTIN_SAFE_DECORATORS and is_unshadowed_builtin(name, function, proof):
                 continue
-            case ast.Name() | ast.Attribute() if _resolves_to_any(decorator, _OVERRIDE_DECORATORS, function, proof):
+            case ast.Name() | ast.Attribute() if resolves_to_any(decorator, _OVERRIDE_DECORATORS, function, proof):
                 continue
             case _:
                 return False
@@ -218,15 +242,15 @@ def _safe_decorators(function: ast.AsyncFunctionDef, proof: AsyncApiProof) -> bo
 def _discover_semaphores(
     function: ast.AsyncFunctionDef, proof: AsyncApiProof, class_cache: ClassFanoutCache
 ) -> list[_SemaphoreRef]:
-    params = _all_params(function)
+    params = all_params(function)
     semaphores = [
         _SemaphoreRef(binding=param, self_param=None, attr=None)
         for param in params
         if param.annotation is not None and _is_semaphore_annotation(param.annotation, function, proof)
     ]
     local_counts = _store_counts(function)
-    for statement in _non_loop_statements(function.body):
-        assigned = _simple_assign(statement)
+    for statement in non_loop_statements(function.body):
+        assigned = simple_assign(statement)
         if (
             assigned is not None
             and isinstance(assigned.value, ast.Call)
@@ -244,9 +268,9 @@ def _discover_semaphores(
 
 
 def _is_semaphore_annotation(annotation: ast.expr, owner: ast.AST, proof: AsyncApiProof) -> bool:
-    if (unwrapped := _unwrap_plain_annotated(annotation, owner, proof)) is None:
+    if (unwrapped := unwrap_plain_annotated(annotation, owner, proof)) is None:
         return False
-    return _resolves_to_any(unwrapped, _SEMAPHORE_TYPES, owner, proof)
+    return resolves_to_any(unwrapped, _SEMAPHORE_TYPES, owner, proof)
 
 
 def _broad_semaphore_constructor(call: ast.Call, params: Sequence[ast.arg], proof: AsyncApiProof) -> bool:
@@ -329,10 +353,10 @@ def _init_semaphore_candidates(init_method: ast.FunctionDef | None, proof: Async
     positional = [*init_method.args.posonlyargs, *init_method.args.args]
     if not positional:
         return set()
-    init_params = _all_params(init_method)
+    init_params = all_params(init_method)
     self_name = positional[0].arg
     candidates: set[str] = set()
-    for statement in _non_loop_statements(init_method.body):
+    for statement in non_loop_statements(init_method.body):
         assigned = _self_attr_assign(statement, self_name)
         if (
             assigned is not None
@@ -351,13 +375,13 @@ def _class_body_name_counts(owner: ast.ClassDef) -> dict[str, int]:
                 counts[name] = counts.get(name, 0) + 1
             case ast.Assign(targets=targets):
                 for target in targets:
-                    for name in _target_names(target):
+                    for name in target_names(target):
                         counts[name] = counts.get(name, 0) + 1
             case ast.AnnAssign(target=ast.Name(id=name)):
                 counts[name] = counts.get(name, 0) + 1
             case ast.Delete(targets=targets):
                 for target in targets:
-                    for name in _target_names(target):
+                    for name in target_names(target):
                         counts[name] = counts.get(name, 0) + 1
             case _:
                 pass
@@ -438,7 +462,7 @@ def _reassigned_self_attrs(
 def _written_self_attrs(
     method: ast.FunctionDef | ast.AsyncFunctionDef, self_name: str, candidates: Collection[str]
 ) -> Iterator[str]:
-    for child in _walk_without_nested(method):
+    for child in walk_without_nested(method):
         match child:
             case ast.Attribute(value=ast.Name(id=owner_name), attr=attr, ctx=(ast.Store() | ast.Del())) if (
                 owner_name == self_name and attr in candidates
@@ -500,7 +524,7 @@ def _eligible_sibling_worker(method: ast.AsyncFunctionDef, proof: AsyncApiProof)
     for decorator in method.decorator_list:
         if not (
             isinstance(decorator, (ast.Name, ast.Attribute))
-            and _resolves_to_any(decorator, _OVERRIDE_DECORATORS, method, proof)
+            and resolves_to_any(decorator, _OVERRIDE_DECORATORS, method, proof)
         ):
             return False
     positional = [*method.args.posonlyargs, *method.args.args]
@@ -526,7 +550,7 @@ def _forwarded_sibling_semaphore(
     if _acquired_self_sem_attrs(method, method_self, sem_attrs, proof):
         return None
     for statement in _branching_non_loop_statements(method.body):
-        for node in _expr_walk_without_nested(statement):
+        for node in expr_walk_without_nested(statement):
             match node:
                 case ast.Call(func=ast.Attribute(value=ast.Name() as receiver, attr=attr)) if (
                     attr in direct and proof.provenance.binding(receiver.id, receiver) is method_self
@@ -598,7 +622,7 @@ def _branching_non_loop_statements(body: Sequence[ast.stmt]) -> Iterator[ast.stm
                 yield statement
 
 
-def _expr_walk_without_nested(statement: ast.stmt) -> Iterator[ast.AST]:
+def expr_walk_without_nested(statement: ast.stmt) -> Iterator[ast.AST]:
     pending: list[ast.AST] = [statement]
     while pending:
         node = pending.pop()
@@ -611,7 +635,7 @@ def _expr_walk_without_nested(statement: ast.stmt) -> Iterator[ast.AST]:
             case ast.Try() | ast.TryStar() | ast.With() | ast.AsyncWith():
                 continue
             case _:
-                pending.extend(children(node))
+                pending.extend(reversed(children(node)))
 
 
 def _worker_semaphore(
@@ -676,7 +700,7 @@ def _outer_acquires_semaphore(
     return False
 
 
-def _collect_dispatches(body: Sequence[ast.stmt], ctx: _FanoutContext, found: list[BroadFanout]) -> None:
+def _collect_dispatches(body: Sequence[ast.stmt], ctx: FanoutContext, found: list[BroadFanout]) -> None:
     for statement in body:
         match statement:
             case ast.For() as loop_stmt:
@@ -724,7 +748,7 @@ def _collect_dispatches(body: Sequence[ast.stmt], ctx: _FanoutContext, found: li
                 pass
 
 
-def _broad_gather(gather: ast.Call, statement: ast.stmt, ctx: _FanoutContext) -> BroadFanout | None:
+def _broad_gather(gather: ast.Call, statement: ast.stmt, ctx: FanoutContext) -> BroadFanout | None:
     if (
         not ctx.proof.imported(gather.func, "asyncio.gather")
         or len(gather.keywords) > 1
@@ -751,10 +775,10 @@ def _broad_gather(gather: ast.Call, statement: ast.stmt, ctx: _FanoutContext) ->
     return None
 
 
-def _broad_gather_mapper(mapper: ast.Call, statement: ast.stmt, ctx: _FanoutContext) -> ast.Call | None:
+def _broad_gather_mapper(mapper: ast.Call, statement: ast.stmt, ctx: FanoutContext) -> ast.Call | None:
     if any(isinstance(arg, ast.Starred) for arg in mapper.args):
         return None
-    if _is_map_mapper(mapper, ctx):
+    if is_map_mapper(mapper, ctx):
         worker_expr = mapper.args[0]
         sources = mapper.args[1:]
         return (
@@ -775,38 +799,38 @@ def _broad_gather_mapper(mapper: ast.Call, statement: ast.stmt, ctx: _FanoutCont
     return None
 
 
-def _is_map_mapper(mapper: ast.Call, ctx: _FanoutContext) -> bool:
+def is_map_mapper(mapper: ast.Call, ctx: FanoutContext) -> bool:
     return (
         isinstance(mapper.func, ast.Name)
         and mapper.func.id == "map"
         and len(mapper.args) >= _MAP_MIN_ARGS
         and all(kw.arg == "strict" for kw in mapper.keywords)
-        and _is_unshadowed_builtin("map", ctx.function, ctx.proof)
+        and is_unshadowed_builtin("map", ctx.function, ctx.proof)
     )
 
 
-def _all_sources_unbounded(sources: Sequence[ast.expr], statement: ast.stmt, ctx: _FanoutContext) -> bool:
+def _all_sources_unbounded(sources: Sequence[ast.expr], statement: ast.stmt, ctx: FanoutContext) -> bool:
     return (
         bool(sources)
-        and not any(_is_empty_iterable(src) for src in sources)
-        and all(_is_unbounded_source(src, statement, ctx, seen=frozenset()) for src in sources)
+        and not any(is_empty_iterable(src) for src in sources)
+        and all(is_unbounded_source(src, statement, ctx, seen=frozenset()) for src in sources)
     )
 
 
-def _unwrap_starmap_sources(iter_expr: ast.expr, ctx: _FanoutContext) -> Sequence[ast.expr]:
+def _unwrap_starmap_sources(iter_expr: ast.expr, ctx: FanoutContext) -> Sequence[ast.expr]:
     match iter_expr:
         case ast.Call(func=ast.Name(id="enumerate"), args=[src, *_] as args) if (
             len(args) <= _ENUMERATE_MAX_ARGS
             and not any(isinstance(a, ast.Starred) for a in args)
             and all(kw.arg == "start" for kw in iter_expr.keywords)
-            and _is_unshadowed_builtin("enumerate", ctx.function, ctx.proof)
+            and is_unshadowed_builtin("enumerate", ctx.function, ctx.proof)
         ):
             return (src,)
         case ast.Call(func=ast.Name(id="zip"), args=args) if (
             args
             and not any(isinstance(a, ast.Starred) for a in args)
             and all(kw.arg == "strict" for kw in iter_expr.keywords)
-            and _is_unshadowed_builtin("zip", ctx.function, ctx.proof)
+            and is_unshadowed_builtin("zip", ctx.function, ctx.proof)
         ):
             return args
         case _:
@@ -814,14 +838,14 @@ def _unwrap_starmap_sources(iter_expr: ast.expr, ctx: _FanoutContext) -> Sequenc
 
 
 def _broad_gather_comp(
-    comp: ast.GeneratorExp | ast.ListComp, statement: ast.stmt, ctx: _FanoutContext
+    comp: ast.GeneratorExp | ast.ListComp, statement: ast.stmt, ctx: FanoutContext
 ) -> ast.Call | None:
-    if _contains_await(comp) or any(gen.is_async for gen in comp.generators):
+    if contains_await(comp) or any(gen.is_async for gen in comp.generators):
         return None
     match comp.elt:
         case ast.Call() as task if _is_worker_call(task.func, task, statement, ctx):
             worker_call = task
-        case ast.Call(args=[ast.Call() as inner]) as task if _is_create_task_call(task, ctx.proof) and _is_worker_call(
+        case ast.Call(args=[ast.Call() as inner]) as task if is_create_task_call(task, ctx.proof) and _is_worker_call(
             inner.func, inner, statement, ctx
         ):
             worker_call = inner
@@ -837,11 +861,11 @@ def _broad_task_collection_comp(
     target: ast.Name,
     comp: ast.ListComp | ast.SetComp | ast.DictComp,
     statement: ast.stmt,
-    ctx: _FanoutContext,
+    ctx: FanoutContext,
 ) -> ast.Call | None:
     if (
         target.id in ctx.mutated
-        or _contains_await(comp)
+        or contains_await(comp)
         or any(gen.is_async for gen in comp.generators)
         or (extracted := _task_comp_entry(comp, statement, ctx)) is None
     ):
@@ -859,7 +883,7 @@ class _CompTaskEntry(NamedTuple):
 
 
 def _task_comp_entry(
-    comp: ast.ListComp | ast.SetComp | ast.DictComp, statement: ast.stmt, ctx: _FanoutContext
+    comp: ast.ListComp | ast.SetComp | ast.DictComp, statement: ast.stmt, ctx: FanoutContext
 ) -> _CompTaskEntry | None:
     if isinstance(comp, ast.DictComp):
         if (
@@ -873,11 +897,11 @@ def _task_comp_entry(
 def _extract_create_task_entry(
     expr: ast.expr | None,
     statement: ast.stmt,
-    ctx: _FanoutContext,
+    ctx: FanoutContext,
     shape: _CollectionAwaitShape,
 ) -> _CompTaskEntry | None:
     match expr:
-        case ast.Call(args=[ast.Call() as worker_call]) if _is_create_task_call(expr, ctx.proof) and _is_worker_call(
+        case ast.Call(args=[ast.Call() as worker_call]) if is_create_task_call(expr, ctx.proof) and _is_worker_call(
             worker_call.func, worker_call, statement, ctx
         ):
             return _CompTaskEntry(task=expr, worker_call=worker_call, shape=shape)
@@ -885,15 +909,15 @@ def _extract_create_task_entry(
             return None
 
 
-def _broad_task_collection_loop(loop_stmt: ast.For, ctx: _FanoutContext) -> ast.Call | None:
+def _broad_task_collection_loop(loop_stmt: ast.For, ctx: FanoutContext) -> ast.Call | None:
     if (
         loop_stmt.orelse
-        or _contains_await(loop_stmt)
+        or contains_await(loop_stmt)
         or _contains_break(loop_stmt.body)
-        or not _is_unbounded_source(loop_stmt.iter, loop_stmt, ctx, seen=frozenset())
+        or not is_unbounded_source(loop_stmt.iter, loop_stmt, ctx, seen=frozenset())
     ):
         return None
-    extracted = _collection_task_from_loop_body(loop_stmt.body, loop_stmt, _target_names(loop_stmt.target), ctx)
+    extracted = _collection_task_from_loop_body(loop_stmt.body, loop_stmt, target_names(loop_stmt.target), ctx)
     if extracted is None or extracted.container in ctx.mutated:
         return None
     local_def = ctx.locals_map.get(extracted.container)
@@ -901,7 +925,7 @@ def _broad_task_collection_loop(loop_stmt: ast.For, ctx: _FanoutContext) -> ast.
         local_def is None
         or _stmt_start(local_def.statement) >= _stmt_start(loop_stmt)
         or not _is_empty_collection_init(local_def.value, is_dict=extracted.is_dict, ctx=ctx)
-        or (assigned := _simple_assign(local_def.statement)) is None
+        or (assigned := simple_assign(local_def.statement)) is None
     ):
         return None
     shape = _CollectionAwaitShape.DICT_VALUES if extracted.is_dict else _CollectionAwaitShape.DIRECT
@@ -912,7 +936,7 @@ def _collection_task_from_loop_body(
     body: Sequence[ast.stmt],
     origin: ast.stmt,
     targets: frozenset[str],
-    ctx: _FanoutContext,
+    ctx: FanoutContext,
 ) -> _LoopTaskEntry | None:
     match body:
         case [
@@ -937,10 +961,10 @@ def _collection_task_from_loop_body(
             return None
 
 
-def _is_create_task_worker(call: ast.Call, origin: ast.stmt, targets: frozenset[str], ctx: _FanoutContext) -> bool:
+def _is_create_task_worker(call: ast.Call, origin: ast.stmt, targets: frozenset[str], ctx: FanoutContext) -> bool:
     match call:
         case ast.Call(args=[ast.Call() as worker_call]) if (
-            _is_create_task_call(call, ctx.proof)
+            is_create_task_call(call, ctx.proof)
             and _is_worker_call(worker_call.func, worker_call, origin, ctx)
             and _call_uses_any_target(worker_call, targets)
         ):
@@ -949,7 +973,7 @@ def _is_create_task_worker(call: ast.Call, origin: ast.stmt, targets: frozenset[
             return False
 
 
-def _is_create_task_call(call: ast.Call, proof: AsyncApiProof) -> bool:
+def is_create_task_call(call: ast.Call, proof: AsyncApiProof) -> bool:
     return (
         len(call.args) == 1
         and all(kw.arg in _CREATE_TASK_KEYWORDS for kw in call.keywords)
@@ -957,7 +981,7 @@ def _is_create_task_call(call: ast.Call, proof: AsyncApiProof) -> bool:
     )
 
 
-def _is_empty_collection_init(expr: ast.expr, *, is_dict: bool, ctx: _FanoutContext) -> bool:
+def _is_empty_collection_init(expr: ast.expr, *, is_dict: bool, ctx: FanoutContext) -> bool:
     if is_dict:
         return (isinstance(expr, ast.Dict) and not expr.keys) or (
             isinstance(expr, ast.Call)
@@ -965,7 +989,7 @@ def _is_empty_collection_init(expr: ast.expr, *, is_dict: bool, ctx: _FanoutCont
             and expr.func.id == "dict"
             and not expr.args
             and not expr.keywords
-            and _is_unshadowed_builtin("dict", ctx.function, ctx.proof)
+            and is_unshadowed_builtin("dict", ctx.function, ctx.proof)
         )
     return (isinstance(expr, ast.List) and not expr.elts) or (
         isinstance(expr, ast.Call)
@@ -973,14 +997,14 @@ def _is_empty_collection_init(expr: ast.expr, *, is_dict: bool, ctx: _FanoutCont
         and expr.func.id in {"list", "set"}
         and not expr.args
         and not expr.keywords
-        and _is_unshadowed_builtin(expr.func.id, ctx.function, ctx.proof)
+        and is_unshadowed_builtin(expr.func.id, ctx.function, ctx.proof)
     )
 
 
 def _collection_is_awaited(
     binding: ast.Name,
     origin: ast.stmt,
-    ctx: _FanoutContext,
+    ctx: FanoutContext,
     *,
     shape: _CollectionAwaitShape,
 ) -> bool:
@@ -1050,7 +1074,7 @@ def _is_task_group(group_block: ast.AsyncWith, proof: AsyncApiProof) -> bool:
             return False
 
 
-def _broad_task_group(group_block: ast.AsyncWith, ctx: _FanoutContext) -> ast.Call | None:
+def _broad_task_group(group_block: ast.AsyncWith, ctx: FanoutContext) -> ast.Call | None:
     group_binding = group_block.items[0].optional_vars
     if not isinstance(group_binding, ast.Name):
         return None
@@ -1058,13 +1082,13 @@ def _broad_task_group(group_block: ast.AsyncWith, ctx: _FanoutContext) -> ast.Ca
         match statement:
             case ast.For(target=target, iter=iter_expr, body=loop_body, orelse=[]):
                 if (
-                    _contains_await(statement)
+                    contains_await(statement)
                     or _contains_break(loop_body)
-                    or not _is_unbounded_source(iter_expr, statement, ctx, seen=frozenset())
+                    or not is_unbounded_source(iter_expr, statement, ctx, seen=frozenset())
                 ):
                     continue
                 if (
-                    task := _task_from_loop_body(loop_body, group_binding, statement, _target_names(target), ctx)
+                    task := _task_from_loop_body(loop_body, group_binding, statement, target_names(target), ctx)
                 ) is not None:
                     return task
             case (
@@ -1084,7 +1108,7 @@ def _task_from_loop_body(
     group_binding: ast.Name,
     origin: ast.stmt,
     targets: frozenset[str],
-    ctx: _FanoutContext,
+    ctx: FanoutContext,
 ) -> ast.Call | None:
     match body:
         case [
@@ -1118,7 +1142,7 @@ def _extract_group_task(
     group_binding: ast.Name,
     origin: ast.stmt,
     targets: frozenset[str],
-    ctx: _FanoutContext,
+    ctx: FanoutContext,
 ) -> ast.Call | None:
     if _is_group_create_task(call, group_binding, origin, targets, ctx):
         return call
@@ -1137,9 +1161,9 @@ def _task_from_group_comp(
     comp: ast.ListComp | ast.SetComp | ast.DictComp,
     group_binding: ast.Name,
     origin: ast.stmt,
-    ctx: _FanoutContext,
+    ctx: FanoutContext,
 ) -> ast.Call | None:
-    if _contains_await(comp) or any(gen.is_async for gen in comp.generators):
+    if contains_await(comp) or any(gen.is_async for gen in comp.generators):
         return None
     elt = comp.value if isinstance(comp, ast.DictComp) else comp.elt
     if not isinstance(elt, ast.Call):
@@ -1155,7 +1179,7 @@ def _is_group_create_task(
     group_binding: ast.Name,
     origin: ast.stmt,
     targets: frozenset[str],
-    ctx: _FanoutContext,
+    ctx: FanoutContext,
 ) -> bool:
     match call:
         case ast.Call(
@@ -1171,7 +1195,7 @@ def _is_group_create_task(
             return False
 
 
-def _is_worker_ref(expr: ast.expr, origin: ast.stmt, ctx: _FanoutContext) -> bool:
+def _is_worker_ref(expr: ast.expr, origin: ast.stmt, ctx: FanoutContext) -> bool:
     if ctx.proof.provenance.dynamic_namespace:
         return False
     match expr:
@@ -1193,7 +1217,7 @@ def _is_worker_ref(expr: ast.expr, origin: ast.stmt, ctx: _FanoutContext) -> boo
             return False
 
 
-def _is_worker_call(coroutine: ast.expr, call: ast.Call, origin: ast.stmt, ctx: _FanoutContext) -> bool:
+def _is_worker_call(coroutine: ast.expr, call: ast.Call, origin: ast.stmt, ctx: FanoutContext) -> bool:
     if any(isinstance(arg, ast.Starred) for arg in call.args) or any(kw.arg is None for kw in call.keywords):
         return False
     return _is_worker_ref(coroutine, origin, ctx)
@@ -1215,30 +1239,56 @@ def _call_uses_any_target(call: ast.Call, targets: frozenset[str]) -> bool:
 
 
 def _unbounded_generator_targets(
-    generators: Sequence[ast.comprehension], origin: ast.stmt, ctx: _FanoutContext
+    generators: Sequence[ast.comprehension], origin: ast.stmt, ctx: FanoutContext
 ) -> frozenset[str]:
-    if any(_is_empty_iterable(gen.iter) for gen in generators):
+    if any(is_empty_iterable(gen.iter) for gen in generators):
         return frozenset()
     names: set[str] = set()
     shadowed: set[str] = set()
     for gen in generators:
-        if _is_unbounded_source(gen.iter, origin, ctx, seen=frozenset(shadowed)):
-            names.update(_target_names(gen.target))
-        shadowed.update(_target_names(gen.target))
+        if is_unbounded_source(gen.iter, origin, ctx, seen=frozenset(shadowed)):
+            names.update(target_names(gen.target))
+        shadowed.update(target_names(gen.target))
     return frozenset(names)
 
 
-def _is_unbounded_source(iter_expr: ast.expr, origin: ast.stmt, ctx: _FanoutContext, *, seen: frozenset[str]) -> bool:
+class _AttrRootMode(Enum):
+    ALLOW = auto()
+    STRICT = auto()
+
+
+def is_unbounded_source(iter_expr: ast.expr, origin: ast.stmt, ctx: FanoutContext, *, seen: frozenset[str]) -> bool:
+    return _check_unbounded_source(iter_expr, origin, ctx, seen=seen, mode=_AttrRootMode.ALLOW)
+
+
+def is_strict_unbounded_source(
+    iter_expr: ast.expr, origin: ast.stmt, ctx: FanoutContext, *, seen: frozenset[str]
+) -> bool:
+    return _check_unbounded_source(iter_expr, origin, ctx, seen=seen, mode=_AttrRootMode.STRICT)
+
+
+def _check_unbounded_source(
+    iter_expr: ast.expr,
+    origin: ast.stmt,
+    ctx: FanoutContext,
+    *,
+    seen: frozenset[str],
+    mode: _AttrRootMode,
+) -> bool:
     visited: set[str] = set(seen)
     pending: list[_SourceCheck] = [_SourceCheck(iter_expr=iter_expr, origin=origin, allow_attr_root=False)]
     while pending:
         item = pending.pop()
-        if item.allow_attr_root and _is_uncapped_attr_source(item.iter_expr, item.origin, ctx, visited):
+        if (
+            item.allow_attr_root
+            and mode is _AttrRootMode.ALLOW
+            and _is_uncapped_attr_source(item.iter_expr, item.origin, ctx, visited)
+        ):
             return True
         source = _unwrap_source_name(item.iter_expr)
         if source is None or source.name.id in ctx.mutated or source.name.id in visited:
             continue
-        if _check_source_target(source, item.origin, ctx, visited, pending):
+        if _check_source_target(source, item.origin, ctx, visited, pending, mode=mode):
             return True
     return False
 
@@ -1246,9 +1296,11 @@ def _is_unbounded_source(iter_expr: ast.expr, origin: ast.stmt, ctx: _FanoutCont
 def _check_source_target(
     source: _SourceTarget,
     origin: ast.stmt,
-    ctx: _FanoutContext,
+    ctx: FanoutContext,
     visited: set[str],
     pending: list[_SourceCheck],
+    *,
+    mode: _AttrRootMode,
 ) -> bool:
     binding = ctx.proof.provenance.binding(source.name.id, source.name)
     if isinstance(binding, ast.arg):
@@ -1257,7 +1309,7 @@ def _check_source_target(
             and _is_unbounded_annotation(
                 binding.annotation, ctx.function, ctx.proof, is_mapping_view=source.is_mapping_view
             )
-            and _is_locally_uncapped(source.name.id, ctx.function, origin, def_stmt=None)
+            and _is_locally_uncapped(source.name.id, ctx, origin, def_stmt=None)
         )
     visited.add(source.name.id)
     local_def = ctx.locals_map.get(source.name.id)
@@ -1270,21 +1322,27 @@ def _check_source_target(
                 local_def.annotation, ctx.function, ctx.proof, is_mapping_view=source.is_mapping_view
             )
         )
-        or not _is_locally_uncapped(source.name.id, ctx.function, origin, def_stmt=local_def.statement)
+        or not _is_locally_uncapped(source.name.id, ctx, origin, def_stmt=local_def.statement)
     ):
         return False
     match local_def.value:
         case ast.Await(value=ast.Call() as call):
             return _is_unbounded_await_call(call, ctx.proof)
         case ast.ListComp() | ast.SetComp() | ast.DictComp() as comp:
-            _enqueue_comp_sources(comp, local_def.statement, pending, is_mapping_view=source.is_mapping_view)
+            _enqueue_comp_sources(
+                comp,
+                local_def.statement,
+                pending,
+                is_mapping_view=source.is_mapping_view,
+                mode=mode,
+            )
             return False
         case _:
             return False
 
 
 def _is_uncapped_attr_source(
-    iter_expr: ast.expr, origin: ast.stmt, ctx: _FanoutContext, visited: Collection[str]
+    iter_expr: ast.expr, origin: ast.stmt, ctx: FanoutContext, visited: Collection[str]
 ) -> bool:
     match iter_expr:
         case ast.Attribute(value=ast.Name() as root, attr=attr) if (
@@ -1295,7 +1353,7 @@ def _is_uncapped_attr_source(
                 isinstance(binding, ast.arg)
                 and binding in ctx.params
                 and binding is not ctx.receiver_param
-                and _is_locally_uncapped(root.id, ctx.function, origin, def_stmt=None, attr=attr)
+                and _is_locally_uncapped(root.id, ctx, origin, def_stmt=None, attr=attr)
             )
         case _:
             return False
@@ -1307,6 +1365,7 @@ def _enqueue_comp_sources(
     pending: list[_SourceCheck],
     *,
     is_mapping_view: bool,
+    mode: _AttrRootMode,
 ) -> None:
     if (
         (is_mapping_view and not isinstance(comp, ast.DictComp))
@@ -1317,8 +1376,8 @@ def _enqueue_comp_sources(
     shadowed: set[str] = set()
     for gen in comp.generators:
         if not (isinstance(gen.iter, ast.Name) and gen.iter.id in shadowed):
-            pending.append(_SourceCheck(iter_expr=gen.iter, origin=origin, allow_attr_root=True))
-        shadowed.update(_target_names(gen.target))
+            pending.append(_SourceCheck(iter_expr=gen.iter, origin=origin, allow_attr_root=mode is _AttrRootMode.ALLOW))
+        shadowed.update(target_names(gen.target))
 
 
 def _unwrap_source_name(expr: ast.expr) -> _SourceTarget | None:
@@ -1340,11 +1399,11 @@ def _is_unbounded_annotation(
     *,
     is_mapping_view: bool,
 ) -> bool:
-    if annotation is None or (unwrapped := _unwrap_plain_annotated(annotation, owner, proof)) is None:
+    if annotation is None or (unwrapped := unwrap_plain_annotated(annotation, owner, proof)) is None:
         return False
     if isinstance(unwrapped, ast.Subscript):
         base = unwrapped.value
-        if _resolves_to_any(base, _TUPLE_TYPES, owner, proof):
+        if resolves_to_any(base, _TUPLE_TYPES, owner, proof):
             if is_mapping_view or not isinstance(unwrapped.slice, ast.Tuple):
                 return False
             match unwrapped.slice.elts:
@@ -1356,15 +1415,15 @@ def _is_unbounded_annotation(
     else:
         target = unwrapped
     if is_mapping_view:
-        return _resolves_to_any(target, _BUILTIN_MAPPING_TYPES | _QUALIFIED_MAPPING_TYPES, owner, proof)
-    return _resolves_to_any(target, _BUILTIN_COLLECTION_TYPES | _QUALIFIED_COLLECTION_TYPES, owner, proof)
+        return resolves_to_any(target, _BUILTIN_MAPPING_TYPES | _QUALIFIED_MAPPING_TYPES, owner, proof)
+    return resolves_to_any(target, _BUILTIN_COLLECTION_TYPES | _QUALIFIED_COLLECTION_TYPES, owner, proof)
 
 
-def _unwrap_plain_annotated(annotation: ast.expr, owner: ast.AST, proof: AsyncApiProof) -> ast.expr | None:
+def unwrap_plain_annotated(annotation: ast.expr, owner: ast.AST, proof: AsyncApiProof) -> ast.expr | None:
     current = annotation
     while (
         isinstance(current, ast.Subscript)
-        and _resolves_to_any(current.value, _ANNOTATED_TYPES, owner, proof)
+        and resolves_to_any(current.value, _ANNOTATED_TYPES, owner, proof)
         and isinstance(current.slice, ast.Tuple)
         and current.slice.elts
     ):
@@ -1374,7 +1433,7 @@ def _unwrap_plain_annotated(annotation: ast.expr, owner: ast.AST, proof: AsyncAp
     return current
 
 
-def _is_unshadowed_builtin(name: str, owner: ast.AST, proof: AsyncApiProof) -> bool:
+def is_unshadowed_builtin(name: str, owner: ast.AST, proof: AsyncApiProof) -> bool:
     if (
         proof.provenance.binding(name, owner) is not None
         or name in proof.provenance.mutated
@@ -1384,10 +1443,10 @@ def _is_unshadowed_builtin(name: str, owner: ast.AST, proof: AsyncApiProof) -> b
     return not any(name in scope_bindings for scope_bindings in proof.provenance.bindings.values())
 
 
-def _resolves_to_any(expr: ast.expr, allowed: frozenset[str], owner: ast.AST, proof: AsyncApiProof) -> bool:
+def resolves_to_any(expr: ast.expr, allowed: frozenset[str], owner: ast.AST, proof: AsyncApiProof) -> bool:
     if isinstance(expr, ast.Name):
         if (binding := proof.provenance.binding(expr.id, owner)) is None:
-            return expr.id in allowed and _is_unshadowed_builtin(expr.id, owner, proof)
+            return expr.id in allowed and is_unshadowed_builtin(expr.id, owner, proof)
         return (
             isinstance(binding, ast.alias)
             and import_name_for_binding(expr, binding, proof.context.parents.get(binding)) in allowed
@@ -1427,9 +1486,70 @@ def _comp_has_enumerate_cap(comp: ast.ListComp | ast.SetComp | ast.DictComp) -> 
     )
 
 
+def _build_capping_index(function: ast.AsyncFunctionDef) -> Mapping[_CappingKey, tuple[_CappingSite, ...]]:
+    buckets: dict[_CappingKey, list[_CappingSite]] = {}
+    pending: list[_ScanFrame] = [_ScanFrame(stmt, in_logger=False) for stmt in function.body]
+    while pending:
+        frame = pending.pop()
+        node = frame.node
+        if isinstance(node, _NESTED_SCOPES):
+            continue
+        if isinstance(node, (ast.stmt, ast.expr)):
+            _record_capping_targets(node, in_logger=frame.in_logger, buckets=buckets)
+        next_in_logger = frame.in_logger or (isinstance(node, ast.Call) and _is_logger_call(node))
+        pending.extend(_ScanFrame(child, next_in_logger) for child in children(node))
+    return {key: tuple(sites) for key, sites in buckets.items()}
+
+
+def _record_capping_targets(
+    node: ast.stmt | ast.expr, *, in_logger: bool, buckets: dict[_CappingKey, list[_CappingSite]]
+) -> None:
+    site = _CappingSite(pos=_Position(node.lineno, node.col_offset), node=node)
+    match node:
+        case ast.Subscript(value=target, slice=ast.Slice()):
+            if (key := _capping_key(target)) is not None:
+                buckets.setdefault(key, []).append(site)
+        case ast.Attribute(value=ast.Name(id=owner), attr=field, ctx=(ast.Store() | ast.Del())):
+            buckets.setdefault(_CappingKey(owner, field), []).append(site)
+        case ast.Call() if not in_logger and not _is_logger_call(node):
+            _record_call_capping_targets(node, site, buckets)
+        case _:
+            pass
+
+
+def _record_call_capping_targets(
+    call: ast.Call, site: _CappingSite, buckets: dict[_CappingKey, list[_CappingSite]]
+) -> None:
+    match call.func:
+        case ast.Name(id="bool"):
+            return
+        case ast.Attribute(value=receiver, attr=method) if method not in _MAPPING_VIEWS:
+            if (key := _capping_key(receiver)) is not None:
+                buckets.setdefault(key, []).append(site)
+        case _:
+            pass
+    for arg in call.args:
+        actual = arg.value if isinstance(arg, ast.Starred) else arg
+        if (key := _capping_key(actual)) is not None:
+            buckets.setdefault(key, []).append(site)
+    for kw in call.keywords:
+        if (key := _capping_key(kw.value)) is not None:
+            buckets.setdefault(key, []).append(site)
+
+
+def _capping_key(expr: ast.expr) -> _CappingKey | None:
+    match expr:
+        case ast.Name(id=target):
+            return _CappingKey(target, None)
+        case ast.Attribute(value=ast.Name(id=owner), attr=field):
+            return _CappingKey(owner, field)
+        case _:
+            return None
+
+
 def _is_locally_uncapped(
     name: str,
-    function: ast.AsyncFunctionDef,
+    ctx: FanoutContext,
     dispatch: ast.stmt,
     *,
     def_stmt: ast.stmt | None,
@@ -1437,22 +1557,12 @@ def _is_locally_uncapped(
 ) -> bool:
     start = _stmt_end(def_stmt) if def_stmt is not None else _Position(0, 0)
     end = _stmt_start(dispatch)
-    pending: list[_ScanFrame] = [_ScanFrame(stmt, in_logger=False) for stmt in function.body]
-    while pending:
-        frame = pending.pop()
-        node = frame.node
-        if (
-            isinstance(node, _NESTED_SCOPES)
-            or node is dispatch
-            or node is def_stmt
-            or _outside_window(node, start, end)
-        ):
-            continue
-        if _is_capping_use(node, name, in_logger=frame.in_logger, attr=attr):
-            return False
-        next_in_logger = frame.in_logger or (isinstance(node, ast.Call) and _is_logger_call(node))
-        pending.extend(_ScanFrame(child, next_in_logger) for child in children(node))
-    return True
+    keys = (_CappingKey(name, None),) if attr is None else (_CappingKey(name, None), _CappingKey(name, attr))
+    return not any(
+        site.node is not dispatch and site.node is not def_stmt and start <= site.pos < end
+        for key in keys
+        for site in ctx.capping_index.get(key, ())
+    )
 
 
 def _stmt_start(statement: ast.stmt) -> _Position:
@@ -1466,67 +1576,19 @@ def _stmt_end(statement: ast.stmt) -> _Position:
     )
 
 
-def _outside_window(node: ast.AST, start: _Position, end: _Position) -> bool:
-    if isinstance(node, _COMPOUND_BLOCKS) or not isinstance(node, (ast.stmt, ast.expr)):
-        return False
-    pos = _Position(node.lineno, node.col_offset)
-    return pos < start or pos >= end
-
-
-def _is_capping_use(node: ast.AST, name: str, *, in_logger: bool, attr: str | None) -> bool:
-    match node:
-        case ast.Subscript(value=target, slice=ast.Slice()) if _matches_target(target, name, attr):
-            return True
-        case ast.Attribute(value=ast.Name(id=owner), attr=field, ctx=(ast.Store() | ast.Del())) if (
-            attr is not None and owner == name and field == attr
-        ):
-            return True
-        case ast.Call() if not in_logger and not _is_logger_call(node) and _call_takes_target(node, name, attr):
-            return True
-        case _:
-            return False
-
-
-def _matches_target(expr: ast.expr, name: str, attr: str | None) -> bool:
-    match expr:
-        case ast.Name(id=target):
-            return target == name
-        case ast.Attribute(value=ast.Name(id=owner), attr=field) if attr is not None:
-            return owner == name and field == attr
-        case _:
-            return False
-
-
 def _is_logger_call(call: ast.Call) -> bool:
     root = _attribute_root_name(call.func) if isinstance(call.func, ast.Attribute) else None
     return root is not None and root.id in _LOGGER_NAMES
 
 
-def _call_takes_target(call: ast.Call, name: str, attr: str | None) -> bool:
-    match call.func:
-        case ast.Name(id="bool"):
-            return False
-        case ast.Attribute(value=receiver, attr=method) if (
-            _matches_target(receiver, name, attr) and method not in _MAPPING_VIEWS
-        ):
-            return True
-        case _:
-            pass
-    for arg in call.args:
-        actual = arg.value if isinstance(arg, ast.Starred) else arg
-        if _matches_target(actual, name, attr):
-            return True
-    return any(_matches_target(kw.value, name, attr) for kw in call.keywords)
-
-
 def _local_definitions(function: ast.AsyncFunctionDef) -> _LocalBindings:
     counts = _store_counts(function)
-    for param in _all_params(function):
+    for param in all_params(function):
         counts[param.arg] = counts.get(param.arg, 0) + 1
     mutated = frozenset(name for name, count in counts.items() if count > 1)
     defs: dict[str, _LocalDef] = {}
-    for statement in _non_loop_statements(function.body):
-        assigned = _simple_assign(statement)
+    for statement in non_loop_statements(function.body):
+        assigned = simple_assign(statement)
         if assigned is not None and assigned.target.id not in mutated:
             defs[assigned.target.id] = _LocalDef(
                 statement=statement, value=assigned.value, annotation=assigned.annotation
@@ -1552,7 +1614,7 @@ def _store_counts(function: ast.AsyncFunctionDef) -> dict[str, int]:
     return counts
 
 
-def _walk_without_nested(root: ast.AST) -> Iterator[ast.AST]:
+def walk_without_nested(root: ast.AST) -> Iterator[ast.AST]:
     pending: list[ast.AST] = list(children(root))
     while pending:
         node = pending.pop()
@@ -1562,20 +1624,20 @@ def _walk_without_nested(root: ast.AST) -> Iterator[ast.AST]:
         pending.extend(children(node))
 
 
-def _non_loop_statements(body: Sequence[ast.stmt]) -> Iterator[ast.stmt]:
+def non_loop_statements(body: Sequence[ast.stmt]) -> Iterator[ast.stmt]:
     for statement in body:
         yield statement
         match statement:
             case ast.Try(body=inner, orelse=orelse) | ast.TryStar(body=inner, orelse=orelse):
-                yield from _non_loop_statements(inner)
-                yield from _non_loop_statements(orelse)
+                yield from non_loop_statements(inner)
+                yield from non_loop_statements(orelse)
             case ast.With(body=inner) | ast.AsyncWith(body=inner):
-                yield from _non_loop_statements(inner)
+                yield from non_loop_statements(inner)
             case _:
                 pass
 
 
-def _simple_assign(statement: ast.stmt) -> _SimpleAssign | None:
+def simple_assign(statement: ast.stmt) -> _SimpleAssign | None:
     match statement:
         case ast.Assign(targets=[ast.Name() as target], value=value):
             return _SimpleAssign(target=target, value=value, annotation=None)
@@ -1601,7 +1663,7 @@ def _self_attr_assign(statement: ast.stmt, self_name: str) -> _SelfAttrAssign | 
             return None
 
 
-def _all_params(function: ast.FunctionDef | ast.AsyncFunctionDef) -> tuple[ast.arg, ...]:
+def all_params(function: ast.FunctionDef | ast.AsyncFunctionDef) -> tuple[ast.arg, ...]:
     return (*function.args.posonlyargs, *function.args.args, *function.args.kwonlyargs)
 
 
@@ -1612,7 +1674,7 @@ def _attribute_root_name(expr: ast.expr) -> ast.Name | None:
     return current if isinstance(current, ast.Name) else None
 
 
-def _target_names(target: ast.expr) -> frozenset[str]:
+def target_names(target: ast.expr) -> frozenset[str]:
     names: set[str] = set()
     pending: list[ast.AST] = [target]
     while pending:
@@ -1624,7 +1686,7 @@ def _target_names(target: ast.expr) -> frozenset[str]:
     return frozenset(names)
 
 
-def _contains_await(root: ast.AST) -> bool:
+def contains_await(root: ast.AST) -> bool:
     pending: list[ast.AST] = [root]
     while pending:
         node = pending.pop()
@@ -1648,12 +1710,14 @@ def _contains_break(statements: Sequence[ast.stmt]) -> bool:
     return False
 
 
-def _is_empty_iterable(expr: ast.expr) -> bool:
+def is_empty_iterable(expr: ast.expr) -> bool:
     match expr:
         case (
             ast.Tuple(elts=[])
             | ast.List(elts=[])
             | ast.Set(elts=[])
+            | ast.Dict(keys=[])
+            | ast.Constant(value="" | b"")
             | ast.Call(func=ast.Name(id="range"), args=[ast.Constant(value=0)], keywords=[])
         ):
             return True

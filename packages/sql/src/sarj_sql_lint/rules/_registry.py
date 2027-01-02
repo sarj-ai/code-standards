@@ -32,6 +32,7 @@ from sarj_sql_lint.rules.no_null_comparison import NoNullComparison
 from sarj_sql_lint.rules.no_offset_pagination import NoOffsetPagination
 from sarj_sql_lint.rules.no_pg_enum import NoPgEnum
 from sarj_sql_lint.rules.no_redundant_nullability import NoRedundantNullability
+from sarj_sql_lint.rules.no_single_arg_trim_in_check import NoSingleArgTrimInCheck
 from sarj_sql_lint.rules.no_transaction_clock_after_lock import NoTransactionClockAfterLock
 from sarj_sql_lint.rules.no_unscoped_unique_on_soft_delete_table import NoUnscopedUniqueOnSoftDeleteTable
 from sarj_sql_lint.rules.prefer_constrained_status import PreferConstrainedStatus
@@ -59,6 +60,7 @@ if TYPE_CHECKING:
 
 REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoSingleArgTrimInCheck.id: NoSingleArgTrimInCheck,
         NoLeakedMigrationSessionSetting.id: NoLeakedMigrationSessionSetting,
         ValidateNewColumnConstraint.id: ValidateNewColumnConstraint,
         SetNotNullRequiresValidatedConstraint.id: SetNotNullRequiresValidatedConstraint,

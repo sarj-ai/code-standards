@@ -3014,6 +3014,63 @@ def test_consumer_body_policy_refuses_to_publish_missing_sections() -> None:
         )
 
 
+def test_rollout_body_policy_loads_default_and_explicit_character_limits(tmp_path: Path) -> None:
+    write_consumer_body_policy(tmp_path, ("Summary", "Test evidence"))
+    default_policy = _succeeded(rollout.rollout_body_policy(tmp_path))
+    assert default_policy.maximum_body_characters == 2000
+
+    _write(
+        tmp_path / ".repo-standards/repository.toml",
+        'repository_id = "fixture"\ncomponents = []\n'
+        '[pull_request.commit_history]\nadvisory_base_ref = "main"\n'
+        "[pull_request.review_policy]\nzero_review_below_counted_lines = 50\n"
+        'two_reviews_above_counted_lines = 500\nmigration_roots = []\nrequired_checks = ["check"]\n'
+        'required_body_sections = ["Summary", "Test evidence"]\nmaximum_body_characters = 1500\n',
+    )
+    explicit_policy = _succeeded(rollout.rollout_body_policy(tmp_path))
+    assert explicit_policy.maximum_body_characters == 1500
+
+
+def test_rollout_failure_evidence_fits_consumer_body_character_budget() -> None:
+    preamble = "next: run skipped setup command\n" * 80
+    failure = f"{preamble}````\nERROR: dependency check failed (exit 1)"
+
+    body = rollout.rollout_pull_body(
+        consumer(),
+        "9.8.1",
+        pushed_head_sha="a" * 40,
+        branch_paths=(MANIFEST,),
+        verification_failure=failure,
+        maximum_body_characters=2000,
+    )
+
+    metrics = analyze_description(body)
+    assert len(body) <= 2000
+    assert "ERROR: dependency check failed (exit 1)" in body
+    assert "... (truncated; see rollout log)" in body
+    assert metrics.code_examples == 1
+    assert metrics.invalid_code_examples == 0
+    assert metrics.prose_characters <= 500
+
+
+def test_rollout_failure_omits_fenced_block_when_budget_has_no_room() -> None:
+    body = rollout.rollout_pull_body(
+        consumer(),
+        "9.8.1",
+        pushed_head_sha="a" * 40,
+        branch_paths=(MANIFEST,),
+        verification_failure="x" * 500,
+        maximum_body_characters=700,
+    )
+
+    metrics = analyze_description(body)
+    assert "Checks blocked; later checks may be unrun." in body
+    assert "```" not in body
+    assert metrics.code_examples == 0
+    assert metrics.invalid_code_examples == 0
+    assert missing_required_body_sections(body, ("Summary", "Test evidence", "Merge Risk")) == ()
+
+
 def write_consumer_body_policy(repo: Path, sections: tuple[str, ...]) -> None:
     _write(
         repo / ".repo-standards/repository.toml",

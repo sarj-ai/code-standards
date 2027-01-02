@@ -580,6 +580,190 @@ ruleTester().run("no-state-dependent-nullable", rule, {
         }
       `,
     },
+    {
+      name: "already discriminated boolean union with optional variant fields abstains",
+      code: `
+        type CallResponse =
+          | { ok: true; callId?: string }
+          | { ok: false; error?: string };
+        export function handle(res: CallResponse): string {
+          if (!res.ok) {
+            return res.error ?? "failed";
+          }
+          return res.callId ?? "none";
+        }
+      `,
+    },
+    {
+      name: "nullable boolean flag in two-polarity dispatch abstains",
+      code: `
+        interface MaybeResult {
+          ok: boolean | null;
+          error?: string;
+          data?: string;
+        }
+        export function handle(res: MaybeResult): string {
+          if (!res.ok) return res.error ?? "failed";
+          return res.data ?? "";
+        }
+      `,
+    },
+    {
+      name: "non-boolean truthy property in early-exit continuation abstains",
+      code: `
+        interface Body {
+          sessionId?: string;
+          end?: string;
+          clientNumber?: string;
+        }
+        export function handle(body: Body): string {
+          if (body.sessionId) return body.end ?? "";
+          return body.clientNumber ?? "";
+        }
+      `,
+    },
+    {
+      name: "two-polarity boolean dispatch touching the same nullable field on both sides abstains",
+      code: `
+        interface HttpResponse {
+          ok: boolean;
+          body: { text: () => string } | null;
+        }
+        export function read(response: HttpResponse): string {
+          if (!response.ok) return response.body?.text() ?? "error";
+          return response.body?.text() ?? "";
+        }
+      `,
+    },
+    {
+      name: "conjunction guard else branch is not treated as complementary tag branch",
+      code: `
+        interface Result {
+          ok: boolean;
+          data?: string;
+          error?: string;
+        }
+        export function read(res: Result): string {
+          if (res.ok && res.data !== undefined) {
+            return res.data;
+          } else {
+            return res.error ?? "missing";
+          }
+        }
+      `,
+    },
+    {
+      name: "non-exiting tag guard does not treat following statements as complementary continuation",
+      code: `
+        interface Card {
+          kind: "debit" | "credit";
+          account?: string;
+          limit?: number;
+        }
+        export function inspect(card: Card, log: (s: string) => void): number {
+          if (card.kind === "debit") {
+            log(card.account ?? "");
+          }
+          return card.limit ?? 0;
+        }
+      `,
+    },
+    {
+      name: "mutation between early-exit boolean guard and continuation abstains",
+      code: `
+        interface SendResult {
+          ok: boolean;
+          error?: string;
+          messageId?: string;
+        }
+        export function settle(res: SendResult, retry: () => SendResult): string {
+          if (!res.ok) return res.error ?? "failed";
+          res = retry();
+          return res.messageId ?? "";
+        }
+      `,
+    },
+    {
+      name: "two non-exiting negated-tag siblings abstain",
+      code: `
+        interface Item {
+          kind: "a" | "b" | "c";
+          first?: string;
+          second?: string;
+        }
+        export function inspect(item: Item, log: (s: string) => void): void {
+          if (item.kind !== "a") log(item.first ?? "");
+          if (item.kind !== "b") log(item.second ?? "");
+        }
+      `,
+    },
+    {
+      name: "intermediate unrelated else-if breaks complementary else branch",
+      code: `
+        interface Item {
+          kind: "a" | "b";
+          first?: string;
+          second?: string;
+        }
+        export function read(item: Item, override: boolean): string {
+          if (item.kind === "a") {
+            return item.first ?? "";
+          } else if (override) {
+            return "override";
+          } else {
+            return item.second ?? "";
+          }
+        }
+      `,
+    },
+    {
+      name: "already-narrowed true boolean tag abstains",
+      code: `
+        interface Result {
+          ok: true;
+          error?: string;
+          data?: string;
+        }
+        export function read(res: Result): string {
+          if (!res.ok) return res.error ?? "failed";
+          return res.data ?? "";
+        }
+      `,
+    },
+    {
+      name: "conjunction if branch followed by negated literal-tag else-if abstains",
+      code: `
+        interface Order {
+          status: "draft" | "paid" | "cancelled";
+          discountCode?: string;
+          fallbackNote?: string;
+        }
+        export function describe(order: Order): string {
+          if (order.status === "draft" && order.discountCode !== undefined) {
+            return order.discountCode;
+          } else if (order.status !== "cancelled") {
+            return order.fallbackNote ?? "";
+          }
+          return "cancelled";
+        }
+      `,
+    },
+    {
+      name: "void mutation inside ternary nullish test abstains",
+      code: `
+        interface Item {
+          kind: "a" | "b";
+          first?: string;
+          second?: string;
+        }
+        export function read(item: Item, next: () => Item): string {
+          if (item.kind === "a") {
+            return item.first === void (item = next()) ? "" : (item.first ?? "");
+          }
+          return item.second ?? "";
+        }
+      `,
+    },
   ],
   invalid: [
     {
@@ -920,6 +1104,338 @@ ruleTester().run("no-state-dependent-nullable", rule, {
             case "b":
               return v.b?.label ?? "";
           }
+        }
+      `,
+      errors: [{ messageId: "multiTagNullableDispatch" }],
+    },
+    {
+      name: "early-exit literal tag guard with complementary continuation unwrapping distinct fields",
+      code: `
+        interface PaymentCard {
+          kind: "debit" | "credit";
+          accountLast4?: string;
+          creditLimit?: number;
+        }
+        export function describe(card: PaymentCard): string {
+          if (card.kind === "debit") return card.accountLast4 ?? "";
+          return String(card.creditLimit ?? 0);
+        }
+      `,
+      errors: [{ messageId: "multiTagNullableDispatch" }],
+    },
+    {
+      name: "if/else literal tag dispatch unwrapping distinct nullable fields across branches",
+      code: `
+        interface SlotRequest {
+          purpose: "book" | "reschedule";
+          appointmentRef?: string;
+          specialty?: string;
+        }
+        export function lookup(input: SlotRequest): string {
+          if (input.purpose === "reschedule") {
+            return input.appointmentRef === undefined ? "" : input.appointmentRef;
+          } else {
+            return input.specialty ?? "";
+          }
+        }
+      `,
+      errors: [{ messageId: "multiTagNullableDispatch" }],
+    },
+    {
+      name: "if/else-if/else chain where final else unwraps a distinct nullable field",
+      code: `
+        interface Channel {
+          mode: "observe" | "sandbox" | "live";
+          sourceOfTruth?: string;
+          displayNumber?: string;
+        }
+        export function describe(ch: Channel): string {
+          if (ch.mode === "observe") return ch.sourceOfTruth ?? "external";
+          else if (ch.mode === "sandbox") return "sandbox";
+          else return ch.displayNumber ?? "unknown";
+        }
+      `,
+      errors: [{ messageId: "multiTagNullableDispatch" }],
+    },
+    {
+      name: "two-polarity boolean outcome early-exit dispatch unwrapping error vs payload",
+      code: `
+        interface SendResult {
+          ok: boolean;
+          error?: string;
+          messageId?: string;
+        }
+        export function settle(res: SendResult): string {
+          if (!res.ok) {
+            return res.error ?? "failed";
+          }
+          return res.messageId ?? "none";
+        }
+      `,
+      errors: [{ messageId: "multiTagNullableDispatch" }],
+    },
+    {
+      name: "two-polarity boolean outcome conjunction with negated else-if branch",
+      code: `
+        interface NotifyResponse {
+          ok: boolean;
+          serverUrl?: string;
+          token?: string;
+          error?: string;
+        }
+        export function connect(r: NotifyResponse): string {
+          if (r.ok && r.serverUrl && r.token) {
+            return r.serverUrl;
+          } else if (!r.ok) {
+            return r.error ?? "unconfigured";
+          }
+          return "";
+        }
+      `,
+      errors: [{ messageId: "multiTagNullableDispatch" }],
+    },
+    {
+      name: "two-polarity boolean early-exit followed by explicit nullish presence guard",
+      code: `
+        interface StreamReading {
+          refused: boolean;
+          errorText: string | null;
+          finish: "stop" | "tool" | null;
+        }
+        class StreamError extends Error {}
+        export function finalize(reading: StreamReading): string {
+          if (reading.refused) {
+            throw new StreamError(reading.errorText ?? "internal_error");
+          }
+          if (reading.finish === null) {
+            throw new StreamError("interrupted");
+          }
+          return reading.finish;
+        }
+      `,
+      errors: [{ messageId: "multiTagNullableDispatch" }],
+    },
+    {
+      name: "explicit nullish ternary unwrap across early-exit literal tag branches",
+      code: `
+        interface FundFlow {
+          mode: "subscribe" | "redeem";
+          amount?: number;
+          units?: number;
+        }
+        export function nextStep(flow: FundFlow): string {
+          if (flow.mode === "subscribe") return flow.amount === undefined ? "amount" : "confirm";
+          return flow.units === undefined ? "units" : "confirm";
+        }
+      `,
+      errors: [{ messageId: "multiTagNullableDispatch" }],
+    },
+    {
+      name: "negated literal tag early-exit with complementary continuation reports once",
+      code: `
+        interface PaymentCard {
+          kind: "debit" | "credit";
+          accountLast4?: string;
+          creditLimit?: number;
+        }
+        export function describe(card: PaymentCard): string {
+          if (card.kind !== "debit") return String(card.creditLimit ?? 0);
+          return card.accountLast4 ?? "";
+        }
+      `,
+      errors: [{ messageId: "multiTagNullableDispatch" }],
+    },
+    {
+      name: "early-exit literal tag followed by if/else on remaining 3-member union reports once",
+      code: `
+        interface Item {
+          kind: "a" | "b" | "c";
+          a?: string;
+          b?: string;
+          c?: string;
+        }
+        export function handle(x: Item): string {
+          if (x.kind === "a") return x.a ?? "";
+          if (x.kind === "b") {
+            return x.b ?? "";
+          } else {
+            return x.c ?? "";
+          }
+        }
+      `,
+      errors: [{ messageId: "multiTagNullableDispatch" }],
+    },
+    {
+      name: "early-exit literal tag followed by switch on remaining 3-member union reports once",
+      code: `
+        interface Item {
+          kind: "a" | "b" | "c";
+          a?: string;
+          b?: string;
+          c?: string;
+        }
+        export function handle(x: Item): string {
+          if (x.kind === "a") return x.a ?? "";
+          switch (x.kind) {
+            case "b":
+              return x.b ?? "";
+            case "c":
+              return x.c ?? "";
+          }
+        }
+      `,
+      errors: [{ messageId: "multiTagNullableDispatch" }],
+    },
+    {
+      name: "if/else with nested if/else inside else block reports once",
+      code: `
+        interface Item {
+          kind: "a" | "b" | "c";
+          a?: string;
+          b?: string;
+          c?: string;
+        }
+        export function handle(x: Item): string {
+          if (x.kind === "a") {
+            return x.a ?? "";
+          } else {
+            if (x.kind === "b") {
+              return x.b ?? "";
+            } else {
+              return x.c ?? "";
+            }
+          }
+        }
+      `,
+      errors: [{ messageId: "multiTagNullableDispatch" }],
+    },
+    {
+      name: "if/else with nested switch inside else block reports once",
+      code: `
+        interface Item {
+          kind: "a" | "b" | "c";
+          a?: string;
+          b?: string;
+          c?: string;
+        }
+        export function handle(x: Item): string {
+          if (x.kind === "a") {
+            return x.a ?? "";
+          } else {
+            switch (x.kind) {
+              case "b":
+                return x.b ?? "";
+              case "c":
+                return x.c ?? "";
+            }
+          }
+        }
+      `,
+      errors: [{ messageId: "multiTagNullableDispatch" }],
+    },
+    {
+      name: "if/else with nested early-exit if inside else block reports once",
+      code: `
+        interface Item {
+          kind: "a" | "b" | "c";
+          a?: string;
+          b?: string;
+          c?: string;
+        }
+        export function handle(x: Item): string {
+          if (x.kind === "a") {
+            return x.a ?? "";
+          } else {
+            if (x.kind === "b") return x.b ?? "";
+            return x.c ?? "";
+          }
+        }
+      `,
+      errors: [{ messageId: "multiTagNullableDispatch" }],
+    },
+    {
+      name: "early-exit literal tag followed by try-wrapped switch reports once",
+      code: `
+        interface Item {
+          kind: "a" | "b" | "c";
+          a?: string;
+          b?: string;
+          c?: string;
+        }
+        export function handle(x: Item): string {
+          if (x.kind === "a") return x.a ?? "";
+          try {
+            switch (x.kind) {
+              case "b":
+                return x.b ?? "";
+              case "c":
+                return x.c ?? "";
+            }
+          } finally {
+            void 0;
+          }
+        }
+      `,
+      errors: [{ messageId: "multiTagNullableDispatch" }],
+    },
+    {
+      name: "negated literal tag if/else with nested if/else in consequent reports once",
+      code: `
+        interface Item {
+          kind: "a" | "b" | "c";
+          a?: string;
+          b?: string;
+          c?: string;
+        }
+        export function handle(x: Item): string {
+          if (x.kind !== "a") {
+            if (x.kind === "b") return x.b ?? "";
+            else return x.c ?? "";
+          } else {
+            return x.a ?? "";
+          }
+        }
+      `,
+      errors: [{ messageId: "multiTagNullableDispatch" }],
+    },
+    {
+      name: "negated literal tag early-exit with nested early-exit if in consequent reports once",
+      code: `
+        interface Item {
+          kind: "a" | "b" | "c";
+          a?: string;
+          b?: string;
+          c?: string;
+        }
+        export function handle(x: Item): string {
+          if (x.kind !== "a") {
+            if (x.kind === "b") return x.b ?? "";
+            return x.c ?? "";
+          }
+          return x.a ?? "";
+        }
+      `,
+      errors: [{ messageId: "multiTagNullableDispatch" }],
+    },
+    {
+      name: "negated literal tag early-exit with nested switch in consequent reports once",
+      code: `
+        interface Item {
+          kind: "a" | "b" | "c";
+          a?: string;
+          b?: string;
+          c?: string;
+        }
+        export function handle(x: Item): string {
+          if (x.kind !== "a") {
+            switch (x.kind) {
+              case "b":
+                return x.b ?? "";
+              case "c":
+                return x.c ?? "";
+            }
+          }
+          return x.a ?? "";
         }
       `,
       errors: [{ messageId: "multiTagNullableDispatch" }],

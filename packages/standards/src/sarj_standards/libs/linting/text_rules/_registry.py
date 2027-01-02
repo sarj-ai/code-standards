@@ -44,9 +44,11 @@ from sarj_standards.libs.linting.text_rules.workflow_job_wide_secret import Work
 from sarj_standards.libs.linting.text_rules.workflow_pull_request_concurrency import WorkflowPullRequestConcurrency
 from sarj_standards.libs.linting.text_rules.workflow_runner_image_version import WorkflowRunnerImageVersion
 from sarj_standards.libs.linting.text_rules.workflow_setup_node_cache import WorkflowSetupNodeCache
+from sarj_standards.libs.linting.text_rules.workflow_setup_python_cache import WorkflowSetupPythonCache
 from sarj_standards.libs.linting.text_rules.workflow_setup_terraform_wrapper import WorkflowSetupTerraformWrapper
 from sarj_standards.libs.linting.text_rules.workflow_stale_pull_request_base import WorkflowStalePullRequestBase
 from sarj_standards.libs.linting.text_rules.workflow_terraform_plugin_cache import WorkflowTerraformPluginCache
+from sarj_standards.libs.linting.text_rules.workflow_token_opens_pull_request import WorkflowTokenOpensPullRequest
 from sarj_standards.libs.linting.text_rules.workflow_tool_version_matches_mise import WorkflowToolVersionMatchesMise
 from sarj_standards.libs.linting.text_rules.wrangler_opennext_html_handling import WranglerOpennextHtmlHandling
 
@@ -58,6 +60,7 @@ if TYPE_CHECKING:
 
 REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        WorkflowTokenOpensPullRequest.id: WorkflowTokenOpensPullRequest,
         CredentialInArguments.id: CredentialInArguments,
         WranglerOpennextHtmlHandling.id: WranglerOpennextHtmlHandling,
         PollReadEndsWait.id: PollReadEndsWait,
@@ -76,6 +79,7 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         ContainerHealthStartInterval.id: ContainerHealthStartInterval,
         WorkflowRunnerImageVersion.id: WorkflowRunnerImageVersion,
         WorkflowSetupNodeCache.id: WorkflowSetupNodeCache,
+        WorkflowSetupPythonCache.id: WorkflowSetupPythonCache,
         WorkflowSetupTerraformWrapper.id: WorkflowSetupTerraformWrapper,
         WorkflowStalePullRequestBase.id: WorkflowStalePullRequestBase,
         WorkflowTerraformPluginCache.id: WorkflowTerraformPluginCache,

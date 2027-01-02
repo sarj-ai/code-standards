@@ -19,6 +19,9 @@
     }
   ],
   "rules": {
+    "@sarj/no-non-iso-sqlite-timestamp": {
+      "level": "warn"
+    },
     "@sarj/no-raw-content-type-comparison": {
       "level": "warn"
     },
@@ -144,6 +147,9 @@
     },
     "@sarj/prefer-shared-nonempty-string-schema": {
       "level": "error"
+    },
+    "@sarj/prefer-shared-zod-constraint": {
+      "level": "warn"
     },
     "@sarj/prefer-typed-cli": {
       "level": "error"
@@ -1189,6 +1195,9 @@
     "@sarj/no-word-boundary-beside-non-ascii-letter": {
       "level": "warn"
     },
+    "@sarj/no-success-status-for-caught-failure": {
+      "level": "warn"
+    },
     "@sarj/no-success-status-for-invalid-request": {
       "level": "warn"
     },
@@ -1220,6 +1229,9 @@
       "level": "warn"
     },
     "@sarj/require-widget-accessible-name": {
+      "level": "warn"
+    },
+    "@sarj/require-tailwind-reduced-motion": {
       "level": "warn"
     },
     "@sarj/require-dialog-role": {

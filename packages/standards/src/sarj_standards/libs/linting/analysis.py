@@ -84,6 +84,7 @@ _LINE_REFERENCE_RULES = frozenset(
         ("oxlint", "@sarj/no-duplicate-module-function"),
         ("oxlint", "@sarj/no-duplicate-type-declaration"),
         ("oxlint", "@sarj/no-redeclared-zod-brand"),
+        ("oxlint", "@sarj/prefer-shared-zod-constraint"),
         ("sarj-python-lint", "duplicate-module-helper"),
         ("sarj-python-lint", "duplicate-pytest-fixture-params"),
         ("sarj-python-lint", "no-duplicate-dunder-all-entry"),
@@ -137,6 +138,12 @@ _FORMER_MESSAGES: Final[Mapping[str, str]] = {
     "oxlint:@sarj/no-unnecessary-div-wrapper": (
         "This bare `<div>` has no attributes and wraps a single JSX element. Remove the redundant wrapper node or add "
         "the layout/semantic attributes it requires."
+    ),
+    "oxlint:@sarj/no-raw-content-type-comparison": (
+        "HTTP `Content-Type` headers can include optional whitespace and parameters such as `; charset=utf-8`. "
+        'Extract, trim, and lowercase the media type first (`(contentType ?? "").split(";", 1)[0]?.trim().toLowerCase() ?? ""`), '
+        "or match with a case-insensitive regular expression allowing optional whitespace before `;` "
+        "(e.g. `/^application\\/json(?:\\s*;|$)/i`)."
     ),
     "oxlint:@sarj/no-silent-zod-recovery": (
         "Rows that fail this safeParse vanish from the list, so a producer change hides real records. Parse with "

@@ -9,14 +9,21 @@ const invalid = (name: string, code: string, messageId: "caseSensitive" | "rawCo
   errors: [{ messageId }],
 });
 
-const doublingConsts = (first: string) => [
+const doublingConsts = (first: string, count = 60) => [
   `const v0 = ${first};`,
-  ...Array.from({ length: 60 }, (_, index) => `const v${index + 1} = flag ? v${index} : v${index};`),
+  ...Array.from({ length: count }, (_, index) => `const v${index + 1} = flag ? v${index} : v${index};`),
 ].join("\n");
 
 const doublingHelpers = (first: string, depth: number) => [
   `const f0 = () => ${first};`,
   ...Array.from({ length: depth }, (_, index) => `const f${index + 1} = () => flag ? f${index}() : f${index}();`),
+].join("\n");
+
+const fanOutHelpers = (depth: number, fanOut: number) => [
+  "const f0 = (x: string) => x;",
+  ...Array.from({ length: depth }, (_, index) =>
+    `const f${index + 1} = (x: string) => ${Array.from({ length: fanOut }, () => `f${index}(x)`).join(" || ")};`,
+  ),
 ].join("\n");
 
 ruleTester().run("no-raw-content-type-comparison", rule, {
@@ -283,6 +290,118 @@ ruleTester().run("no-raw-content-type-comparison", rule, {
       "comparing two raw Content-Type headers against each other",
       'const a = req.headers.get("content-type"); const b = res.headers.get("content-type"); if (a === b) {}',
     ),
+    valid(
+      "unclosed character class with many backslashes stays linear",
+      `const ct = req.headers.get("content-type") ?? ""; if (new RegExp("[" + "${"\\\\".repeat(60)}", "i").test(ct)) {}`,
+    ),
+    valid(
+      "unclosed character classes in split regex stay linear",
+      `const ct = req.headers.get("content-type") ?? ""; const parts = ct.split(new RegExp("${"[ ".repeat(200)};"));`,
+    ),
+    valid(
+      "many unclosed groups in regex stay linear",
+      `const ct = req.headers.get("content-type") ?? ""; if (new RegExp("${"(".repeat(1000)}", "i").test(ct)) {}`,
+    ),
+    valid(
+      "assert.match with case-insensitive parameter-aware regex",
+      'const ct = req.headers.get("content-type") ?? ""; assert.match(ct, /^application\\/json(?:\\s*;|$)/i); assert.doesNotMatch(ct, /text\\/html/i);',
+    ),
+    valid(
+      "non-header Map named req does not trigger Express req.get check",
+      'const req = new Map<string, string>(); if (req.get("content-type") === "application/json") {}',
+    ),
+    valid(
+      "string properties on objects do not trigger collection membership",
+      'const ct = req.headers.get("content-type") ?? ""; if (obj.logLine.includes(ct) || obj.charset.includes(ct) || CONFIG.EXPECTED_LOG.includes(ct)) {}',
+    ),
+    valid(
+      "passthrough helper normalizing content-type",
+      'const normalize = (s: string) => s.split(";")[0]?.trim().toLowerCase() ?? ""; const media = normalize(req.headers.get("content-type") ?? ""); if (media === "application/json") {}',
+    ),
+    valid(
+      "object property overwritten with normalized media type",
+      'const info = { type: req.headers.get("content-type") ?? "" }; info.type = info.type.split(";")[0]?.trim().toLowerCase() ?? ""; if (info.type === "application/json") {}',
+    ),
+    valid(
+      "stripped trimmed lowercased endsWith suffix",
+      'const media = (req.headers.get("content-type") ?? "").split(";")[0]?.trim().toLowerCase() ?? ""; if (media.endsWith("+json")) {}',
+    ),
+    valid(
+      "leading spread argument stops parameter mapping",
+      'function check(a: string, b: string) { return b === "application/json"; } const ct = req.headers.get("content-type") ?? ""; check(...args, ct);',
+    ),
+    valid(
+      "nullable Map union receiver on has check",
+      'function check(counts: Map<string, number> | undefined, req: Request) { const ct = req.headers.get("content-type") ?? ""; return counts?.has(ct); }',
+    ),
+    valid(
+      "class private field Map and object literal Map on has check",
+      'class Tracker { #counts = new Map<string, number>(); track(req: Request) { const ct = req.headers.get("content-type") ?? ""; const obj = { cache: new Map<string, number>() }; return this.#counts.has(ct) || obj.cache.has(ct); } }',
+    ),
+    valid(
+      "RFC 9110 OWS character classes and CRLF strip regexes",
+      'const a = (req.headers.get("content-type") ?? "").replace(/;[^\\r\\n]*$/, "").trim().toLowerCase(); const b = (req.headers.get("content-type") ?? "").match(/^[^ \\t;]+/)?.[0]?.toLowerCase(); const c = (req.headers.get("content-type") ?? "").replace(/;[\\t ]*.*$/, "").trim().toLowerCase(); if (a === "application/json" || b === "application/json" || c === "application/json") {}',
+    ),
+    valid(
+      "trimStart followed by trimEnd normalizes whitespace",
+      'const media = (req.headers.get("content-type") ?? "").split(";")[0]?.trimStart().trimEnd().toLowerCase(); if (media === "application/json") {}',
+    ),
+    valid(
+      "unreassigned let semicolon index in slice guard",
+      'const ct = req.headers.get("content-type") ?? ""; let semi = ct.indexOf(";"); const media = (semi === -1 ? ct : ct.slice(0, semi)).trim().toLowerCase(); if (media === "application/json") {}',
+    ),
+    valid(
+      "localeCompare with accent or base sensitivity after strip and trim",
+      'const media = (req.headers.get("content-type") ?? "").split(";")[0]?.trim() ?? ""; if (media.localeCompare("application/json", undefined, { sensitivity: "accent" }) === 0 || media.localeCompare("application/json", "en", { sensitivity: "base" }) === 0) {}',
+    ),
+    valid(
+      "deep 135-level doubling const DAG hitting MAX_EXPR_DEPTH stays linear",
+      `${doublingConsts('req.headers.get("content-type") ?? ""', 135)}\nif (v135 === "application/json") {}`,
+    ),
+    valid(
+      "grouped optional whitespace before semicolon in regex",
+      'const ct = req.headers.get("content-type") ?? ""; if (/^application\\/json(?:\\s*);/i.test(ct) || /^application\\/json(?:[ \\t]*);/i.test(ct) || /^(?:application\\/json\\s*);/i.test(ct)) {}',
+    ),
+    valid(
+      "replace leading OWS and non-whitespace non-semicolon capture group",
+      'const media = (req.headers.get("content-type") ?? "").replace(/^\\s*([^;\\s]+).*$/, "$1").toLowerCase(); if (media === "application/json") {}',
+    ),
+    valid(
+      "deeply nested Array.from on headers does not overflow stack",
+      `const ct = ${"Array.from(".repeat(20)}headers${")".repeat(20)}.find(([k]) => k === "content-type")?.[1]; if (ct === "application/json") {}`,
+    ),
+    valid(
+      "4-level 40-way fan-out passthrough helper stays linear",
+      `${fanOutHelpers(4, 40)}\nconst ct = req.headers.get("content-type") ?? ""; if (f4(ct) === "application/json") {}`,
+    ),
+    valid(
+      "object passed to helper mutator does not trigger false positive on property read",
+      'const info = { type: req.headers.get("content-type") ?? "" }; normalizeInfo(info); if (info.type === "application/json") {}',
+    ),
+    valid(
+      "object aliased and mutated via alias does not trigger false positive on original property read",
+      'const info = { type: req.headers.get("content-type") ?? "" }; const alias = info; alias.type = alias.type.split(";")[0]?.trim().toLowerCase() ?? ""; if (info.type === "application/json") {}',
+    ),
+    valid(
+      "helper with early falsy guard return does not poison normalized return",
+      'function normalizeCt(raw: string | null) { if (!raw) return raw; return raw.split(";")[0]?.trim().toLowerCase() ?? null; } const ct = req.headers.get("content-type"); if (normalizeCt(ct) === "application/json") {}',
+    ),
+    valid(
+      "endsWith after split and trimEnd without trimStart",
+      'const media = (req.headers.get("content-type") ?? "").split(";")[0]?.trimEnd().toLowerCase(); if (media?.endsWith("+json")) {}',
+    ),
+    valid(
+      "replace with OWS before optional non-capturing semicolon group",
+      'const media = (req.headers.get("content-type") ?? "").trim().replace(/\\s*(?:;.*)?$/, "").toLowerCase(); if (media === "application/json") {}',
+    ),
+    valid(
+      "split with OWS before non-capturing semicolon alternation",
+      'const media = (req.headers.get("content-type") ?? "").trim().split(/[ \\t]*(?:;|$)/)[0]?.toLowerCase(); if (media === "application/json") {}',
+    ),
+    valid(
+      "lazy quantified OWS before grouped semicolon in regex",
+      'const ct = req.headers.get("content-type") ?? ""; if (/^(?:application\\/json\\s*?);/i.test(ct)) {}',
+    ),
   ],
   invalid: [
     invalid(
@@ -296,9 +415,9 @@ ruleTester().run("no-raw-content-type-comparison", rule, {
       "caseSensitive",
     ),
     invalid(
-      "case-sensitive endsWith on headers.get",
+      "unstripped endsWith on headers.get",
       'if (res.headers.get("content-type")?.endsWith("+json")) {}',
-      "caseSensitive",
+      "rawComparison",
     ),
     invalid(
       "case-sensitive includes with const media type",
@@ -573,6 +692,216 @@ ruleTester().run("no-raw-content-type-comparison", rule, {
     invalid(
       "conditional slice end with non-static fallback does not strip parameters",
       'const ct = (req.headers.get("content-type") ?? "").toLowerCase(); const semi = ct.indexOf(";"); const m = ct.slice(0, flag ? semi : maxLen).trim(); if (m === "application/json") {}',
+      "rawComparison",
+    ),
+    invalid(
+      "assert.match case-sensitive regex without i flag",
+      'const ct = req.headers.get("content-type") ?? ""; assert.match(ct, /text\\/html/u);',
+      "caseSensitive",
+    ),
+    invalid(
+      "assert.doesNotMatch anchored dollar regex rejects parameters",
+      'const ct = req.headers.get("content-type") ?? ""; assert.doesNotMatch(ct, /^application\\/json$/i);',
+      "rawComparison",
+    ),
+    invalid(
+      "assert.match literal semicolon rejects OWS",
+      'const ct = req.headers.get("content-type") ?? ""; assert.match(ct, /^multipart\\/form-data;/i);',
+      "rawComparison",
+    ),
+    invalid(
+      "imported match from node:assert without i flag",
+      'import { match } from "node:assert"; const ct = req.headers.get("content-type") ?? ""; match(ct, /text\\/html/);',
+      "caseSensitive",
+    ),
+    invalid(
+      "imported doesNotMatch from node:assert/strict anchored dollar",
+      'import { doesNotMatch } from "node:assert/strict"; const ct = req.headers.get("content-type") ?? ""; doesNotMatch(ct, /^application\\/json$/i);',
+      "rawComparison",
+    ),
+    invalid(
+      "Next.js await headers() raw comparison",
+      'async function check() { const h = await headers(); if (h.get("content-type") === "application/json") {} }',
+      "rawComparison",
+    ),
+    invalid(
+      "direct await headers() case-sensitive includes",
+      'async function check() { if ((await headers()).get("content-type")?.includes("json")) {} }',
+      "caseSensitive",
+    ),
+    invalid(
+      "typed Headers parameter raw comparison",
+      'function check(h: Headers) { if (h.get("content-type") === "application/json") {} }',
+      "rawComparison",
+    ),
+    invalid(
+      "nullable typed Headers parameter case-sensitive includes",
+      'function check(h: Headers | undefined) { if (h?.get("content-type")?.includes("json")) {} }',
+      "caseSensitive",
+    ),
+    invalid(
+      "destructured renamed headers parameter raw comparison",
+      'function check({ headers: h }: Request) { if (h.get("content-type") === "application/json") {} }',
+      "rawComparison",
+    ),
+    invalid(
+      "tuple headers.find destructured entry raw comparison",
+      'const ct = headers.find(([name]) => name.toLowerCase() === "content-type")?.[1]; if (ct === "application/json") {}',
+      "rawComparison",
+    ),
+    invalid(
+      "tuple headers.find indexed entry with at(1)",
+      'const ct = headers.find((entry) => entry[0].toLowerCase() === "content-type")?.at(1); if (ct === "application/json") {}',
+      "rawComparison",
+    ),
+    invalid(
+      "Object.entries(req.headers).find raw comparison",
+      'const ct = Object.entries(req.headers).find(([k]) => k.toLowerCase() === "content-type")?.[1]; if (ct === "application/json") {}',
+      "rawComparison",
+    ),
+    invalid(
+      "Express req.get without header keyword in file",
+      'if (req.get("content-type") === "application/json") {}',
+      "rawComparison",
+    ),
+    invalid(
+      "Node res.getHeader raw comparison",
+      'if (res.getHeader("content-type") === "application/json") {}',
+      "rawComparison",
+    ),
+    invalid(
+      "readonly string array parameter membership",
+      'function check(allowed: readonly string[], req: Request) { const ct = req.headers.get("content-type") ?? ""; return allowed.includes(ct); }',
+      "rawComparison",
+    ),
+    invalid(
+      "MemberExpression collection receiver options.contentTypes",
+      'const ct = req.headers.get("content-type") ?? ""; if (options.contentTypes.includes(ct)) {}',
+      "rawComparison",
+    ),
+    invalid(
+      "MemberExpression collection receiver this.allowed",
+      'class Checker { allowed = ["application/json"]; check(req: Request) { const ct = req.headers.get("content-type") ?? ""; return this.allowed.includes(ct); } }',
+      "rawComparison",
+    ),
+    invalid(
+      "MemberExpression collection receiver CONFIG.ALLOWED",
+      'const ct = req.headers.get("content-type") ?? ""; if (CONFIG.ALLOWED.includes(ct)) {}',
+      "rawComparison",
+    ),
+    invalid(
+      "Object.values collection membership",
+      'const ct = req.headers.get("content-type") ?? ""; if (Object.values(CONTENT_TYPES).includes(ct)) {}',
+      "rawComparison",
+    ),
+    invalid(
+      "same-file passthrough helper returning unstripped content-type",
+      'const clean = (s: string) => s.toLowerCase(); const ct = clean(req.headers.get("content-type") ?? ""); if (ct === "application/json") {}',
+      "rawComparison",
+    ),
+    invalid(
+      "object property read holding raw content-type",
+      'const info = { type: req.headers.get("content-type") ?? "" }; if (info.type === "application/json") {}',
+      "rawComparison",
+    ),
+    invalid(
+      "destructured object property holding raw content-type",
+      'const { type } = { type: req.headers.get("content-type") ?? "" }; if (type === "application/json") {}',
+      "rawComparison",
+    ),
+    invalid(
+      "lowercased endsWith still breaks on parameters",
+      'const ct = (req.headers.get("content-type") ?? "").toLowerCase(); if (ct.endsWith("+json")) {}',
+      "rawComparison",
+    ),
+    invalid(
+      "stripped trimmed endsWith still requires case folding",
+      'const media = (req.headers.get("content-type") ?? "").split(";")[0]?.trim() ?? ""; if (media.endsWith("+json")) {}',
+      "caseSensitive",
+    ),
+    invalid(
+      "includes with literal semicolon after media type rejects OWS",
+      'const ct = (req.headers.get("content-type") ?? "").toLowerCase(); if (ct.includes("application/json;")) {}',
+      "rawComparison",
+    ),
+    invalid(
+      "indexOf with literal semicolon after media type rejects OWS",
+      'const ct = (req.headers.get("content-type") ?? "").toLowerCase(); if (ct.indexOf("text/html;") !== -1) {}',
+      "rawComparison",
+    ),
+    invalid(
+      "startsWith media type and semicolon parameter rejects OWS",
+      'const ct = (req.headers.get("content-type") ?? "").toLowerCase(); if (ct.startsWith("text/html; charset=utf-8")) {}',
+      "rawComparison",
+    ),
+    invalid(
+      "helper with TypeScript this parameter tracks following content-type param",
+      'function isJson(this: void, ct: string) { return ct === "application/json"; } const ct = req.headers.get("content-type") ?? ""; isJson(ct);',
+      "rawComparison",
+    ),
+    invalid(
+      "localeCompare with base sensitivity on unstripped content-type",
+      'const ct = req.headers.get("content-type") ?? ""; if (ct.localeCompare("application/json", undefined, { sensitivity: "base" }) === 0) {}',
+      "rawComparison",
+    ),
+    invalid(
+      "trim before replace semicolon leaves OWS before semicolon",
+      'const media = (req.headers.get("content-type") ?? "").trim().replace(/;.*$/, "").toLowerCase(); if (media === "application/json") {}',
+      "rawComparison",
+    ),
+    invalid(
+      "trim before slice semicolon leaves OWS before semicolon",
+      'const ct = (req.headers.get("content-type") ?? "").trim(); const semi = ct.indexOf(";"); const media = (semi === -1 ? ct : ct.slice(0, semi)).toLowerCase(); if (media === "application/json") {}',
+      "rawComparison",
+    ),
+    invalid(
+      "depth-truncated outer helper does not poison inner helper cache",
+      'const f0 = () => req.headers.get("content-type") ?? ""; const f1 = () => f0(); const f2 = () => f1(); const f3 = () => f2(); const f4 = () => f3(); if (f4() === "application/json") {} if (f1() === "application/json") {}',
+      "rawComparison",
+    ),
+    invalid(
+      "30-level doubling DAG behind depth-truncated helper stays linear and does not poison inner helper",
+      `const f0 = () => req.headers.get("content-type") ?? ""; const f1 = () => f0(); const f2 = () => f1(); const f3 = () => f2(); const f4 = () => { ${doublingConsts("f3()", 30)} return v30; }; if (f4() === "application/json") {} if (f1() === "application/json") {}`,
+      "rawComparison",
+    ),
+    invalid(
+      "non-capturing group immediately before semicolon without OWS rejects OWS",
+      'const ct = req.headers.get("content-type") ?? ""; if (/^(?:application\\/json);/i.test(ct)) {}',
+      "rawComparison",
+    ),
+    invalid(
+      "toString preserves raw content-type state",
+      'const ct = (req.headers.get("content-type") ?? "").toString(); if (ct === "application/json") {}',
+      "rawComparison",
+    ),
+    invalid(
+      "single-arg slice(0) preserves raw content-type state",
+      'const ct = (req.headers.get("content-type") ?? "").slice(0); if (ct === "application/json") {}',
+      "rawComparison",
+    ),
+    invalid(
+      "single-arg substring(0) preserves raw content-type state",
+      'const ct = (req.headers.get("content-type") ?? "").substring(0); if (ct === "application/json") {}',
+      "rawComparison",
+    ),
+    invalid(
+      "regex with closing group immediately before semicolon rejects OWS",
+      'const ct = req.headers.get("content-type") ?? ""; if (/^(application\\/json);/i.test(ct)) {}',
+      "rawComparison",
+    ),
+    invalid(
+      "regex with dollar anchor inside trailing group rejects parameters",
+      'const ct = req.headers.get("content-type") ?? ""; if (/^(application\\/json$)/i.test(ct)) {}',
+      "rawComparison",
+    ),
+    invalid(
+      "regex with inline i modifier wrapping anchored dollar rejects parameters",
+      'const ct = req.headers.get("content-type") ?? ""; if (/(?i:^application\\/json$)/.test(ct)) {}',
+      "rawComparison",
+    ),
+    invalid(
+      "3-level 40-way fan-out passthrough helper stays linear and catches raw comparison",
+      `${fanOutHelpers(3, 40)}\nconst ct = req.headers.get("content-type") ?? ""; if (f3(ct) === "application/json") {}`,
       "rawComparison",
     ),
   ],
