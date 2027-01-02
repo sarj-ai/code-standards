@@ -6488,6 +6488,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-awaited-sound-before-microphone": {
+      "sourceSha256": "ba87f2e58550df5156b47cc20d7148737e4c54e1bb03f8634993121a065153e0",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "call.ts",
+              "source": "import { type Room, RoomEvent } from \"livekit-client\";\n\nexport async function joinCall(\n  room: Room,\n  url: string,\n  token: string,\n  showSoundButton: (isShown: boolean) => void,\n): Promise<void> {\n  const update = (): void => {\n    showSoundButton(!room.canPlaybackAudio);\n  };\n  room.on(RoomEvent.AudioPlaybackStatusChanged, update);\n  await room.connect(url, token);\n  await room.localParticipant.setMicrophoneEnabled(true);\n  update();\n  room.startAudio().catch(update);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "call.ts",
+          "id": "accepts-microphone-first",
+          "outcome": "accept",
+          "scenarioId": "join-call",
+          "title": "The microphone opens first and nothing waits for the sound"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "call.ts",
+              "source": "import type { Room } from \"livekit-client\";\n\nexport async function joinCall(\n  room: Room,\n  url: string,\n  token: string,\n  showSoundButton: () => void,\n): Promise<void> {\n  await room.connect(url, token);\n  await room.startAudio().catch(showSoundButton);\n  await room.localParticipant.setMicrophoneEnabled(true);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "call.ts",
+          "id": "rejects-sound-first",
+          "outcome": "reject",
+          "scenarioId": "join-call",
+          "title": "The microphone waits for the sound"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-bare-return-from-test-catch": {
       "sourceSha256": "cec2e1376798abfa89bc83026a70a86fe4e5e2194b62cec985a0629367fc2e8b",
       "examples": [

@@ -389,6 +389,7 @@ const RULES = {
   "@sarj/no-length-guard-index-zero": "error",
   "@sarj/no-map-has-then-get": "error",
   "@sarj/no-missed-agent-departure": "warn",
+  "@sarj/no-awaited-sound-before-microphone": "warn",
   "@sarj/no-missing-money-as-zero": "error",
   "@sarj/no-none-passthrough-parameter": "error",
   "@sarj/no-unchecked-numeric-parse": "error",

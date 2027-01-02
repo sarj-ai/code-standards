@@ -5700,6 +5700,14 @@
       "outcome": "Introduce at WARNING without a fixer, because the loop needs local variables that only the author can name. Promotion to error follows once the consumers are clean. A single rerun that no flag or constant marks remains a known false positive; turns started from timers, callbacks or a second function remain known false negatives."
     },
     {
+      "task": "rule-audit/typescript/no-awaited-sound-before-microphone",
+      "family": "typescript",
+      "ruleId": "no-awaited-sound-before-microphone",
+      "state": "pending",
+      "evidence": "42 findings in a repository of demo applications, 0 in three product repositories and 0 in six public LiveKit repositories. A second reader found 2 false alarms in an earlier set of 42, both on a microphone opened in advance, which the rule now leaves out. In 3 findings only reopening the microphone waits, and 1 call has its own time limit. With livekit-client 2.26.3 in WebKit and audio contexts forced to stay suspended, startAudio() was still pending after eight seconds. No iPhone was tested.",
+      "outcome": "Introduce at WARNING without an autofix, because the sound button depends on the page."
+    },
+    {
       "task": "rule-audit/typescript/no-bare-return-from-test-catch",
       "family": "typescript",
       "ruleId": "no-bare-return-from-test-catch",
