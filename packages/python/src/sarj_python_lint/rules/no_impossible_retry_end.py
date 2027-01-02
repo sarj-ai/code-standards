@@ -14,7 +14,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_index import children, statement_blocks
+from sarj_python_lint.rules._ast_index import children, statement_blocks, walk
 from sarj_python_lint.rules._ast_names import terminal_name
 from sarj_python_lint.rules._imports import target_names
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
@@ -311,7 +311,7 @@ def _provably_ends_on_last_attempt(
 
 def _nonlocal_or_global_names(function: ast.FunctionDef | ast.AsyncFunctionDef) -> frozenset[str]:
     names: set[str] = set()
-    for node in ast.walk(function):
+    for node in walk(function):
         if isinstance(node, (ast.Global, ast.Nonlocal)):
             names.update(node.names)
     return frozenset(names)
@@ -339,7 +339,7 @@ def _module_int_constants(tree: ast.Module) -> _ModuleConstants:
 
 def _all_binding_counts(tree: ast.Module) -> Counter[str]:
     counts: Counter[str] = Counter()
-    for node in ast.walk(tree):
+    for node in walk(tree):
         match node:
             case ast.Name(id=name, ctx=ast.Store() | ast.Del()):
                 counts[name] += 1
