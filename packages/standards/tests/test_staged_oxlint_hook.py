@@ -146,6 +146,21 @@ def test_authored_hook_refuses_unowned_selected_sources_before_execution(tmp_pat
     assert source.read_bytes() == _SOURCE
 
 
+def test_authored_hook_names_the_install_when_oxlint_is_missing(tmp_path: Path) -> None:
+    _repository(tmp_path)
+    source = _helpers_project(tmp_path) / "source.mts"
+    source.write_bytes(_SOURCE)
+    (tmp_path / "packages/typescript/node_modules").unlink()
+    _git(tmp_path, "add", "--all")
+
+    result = _run(tmp_path)
+
+    assert result.returncode == 2
+    assert "Not checked: Oxlint is not installed" in result.stderr
+    assert "npm ci --ignore-scripts --prefix packages/typescript" in result.stderr
+    assert source.read_bytes() == _SOURCE
+
+
 def test_authored_hook_stops_on_partially_staged_inputs_before_any_fix(tmp_path: Path) -> None:
     _repository(tmp_path)
     source = _helpers_project(tmp_path) / "source.mts"

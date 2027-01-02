@@ -23,6 +23,7 @@ if TYPE_CHECKING:
 __run_by__ = "lefthook.yml"
 
 _PACKAGE = Path("packages/typescript")
+_INSTALL = f"npm ci --ignore-scripts --prefix {_PACKAGE}"
 _EXECUTION_ERROR = 2
 
 
@@ -104,7 +105,10 @@ def _fix_commands(root: Path, commands: Sequence[lifecycle.Command], policy: Pol
     for command in commands:
         argv = command.argv[next(i for i, value in enumerate(command.argv) if Path(value).name == "oxlint") + 1 :]
         if (binary := oxlint.local_binary("oxlint", command.cwd, root)) is None:
-            msg = "the source repository's installed Oxlint is required"
+            msg = (
+                f"Not checked: Oxlint is not installed, so your code was not judged. Run '{_INSTALL}', "
+                "then retry the commit."
+            )
             raise RuntimeError(msg)
         local.append(
             lifecycle.Command(
