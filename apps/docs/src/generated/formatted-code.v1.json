@@ -18819,7 +18819,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-unchecked-user-media-ref": {
-      "sourceSha256": "616e2e858ae42c87dc7b8305f3ef9a519c17a9d78d09f645e314dc1c6a45d6ec",
+      "sourceSha256": "08f0287216adb05086853cb864dedcabb0c87565788b6ed99fe8c2ae90d4a886",
       "examples": [
         {
           "expectedCount": 0,
@@ -18840,6 +18840,21 @@
           "expectedCount": 0,
           "files": [
             {
+              "path": "use-support-call.ts",
+              "source": "import { useEffect, useRef } from \"react\";\nimport { connectToRoom, type CallRoom } from \"./call-room\";\n\nexport function useSupportCall() {\n  const roomRef = useRef<CallRoom | null>(null);\n  const attempt = useRef(0);\n  useEffect(\n    () => () => {\n      attempt.current += 1;\n      void roomRef.current?.disconnect();\n    },\n    [],\n  );\n  return async function start(token: string) {\n    attempt.current += 1;\n    const mine = attempt.current;\n    const room = await connectToRoom(token);\n    if (attempt.current !== mine) {\n      void room.disconnect();\n      return;\n    }\n    roomRef.current = room;\n  };\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "use-support-call.ts",
+          "id": "accepts-checked-room-from-helper",
+          "outcome": "accept",
+          "scenarioId": "room-from-helper",
+          "title": "Close a room that the helper returns too late"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
               "path": "use-call.ts",
               "source": "import { createLocalAudioTrack, type LocalAudioTrack, Room } from \"livekit-client\";\nimport { useEffect, useRef } from \"react\";\n\nexport function useCall(\n  requestCall: () => Promise<{ ok: boolean; token: string; url: string }>,\n) {\n  const roomRef = useRef<Room | null>(null);\n  const micRef = useRef<LocalAudioTrack | null>(null);\n  const attempt = useRef(0);\n  useEffect(\n    () => () => {\n      attempt.current += 1;\n      micRef.current?.stop();\n      void roomRef.current?.disconnect();\n    },\n    [],\n  );\n  return async function start() {\n    attempt.current += 1;\n    const mine = attempt.current;\n    const call = await requestCall();\n    if (!call.ok || attempt.current !== mine) return;\n    const room = new Room();\n    roomRef.current = room;\n    await room.connect(call.url, call.token);\n    const track = await createLocalAudioTrack();\n    if (attempt.current !== mine) {\n      track.stop();\n      return;\n    }\n    micRef.current = track;\n    await room.localParticipant.publishTrack(track);\n  };\n}\n"
             }
@@ -18850,6 +18865,21 @@
           "outcome": "accept",
           "scenarioId": "livekit-call",
           "title": "Compare the token before creating the room, and again before storing the track"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "use-support-call.ts",
+              "source": "import { useEffect, useRef } from \"react\";\nimport { connectToRoom, type CallRoom } from \"./call-room\";\n\nexport function useSupportCall() {\n  const roomRef = useRef<CallRoom | null>(null);\n  const attempt = useRef(0);\n  useEffect(\n    () => () => {\n      attempt.current += 1;\n      void roomRef.current?.disconnect();\n    },\n    [],\n  );\n  return async function start(token: string) {\n    const room = await connectToRoom(token);\n    roomRef.current = room;\n  };\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "use-support-call.ts",
+          "id": "rejects-late-room-from-helper",
+          "outcome": "reject",
+          "scenarioId": "room-from-helper",
+          "title": "The visitor leaves while a helper connects, and the call stays open"
         },
         {
           "expectedCount": 1,

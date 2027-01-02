@@ -9,7 +9,7 @@ const filename = "src/components/use-microphone.ts";
 const slotError = (kind: "room" | "stream" | "track", slot: string, end = "the call ends") =>
   ({ messageId: "noUncheckedUserMediaRef" as const, data: { kind, slot, end } });
 
-const resourceError = (kind: "room" | "stream" | "track", ref: string) => slotError(kind, `${ref}.current`, "the component unmounts");
+const resourceError = (kind: "connection" | "room" | "stream" | "track", ref: string) => slotError(kind, `${ref}.current`, "the component unmounts");
 
 const error = (ref: string) => resourceError("stream", ref);
 
@@ -2251,4 +2251,118 @@ subscribe(() => { MIC.room?.disconnect(); });`),
 
 it("executes the documented examples", async () => {
   await expect(verifyRuleExamples(RULES["no-unchecked-user-media-ref"])).resolves.toBeGreaterThan(0);
+});
+
+const HELPER = { imports: 'import { connectToRoom, disconnectRoom } from "./room";' };
+const connecting = (name: string, body: string, options: { imports?: string; helpers?: string } = {}) =>
+  ({ name, filename: "src/use-call.ts", code: call(`  const start = async () => {\n${body}\n  };`, { ...HELPER, ...options }) });
+const late = (name: string, body: string, options?: { imports?: string; helpers?: string }) =>
+  ({ ...connecting(name, body, options), errors: [resourceError("connection", "roomRef")] });
+const OPENED = "    const room = await connectToRoom(name);";
+const ATTEMPT = "    const attempt = attemptRef.current;";
+const STALE = "attempt !== attemptRef.current";
+
+const startsRoom = (name: string, start: string, helpers = "") => ({ name, filename: "src/use-call.ts", code: `import { useEffect, useRef } from "react";
+import { Room } from "livekit-client";
+import { callStore, fetchToken, retry } from "./calls";
+export function useCall(id) {
+  const roomRef = useRef(null);
+  const attemptRef = useRef(0);
+  useEffect(() => () => { attemptRef.current += 1; void roomRef.current?.disconnect(); }, []);
+  ${helpers}
+  return async () => {
+    const attempt = ++attemptRef.current;
+${start}
+    const room = new Room();
+    roomRef.current = room;
+    await room.connect("wss://example.test", "token");
+  };
+}` });
+
+ruleTester().run("no-unchecked-user-media-ref for a connection that a helper opens", rule, {
+  valid: [
+    startsRoom("a retried callback gives up through the function it is handed", `    await retry(async (bail) => { if (${STALE}) { bail(new Error("stale")); } await 0; });`),
+    startsRoom("a callback calls a local function that throws", `    await fetchToken({ onResponse: () => { assertCurrent(attempt); } });`,
+      `function assertCurrent(attempt) { if (${STALE}) throw new Error("stale"); }`),
+    startsRoom("a promise is rejected for a late start", `    await new Promise((resolve, reject) => { const timer = setInterval(() => { if (${STALE}) { clearInterval(timer); reject(new Error("stale")); } }, 50); setTimeout(resolve, 500); });`),
+    startsRoom("an awaited local function asks an imported store", `    if (!(await isWanted())) return;`,
+      "async function isWanted() { await 0; return callStore.getState().activeCall === id; }"),
+    startsRoom("an awaited local function returns no token for a late start", `    const token = await tokenFor();
+    if (token === null) return;`, "async function tokenFor() { const token = await fetchToken(); return callStore.isActive(id) ? token : null; }"),
+    startsRoom("a callback stops a timer and throws", `    const stop = () => {};
+    await retry(() => { if (${STALE}) { stop(); throw new Error("stale"); } return fetchToken(); });`),
+    { name: "a database client is kept for the whole process", filename: "src/database.ts", code: `const state = { client: null };
+export async function database() {
+  if (state.client === null) state.client = await createClient();
+  return state.client.db();
+}
+export async function shutdown() { await state.client?.disconnect(); state.client = null; }` },
+    { name: "a cache client is kept in a class field", filename: "src/cache.ts", code: `import { createRedis } from "./redis";
+export class Cache {
+  #client = null;
+  async start() { const client = await createRedis(); this.#client = client; }
+  async stop() { await this.#client?.disconnect(); this.#client = null; }
+}` },
+    { name: "a loaded record is only an argument of the disconnect", filename: "src/session.ts", code: `import { loadUser } from "./user";
+export class Session {
+  user = null;
+  async load() { this.user = await loadUser(); }
+  leave() { this.transport?.disconnect(this.user.id); }
+}` },
+    connecting("a late room is closed by the imported helper", `${ATTEMPT}
+${OPENED}
+    if (${STALE}) { await disconnectRoom(room); return; }
+    roomRef.current = room;`),
+    connecting("a late room is closed after the store", `${ATTEMPT}
+${OPENED}
+    roomRef.current = room;
+    if (${STALE}) room.disconnect();`),
+    connecting("the helper is given the abort signal", `    roomRef.current = await connectToRoom(name, { signal: session.signal });`),
+    connecting("the helper is given a function that tells whether the call is still wanted", `${ATTEMPT}
+    roomRef.current = await connectToRoom(name, { stale: () => ${STALE} });`),
+    connecting("the helper in the same file returns nothing for a late room", `${ATTEMPT}
+    const room = await open(attemptRef, attempt);
+    if (room === null) return;
+    roomRef.current = room;`, { helpers: `async function open(ref, attempt) {
+  const room = await connectToRoom();
+  if (ref.current === attempt) return room;
+  await room.disconnect();
+  return null;
+}` }),
+    connecting("the awaited value only configures what is stored", `    const ticket = await requestCall(name);
+    roomRef.current = openRoom(ticket);`),
+    { name: "the slot holds an id, and something else is disconnected", filename: "src/use-call.ts", code: `import { useEffect, useRef } from "react";
+export function useCall(client) {
+  const idRef = useRef(null);
+  useEffect(() => () => { if (idRef.current !== null) client.disconnect(); }, [client]);
+  return async () => { idRef.current = await client.register(); };
+}` },
+    { name: "nothing is disconnected", filename: "src/use-report.ts", code: `import { useEffect, useRef } from "react";
+export function useReport(load) {
+  const reportRef = useRef(null);
+  useEffect(() => () => { reportRef.current = null; }, []);
+  return async () => { reportRef.current = await load(); };
+}` },
+  ],
+  invalid: [
+    late("the room is stored at once", `    roomRef.current = await connectToRoom(name);`),
+    late("the room is stored through a variable", `${OPENED}
+    roomRef.current = room;`),
+    late("the room is a property of the answer, whose refusal is tested", `    const opened = await connectToRoom(name);
+    if (opened.kind === "refused") return;
+    roomRef.current = opened.room;`),
+    late("a listener that reads a ref does not stop the start", `    const room = await connectToRoom(name, { onEnded: () => { if (attemptRef.current === 0) return; report(); } });
+    roomRef.current = room;`),
+    late("the helper is in the same file", `    roomRef.current = await open(name);`, {
+      imports: 'import { Room } from "livekit-client";',
+      helpers: "async function open(ticket) { const room = new Room(); await room.connect(ticket.url, ticket.token); return room; }",
+    }),
+    { name: "an imported function disconnects the room on unmount", filename: "src/use-call.ts", code: `import { useEffect, useRef } from "react";
+import { connectToRoom, disconnectRoom } from "./room";
+export function useCall(name) {
+  const roomRef = useRef(null);
+  useEffect(() => () => { void disconnectRoom(roomRef.current); }, []);
+  return async () => { roomRef.current = await connectToRoom(name); };
+}`, errors: [resourceError("connection", "roomRef")] },
+  ],
 });
