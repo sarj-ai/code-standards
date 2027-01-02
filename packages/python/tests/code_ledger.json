@@ -635,6 +635,7 @@
   "SARJ890": "no-timedelta-seconds",
   "SARJ891": "prefer-named-union-alias",
   "SARJ892": "no-fastapi-http-exception-handler",
+  "SARJ893": "prefer-named-field-constraint-alias",
   "SARJ896": "no-sql-day-without-time-zone",
   "SARJ897": "require-server-keep-alive-timeout"
 }
