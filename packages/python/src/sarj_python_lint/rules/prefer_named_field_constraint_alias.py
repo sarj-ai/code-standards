@@ -1,6 +1,7 @@
 import ast
 from collections import defaultdict
 from dataclasses import dataclass
+import re
 from typing import TYPE_CHECKING, Final, NamedTuple, final, override
 from weakref import WeakKeyDictionary
 
@@ -20,10 +21,11 @@ from sarj_python_lint.rules._first_party import distribution_root
 from sarj_python_lint.rules._imports import TYPING_SOURCES
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit, SymbolRef
+from sarj_python_lint.rules._qualified_names import may_define_any, names_in
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping, Sequence
+    from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -490,6 +492,10 @@ class _ConstraintAccumulator:
 
 
 _OCCURRENCES: WeakKeyDictionary[ProjectIndexSet, Mapping[Path, tuple[_FieldSite, ...]]] = WeakKeyDictionary()
+_SEARCHES: WeakKeyDictionary[ProjectIndexSet, int] = WeakKeyDictionary()
+_MOST_SEARCHES: Final = 4
+_MOST_MODULES: Final = 20
+_CONSTANT_NAME: Final = re.compile(r"const:(?:\w+\.)+(\w+)")
 
 
 @final
@@ -597,7 +603,7 @@ class PreferNamedFieldConstraintAlias(ProjectRule):
             handle = _single_file_handle(context)
             locations = _single_file_locations(handle.project, handle.unit, context.tree)
         else:
-            locations = _project_locations(project, context.session.first_party).get(unit.path, ())
+            locations = _locations_in(unit, context.tree, project, context.session.first_party)
         return [
             Diagnostic(context.path, item.line, item.column, self.code, item.message, severity=Severity.WARNING)
             for item in locations
@@ -652,17 +658,58 @@ def _single_file_locations(project: ProjectIndexSet, unit: SourceUnit, tree: ast
     return tuple(sorted(found.values()))
 
 
-def _project_locations(project: ProjectIndexSet, facts: FirstPartyFacts) -> Mapping[Path, tuple[_FieldSite, ...]]:
+def _locations_in(
+    unit: SourceUnit, tree: ast.Module, project: ProjectIndexSet, facts: FirstPartyFacts
+) -> tuple[_FieldSite, ...]:
     if (cached := _OCCURRENCES.get(project)) is not None:
-        return cached
-    indexed = _index_project(project, facts)
+        return cached.get(unit.path, ())
+    own = _occurrences_of(tree, unit, project, project_typevars=frozenset())
+    if not own:
+        return ()
+    searches = _SEARCHES[project] = _SEARCHES.get(project, 0) + 1
+    if searches <= _MOST_SEARCHES:
+        similar = [unit, *_other_units_with(own, unit, project)]
+        if len(similar) <= _MOST_MODULES:
+            names = names_in(item.key.base_key for item in own)
+            return _sites_in(project, facts, similar, typevar_names=names).get(unit.path, ())
+    found = _OCCURRENCES[project] = _sites_in(project, facts, project.source_units, typevar_names=None)
+    return found.get(unit.path, ())
+
+
+def _other_units_with(
+    own: Iterable[_FieldOccurrence], unit: SourceUnit, project: ProjectIndexSet
+) -> Iterator[SourceUnit]:
+    keys = {_words_to_share(item.key) for item in own if item.shareable and item.domain_specific}
+    for other in project.source_units:
+        if (
+            other.path != unit.path
+            and any(project.unit_may_contain_all(other, words) for words in keys)
+            and _candidate_unit(project, other)
+        ):
+            yield other
+
+
+def _words_to_share(key: _ConstraintKey) -> tuple[str, ...]:
+    words = {entry.name for entry in key.constraints} | names_in((key.base_key,))
+    for entry in key.constraints:
+        if not entry.value.startswith(("str:", "bytes:")):
+            words.update(name[1] for name in _CONSTANT_NAME.finditer(entry.value))
+    return tuple(sorted(filter(str.isascii, words)))
+
+
+def _sites_in(
+    project: ProjectIndexSet,
+    facts: FirstPartyFacts,
+    units: Iterable[SourceUnit],
+    *,
+    typevar_names: Collection[str] | None,
+) -> Mapping[Path, tuple[_FieldSite, ...]]:
+    indexed = _index_project(project, facts, units, typevar_names)
     by_path_pos: dict[Path, dict[_ConstraintSitePosition, _FieldSite]] = defaultdict(dict)
     _record_local_group_sites(indexed.local_groups, by_path_pos)
     _record_shared_group_sites(indexed.dist_groups, by_path_pos)
     _record_alias_bypass_sites(indexed.all_occurrences, by_path_pos)
-    result = {path: tuple(sorted(positions.values())) for path, positions in by_path_pos.items()}
-    _OCCURRENCES[project] = result
-    return result
+    return {path: tuple(sorted(positions.values())) for path, positions in by_path_pos.items()}
 
 
 class _IndexedProject(NamedTuple):
@@ -671,23 +718,33 @@ class _IndexedProject(NamedTuple):
     all_occurrences: Sequence[_FieldOccurrence]
 
 
-def _index_project(project: ProjectIndexSet, facts: FirstPartyFacts) -> _IndexedProject:
-    project_typevars = _collect_project_typevars(project)
+def _index_project(
+    project: ProjectIndexSet,
+    facts: FirstPartyFacts,
+    units: Iterable[SourceUnit],
+    typevar_names: Collection[str] | None,
+) -> _IndexedProject:
+    project_typevars = _collect_project_typevars(project, typevar_names)
     local_groups: dict[_GroupKey, list[_FieldOccurrence]] = defaultdict(list)
     dist_groups: dict[_GroupKey, list[_FieldOccurrence]] = defaultdict(list)
     all_occurrences: list[_FieldOccurrence] = []
-    for unit in project.source_units:
+    for unit in units:
         if not _candidate_unit(project, unit) or (tree := unit.tree_without_keeping_it()) is None:
             continue
-        mod_ctx = _build_module_context(tree, unit.path, unit.module, project_typevars=project_typevars)
-        aliases = _collect_module_constraint_aliases(tree, mod_ctx)
         root = distribution_root(unit.path, facts=facts)
-        for occ in _collect_module_occurrences(project, unit, tree, mod_ctx, aliases):
+        for occ in _occurrences_of(tree, unit, project, project_typevars=project_typevars):
             all_occurrences.append(occ)
             local_groups[_GroupKey(unit.path, occ.key)].append(occ)
             if occ.shareable and occ.domain_specific and root is not None:
                 dist_groups[_GroupKey(root, occ.key)].append(occ)
     return _IndexedProject(local_groups, dist_groups, all_occurrences)
+
+
+def _occurrences_of(
+    tree: ast.Module, unit: SourceUnit, project: ProjectIndexSet, *, project_typevars: frozenset[str]
+) -> tuple[_FieldOccurrence, ...]:
+    mod_ctx = _build_module_context(tree, unit.path, unit.module, project_typevars=project_typevars)
+    return _collect_module_occurrences(project, unit, tree, mod_ctx, _collect_module_constraint_aliases(tree, mod_ctx))
 
 
 def _record_local_group_sites(
@@ -737,10 +794,14 @@ def _candidate_unit(project: ProjectIndexSet, unit: SourceUnit) -> bool:
     )
 
 
-def _collect_project_typevars(project: ProjectIndexSet) -> frozenset[str]:
+def _collect_project_typevars(project: ProjectIndexSet, names: Collection[str] | None) -> frozenset[str]:
     found: set[str] = set()
     for unit in project.source_units:
-        if not _is_typevar_candidate(project, unit) or (tree := unit.tree_without_keeping_it()) is None:
+        if (
+            not _is_typevar_candidate(project, unit)
+            or not (names is None or may_define_any(names, unit, project))
+            or (tree := unit.tree_without_keeping_it()) is None
+        ):
             continue
         collected = _collect_module_imports(tree, unit.module, is_package=unit.path.name == "__init__.py")
         found.update(f"{unit.module}.{name}" for name in _collect_module_typevars(tree, collected.imports))

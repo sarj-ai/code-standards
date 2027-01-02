@@ -13,6 +13,7 @@ from sarj_python_lint.rules.no_copied_record_expression import NoCopiedRecordExp
 from sarj_python_lint.rules.no_copied_route_guard import NoCopiedRouteGuard
 from sarj_python_lint.rules.no_unused_private_default import NoUnusedPrivateDefault
 from sarj_python_lint.rules.prefer_existing_factory import PreferExistingFactory
+from sarj_python_lint.rules.prefer_named_field_constraint_alias import PreferNamedFieldConstraintAlias
 from sarj_python_lint.rules.prefer_named_union_alias import PreferNamedUnionAlias
 from sarj_python_lint.rules.prefer_read_only_container_attribute import PreferReadOnlyContainerAttribute
 from sarj_python_lint.rules.require_explicit_contract_implementation import RequireExplicitContractImplementation
@@ -66,6 +67,10 @@ _OTHERS = {
     "other_unions.py": (
         "from app.loans import Loan\nfrom app.parts import Left\n\n\n"
         "def second(kind: Loan | Left | bytes) -> Loan | int | None:\n    return None\n"
+    ),
+    "other_models.py": (
+        "from pydantic import BaseModel, Field\n\nfrom app.loans import Loan\n\n\n"
+        "class Shelf(BaseModel):\n    loans: list[Loan] = Field(min_length=9)\n"
     ),
     "other_routes.py": _ROUTES.format(name="stock"),
 }
@@ -148,6 +153,12 @@ def test_checking_one_module_does_not_parse_unrelated_modules(tmp_path: Path) ->
             "from app.clocks import Report\nfrom app.loans import Loan\n\n\n"
             "def due(item: Loan | Report | int) -> str | bytes | bool:\n    return str(item)\n",
             id="union-of-types-that-no-other-module-names-together",
+        ),
+        pytest.param(
+            PreferNamedFieldConstraintAlias,
+            "from pydantic import BaseModel, Field\n\nfrom app.clocks import Report\nfrom app.loans import Loan\n\n\n"
+            "class Desk(BaseModel):\n    loans: list[Loan] = Field(max_length=9)\n    report: Report = Field(strict=True)\n",
+            id="constrained-types-that-no-other-module-names-together",
         ),
         pytest.param(
             NoCopiedErrorChecks,
