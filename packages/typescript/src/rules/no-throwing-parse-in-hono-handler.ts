@@ -16,7 +16,7 @@ const NAME = "no-throwing-parse-in-hono-handler";
 const THROWING_PARSES: ReadonlySet<string> = new Set(["parse", "parseAsync"]);
 /** Methods that add no check, so they cannot make a schema reject a value. */
 const HARMLESS_METHODS: ReadonlySet<string> = new Set([
-  "brand", "default", "describe", "loose", "meta", "normalize", "nullable", "nullish", "optional", "partial", "passthrough",
+  "brand", "default", "describe", "loose", "meta", "normalize", "nullable", "nullish", "openapi", "optional", "partial", "passthrough",
   "prefault", "readonly", "strip", "toLowerCase", "toUpperCase", "transform", "trim",
 ]);
 const ABSENCE_METHODS: ReadonlySet<string> = new Set(["default", "nullish", "optional", "prefault"]);
@@ -36,8 +36,8 @@ interface RequestRead {
   readonly context: Node;
 }
 
-/** The request read behind a parsed value, through `await`, a fallback, an object literal or a constant. */
 function requestRead(input: Node, source: SourceCode): RequestRead | null {
+  // The request read behind a parsed value, through `await`, a fallback, an object literal or a constant.
   const node = unwrapExpression(input);
   if (node.type === "AwaitExpression") return requestRead(node.argument, source);
   if (node.type === "LogicalExpression" && node.operator !== "&&") {
@@ -71,8 +71,8 @@ function callRead(call: ESTree.CallExpression, source: SourceCode): RequestRead 
   return { data, context: unwrapExpression(request.object) };
 }
 
-/** Whether the schema is known to reject some value that the client can send. */
 function rejects(input: Node, data: RequestData, source: SourceCode): boolean {
+  // Whether the schema is known to reject some value that the client can send.
   const schema = unwrapExpression(input);
   const chain = zodSchemaChain(schema, source);
   if (chain !== null) return chainRejects(chain, data, source);
@@ -97,8 +97,8 @@ function chainRejects({ base, factory, methods }: ZodSchemaChain, data: RequestD
     property.type === "Property" && staticPropertyName(property, source) !== null && rejects(property.value, data, source));
 }
 
-/** Whether an exception thrown here leaves the handler, and the function is one whose failure Hono answers. */
 function escapesHandler(node: Node, context: Node, source: SourceCode): boolean {
+  // Whether an exception thrown here leaves the handler, and the function is one whose failure Hono answers.
   const binding = context.type === "Identifier" ? findVariable(source.getScope(context), context.name) : null;
   const handler = binding?.defs[0]?.node;
   if (binding === null || handler === undefined || !isFunction(handler) || !isHonoContext(binding, source)) return false;

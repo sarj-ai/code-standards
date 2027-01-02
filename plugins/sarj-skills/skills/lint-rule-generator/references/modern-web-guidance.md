@@ -22,4 +22,6 @@ Stylelint checks selected CSS, allows Tailwind directives and future feature nam
 
 `color-hex-length` (`"short"`), `function-url-quotes` (`"always"`), and `selector-attribute-quotes` (`"always"`) keep hex colors concise (`#ffffff` -> `#fff`) and avoid unquoted `url()` and attribute-selector syntax hazards. All three autofix cleanly in one pass with identical parsed stylesheets.
 
+`@sarj/prefer-media-query-range` collapses a lower and upper bound on the same CSS Media Queries Level 4 range feature within an `and` conjunction (for example `(min-width: 48rem) and (max-width: 64rem)` or `(width >= 48rem) and (width < 64rem)`) into one two-sided range (`(48rem <= width <= 64rem)` or `(48rem <= width < 64rem)`). It preserves `or` queries, negated parenthesized conditions, comments, build-time functions, and unrelated clauses, and converges in one pass alongside `media-feature-range-notation`.
+
 Stylelint's own shorthand map does not include these modern resets. ESLint CSS's relative-font-units also flags valid mixed-unit functions for this policy. CSSicorn's broader state-inference rules and html-eslint's literal attribute checks were considered; the latter does not respect effective JSX spread ordering. The selected maintained checks plus narrow semantic extensions avoid replacing the existing Oxlint pipeline or duplicating its findings.

@@ -6,11 +6,29 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-fastapi-http-exception-handler"),
+        module="sarj_python_lint.rules.no_fastapi_http_exception_handler",
+        class_name="NoFastapiHttpExceptionHandler",
+        code="SARJ892",
+        description="Register `starlette.exceptions.HTTPException` instead of `fastapi.HTTPException` in exception handlers.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-legacy-http-status-name"),
         module="sarj_python_lint.rules.no_legacy_http_status_name",
         class_name="NoLegacyHttpStatusName",
         code="SARJ889",
         description="Use canonical RFC 9110 HTTP status constant names instead of legacy aliases.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
+        rule_id=RuleId("no-timedelta-seconds"),
+        module="sarj_python_lint.rules.no_timedelta_seconds",
+        class_name="NoTimedeltaSeconds",
+        code="SARJ890",
+        description="Read the whole length of a timedelta, not `.seconds`, which leaves out its days.",
         aliases=(),
         enabled_by_default=True,
     ),

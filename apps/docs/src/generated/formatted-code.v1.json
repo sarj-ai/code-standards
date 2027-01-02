@@ -7711,8 +7711,38 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-cors-wildcard-with-credentials": {
-      "sourceSha256": "410b769565b3479b9b7b4f1b964b36716a8bf56cc0d3d55edee72445142dbba1",
+      "sourceSha256": "1b533814fdfc65165b15d017a4cba3d650b5c85110455bdcd9ed81a1c65f8b8f",
       "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/hono.ts",
+              "source": "import { cors } from \"hono/cors\";\nconst allowed = new Set([\"https://app.example.com\"]);\ncors({ origin: (origin) => (allowed.has(origin) ? origin : \"\"), credentials: true });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/hono.ts",
+          "id": "allowlisted-origin-callback",
+          "outcome": "accept",
+          "scenarioId": "reflection",
+          "title": "Check an explicit allowlist before returning the origin"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/hono.ts",
+              "source": "import { cors } from \"hono/cors\";\ncors({ origin: (origin) => origin, credentials: true });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/hono.ts",
+          "id": "reflecting-origin-with-credentials",
+          "outcome": "reject",
+          "scenarioId": "reflection",
+          "title": "Reject unconditional origin reflection with credentials"
+        },
         {
           "expectedCount": 0,
           "files": [
@@ -17594,6 +17624,72 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-state-dependent-nullable": {
+      "sourceSha256": "f311142af218289181bae4d9ceeec8f323c5ed70da83765bba915e0e79cc42e4",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/config.ts",
+              "source": "type RuntimeConfig =\n  | { authorizationSource: \"policy\" }\n  | { authorizationSource: \"postgres\"; databaseUrl: string };\nexport function connect(config: RuntimeConfig): string {\n  if (config.authorizationSource === \"postgres\") {\n    return config.databaseUrl;\n  }\n  return \"policy\";\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/config.ts",
+          "id": "discriminated-union-config",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Accept a discriminated union where the payload is required in its variant"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/events.ts",
+              "source": "type LiveEvent =\n  | { type: \"navigate\"; route: string }\n  | { type: \"sms\"; message: string }\n  | { type: \"status\" };\nexport function handle(event: LiveEvent): string {\n  if (event.type === \"navigate\") return event.route;\n  if (event.type === \"sms\") return event.message;\n  return \"\";\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/events.ts",
+          "id": "discriminated-union-dispatch",
+          "outcome": "accept",
+          "scenarioId": "dispatch",
+          "title": "Accept a discriminated union where each event variant carries its required payload"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/events.ts",
+              "source": "interface LiveEvent {\n  type: \"navigate\" | \"sms\" | \"status\";\n  route?: string;\n  message?: string;\n}\nexport function handle(event: LiveEvent): string {\n  if (event.type === \"navigate\" && event.route !== undefined) return event.route;\n  if (event.type === \"sms\" && event.message !== undefined) return event.message;\n  return \"\";\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/events.ts",
+          "id": "multi-tag-nullable-dispatch",
+          "outcome": "reject",
+          "scenarioId": "dispatch",
+          "title": "Reject multi-tag dispatch guarding distinct nullable payloads"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/config.ts",
+              "source": "interface RuntimeConfig {\n  authorizationSource: \"policy\" | \"postgres\";\n  databaseUrl?: string;\n}\nexport function connect(config: RuntimeConfig): string {\n  if (config.authorizationSource === \"postgres\") {\n    if (!config.databaseUrl) throw new Error(\"Database is not configured\");\n    return config.databaseUrl;\n  }\n  return \"policy\";\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/config.ts",
+          "id": "tag-guarded-null-throw",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Reject a tag-gated null throw on a flat config"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-state-update-before-transition-await": {
       "sourceSha256": "990a735b94a654d860c42b5236120a2068397cf2753be181607bb597ec3c7d1c",
       "examples": [
@@ -18353,7 +18449,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-throwing-parse-in-hono-handler": {
-      "sourceSha256": "20011a2652ff06c9cd3be3eda4a1169330e430fb0116ffefead4651de211487a",
+      "sourceSha256": "04d7dcd4a8cb7077a1e4ebc4a0b515dfd0775076ce2e3475c3e2f3b8b24ef34c",
       "examples": [
         {
           "expectedCount": 0,
@@ -18819,7 +18915,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-unchecked-user-media-ref": {
-      "sourceSha256": "616e2e858ae42c87dc7b8305f3ef9a519c17a9d78d09f645e314dc1c6a45d6ec",
+      "sourceSha256": "08f0287216adb05086853cb864dedcabb0c87565788b6ed99fe8c2ae90d4a886",
       "examples": [
         {
           "expectedCount": 0,
@@ -18840,6 +18936,21 @@
           "expectedCount": 0,
           "files": [
             {
+              "path": "use-support-call.ts",
+              "source": "import { useEffect, useRef } from \"react\";\nimport { connectToRoom, type CallRoom } from \"./call-room\";\n\nexport function useSupportCall() {\n  const roomRef = useRef<CallRoom | null>(null);\n  const attempt = useRef(0);\n  useEffect(\n    () => () => {\n      attempt.current += 1;\n      void roomRef.current?.disconnect();\n    },\n    [],\n  );\n  return async function start(token: string) {\n    attempt.current += 1;\n    const mine = attempt.current;\n    const room = await connectToRoom(token);\n    if (attempt.current !== mine) {\n      void room.disconnect();\n      return;\n    }\n    roomRef.current = room;\n  };\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "use-support-call.ts",
+          "id": "accepts-checked-room-from-helper",
+          "outcome": "accept",
+          "scenarioId": "room-from-helper",
+          "title": "Close a room that the helper returns too late"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
               "path": "use-call.ts",
               "source": "import { createLocalAudioTrack, type LocalAudioTrack, Room } from \"livekit-client\";\nimport { useEffect, useRef } from \"react\";\n\nexport function useCall(\n  requestCall: () => Promise<{ ok: boolean; token: string; url: string }>,\n) {\n  const roomRef = useRef<Room | null>(null);\n  const micRef = useRef<LocalAudioTrack | null>(null);\n  const attempt = useRef(0);\n  useEffect(\n    () => () => {\n      attempt.current += 1;\n      micRef.current?.stop();\n      void roomRef.current?.disconnect();\n    },\n    [],\n  );\n  return async function start() {\n    attempt.current += 1;\n    const mine = attempt.current;\n    const call = await requestCall();\n    if (!call.ok || attempt.current !== mine) return;\n    const room = new Room();\n    roomRef.current = room;\n    await room.connect(call.url, call.token);\n    const track = await createLocalAudioTrack();\n    if (attempt.current !== mine) {\n      track.stop();\n      return;\n    }\n    micRef.current = track;\n    await room.localParticipant.publishTrack(track);\n  };\n}\n"
             }
@@ -18850,6 +18961,21 @@
           "outcome": "accept",
           "scenarioId": "livekit-call",
           "title": "Compare the token before creating the room, and again before storing the track"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "use-support-call.ts",
+              "source": "import { useEffect, useRef } from \"react\";\nimport { connectToRoom, type CallRoom } from \"./call-room\";\n\nexport function useSupportCall() {\n  const roomRef = useRef<CallRoom | null>(null);\n  const attempt = useRef(0);\n  useEffect(\n    () => () => {\n      attempt.current += 1;\n      void roomRef.current?.disconnect();\n    },\n    [],\n  );\n  return async function start(token: string) {\n    const room = await connectToRoom(token);\n    roomRef.current = room;\n  };\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "use-support-call.ts",
+          "id": "rejects-late-room-from-helper",
+          "outcome": "reject",
+          "scenarioId": "room-from-helper",
+          "title": "The visitor leaves while a helper connects, and the call stays open"
         },
         {
           "expectedCount": 1,
@@ -24708,7 +24834,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-union-from-list": {
-      "sourceSha256": "7621203ff17aff0ffa50b28c091f07400e6f9eebed86096505d5674a2f616f39",
+      "sourceSha256": "a0205ae58d11509ed61a6846f1011e93eb5f228c178769b49b000d788a36c73a",
       "examples": [
         {
           "expectedCount": 0,
@@ -26048,6 +26174,72 @@
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"signedDurationFields\": {\n      \"description\": \"Exact duration field names whose wire contracts allow signed integers.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
+    "oxlint:require-dialog-accessible-name": {
+      "sourceSha256": "527b4ee396752e20bae5b91a0b1d61f4515cd6c31b0351a2d9921de910f6e57a",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/confirm-modal.tsx",
+              "source": "export function ConfirmModal() {\n  return (\n    <div aria-modal=\"true\" role=\"dialog\">\n      <h2>Confirm action</h2>\n    </div>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/confirm-modal.tsx",
+          "id": "dialog-missing-accessible-name",
+          "outcome": "reject",
+          "scenarioId": "modal-dialog",
+          "title": "Report a modal dialog without aria-label or aria-labelledby"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/confirm-modal.tsx",
+              "source": "export function ConfirmModal() {\n  return (\n    <div aria-labelledby=\"confirm-title\" aria-modal=\"true\" role=\"dialog\">\n      <h2 id=\"confirm-title\">Confirm action</h2>\n    </div>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/confirm-modal.tsx",
+          "id": "dialog-with-aria-labelledby",
+          "outcome": "accept",
+          "scenarioId": "modal-dialog",
+          "title": "Name a modal dialog via aria-labelledby"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/command-dialog.tsx",
+              "source": "export function CommandDialog() {\n  return (\n    <dialog>\n      <input type=\"search\" />\n    </dialog>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/command-dialog.tsx",
+          "id": "native-dialog-missing-name",
+          "outcome": "reject",
+          "scenarioId": "native-dialog",
+          "title": "Report a native <dialog> without an accessible name"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/command-dialog.tsx",
+              "source": "export function CommandDialog() {\n  return (\n    <dialog aria-label=\"Quick search\">\n      <input type=\"search\" />\n    </dialog>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/command-dialog.tsx",
+          "id": "native-dialog-with-aria-label",
+          "outcome": "accept",
+          "scenarioId": "native-dialog",
+          "title": "Name a native <dialog> with aria-label"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:require-dialog-role": {
       "sourceSha256": "e88604637eebfc286b2c7c6f4a7e7a2c34f52bcd8d594634f39cc236c18a1aaa",
       "examples": [
@@ -26709,7 +26901,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:require-openapi-validation-hook": {
-      "sourceSha256": "c38330b8a2e5a34f454d34580a05d4d00255a5a3b9d271edd621849397b666fa",
+      "sourceSha256": "78170d3afae7629fbf0392fedc6e512ab3decc6b94396714b7e28b28318a920b",
       "examples": [
         {
           "expectedCount": 0,
@@ -34407,6 +34599,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-fastapi-http-exception-handler": {
+      "sourceSha256": "a03da74260c149047f73aeb662887cb1bd07f37142cca0fb598228d6851c7ada",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app.py",
+              "source": "from fastapi import FastAPI, HTTPException, Request\nfrom fastapi.responses import JSONResponse\n\napp = FastAPI()\n\n\n@app.exception_handler(HTTPException)\nasync def handle_http_error(request: Request, exc: HTTPException) -> JSONResponse:\n    return JSONResponse(status_code=exc.status_code, content={\"error\": str(exc.detail)})\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app.py",
+          "id": "fastapi-http-exception-handler",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Registering fastapi.HTTPException misses Starlette 404 and 405 errors"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app.py",
+              "source": "from fastapi import FastAPI, Request\nfrom fastapi.responses import JSONResponse\nfrom starlette.exceptions import HTTPException as StarletteHTTPException\n\napp = FastAPI()\n\n\n@app.exception_handler(StarletteHTTPException)\nasync def handle_http_error(\n    request: Request, exc: StarletteHTTPException\n) -> JSONResponse:\n    return JSONResponse(status_code=exc.status_code, content={\"error\": str(exc.detail)})\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app.py",
+          "id": "starlette-http-exception-handler",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Registering starlette.exceptions.HTTPException catches both FastAPI and Starlette errors"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-fastapi-on-event": {
       "sourceSha256": "b580a7004dff98822f4f57c4343d20fc8e55735204c7ce902d98f48326bdd7d0",
       "examples": [
@@ -37578,7 +37806,7 @@
       "optionsSchemaSource": null
     },
     "python:no-non-finite-json-log-line": {
-      "sourceSha256": "e4d0630710a1cd50d3310b40fd5c074f5c18392ebe80652c2c45925cf6363b6a",
+      "sourceSha256": "c314c06bcd1919b9b3acc37b9d4fb2ad0b7a71ddc9ea0b77b217867f692a2e74",
       "examples": [
         {
           "expectedCount": 0,
@@ -42275,6 +42503,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-timedelta-seconds": {
+      "sourceSha256": "c084232266b77d078e3ab32e293bdbee4d940f12a38de1fba36ee2922dc31343",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/cleanup.py",
+              "source": "from datetime import timedelta\n\nRETENTION = timedelta(days=30)\n\n\ndef expires_in() -> int:\n    return RETENTION.seconds\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/cleanup.py",
+          "id": "days-left-out",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Thirty days become zero seconds"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/cleanup.py",
+              "source": "from datetime import timedelta\n\nRETENTION = timedelta(days=30)\n\n\ndef expires_in() -> int:\n    return RETENTION // timedelta(seconds=1)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/cleanup.py",
+          "id": "whole-length",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The whole length is counted"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-trailing-bare-return": {
       "sourceSha256": "dfca27c42a7e727f6e3c95e06e4b7bb930704e33a353f4026448ef978059cc98",
       "examples": [
@@ -42914,7 +43178,7 @@
       "optionsSchemaSource": null
     },
     "python:no-unnecessary-docstring": {
-      "sourceSha256": "3163659bfb0730ceb34d17b8a49e958c1eb5d56fbaa8dc311a98c1dd294b7c09",
+      "sourceSha256": "641eb601a234b61b46856ded3c9efd689af9a1420cab485684e349f0f3c321e3",
       "examples": [
         {
           "expectedCount": 0,
@@ -42930,6 +43194,36 @@
           "outcome": "accept",
           "scenarioId": "metadata-copy",
           "title": "A cache wrapper copies the function's documentation"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "tests/conftest.py",
+              "source": "import pytest\n\nfrom app.store import Store\n\n\n@pytest.fixture\ndef store() -> Store:\n    \"\"\"Each test gets its own store.\"\"\"\n    return Store()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/conftest.py",
+          "id": "fixture-builds-value",
+          "outcome": "accept",
+          "scenarioId": "class-fixture",
+          "title": "pytest lists the docstring of a fixture that builds a value"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "tests/conftest.py",
+              "source": "import pytest\n\nfrom app.store import Store\n\n\n@pytest.fixture\ndef store() -> type[Store]:\n    \"\"\"Each test gets its own store.\"\"\"\n    return Store\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/conftest.py",
+          "id": "fixture-hands-over-class",
+          "outcome": "reject",
+          "scenarioId": "class-fixture",
+          "title": "The name and return type already say which class the fixture hands over"
         },
         {
           "expectedCount": 0,

@@ -41,6 +41,7 @@ _AUTHORED_EXAMPLES = tuple(
 
 _PUBLIC_MATCH_SEVERITIES: dict[tuple[str, str], Severity] = {
     ("no-nullable-tenant-scope", "tenant-filter-dropped-for-empty-list"): Severity.WARNING,
+    ("no-unnecessary-docstring", "fixture-hands-over-class"): Severity.WARNING,
     ("no-state-dependent-nullable", "repeated-presence-guard"): Severity.WARNING,
     ("prefer-model-validate-json", "request-json-uncaught-decode-error"): Severity.WARNING,
     ("no-permissive-pydantic-input-config", "imported-body-model"): Severity.WARNING,

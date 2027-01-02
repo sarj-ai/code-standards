@@ -16,6 +16,7 @@ const NAMED_CONSTANT = /^_?[A-Z][A-Z0-9_]*$/u;
 const TIMER_NAMES: ReadonlySet<string> = new Set(["setTimeout", "setInterval"]);
 const GLOBAL_RECEIVERS: ReadonlySet<string> = new Set(["globalThis", "window", "self"]);
 const MILLISECONDS_PER_DAY = 86_400_000;
+const MS_UNIT_FACTORS: ReadonlySet<unknown> = new Set([60_000, 3_600_000, MILLISECONDS_PER_DAY]);
 const UNIT_FACTORS: ReadonlySet<unknown> = new Set([24, 60, 1000, 3600, 60_000, 86_400, 3_600_000, MILLISECONDS_PER_DAY]);
 const UNIT_WORD = /(?:^|_)(?:secs|seconds|mins|minutes|hrs|hours|days|weeks)(?:_|$)/u;
 const UNIT_SUFFIX = /_(?:S|SEC|MIN|H|HR)$/u;
@@ -66,23 +67,41 @@ function timingExpression(expression: Node, product: readonly Node[], source: Re
   let parent = parentOf(value);
   let conditional = false;
   while (parent !== null) {
-    if (parent.type === "ConditionalExpression") {
-      if (parent.test === value) return false;
-      conditional = true;
-    } else if (!multiplication(parent)) break;
+    const step = timingBranchStep(parent, value);
+    if (step === "stop") break;
+    if (step === "invalid") return false;
+    if (step === "branch") conditional = true;
     value = outerExpression(parent);
     parent = parentOf(value);
   }
   if (parent?.type === "CallExpression") {
-    if (conditional && parent.arguments[0]?.type === "SpreadElement") return false;
-    return timerDelay(parent, source) === value;
+    return (!conditional || parent.arguments[0]?.type !== "SpreadElement") && timerDelay(parent, source) === value;
   }
   if (conditional || parent?.type !== "BinaryExpression") return false;
   if (product.some((factor) => factor.type === "Literal" && factor.value === MILLISECONDS_PER_DAY) &&
     dayConversion(expression, value, parent, source)) return true;
-  if (value.type !== "BinaryExpression" ||
-    !(multiplication(unwrapExpression(value.left)) || multiplication(unwrapExpression(value.right))) ||
-    (parent.operator !== "+" && parent.operator !== "-")) return false;
+  return dateOffset(value, product, parent, source);
+}
+
+function timingBranchStep(parent: Node, value: Node): "branch" | "invalid" | "multiply" | "stop" {
+  if (parent.type === "ConditionalExpression") return parent.test === value ? "invalid" : "branch";
+  if (parent.type === "LogicalExpression" && (parent.operator === "??" || parent.operator === "||")) {
+    return parent.right === value ? "branch" : "invalid";
+  }
+  return multiplication(parent) ? "multiply" : "stop";
+}
+
+function dateOffset(
+  value: Node,
+  product: readonly Node[],
+  parent: Extract<Node, { type: "BinaryExpression" }>,
+  source: Readonly<SourceCode>,
+): boolean {
+  if ((parent.operator !== "+" && parent.operator !== "-") || (parent.operator === "-" && parent.left === value)) return false;
+  const hasMsUnit = product.some((factor) => factor.type === "Literal" && MS_UNIT_FACTORS.has(factor.value));
+  const isNestedProduct = value.type === "BinaryExpression" &&
+    (multiplication(unwrapExpression(value.left)) || multiplication(unwrapExpression(value.right)));
+  if (!hasMsUnit && !isNestedProduct) return false;
   const timestamp = outerExpression(parent);
   const date = parentOf(timestamp);
   return date?.type === "NewExpression" && date.arguments[0] === timestamp &&

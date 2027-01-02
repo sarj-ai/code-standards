@@ -95,15 +95,72 @@ export default defineRule({
         const call = unwrapExpression(node.expression);
         if (call.type !== "CallExpression" || call.callee.type !== "Identifier" || !SETTER.test(call.callee.name)) return;
         const setter = call.callee.name;
-        const block = parentOf(node);
-        if (flagWrite(node, setter) !== true || block?.type !== "BlockStatement") return;
-        const statements = block.body;
-        const index = statements.indexOf(node);
-        const reset = statements.findIndex((statement, position) => position > index && flagWrite(statement, setter) === false);
-        if (reset === -1 || !isStateSetter(call.callee, context) || resetByEnclosingTry(node, setter) ||
-          !statements.slice(index + 1, reset).some((statement) => rejectingAwait(statement, setter, context))) return;
+        if (flagWrite(node, setter) !== true) return;
+        const scope = enclosingBlockStatement(node, setter);
+        if (scope === null || !isStateSetter(call.callee, context) || resetByEnclosingTry(node, setter) ||
+          !hasStuckResetAfter(scope, setter, context)) return;
         context.report({ node, messageId: "stuckFlag", data: { setter } });
       },
     };
   },
 });
+
+interface FlagScope {
+  readonly block: ESTree.BlockStatement;
+  readonly statement: ESTree.Statement;
+  readonly prefix: readonly ESTree.Statement[];
+}
+
+// Finds the statement list where `setBusy(true)` remains active, lifting out of a falling-through `if` branch.
+function enclosingBlockStatement(node: ESTree.ExpressionStatement, setter: string): FlagScope | null {
+  const parent = parentOf(node);
+  if (parent?.type === "BlockStatement") {
+    const trailing = parent.body.slice(parent.body.indexOf(node) + 1);
+    const outer = trailing.some((statement) => resets(statement, setter) || alwaysExits(statement))
+      ? null
+      : outerIfBlock(parent, trailing);
+    return outer ?? { block: parent, statement: node, prefix: [] };
+  }
+  return parent?.type === "IfStatement" && (parent.consequent === node || parent.alternate === node)
+    ? outerIfBlock(node, [])
+    : null;
+}
+
+function outerIfBlock(branch: ESTree.Statement, prefix: readonly ESTree.Statement[]): FlagScope | null {
+  let current: ESTree.Statement = branch;
+  let parent = parentOf(current);
+  while (parent?.type === "IfStatement" && (parent.consequent === current || parent.alternate === current)) {
+    current = parent;
+    parent = parentOf(current);
+  }
+  return current !== branch && parent?.type === "BlockStatement" ? { block: parent, statement: current, prefix } : null;
+}
+
+function alwaysExits(statement: Node): boolean {
+  switch (statement.type) {
+    case "ReturnStatement":
+    case "ThrowStatement":
+    case "BreakStatement":
+    case "ContinueStatement":
+      return true;
+    case "BlockStatement":
+      return statement.body.some(alwaysExits);
+    case "IfStatement":
+      return alwaysExits(statement.consequent) && statement.alternate !== null && alwaysExits(statement.alternate);
+    default:
+      return false;
+  }
+}
+
+function hasStuckResetAfter({ block, statement, prefix }: FlagScope, setter: string, context: Context): boolean {
+  const statements = block.body;
+  const index = statements.indexOf(statement);
+  let sawRejectingAwait = prefix.some((entry) => rejectingAwait(entry, setter, context));
+  for (let position = index + 1; position < statements.length; position += 1) {
+    const entry = statements[position];
+    if (entry === undefined) continue;
+    if (flagWrite(entry, setter) === false) return sawRejectingAwait;
+    if (rejectingAwait(entry, setter, context)) sawRejectingAwait = true;
+  }
+  return false;
+}

@@ -18,6 +18,7 @@ RULES: Final[Mapping[str, str]] = MappingProxyType(
         "@sarj/no-modern-shorthand-reset": "Declare animation timelines/ranges and discrete transition behavior after resetting shorthands.",
         "@sarj/no-unsafe-outline-none": "Avoid removing focus outlines without providing a visible focus-visible indicator.",
         "@sarj/prefer-axis-shorthand": "Use one axis or box shorthand, such as margin-block, instead of two declarations.",
+        "@sarj/prefer-media-query-range": "Combine lower and upper bounds on one media feature into a single range, such as (40rem <= width < 64rem).",
         "@sarj/require-reduced-motion-guard": "Pair custom keyframes and infinite animations with a prefers-reduced-motion media query.",
         "alpha-value-notation": "Use percentage notation for alpha values in color functions.",
         "annotation-no-unknown": "Use only known CSS annotations, such as !important.",
