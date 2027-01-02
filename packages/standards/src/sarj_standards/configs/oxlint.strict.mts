@@ -1256,6 +1256,7 @@ const RULES = {
   "@sarj/require-assert-never": "error",
   "@sarj/require-branded-id-schema": "error",
   "@sarj/require-browser-navigation-base-path": "warn",
+  "@sarj/require-csv-byte-order-mark": "warn",
   "@sarj/require-button-accessible-name": ["error", {}],
   "@sarj/require-disclosure-state": "warn",
   "@sarj/require-camelcase-properties": "error",

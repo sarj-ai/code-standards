@@ -401,6 +401,7 @@ import { REQUIRE_BROWSER_NAVIGATION_BASE_PATH_DOCUMENTATION } from "./require-br
 import { REQUIRE_BUTTON_ACCESSIBLE_NAME_DOCUMENTATION } from "./require-button-accessible-name.js";
 import { REQUIRE_CAMELCASE_PROPERTIES_DOCUMENTATION } from "./require-camelcase-properties.js";
 import { REQUIRE_CONSTRAINED_SCHEMA_INTEGER_DOCUMENTATION } from "./require-constrained-schema-integer.js";
+import { REQUIRE_CSV_BYTE_ORDER_MARK_DOCUMENTATION } from "./require-csv-byte-order-mark.js";
 import { REQUIRE_DIALOG_ACCESSIBLE_NAME_DOCUMENTATION } from "./require-dialog-accessible-name.js";
 import { REQUIRE_DIALOG_ROLE_DOCUMENTATION } from "./require-dialog-role.js";
 import { REQUIRE_DISCLOSURE_STATE_DOCUMENTATION } from "./require-disclosure-state.js";
@@ -840,6 +841,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "require-button-accessible-name": REQUIRE_BUTTON_ACCESSIBLE_NAME_DOCUMENTATION,
   "require-camelcase-properties": REQUIRE_CAMELCASE_PROPERTIES_DOCUMENTATION,
   "require-constrained-schema-integer": REQUIRE_CONSTRAINED_SCHEMA_INTEGER_DOCUMENTATION,
+  "require-csv-byte-order-mark": REQUIRE_CSV_BYTE_ORDER_MARK_DOCUMENTATION,
   "require-dialog-accessible-name": REQUIRE_DIALOG_ACCESSIBLE_NAME_DOCUMENTATION,
   "require-dialog-role": REQUIRE_DIALOG_ROLE_DOCUMENTATION,
   "require-disclosure-state": REQUIRE_DISCLOSURE_STATE_DOCUMENTATION,

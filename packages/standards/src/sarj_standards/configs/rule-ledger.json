@@ -1059,6 +1059,7 @@
       "require-button-accessible-name",
       "require-camelcase-properties",
       "require-constrained-schema-integer",
+      "require-csv-byte-order-mark",
       "require-dialog-accessible-name",
       "require-dialog-role",
       "require-disclosure-state",

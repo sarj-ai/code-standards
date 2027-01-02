@@ -27609,6 +27609,42 @@
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"signedDurationFields\": {\n      \"description\": \"Exact duration field names whose wire contracts allow signed integers.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
+    "oxlint:require-csv-byte-order-mark": {
+      "sourceSha256": "f586059741d0bdd039f21e37094c176e2289ef244646a95395241144df9471db",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/download-customers.ts",
+              "source": "export function downloadCustomers(\n  customers: readonly { city: string; name: string }[],\n): void {\n  const rows = customers.map((customer) => `${customer.name},${customer.city}`);\n  const blob = new Blob([[\"name,city\", ...rows].join(\"\\n\")], {\n    type: \"text/csv;charset=utf-8\",\n  });\n  const link = document.createElement(\"a\");\n  link.href = URL.createObjectURL(blob);\n  link.download = \"customers.csv\";\n  link.click();\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/download-customers.ts",
+          "id": "download-link",
+          "outcome": "reject",
+          "scenarioId": "download-link",
+          "title": "Excel shows the Arabic names in this file as garbage"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/download-customers.ts",
+              "source": "export function downloadCustomers(\n  customers: readonly { city: string; name: string }[],\n): void {\n  const rows = customers.map((customer) => `${customer.name},${customer.city}`);\n  const blob = new Blob([\"\\uFEFF\", [\"name,city\", ...rows].join(\"\\n\")], {\n    type: \"text/csv;charset=utf-8\",\n  });\n  const link = document.createElement(\"a\");\n  link.href = URL.createObjectURL(blob);\n  link.download = \"customers.csv\";\n  link.click();\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/download-customers.ts",
+          "id": "download-link-with-mark",
+          "outcome": "accept",
+          "scenarioId": "download-link",
+          "title": "The mark tells Excel that the file is UTF-8"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:require-dialog-accessible-name": {
       "sourceSha256": "527b4ee396752e20bae5b91a0b1d61f4515cd6c31b0351a2d9921de910f6e57a",
       "examples": [

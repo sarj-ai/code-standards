@@ -1237,6 +1237,9 @@
     "@sarj/no-disabled-viewport-zoom": {
       "level": "warn"
     },
+    "@sarj/require-csv-byte-order-mark": {
+      "level": "warn"
+    },
     "@sarj/require-dialog-accessible-name": {
       "level": "warn"
     },
