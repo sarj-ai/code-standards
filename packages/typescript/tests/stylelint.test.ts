@@ -798,3 +798,81 @@ describe("@sarj/prefer-media-query-range", () => {
     expect(await warnings(css)).not.toContain(RANGE);
   });
 });
+
+describe("@sarj/no-unlayered-tailwind-base", () => {
+  const UNLAYERED = "@sarj/no-unlayered-tailwind-base";
+
+  it.each([
+    [
+      "universal border-color reset after @import tailwindcss",
+      '@import "tailwindcss";\n* { border-color: var(--line); }\n',
+    ],
+    [
+      "universal box-sizing with pseudo-elements",
+      '@import "tailwindcss";\n*, *::before, *::after { box-sizing: border-box; }\n',
+    ],
+    [
+      "bare element margin/padding reset",
+      '@import "tailwindcss" source(none);\np, h1, h2 { margin: 0; padding: 0; }\n',
+    ],
+    [
+      "bare link color and decoration override",
+      '@import "tailwindcss/utilities";\na { color: var(--brand); text-decoration: none; }\n',
+    ],
+    [
+      "bare heading text-wrap override",
+      '@import "tailwindcss";\nh1, h2, h3 { text-wrap: balance; }\n',
+    ],
+    [
+      "bare list-style and image display resets",
+      '@import "tailwindcss";\nul, ol { list-style: none; }\nimg { display: block; }\n',
+    ],
+    [
+      "bare summary cursor override",
+      '@import "tailwindcss";\nsummary { cursor: pointer; }\n',
+    ],
+    [
+      "mixed selector list containing a bare element",
+      '@import "tailwindcss";\n.prose a, a { color: var(--brand); }\n',
+    ],
+    [
+      "url() tailwind import",
+      '@import url("tailwindcss");\n* { border-color: var(--line); }\n',
+    ],
+  ])("reports %s", async (_label, css) => {
+    expect(await warnings(css)).toContain(UNLAYERED);
+  });
+
+  it.each([
+    [
+      "universal and element rules wrapped in @layer base",
+      '@import "tailwindcss";\n@layer base { * { border-color: var(--line); } a { text-decoration: none; } }\n',
+    ],
+    [
+      "non-Tailwind stylesheet without @import tailwindcss",
+      '* { box-sizing: border-box; }\na { color: var(--brand); text-decoration: none; }\n',
+    ],
+    [
+      "Tailwind theme-only import without utilities",
+      '@import "tailwindcss/theme";\n* { border-color: var(--line); }\n',
+    ],
+    [
+      "html and body root shell defaults",
+      '@import "tailwindcss";\nhtml, body { height: 100%; margin: 0; }\nbody { background: var(--bg); color: var(--fg); }\n',
+    ],
+    [
+      "reduced-motion and print @media universal overrides",
+      '@import "tailwindcss";\n@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 1ms; } }\n@media print { h1, h2 { break-after: avoid; } }\n',
+    ],
+    [
+      "qualified selectors, pseudo-classes, pseudo-elements, and custom elements",
+      '@import "tailwindcss";\n.card a { color: var(--brand); }\nbutton:not(:disabled) { cursor: pointer; }\n:focus-visible { outline: 2px solid var(--brand); }\n::selection { background: var(--accent); }\nnextjs-portal { display: none; }\n',
+    ],
+    [
+      "non-utility properties and custom-property-only rules",
+      '@import "tailwindcss";\ncode { font-feature-settings: "tnum"; }\nbutton { -webkit-tap-highlight-color: transparent; }\n* { --scope-gap: 1rem; }\n',
+    ],
+  ])("accepts %s", async (_label, css) => {
+    expect(await warnings(css)).not.toContain(UNLAYERED);
+  });
+});

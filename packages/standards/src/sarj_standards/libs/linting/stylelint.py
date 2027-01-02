@@ -16,6 +16,7 @@ RULES: Final[Mapping[str, str]] = MappingProxyType(
         "@sarj/no-dead-vendor-property": "Delete vendor properties that no supported browser reads, such as -ms-overflow-style.",
         "@sarj/no-literal-color-outside-token": "Use theme tokens instead of literal colors outside custom-property definitions.",
         "@sarj/no-modern-shorthand-reset": "Declare animation timelines/ranges and discrete transition behavior after resetting shorthands.",
+        "@sarj/no-unlayered-tailwind-base": "Wrap unlayered universal and element base styles in @layer base when importing Tailwind CSS v4.",
         "@sarj/no-unsafe-outline-none": "Avoid removing focus outlines without providing a visible focus-visible indicator.",
         "@sarj/prefer-axis-shorthand": "Use one axis or box shorthand, such as margin-block, instead of two declarations.",
         "@sarj/prefer-media-query-range": "Combine lower and upper bounds on one media feature into a single range, such as (40rem <= width < 64rem).",
