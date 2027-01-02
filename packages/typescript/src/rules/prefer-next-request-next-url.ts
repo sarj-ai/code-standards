@@ -147,21 +147,22 @@ function hasPotentiallyMutatedNextUrl(binding: TsVariable, declarationId: Node, 
       if (getPropertyName(parent) === "nextUrl" && !isReadOnlyNextUrlUse(parent, source)) return true;
       continue;
     }
-    const pattern = destructuringPatternFor(parent, identifier);
-    if (pattern !== null && destructuresNextUrl(pattern)) return true;
+    const properties = destructuringPropertiesFor(parent, identifier);
+    if (properties !== null && destructuresNextUrl(properties)) return true;
   }
   return false;
 }
 
-function destructuringPatternFor(parent: Node, value: Node): ESTree.ObjectPattern | null {
-  if (parent.type === "VariableDeclarator" && parent.init === value && parent.id.type === "ObjectPattern") return parent.id;
-  if (parent.type === "AssignmentExpression" && parent.right === value && parent.left.type === "ObjectPattern") return parent.left;
+function destructuringPropertiesFor(parent: Node, value: Node): readonly Node[] | null {
+  if (parent.type === "VariableDeclarator" && parent.init === value && parent.id.type === "ObjectPattern") return parent.id.properties;
+  if (parent.type === "AssignmentExpression" && parent.right === value && parent.left.type === "ObjectPattern") return parent.left.properties;
   return null;
 }
 
-function destructuresNextUrl(pattern: ESTree.ObjectPattern): boolean {
-  return pattern.properties.some((property) => {
+function destructuresNextUrl(properties: readonly Node[]): boolean {
+  return properties.some((property) => {
     if (property.type === "RestElement") return true;
+    if (property.type !== "Property") return false;
     const name = getPropertyName(property);
     return name === null || name === "nextUrl";
   });
