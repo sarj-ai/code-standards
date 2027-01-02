@@ -18847,6 +18847,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-success-status-for-caught-failure": {
+      "sourceSha256": "5efce85a094a704c7a75dc23a11137c1852f93cbfb4ad19f0f97e5216aa3e884",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/orders.ts",
+              "source": "import { Hono } from \"hono\";\nimport { listOrders } from \"./store.js\";\n\nexport const orders = new Hono<{ Bindings: Env }>();\n\norders.get(\"/\", async (c) => {\n  try {\n    return c.json({ ok: true, orders: await listOrders(c.env.DB) });\n  } catch (error) {\n    console.error(\"Could not list orders\", error);\n    return c.json({ ok: false, error: \"unavailable\" });\n  }\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/orders.ts",
+          "id": "failed-read-200",
+          "outcome": "reject",
+          "scenarioId": "failed-read",
+          "title": "A failed database read gets status 200"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/orders.ts",
+              "source": "import { Hono } from \"hono\";\nimport { listOrders } from \"./store.js\";\n\nexport const orders = new Hono<{ Bindings: Env }>();\n\norders.get(\"/\", async (c) => {\n  try {\n    return c.json({ ok: true, orders: await listOrders(c.env.DB) });\n  } catch (error) {\n    console.error(\"Could not list orders\", error);\n    return c.json({ ok: false, error: \"unavailable\" }, 503);\n  }\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/orders.ts",
+          "id": "failed-read-503",
+          "outcome": "accept",
+          "scenarioId": "failed-read",
+          "title": "A failed database read gets status 503"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-success-status-for-invalid-request": {
       "sourceSha256": "4b70589467e9b478a019f29a4e89e00a4c8291a547a53b5322a42d7b9e85b7ec",
       "examples": [
