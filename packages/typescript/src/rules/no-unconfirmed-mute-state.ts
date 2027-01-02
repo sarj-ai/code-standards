@@ -47,7 +47,7 @@ export default defineRule({
     schema: [],
     messages: {
       noUnconfirmedMuteState:
-        "This changes what the user sees whatever `{{method}}` answers, so it can say the opposite of what the {{device}} does. Show `localParticipant.{{actual}}` instead, and read it again after the answer and when the room publishes, mutes or unmutes a track. In React, `useLocalParticipant()` does that.",
+        "This changes what the user sees whatever `{{method}}` answers, so it can say the opposite of what the {{device}} does. Show `localParticipant.{{actual}}` instead, and read it again after the answer and when the room publishes, unpublishes, mutes or unmutes a track. In React, `useLocalParticipant()` does that.",
     },
   },
   createOnce(context) {

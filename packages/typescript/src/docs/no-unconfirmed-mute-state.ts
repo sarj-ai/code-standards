@@ -8,15 +8,15 @@ export const NO_UNCONFIRMED_MUTE_STATE_DOCUMENTATION = {
   rationale:
     "`setMicrophoneEnabled(true)` rejects when the browser refuses the microphone, for example because the permission was taken back while the call was muted. A button that changed already says \"on\" while nobody hears the caller. The other way round is worse: before the call starts to publish the microphone, `setMicrophoneEnabled(false)` changes nothing and resolves to `undefined`. When the call then turns the microphone on, the button says \"muted\" while the caller is heard.",
   remediation:
-    "Show what LiveKit says instead of a copy. In a component below `LiveKitRoom`, read `isMicrophoneEnabled` from `useLocalParticipant()`. Elsewhere set the state from `localParticipant.isMicrophoneEnabled` after the call, also when it failed, and again on `LocalTrackPublished`, `TrackMuted` and `TrackUnmuted`. Waiting for the call alone is not enough if the button works before the microphone is published: disable it until then, or mute again after publishing.",
+    "Show what LiveKit says instead of a copy. In a component below `LiveKitRoom`, read `isMicrophoneEnabled` from `useLocalParticipant()`. Elsewhere set the state from `localParticipant.isMicrophoneEnabled` after the call, also when it failed, and again on `LocalTrackPublished`, `LocalTrackUnpublished`, `TrackMuted` and `TrackUnmuted`. Waiting for the call alone is not enough if the button works before the microphone is published: disable it until then, or mute again after publishing.",
   category: "correctness",
   autofix: "none",
   requiresTypeInformation: false,
   limitations: [
     "Reports `setMicrophoneEnabled`, `setCameraEnabled` and `setScreenShareEnabled` on something named `localParticipant`, when their argument is a variable or its negation.",
-    "The reported statement is a plain `set...(value)` or `dispatch(value)` with the same variable: alone, in an object or in an updater function. The name of the setter or of the property must be about the device, such as `muted` or `micOn`. Methods such as `player.setMuted(next)`, assignments, action creators and updates inside an `if` are not reported.",
+    "The reported statement is a plain `set...(value)` or `dispatch(value)` with the same variable: alone, in a flat object or in an updater function without a block body. The name of the setter or of the property must be about the device, such as `muted` or `micOn`. A name such as `setPendingMute` is reported too. Methods such as `player.setMuted(next)`, assignments, action creators and updates inside an `if` are not reported.",
     "It stands before the awaited call, or anywhere beside a call that nobody waits for or whose failure is only logged. A promise that is returned, stored, or passed on together with a function is not followed. A helper that gets only the promise, such as `fireAndForget(promise, \"mute\")`, counts as one that logs.",
-    "A `catch` or `finally` that does anything but log counts as handling the failure. So does later code in the same function that reads `isMicrophoneEnabled`, and a setter from `useOptimistic`. A failure that only the caller of the function handles is reported.",
+    "A `catch` or `finally` that does anything but log counts as handling the failure. So does later code in the same function that mentions `isMicrophoneEnabled`, even if a failure skips it, and a setter from `useOptimistic`. A failure that only the caller of the function handles is reported.",
     "State that is set after the awaited call is not reported, although it is wrong when the call had not published the microphone yet.",
     "Tests, stories and generated files are skipped.",
   ],

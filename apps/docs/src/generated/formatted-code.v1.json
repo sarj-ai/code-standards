@@ -19316,7 +19316,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-unconfirmed-mute-state": {
-      "sourceSha256": "17db9cc0a3b1ec3840f63f146a5545edda5c00c76aeee06ee757c810f62eab87",
+      "sourceSha256": "9861bb538e44c8b089db57a64ec9e2b31f4a2b7402342021953c83331b883841",
       "examples": [
         {
           "expectedCount": 0,
