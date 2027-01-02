@@ -1154,6 +1154,7 @@ const RULES = {
   "@sarj/no-success-status-for-caught-failure": "warn",
   "@sarj/no-success-status-for-invalid-request": "warn",
   "@sarj/no-throwing-parse-in-hono-handler": "warn",
+  "@sarj/no-throwing-zod-refinement": "warn",
   "@sarj/no-time-derived-list-key": "error",
   "@sarj/no-trailing-value-narration": "error",
   "@sarj/no-transition-all": "error",

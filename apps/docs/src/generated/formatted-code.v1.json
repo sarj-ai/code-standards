@@ -19477,6 +19477,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-throwing-zod-refinement": {
+      "sourceSha256": "1c21c171b05691b4e9a73793bc92bca33686136aab4751bac44ad91f3bac85d5",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/webhook-settings.ts",
+              "source": "import { z } from \"zod\";\n\nexport const OriginSchema = z\n  .url({ abort: true })\n  .refine((value) => new URL(value).origin === value, \"Expected an origin\");\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/webhook-settings.ts",
+          "id": "aborting-url",
+          "outcome": "accept",
+          "scenarioId": "origin",
+          "title": "The failed URL check stops the chain"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/webhook-settings.ts",
+              "source": "import { z } from \"zod\";\n\nexport const OriginSchema = z\n  .url()\n  .refine((value) => new URL(value).origin === value, \"Expected an origin\");\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/webhook-settings.ts",
+          "id": "throwing-url",
+          "outcome": "reject",
+          "scenarioId": "origin",
+          "title": "The refinement parses text that is not a URL"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-time-derived-list-key": {
       "sourceSha256": "3b2516e6482f4607e877edee8fe291b02ab8a93910ca1bf74e3a0ec27bd0a767",
       "examples": [

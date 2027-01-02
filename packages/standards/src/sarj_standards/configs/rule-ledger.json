@@ -912,6 +912,7 @@
       "no-test-method-grafting",
       "no-three-deep-conditional",
       "no-throwing-parse-in-hono-handler",
+      "no-throwing-zod-refinement",
       "no-time-derived-list-key",
       "no-trailing-value-narration",
       "no-transition-all",

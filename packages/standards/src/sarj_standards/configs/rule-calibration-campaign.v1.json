@@ -7459,6 +7459,14 @@
       "outcome": "Publish as a warning without autofix, because the 400 response is the application's choice. Skip schemas that accept every value the client can send, a parse inside a try with a catch, and files that test for ZodError. An onError handler in another file that converts ZodError is a known false positive."
     },
     {
+      "task": "rule-audit/typescript/no-throwing-zod-refinement",
+      "family": "typescript",
+      "ruleId": "no-throwing-zod-refinement",
+      "state": "pending",
+      "evidence": "Zod 4.6.7 runs refine and superRefine after a failed string format or length check, also on an object whose field failed it, so a URL constructor in the callback makes safeParse throw a TypeError. A check with abort: true, a pipe and a transform stop first. The rule reports 13 sites in eight consumer repositories. All 13 were read: each constructs a URL after z.url() without abort.",
+      "outcome": "Publish as a warning without autofix. Skip imported schemas, unions, arrays and check callbacks, and every call in a try or after a test that calls a function."
+    },
+    {
       "task": "rule-audit/typescript/no-time-derived-list-key",
       "family": "typescript",
       "ruleId": "no-time-derived-list-key",

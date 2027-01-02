@@ -1204,6 +1204,9 @@
     "@sarj/no-success-status-for-invalid-request": {
       "level": "warn"
     },
+    "@sarj/no-throwing-zod-refinement": {
+      "level": "warn"
+    },
     "@sarj/no-throwing-parse-in-hono-handler": {
       "level": "warn"
     },
