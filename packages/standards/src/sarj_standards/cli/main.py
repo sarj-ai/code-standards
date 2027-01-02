@@ -1108,6 +1108,18 @@ def cmd_verify(args: _Args) -> int:
     if sync_status:
         return sync_status
     adopted = _declared_manifest(args)
+    if args.fix:
+        return _run_canonical_check(
+            root,
+            None,
+            raw=adopted is None,
+            jobs=args.jobs,
+            trusted=args.trust_repository_code,
+            python_type_check=args.python_type_check,
+            typescript=args.typescript,
+            fix_args=args,
+            fix_scope=_CheckScope(repository_wide=True),
+        )
     return _run_canonical_check(
         root,
         None,
@@ -1311,12 +1323,23 @@ def _apply_check_fixes(args: _Args, root: Path, scope: _CheckScope) -> int | Non
 
 
 def _check_after_fixes(args: _Args, root: Path, scope: _CheckScope, changed: Sequence[Path]) -> int:
-    from sarj_standards.libs.diagnostics import to_text  # ruff: ignore[import-outside-top-level] -- only a check that fixed files reports what the fixes left.
-    from sarj_standards.libs.diagnostics.unfinished import (  # ruff: ignore[import-outside-top-level] -- only a check that fixed files reports what the fixes left.
-        has_findings_to_fix,
-        unfinished_steps_text,
-        unresolved_imports_text,
-    )
+    if (report := _run_report_after_fixes(args, root, scope, changed)) is None:
+        return _emit_fix_review_required(args, root)
+    if not report.ok and (pruned := _prune_fixable_suppressions(args, root, scope, report, paths=args.files)):
+        return _report_after_fixes(args, root, scope, tuple(dict.fromkeys((*changed, *pruned))))
+    _print_after_fixes_report(report)
+    return _emit_fix_review_required(args, root)
+
+
+def _report_after_fixes(args: _Args, root: Path, scope: _CheckScope, changed: Sequence[Path]) -> int:
+    if (report := _run_report_after_fixes(args, root, scope, changed)) is not None:
+        _print_after_fixes_report(report)
+    return _emit_fix_review_required(args, root)
+
+
+def _run_report_after_fixes(
+    args: _Args, root: Path, scope: _CheckScope, changed: Sequence[Path]
+) -> AnalysisReport | None:
     from sarj_standards.libs.linting import after_fixes  # ruff: ignore[import-outside-top-level] -- only a check that fixed files reports what the fixes left.
 
     names = _repository_relative_names(root, map(str, changed))
@@ -1338,17 +1361,27 @@ def _check_after_fixes(args: _Args, root: Path, scope: _CheckScope, changed: Seq
         typescript=args.typescript,
     )
     try:
-        report = after_fixes.report_as_if_staged(root, changed, analyze, parallel=args.jobs != 1)
+        return after_fixes.report_as_if_staged(root, changed, analyze, parallel=args.jobs != 1)
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         print(f"code-standards: the fixed files were not checked: {exc}. The retry checks them.", file=sys.stderr)
-        return _emit_fix_review_required(args, root)
-    if not report.ok:
-        print(to_text(report, max_diagnostics=_TEXT_DIAGNOSTIC_LIMIT).rstrip("\n"))
-        print(f"{unresolved_imports_text(report)}{unfinished_steps_text(report)}", end="")
-        if has_findings_to_fix(report):
-            print("code-standards: the fixes left the findings above. Solve them before you retry.")
-        sys.stdout.flush()
-    return _emit_fix_review_required(args, root)
+        return None
+
+
+def _print_after_fixes_report(report: AnalysisReport) -> None:
+    if report.ok:
+        return
+    from sarj_standards.libs.diagnostics import to_text  # ruff: ignore[import-outside-top-level] -- only a check that fixed files reports what the fixes left.
+    from sarj_standards.libs.diagnostics.unfinished import (  # ruff: ignore[import-outside-top-level] -- only a check that fixed files reports what the fixes left.
+        has_findings_to_fix,
+        unfinished_steps_text,
+        unresolved_imports_text,
+    )
+
+    print(to_text(report, max_diagnostics=_TEXT_DIAGNOSTIC_LIMIT).rstrip("\n"))
+    print(f"{unresolved_imports_text(report)}{unfinished_steps_text(report)}", end="")
+    if has_findings_to_fix(report):
+        print("code-standards: the fixes left the findings above. Solve them before you retry.")
+    sys.stdout.flush()
 
 
 def _can_check_beside_fixes(args: _Args, root: Path) -> bool:
@@ -1458,19 +1491,31 @@ def _check_selected_rules(args: _Args, root: Path, scope: _CheckScope) -> int:
 
 def _check_text_output(args: _Args, root: Path, scope: _CheckScope) -> int:
     if scope.report is not None:
+        if pruned := _prune_fixable_suppressions(args, root, scope, scope.report, paths=args.files):
+            return _report_after_fixes(args, root, scope, pruned)
         return _print_canonical_report(root, scope.report, staged=True, staged_names=scope.staged_names)
     if args.staged and not args.files:
-        check_options: dict[str, bool] = {"trusted": args.trust_repository_code, "staged": True}
         if scope.react_doctor_triggered:
-            check_options["react_doctor_triggered"] = True
+            return _run_canonical_check(
+                root,
+                (),
+                trusted=args.trust_repository_code,
+                staged=True,
+                react_doctor_triggered=True,
+                jobs=args.jobs,
+                python_type_check=args.python_type_check,
+                typescript=args.typescript,
+                staged_names=scope.staged_names,
+            )
         return _run_canonical_check(
             root,
             (),
+            trusted=args.trust_repository_code,
+            staged=True,
             jobs=args.jobs,
             python_type_check=args.python_type_check,
             typescript=args.typescript,
             staged_names=scope.staged_names,
-            **check_options,
         )
     if scope.pull_request_scoped:
         adoption_report = _machine_adoption_gate(root)
@@ -1497,20 +1542,58 @@ def _check_text_output(args: _Args, root: Path, scope: _CheckScope) -> int:
             )
     if not args.files:
         return cmd_verify(args)
-    check_options = {
-        "trusted": args.trust_repository_code,
-        "staged": args.staged,
-    }
+    return _check_text_files(args, root, scope)
+
+
+def _check_text_files(args: _Args, root: Path, scope: _CheckScope) -> int:
+    if args.fix and args.typescript and args.trust_repository_code and not args.selected_rules:
+        if scope.react_doctor_triggered:
+            return _run_canonical_check(
+                root,
+                list(args.files),
+                trusted=args.trust_repository_code,
+                staged=args.staged,
+                react_doctor_triggered=True,
+                jobs=args.jobs,
+                python_type_check=args.python_type_check,
+                typescript=args.typescript,
+                staged_names=scope.staged_names,
+                fix_args=args,
+                fix_scope=scope,
+            )
+        return _run_canonical_check(
+            root,
+            list(args.files),
+            trusted=args.trust_repository_code,
+            staged=args.staged,
+            jobs=args.jobs,
+            python_type_check=args.python_type_check,
+            typescript=args.typescript,
+            staged_names=scope.staged_names,
+            fix_args=args,
+            fix_scope=scope,
+        )
     if scope.react_doctor_triggered:
-        check_options["react_doctor_triggered"] = True
+        return _run_canonical_check(
+            root,
+            list(args.files),
+            trusted=args.trust_repository_code,
+            staged=args.staged,
+            react_doctor_triggered=True,
+            jobs=args.jobs,
+            python_type_check=args.python_type_check,
+            typescript=args.typescript,
+            staged_names=scope.staged_names,
+        )
     return _run_canonical_check(
         root,
         list(args.files),
+        trusted=args.trust_repository_code,
+        staged=args.staged,
         jobs=args.jobs,
         python_type_check=args.python_type_check,
         typescript=args.typescript,
         staged_names=scope.staged_names,
-        **check_options,
     )
 
 
@@ -1751,7 +1834,20 @@ def _check_machine_output(args: _Args, root: Path, scope: _CheckScope) -> int:
         )
         return _emit_analysis_report(args, root, report)
     args.react_doctor_triggered = scope.react_doctor_triggered
-    return cmd_analyze(args)
+    if not args.fix:
+        return cmd_analyze(args)
+    report = _analyze_report(args, root)
+    if _prune_fixable_suppressions(
+        args,
+        root,
+        scope,
+        report,
+        paths=args.files if args.staged else args.files or None,
+    ):
+        if args.staged:
+            return _emit_fix_review_required(args, root)
+        report = _analyze_report(args, root)
+    return _emit_analysis_report(args, root, report)
 
 
 def cmd_validate_slack_automations(args: _Args) -> int:
@@ -1829,6 +1925,8 @@ def _run_canonical_check(
     python_type_check: bool = True,
     typescript: bool = True,
     staged_names: frozenset[str] | None = None,
+    fix_args: _Args | None = None,
+    fix_scope: _CheckScope | None = None,
 ) -> int:
     report = _canonical_report(
         root,
@@ -1841,7 +1939,78 @@ def _run_canonical_check(
         python_type_check=python_type_check,
         typescript=typescript,
     )
+    if (
+        fix_args is not None
+        and fix_scope is not None
+        and (pruned := _prune_fixable_suppressions(fix_args, root, fix_scope, report, paths=paths))
+    ):
+        if staged:
+            return _report_after_fixes(fix_args, root, fix_scope, pruned)
+        report = _canonical_report(
+            root,
+            paths,
+            raw=raw,
+            trusted=trusted,
+            staged=False,
+            react_doctor_triggered=react_doctor_triggered,
+            jobs=jobs,
+            python_type_check=python_type_check,
+            typescript=typescript,
+        )
     return _print_canonical_report(root, report, staged=staged, staged_names=staged_names)
+
+
+def _prune_fixable_suppressions(
+    args: _Args,
+    root: Path,
+    scope: _CheckScope,
+    report: AnalysisReport,
+    *,
+    paths: Sequence[str] | None,
+) -> tuple[Path, ...]:
+    if not (args.fix and args.typescript and args.trust_repository_code and not args.selected_rules):
+        return ()
+    selected_paths = paths
+    if paths is not None and scope.type_peers:
+        peers = frozenset(scope.type_peers)
+        selected_paths = [path for path in paths if path not in peers]
+        if not selected_paths:
+            return ()
+    can_edit = partial(_can_edit_staged_ledger, root, environment=scope.git_environment) if args.staged else None
+    from sarj_standards.libs.linting import external  # ruff: ignore[import-outside-top-level] -- defer external linting until a fix check needs suppression pruning.
+
+    return external.prune_stale_oxlint_suppressions(
+        root,
+        selected_paths,
+        report,
+        scoped=args.staged or scope.pull_request_scoped or selected_paths is not None,
+        can_edit=can_edit,
+    )
+
+
+def _can_edit_staged_ledger(root: Path, relative: str, *, environment: Mapping[str, str] | None) -> bool:
+    if not (root / ".git").exists():
+        return False
+    from sarj_standards.libs.staged_git import (  # ruff: ignore[import-outside-top-level] -- defer staged_git off CLI startup
+        staged_environment,
+    )
+
+    selected_environment = staged_environment(root) if environment is None else environment
+    if (git := shutil.which("git")) is None:
+        return False
+    try:
+        tracked = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed argv, no shell.
+            [git, "--literal-pathspecs", "ls-files", "-z", "--", relative],
+            cwd=root,
+            check=True,
+            capture_output=True,
+            env=selected_environment,
+        )
+        if tracked.stdout != os.fsencode(relative) + b"\0":
+            return False
+        return not _unstaged_versions(root, (relative,), environment=selected_environment)
+    except OSError, subprocess.SubprocessError:
+        return False
 
 
 def _canonical_report(
@@ -1933,15 +2102,19 @@ def cmd_analyze_sources(args: _Args) -> int:
 
 
 def cmd_analyze(args: _Args) -> int:
+    root = _resolve_dest(args.dest)
+    if _validate_analysis_output(args, root):
+        return 2
+    return _emit_analysis_report(args, root, _analyze_report(args, root))
+
+
+def _analyze_report(args: _Args, root: Path) -> AnalysisReport:
     from sarj_standards.api import (  # ruff: ignore[import-outside-top-level] -- keep CLI startup cheap
         AnalysisMode,
         Standards,
     )
 
-    root = _resolve_dest(args.dest)
-    if _validate_analysis_output(args, root):
-        return 2
-    report = Standards(root).analyze(
+    return Standards(root).analyze(
         args.files if args.staged else args.files or None,
         jobs=args.jobs,
         external=args.external,
@@ -1962,7 +2135,6 @@ def cmd_analyze(args: _Args) -> int:
             ".repo-standards" in Path(path).parts or Path(path).name == ".sarj-standards.toml" for path in args.files
         ),
     )
-    return _emit_analysis_report(args, root, report)
 
 
 def _is_existing_file(root: Path, path: str) -> bool:
