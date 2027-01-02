@@ -5345,6 +5345,14 @@
       "outcome": "Ship SARJ343 at warning, without autofix, because how long to keep trying depends on the caller. Two sites in this repository are fixed alongside. Promote to error when the consumers' sites are cleared."
     },
     {
+      "task": "rule-audit/text/shell-wait-without-limit",
+      "family": "text",
+      "ruleId": "shell-wait-without-limit",
+      "state": "pending",
+      "evidence": "On the 667 shell scripts of nine repositories the rule reports nine loops in seven files; all were read. Seven never end when the service did not start: three wait for a local database and four for a local web server or its tunnel. Two are stopped by a limit outside the script, a Kubernetes Job deadline and a CI step timeout, and then do not say what was missing. Measured with a database container that exits at once: the loop still ran when it was stopped after 45 seconds, and docker compose up --wait failed after 2.4 seconds. On 1,752 scripts of 20 public repositories it reports 25 loops, and all were read: 18 are copies of one upgrade script that waits for a search index, and the other seven wait for a server, a release file or an API without a limit. Seven more in functions started in the background were dropped, because they hold nothing up.",
+      "outcome": "Ship SARJ366 at warning, without autofix, because the limit and the message depend on the service. Promote to error after a warning release."
+    },
+    {
       "task": "rule-audit/text/slack-event-text-in-mrkdwn",
       "family": "text",
       "ruleId": "slack-event-text-in-mrkdwn",

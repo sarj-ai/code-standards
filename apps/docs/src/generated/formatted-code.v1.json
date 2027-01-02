@@ -62699,6 +62699,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "text:shell-wait-without-limit": {
+      "sourceSha256": "7c758e54f3072292afcc0054fb01085285efe072efaab950c07e51dfc0668518",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "start-database.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\ndocker compose up -d db\ntries=0\nuntil docker compose exec -T db pg_isready -U app > /dev/null 2>&1; do\n  tries=$((tries + 1))\n  if [ \"$tries\" -ge 60 ]; then\n    echo \"db is not ready after 60 attempts\" >&2\n    docker compose logs --tail 20 db >&2\n    exit 1\n  fi\n  sleep 1\ndone\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "start-database.sh",
+          "id": "gives-up-with-a-reason",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The wait ends after 60 attempts and shows the reason"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "start-database.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\ndocker compose up -d db\nuntil docker compose exec -T db pg_isready -U app > /dev/null 2>&1; do\n  sleep 1\ndone\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "start-database.sh",
+          "id": "waits-forever",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A database that failed to start is awaited forever"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "text:slack-event-text-in-mrkdwn": {
       "sourceSha256": "fceb1b2a5606eb7eecf94b8ea9218bbf8e9d6d4b7b00ca1225ffb3d529651f2c",
       "examples": [

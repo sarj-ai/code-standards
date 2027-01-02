@@ -34,6 +34,7 @@ from sarj_standards.libs.linting.text_rules.pytest_strict_mode import PytestStri
 from sarj_standards.libs.linting.text_rules.repeated_instruction_text import RepeatedInstructionText
 from sarj_standards.libs.linting.text_rules.require_download_checksum import RequireDownloadChecksum
 from sarj_standards.libs.linting.text_rules.require_download_retry import RequireDownloadRetry
+from sarj_standards.libs.linting.text_rules.shell_wait_without_limit import ShellWaitWithoutLimit
 from sarj_standards.libs.linting.text_rules.slack_event_text_in_mrkdwn import SlackEventTextInMrkdwn
 from sarj_standards.libs.linting.text_rules.subshell_masked_pipeline_failure import SubshellMaskedPipelineFailure
 from sarj_standards.libs.linting.text_rules.uncollected_test_file import UncollectedTestFile
@@ -99,6 +100,7 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         RepeatedInstructionText.id: RepeatedInstructionText,
         WorkflowToolVersionMatchesMise.id: WorkflowToolVersionMatchesMise,
         CurlWithoutFail.id: CurlWithoutFail,
+        ShellWaitWithoutLimit.id: ShellWaitWithoutLimit,
         GhListFilterWithoutLimit.id: GhListFilterWithoutLimit,
         InstallSignatureCheckDisabled.id: InstallSignatureCheckDisabled,
         LivenessProbeTimeout.id: LivenessProbeTimeout,

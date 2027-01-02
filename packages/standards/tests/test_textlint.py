@@ -1762,6 +1762,7 @@ def test_registry_exposes_complete_neutral_rule_metadata() -> None:
         "poll-read-ends-wait",
         "pytest-strict-mode",
         "repeated-instruction-text",
+        "shell-wait-without-limit",
         "slack-event-text-in-mrkdwn",
         "liveness-probe-timeout",
         "no-bare-python-script-launch",
