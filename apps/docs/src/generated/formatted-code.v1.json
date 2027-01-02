@@ -12769,7 +12769,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-message-origin-string-matching": {
-      "sourceSha256": "cfc0c65971e3c83da475c6036ee1c5e414c1f7d6b4c00cb0159347306cdd21d7",
+      "sourceSha256": "cd68a13ad055562baabecce6fc5ca1eb2e8b1c745b67a809d529ceeb95915ba8",
       "examples": [
         {
           "expectedCount": 0,
@@ -12785,6 +12785,36 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Compare an explicit trusted origin"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/listener.ts",
+              "source": "const onMessage = ({ origin, data }: MessageEvent) => {\n  if (origin === window.location.origin) accept(data);\n};\nwindow.addEventListener(\"message\", onMessage);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/listener.ts",
+          "id": "named-listener-exact",
+          "outcome": "accept",
+          "scenarioId": "named-listener",
+          "title": "Validate the exact origin inside a named listener"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/listener.ts",
+              "source": "const onMessage = ({ origin, data }: MessageEvent) => {\n  if (origin.startsWith(\"https://trusted.example\")) accept(data);\n};\nwindow.addEventListener(\"message\", onMessage);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/listener.ts",
+          "id": "named-listener-prefix",
+          "outcome": "reject",
+          "scenarioId": "named-listener",
+          "title": "Review a spoofable prefix check inside a named listener"
         },
         {
           "expectedCount": 1,
