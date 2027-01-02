@@ -133,9 +133,30 @@ def test_flags_members_that_modules_spell_differently(tmp_path: Path) -> None:
     ]
 
 
-def test_flags_every_one_of_many_modules(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("variable", "member"),
+    [
+        pytest.param("Kind", 'dict[Literal["a"], Kind]', id="beside-a-literal"),
+        pytest.param("LiteralKind", "LiteralKind", id="named-like-a-literal"),
+        pytest.param("Té", "Té", id="not-ascii"),
+    ],
+)
+def test_skips_every_imported_typevar(tmp_path: Path, variable: str, member: str) -> None:
+    kinds = f'from typing import TypeVar\n\n{variable} = TypeVar("{variable}")\n'
+    user = (
+        f"from typing import Literal\n\nfrom .kinds import {variable}\nfrom .models import Done, Refused\n\n\n"
+        f"def first() -> Done | Refused | {member}: ...\n\n\n"
+        f"def second() -> Done | Refused | {member}: ...\n\n\n"
+        f"def third() -> Done | Refused | {member}: ...\n"
+    )
+
+    assert _sites(tmp_path, {"app/__init__.py": "", "app/kinds.py": kinds, "app/user.py": user}) == []
+
+
+@pytest.mark.parametrize("count", [7, 25])
+def test_flags_every_one_of_many_modules(tmp_path: Path, count: int) -> None:
     source = "from .models import Done, NeedsInput, Refused\n\n\ndef run() -> Done | Refused | NeedsInput: ...\n"
-    modules = {f"app/step_{number}.py": source for number in range(7)}
+    modules = {f"app/step_{number}.py": source for number in range(count)}
 
     assert _sites(tmp_path, {"app/__init__.py": "", **modules}) == [_Site(path, 4) for path in sorted(modules)]
 
