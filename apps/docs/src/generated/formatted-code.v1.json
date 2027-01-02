@@ -34600,7 +34600,7 @@
       "optionsSchemaSource": null
     },
     "python:no-fastapi-http-exception-handler": {
-      "sourceSha256": "a03da74260c149047f73aeb662887cb1bd07f37142cca0fb598228d6851c7ada",
+      "sourceSha256": "f6f283f867dae580b25f05e350a058bb794198df78a4603a44f3d3e1ac426852",
       "examples": [
         {
           "expectedCount": 1,

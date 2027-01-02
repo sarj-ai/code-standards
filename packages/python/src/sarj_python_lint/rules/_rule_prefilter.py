@@ -213,7 +213,11 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-false-default-in-patch-model": RulePrefilter("prod", ((False, ("False",)),)),
         "no-fastapi-http-exception-handler": RulePrefilter(
             None,
-            ((False, ("exception_handler",)), (False, ("HTTPException",)), (False, ("fastapi",))),
+            (
+                (False, ("HTTPException",)),
+                (False, ("fastapi",)),
+                (False, ("exception_handler", "except", "isinstance", "issubclass", "suppress", "case ")),
+            ),
         ),
         "no-fastapi-on-event": RulePrefilter(None, ((False, ("on_event",)),)),
         "no-field-by-field-model-copy": RulePrefilter("prod"),
