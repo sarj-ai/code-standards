@@ -15,9 +15,9 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
-        rule_id=RuleId("no-repeated-livekit-model-retry"),
-        module="sarj_python_lint.rules.no_repeated_livekit_model_retry",
-        class_name="NoRepeatedLivekitModelRetry",
+        rule_id=RuleId("no-repeated-voice-model-retry"),
+        module="sarj_python_lint.rules.no_repeated_voice_model_retry",
+        class_name="NoRepeatedVoiceModelRetry",
         code="SARJ871",
         description="A model client that retries by itself multiplies LiveKit's own retries.",
         aliases=(),
