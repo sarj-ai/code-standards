@@ -226,7 +226,7 @@ function readModule(path: string, packageRoot: string): ModuleBindings | null {
 }
 
 /** The file a specifier names, or the specifier itself when it names a package. */
-function importTarget(module: Pick<ModuleBindings, "packageRoot" | "path">, specifier: string): string {
+export function importTarget(module: Pick<ModuleBindings, "packageRoot" | "path">, specifier: string): string {
   const relative = specifier.startsWith(".");
   const key = JSON.stringify([relative ? dirname(module.path) : module.packageRoot, specifier]);
   let target = importTargets.get(key);

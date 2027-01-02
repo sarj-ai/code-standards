@@ -355,6 +355,7 @@ import { PREFER_SHADCN_COMPOSITES_DOCUMENTATION } from "./prefer-shadcn-composit
 import { PREFER_SHADCN_PRIMITIVES_DOCUMENTATION } from "./prefer-shadcn-primitives.js";
 import { PREFER_SHADCN_SURFACES_DOCUMENTATION } from "./prefer-shadcn-surfaces.js";
 import { PREFER_SHARED_NONEMPTY_STRING_SCHEMA_DOCUMENTATION } from "./prefer-shared-nonempty-string-schema.js";
+import { PREFER_SHARED_ZOD_CONSTRAINT_DOCUMENTATION } from "./prefer-shared-zod-constraint.js";
 import { PREFER_SHARED_ZOD_ENUM_DOCUMENTATION } from "./prefer-shared-zod-enum.js";
 import { PREFER_SOME_OR_FIND_OVER_FILTER_DOCUMENTATION } from "./prefer-some-or-find-over-filter.js";
 import { PREFER_STRICT_REQUEST_SCHEMA_DOCUMENTATION } from "./prefer-strict-request-schema.js";
@@ -784,6 +785,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "prefer-shadcn-primitives": PREFER_SHADCN_PRIMITIVES_DOCUMENTATION,
   "prefer-shadcn-surfaces": PREFER_SHADCN_SURFACES_DOCUMENTATION,
   "prefer-shared-nonempty-string-schema": PREFER_SHARED_NONEMPTY_STRING_SCHEMA_DOCUMENTATION,
+  "prefer-shared-zod-constraint": PREFER_SHARED_ZOD_CONSTRAINT_DOCUMENTATION,
   "prefer-shared-zod-enum": PREFER_SHARED_ZOD_ENUM_DOCUMENTATION,
   "prefer-some-or-find-over-filter": PREFER_SOME_OR_FIND_OVER_FILTER_DOCUMENTATION,
   "prefer-strict-request-schema": PREFER_STRICT_REQUEST_SCHEMA_DOCUMENTATION,

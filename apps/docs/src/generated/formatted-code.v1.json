@@ -25100,6 +25100,88 @@
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"schema\": { \"minLength\": 1, \"type\": \"string\" },\n    \"trimmedSchema\": { \"minLength\": 1, \"type\": \"string\" }\n  },\n  \"type\": \"object\"\n}\n"
     },
+    "oxlint:prefer-shared-zod-constraint": {
+      "sourceSha256": "bced1aada3bf22c92d8ff82ffbcc87da79b9628e39c52ab5ed72aeda3d2519e9",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{ \"name\": \"shop\" }\n"
+            },
+            {
+              "path": "src/artifact.ts",
+              "source": "import { z } from \"zod\";\nexport const ArtifactSchema = z.object({ digest: z.string().regex(/^[a-f0-9]{64}$/u) });\n"
+            },
+            {
+              "path": "src/hashes.ts",
+              "source": "import { z } from \"zod\";\nexport const Sha256Schema = z.string().regex(/^[a-f0-9]{64}$/u);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/artifact.ts",
+          "id": "duplicated-package-constraint",
+          "outcome": "reject",
+          "scenarioId": "package",
+          "title": "Do not copy a regex schema into another module"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{ \"name\": \"shop\" }\n"
+            },
+            {
+              "path": "src/artifact.ts",
+              "source": "import { z } from \"zod\";\nimport { Sha256Schema } from \"./hashes\";\nexport const ArtifactSchema = z.object({ digest: Sha256Schema });\n"
+            },
+            {
+              "path": "src/hashes.ts",
+              "source": "import { z } from \"zod\";\nexport const Sha256Schema = z.string().regex(/^[a-f0-9]{64}$/u);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/artifact.ts",
+          "id": "imported-package-constraint",
+          "outcome": "accept",
+          "scenarioId": "package",
+          "title": "Import a shared regex schema from one module"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/metrics.ts",
+              "source": "import { z } from \"zod\";\nconst UnitScoreSchema = z.number().min(0).max(1);\nexport const MetricsSchema = z.object({\n  precision: UnitScoreSchema,\n  recall: UnitScoreSchema,\n  f1: UnitScoreSchema.nullable(),\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/metrics.ts",
+          "id": "named-inline-constraint",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Reuse one module-level constrained schema"
+        },
+        {
+          "expectedCount": 3,
+          "files": [
+            {
+              "path": "src/metrics.ts",
+              "source": "import { z } from \"zod\";\nexport const MetricsSchema = z.object({\n  precision: z.number().min(0).max(1),\n  recall: z.number().min(0).max(1),\n  f1: z.number().min(0).max(1).nullable(),\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/metrics.ts",
+          "id": "repeated-inline-constraint",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not repeat constrained primitive schemas inline"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:prefer-shared-zod-enum": {
       "sourceSha256": "9d9e212fadd7b9e3ad2ebf1dcec88a87d110450e05431d09eacdd05b251a0f80",
       "examples": [

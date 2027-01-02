@@ -136,7 +136,7 @@
   },
   "src/rules/_module-bindings.ts": {
     "@sarj/no-frontend-comments": {
-      "count": 4
+      "count": 3
     }
   },
   "src/rules/_module-mock-members.ts": {

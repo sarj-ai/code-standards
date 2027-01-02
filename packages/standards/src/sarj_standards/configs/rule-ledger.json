@@ -1008,6 +1008,7 @@
       "prefer-shadcn-primitives",
       "prefer-shadcn-surfaces",
       "prefer-shared-nonempty-string-schema",
+      "prefer-shared-zod-constraint",
       "prefer-shared-zod-enum",
       "prefer-some-or-find-over-filter",
       "prefer-strict-request-schema",
