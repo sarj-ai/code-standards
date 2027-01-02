@@ -40967,6 +40967,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-sql-day-without-time-zone": {
+      "sourceSha256": "43db8f116af548106093f330b4e269b10c8568b30a17445118771f969891a26f",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/usage_report.py",
+              "source": "DAILY_CALLS = \"\"\"\nSELECT DATE(started_at, 'Asia/Riyadh') AS day, COUNT(*) AS calls\nFROM calls\nGROUP BY day\n\"\"\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/usage_report.py",
+          "id": "riyadh-day",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The query names the readers' time zone"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/usage_report.py",
+              "source": "DAILY_CALLS = \"\"\"\nSELECT DATE(started_at) AS day, COUNT(*) AS calls\nFROM calls\nGROUP BY day\n\"\"\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/usage_report.py",
+          "id": "server-day",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A call at 01:00 in Riyadh is counted on the day before"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-state-dependent-nullable": {
       "sourceSha256": "27e765d9e237a763cd2fe7ada4270d51dbbba54b7cf03b4187a0e81d8bbf8aa2",
       "examples": [

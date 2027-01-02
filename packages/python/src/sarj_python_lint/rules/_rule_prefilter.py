@@ -357,6 +357,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-splitlines-for-json-lines": RulePrefilter(
             "prod", ((False, ("splitlines", "iter_lines")), (True, ("json",)))
         ),
+        "no-sql-day-without-time-zone": RulePrefilter("prod", ((False, ("SELECT",)),)),
         "no-state-dependent-nullable": RulePrefilter("prod"),
         "no-string-concat-in-loop": RulePrefilter(None, ((False, ("+", "{", "*", "|")), (False, ("for", "while")))),
         "no-stringified-nominal-id": RulePrefilter("prod"),
