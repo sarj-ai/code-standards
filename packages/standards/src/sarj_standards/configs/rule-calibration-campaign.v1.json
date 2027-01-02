@@ -6544,6 +6544,14 @@
       "outcome": "Inspect only effective exported Next configuration rather than arbitrary object properties."
     },
     {
+      "task": "rule-audit/typescript/no-prohibited-aria-label",
+      "family": "typescript",
+      "ruleId": "no-prohibited-aria-label",
+      "state": "pending",
+      "evidence": "Run across 9,090 TSX/JSX files of three consumer repositories in 3.9s (0 errors): 89 findings across 75 files (26 across two product repositories and 63 across 30 demo applications; all inspected with 0 false positives) and 0 findings in 1,055 files of code-standards dogfood. Closes an enforcement gap where upstream jsx-a11y/role-supports-aria-props reports explicit role=\"presentation\" but misses implicit generic/paragraph/code/time elements without a role.",
+      "outcome": "Introduce at WARNING without autofix for naming-prohibited HTML elements and Framer Motion equivalents that carry aria-label or aria-labelledby without an explicit role or prop spread."
+    },
+    {
       "task": "rule-audit/typescript/no-quadratic-lookup-in-loop",
       "family": "typescript",
       "ruleId": "no-quadratic-lookup-in-loop",

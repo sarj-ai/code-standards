@@ -806,6 +806,7 @@
       "no-positional-regex-capture",
       "no-positional-tuple-return",
       "no-production-browser-source-maps",
+      "no-prohibited-aria-label",
       "no-quadratic-lookup-in-loop",
       "no-query-error-before-data",
       "no-raw-env",

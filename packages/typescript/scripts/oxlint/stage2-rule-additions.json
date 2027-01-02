@@ -1252,6 +1252,9 @@
     "@sarj/no-obsolete-svg-focusable": {
       "level": "warn"
     },
+    "@sarj/no-prohibited-aria-label": {
+      "level": "warn"
+    },
     "@sarj/no-zod-state-dependent-nullable": {
       "level": "warn"
     },

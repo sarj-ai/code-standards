@@ -13953,6 +13953,72 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-prohibited-aria-label": {
+      "sourceSha256": "825e06fcb3951b5d4cd31156b1fc154d4ff1e73473b236f6c3514f8485eb798a",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/loading-panel.tsx",
+              "source": "export function LoadingPanel() {\n  return (\n    <div aria-busy=\"true\" aria-label=\"Loading report options\">\n      <div className=\"h-8 w-64\" />\n    </div>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/loading-panel.tsx",
+          "id": "loading-skeleton-missing-role",
+          "outcome": "reject",
+          "scenarioId": "loading-skeleton",
+          "title": "Report aria-label on a generic div without a role"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/loading-panel.tsx",
+              "source": "export function LoadingPanel() {\n  return (\n    <output aria-busy=\"true\" aria-label=\"Loading report options\" className=\"block\">\n      <div className=\"h-8 w-64\" />\n    </output>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/loading-panel.tsx",
+          "id": "loading-skeleton-with-output-element",
+          "outcome": "accept",
+          "scenarioId": "loading-skeleton",
+          "title": "Use semantic <output> for a labeled loading skeleton"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/status-dot.tsx",
+              "source": "export function StatusDot() {\n  return <span aria-label=\"Edited\" className=\"size-1.5 rounded-full\" />;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/status-dot.tsx",
+          "id": "status-dot-missing-role",
+          "outcome": "reject",
+          "scenarioId": "status-indicator",
+          "title": "Report aria-label on a bare span indicator"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/status-dot.tsx",
+              "source": "export function StatusDot() {\n  return (\n    <span>\n      <span aria-hidden=\"true\" className=\"size-1.5 rounded-full\" />\n      <span className=\"sr-only\">Edited</span>\n    </span>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/status-dot.tsx",
+          "id": "status-dot-with-sr-only-text",
+          "outcome": "accept",
+          "scenarioId": "status-indicator",
+          "title": "Use visually hidden text alongside a decorative status dot"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-quadratic-lookup-in-loop": {
       "sourceSha256": "be1f27bc0aee1a4c1e78733a71e55eb6126b1ff5bebc2d54a6137fe01e982df5",
       "examples": [
