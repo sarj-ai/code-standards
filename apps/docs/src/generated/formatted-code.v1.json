@@ -60012,6 +60012,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "text:workflow-terraform-plugin-cache": {
+      "sourceSha256": "4b0cc71eaa80ce84a3369b3b0d3fa258a4a9e8dc88d40b09a321e2dfea16643f",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": ".github/workflows/iac.yml",
+              "source": "on: push\njobs:\n  validate:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 15\n    steps:\n      - name: Configure Terraform plugin cache\n        run: |\n          mkdir -p \"$RUNNER_TEMP/terraform-plugin-cache\"\n          printf 'TF_PLUGIN_CACHE_DIR=%s\\n' \"$RUNNER_TEMP/terraform-plugin-cache\" >>\"$GITHUB_ENV\"\n      - name: Validate network stack\n        run: terraform -chdir=iac/network init -backend=false\n      - name: Validate app stack\n        run: terraform -chdir=iac/app init -backend=false\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": ".github/workflows/iac.yml",
+          "id": "cached-repeated-init",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "TF_PLUGIN_CACHE_DIR is exported to GITHUB_ENV before the init steps"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": ".github/workflows/iac.yml",
+              "source": "on: push\njobs:\n  validate:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 15\n    steps:\n      - name: Validate network stack\n        run: terraform -chdir=iac/network init -backend=false\n      - name: Validate app stack\n        run: terraform -chdir=iac/app init -backend=false\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": ".github/workflows/iac.yml",
+          "id": "uncached-repeated-init",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A job runs terraform init twice without TF_PLUGIN_CACHE_DIR"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "text:workflow-tool-version-matches-mise": {
       "sourceSha256": "8215f908046c13448a2415d1cf5ad94a5e383f4fcfb311543c86349e0a07ca26",
       "examples": [
