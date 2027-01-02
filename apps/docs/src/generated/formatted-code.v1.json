@@ -36221,7 +36221,7 @@
       "optionsSchemaSource": null
     },
     "python:no-impossible-retry-end": {
-      "sourceSha256": "3e2d2b382803a6663a2ec0df86c63a78f722e1c69a790dbba3c2944ab70232af",
+      "sourceSha256": "d1e6312354b4c12ed83f81fa888f1c0bc30d4393bad012cb8c1a46f4cff27e65",
       "examples": [
         {
           "expectedCount": 0,
