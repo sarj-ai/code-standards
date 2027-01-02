@@ -1153,6 +1153,7 @@
       "test-file-outside-testpaths",
       "workflow-artifact-missing-files",
       "workflow-artifact-retention",
+      "workflow-duplicate-pull-request-push",
       "workflow-embedded-program",
       "workflow-job-outlives-cancel",
       "workflow-job-timeout",
@@ -1873,6 +1874,7 @@
       "SARJ366",
       "SARJ367",
       "SARJ368",
+      "SARJ369",
       "SARJ373",
       "SARJ379"
     ]

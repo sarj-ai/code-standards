@@ -63287,6 +63287,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "text:workflow-duplicate-pull-request-push": {
+      "sourceSha256": "c120a86671aae59f59ed9531fbcfce838c7007c6610628ad57d928fd8e36ed2c",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": ".github/workflows/ci.yml",
+              "source": "on:\n  push:\n    branches: [main]\n  pull_request:\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}\n  cancel-in-progress: true\njobs:\n  test:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 10\n    steps:\n      - run: make test\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": ".github/workflows/ci.yml",
+          "id": "branch-filtered-push",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Restricting push to integration branches avoids duplicate PR runs"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": ".github/workflows/ci.yml",
+              "source": "on:\n  push:\n  pull_request:\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}\n  cancel-in-progress: true\njobs:\n  test:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 10\n    steps:\n      - run: make test\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": ".github/workflows/ci.yml",
+          "id": "unfiltered-push-and-pull-request",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Unfiltered push alongside pull_request runs jobs twice per PR push"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "text:workflow-embedded-program": {
       "sourceSha256": "d2dddc78b78d647338a77698aa9106378fe86e7328f8863c2d02c0fe734c6346",
       "examples": [
