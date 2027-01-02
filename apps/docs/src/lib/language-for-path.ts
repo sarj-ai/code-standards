@@ -18,6 +18,7 @@ const EXTENSION_LANGUAGES: Readonly<Record<string, string>> = Object.freeze({
   json: "json",
   jsonc: "jsonc",
   jsx: "jsx",
+  kt: "kotlin",
   md: "markdown",
   mdx: "mdx",
   mjs: "javascript",
@@ -40,6 +41,7 @@ const EXTENSION_LANGUAGES: Readonly<Record<string, string>> = Object.freeze({
 const FALLBACK_LANGUAGES: Readonly<Partial<Record<Language, string>>> =
   Object.freeze({
     iac: "terraform",
+    kotlin: "kotlin",
     markdown: "markdown",
     python: "python",
     shell: "shellscript",

@@ -1909,6 +1909,7 @@ def _routed_for_selection(grouped: object, selected: RuleSelection | None) -> se
     if RuleEngine.TEXT in engines:
         routed.update(grouped.text)
         routed.update(grouped.skills)
+        routed.update(grouped.kotlin)
     if RuleEngine.OXLINT in engines:
         routed.update(grouped.typescript)
     if selected is None:

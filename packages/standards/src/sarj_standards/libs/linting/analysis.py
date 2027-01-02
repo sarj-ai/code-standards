@@ -54,7 +54,7 @@ from .result_cache import (
     file_identity,
     notice_outcomes,
 )
-from .runner import SKILL_TEXT_RULES, GroupedPaths, NativePackage, group_paths
+from .runner import KOTLIN_TEXT_RULES, SKILL_TEXT_RULES, GroupedPaths, NativePackage, group_paths
 
 
 _MILLISECONDS_PER_SECOND = 1_000
@@ -1059,10 +1059,16 @@ def _text_report(
     rule_ids: frozenset[str] | None = None,
     use_cache: bool = True,
 ) -> ToolReport | None:
-    skill_rules = SKILL_TEXT_RULES if rule_ids is None else SKILL_TEXT_RULES & rule_ids
+    skill_rules, kotlin_rules = (
+        rules if rule_ids is None else rules & rule_ids for rules in (SKILL_TEXT_RULES, KOTLIN_TEXT_RULES)
+    )
     batches = tuple(
         (files, rules)
-        for files, rules in ((grouped.text, rule_ids), (grouped.skills, skill_rules))
+        for files, rules in (
+            (grouped.text, rule_ids),
+            (grouped.skills, skill_rules),
+            (grouped.kotlin, kotlin_rules),
+        )
         if files and rules != frozenset()
     )
     if not batches:

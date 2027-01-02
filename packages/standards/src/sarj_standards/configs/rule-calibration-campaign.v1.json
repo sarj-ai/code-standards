@@ -5211,6 +5211,14 @@
       "outcome": "Ship SARJ349 as a warning. Local package files, local repositories, downloads with discarded output and scripts that run a checksum or signature command pass. A variable is followed only when every assignment of it in the file is a public https URL. curl --insecure is left out because health checks use it legitimately. No autofix because the missing certificate or key must be installed first."
     },
     {
+      "task": "rule-audit/text/kotlin-swallowed-cancellation",
+      "family": "text",
+      "ruleId": "kotlin-swallowed-cancellation",
+      "state": "pending",
+      "evidence": "Nine findings in 594 Kotlin files of one private repository and 49 in 14,299 files of ten public repositories. A reader went through all 60 findings of an earlier version: 45 true, 11 debatable and 4 false. Ten of the debatable and one of the false findings are gone; the other three rethrow in a helper of another file. A run with real coroutines confirmed that the handler hides cancellation and that a second emit fails.",
+      "outcome": "Introduce at WARNING without an autofix, because the right repair depends on whether the code is a flow and on who cancelled the work."
+    },
+    {
       "task": "rule-audit/text/large-shell-program",
       "family": "text",
       "ruleId": "large-shell-program",

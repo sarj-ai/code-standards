@@ -23,7 +23,7 @@ const RuleSchema = z.object({
   rationale: TextSchema,
   remediation: TextSchema,
   category: z.enum(["architecture", "correctness", "maintainability", "performance", "security", "style", "testing"]),
-  languages: z.array(z.enum(["config", "iac", "markdown", "python", "shell", "sql", "typescript"])),
+  languages: z.array(z.enum(["config", "iac", "kotlin", "markdown", "python", "shell", "sql", "typescript"])),
   defaultLevel: z.enum(["error", "off", "warning"]),
   autofix: z.enum(["none", "safe", "suggestion"]),
   status: z.literal("active"),
