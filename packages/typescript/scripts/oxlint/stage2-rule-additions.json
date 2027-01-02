@@ -1216,6 +1216,9 @@
     "@sarj/require-dialog-accessible-name": {
       "level": "warn"
     },
+    "@sarj/require-widget-accessible-name": {
+      "level": "warn"
+    },
     "@sarj/require-dialog-role": {
       "level": "warn"
     },

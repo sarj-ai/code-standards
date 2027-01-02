@@ -424,6 +424,7 @@ import requireTimeUnitInName from "./rules/require-time-unit-in-name.js";
 import requireTypedMockFn from "./rules/require-typed-mock-fn.js";
 import requireUseFormDefaultValues from "./rules/require-use-form-default-values.js";
 import requireUseServerInActionsFile from "./rules/require-use-server-in-actions-file.js";
+import requireWidgetAccessibleName from "./rules/require-widget-accessible-name.js";
 import requireZodFormValidation from "./rules/require-zod-form-validation.js";
 import routeDeclaresAccess from "./rules/route-declares-access.js";
 import scheduleBeforeEnterPhase from "./rules/schedule-before-enter-phase.js";
@@ -852,6 +853,7 @@ const RULES = {
   "require-typed-mock-fn": requireTypedMockFn,
   "require-use-form-default-values": requireUseFormDefaultValues,
   "require-use-server-in-actions-file": requireUseServerInActionsFile,
+  "require-widget-accessible-name": requireWidgetAccessibleName,
   "require-zod-form-validation": requireZodFormValidation,
   "route-declares-access": routeDeclaresAccess,
   "schedule-before-enter-phase": scheduleBeforeEnterPhase,

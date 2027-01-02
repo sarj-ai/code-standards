@@ -1277,6 +1277,7 @@ const RULES = {
   "@sarj/require-typed-mock-fn": "warn",
   "@sarj/require-use-form-default-values": "error",
   "@sarj/require-use-server-in-actions-file": "error",
+  "@sarj/require-widget-accessible-name": "warn",
   "@sarj/require-zod-form-validation": "error",
   "@sarj/route-declares-access": "error",
   "@sarj/schedule-before-enter-phase": "error",
