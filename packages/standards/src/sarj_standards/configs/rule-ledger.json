@@ -487,6 +487,7 @@
       "require-request-model-length-bounds",
       "require-server-shutdown-timeout",
       "require-total-enum-mapping",
+      "require-websocket-heartbeat",
       "restated-test-docstring",
       "server-proxied-file-upload",
       "service-singleton-delegates-to-bulk",
@@ -1591,7 +1592,8 @@
       "SARJ888",
       "SARJ889",
       "SARJ891",
-      "SARJ896"
+      "SARJ896",
+      "SARJ898"
     ],
     "sql": [
       "SARJ101",

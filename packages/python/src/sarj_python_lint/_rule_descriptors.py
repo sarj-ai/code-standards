@@ -24,6 +24,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("require-websocket-heartbeat"),
+        module="sarj_python_lint.rules.require_websocket_heartbeat",
+        class_name="RequireWebsocketHeartbeat",
+        code="SARJ898",
+        description="An aiohttp WebSocket client without a heartbeat never notices that its peer is gone.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-partial-json-guard"),
         module="sarj_python_lint.rules.no_partial_json_guard",
         class_name="NoPartialJsonGuard",
