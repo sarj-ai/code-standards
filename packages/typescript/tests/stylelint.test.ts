@@ -897,3 +897,38 @@ describe("@sarj/no-unlayered-tailwind-base", () => {
     expect(await warnings(css)).not.toContain(UNLAYERED);
   });
 });
+
+describe("@sarj/no-fixed-line-height", () => {
+  const FIXED_LH = "@sarj/no-fixed-line-height";
+
+  it.each([
+    ["pixel line-height paired with rem font-size", ".card { font-size: 1rem; line-height: 20px; }"],
+    ["decimal pixel line-height", ".label { font-size: 0.75rem; line-height: 15.5px; }"],
+    ["uppercase pixel unit", ".copy { line-height: 24PX; }"],
+    ["point line-height", ".print-copy { line-height: 14pt; }"],
+    ["millimeter line-height", ".sheet { line-height: 6mm; }"],
+    ["font shorthand with pixel line-height", ".title { font: 600 1rem/24px sans-serif; }"],
+    ["font shorthand with var() font-size and pixel line-height", ".body { font: 400 var(--text-md)/22px sans-serif; }"],
+    ["line-height differing from sibling height", ".row { height: 40px; line-height: 20px; }"],
+  ])("reports %s", async (_label, css) => {
+    expect(await warnings(css)).toContain(FIXED_LH);
+  });
+
+  it.each([
+    ["unitless line-height", ".card { font-size: 1rem; line-height: 1.25; }"],
+    ["integer unitless line-height", ".badge { line-height: 1; }"],
+    ["zero line-height", ".icon { line-height: 0; }"],
+    ["rem and em line-height", ".a { line-height: 1.5rem; } .b { line-height: 1.4em; }"],
+    ["percentage and lh line-height", ".a { line-height: 150%; } .b { line-height: 1.2lh; }"],
+    ["keyword line-height", ".a { line-height: normal; } .b { line-height: inherit; }"],
+    ["var() and calc() line-height", ".a { line-height: var(--leading-body); } .b { line-height: calc(1em + 4px); }"],
+    ["custom property containing line-height", ":root { --text-body--line-height: 20px; }"],
+    ["font shorthand with unitless line-height", ".title { font: 600 1rem/1.5 sans-serif; }"],
+    ["font shorthand without line-height", ".title { font: 600 1rem sans-serif; }"],
+    ["single-line box matching sibling height", ".pin { height: 24px; line-height: 24px; }"],
+    ["single-line box matching sibling block-size", ".pin { block-size: 24px; line-height: 24px; }"],
+    ["font shorthand matching sibling height", ".chip { height: 24px; font: 500 0.75rem/24px sans-serif; }"],
+  ])("accepts %s", async (_label, css) => {
+    expect(await warnings(css)).not.toContain(FIXED_LH);
+  });
+});

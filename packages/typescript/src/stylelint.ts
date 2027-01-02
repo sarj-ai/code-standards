@@ -12,6 +12,7 @@ import {
   type Value,
 } from "@eslint/css-tree";
 
+import { createFixedLineHeightRule, FIXED_LINE_HEIGHT_NAME } from "./stylelint-line-height.js";
 import { createMediaQueryRangeRule, MEDIA_RANGE_NAME } from "./stylelint-media-range.js";
 import {
   createUnlayeredTailwindBaseRule,
@@ -935,6 +936,7 @@ axisShorthandRule.ruleName = AXIS_SHORTHAND_NAME;
 axisShorthandRule.messages = { pair: "One shorthand replaces these two declarations." };
 axisShorthandRule.meta = { url: DOCS_URL, fixable: true };
 
+const fixedLineHeightRule = createFixedLineHeightRule(DOCS_URL);
 const mediaQueryRangeRule = createMediaQueryRangeRule(DOCS_URL);
 const unlayeredTailwindBaseRule = createUnlayeredTailwindBaseRule(DOCS_URL);
 
@@ -944,6 +946,7 @@ export default [
   stylelint.createPlugin(REDUCED_MOTION_NAME, reducedMotionRule),
   stylelint.createPlugin(LITERAL_COLOR_NAME, literalColorRule),
   stylelint.createPlugin(DEAD_VENDOR_NAME, deadVendorRule),
+  stylelint.createPlugin(FIXED_LINE_HEIGHT_NAME, fixedLineHeightRule),
   stylelint.createPlugin(AXIS_SHORTHAND_NAME, axisShorthandRule),
   stylelint.createPlugin(MEDIA_RANGE_NAME, mediaQueryRangeRule),
   stylelint.createPlugin(UNLAYERED_TAILWIND_BASE_NAME, unlayeredTailwindBaseRule),
