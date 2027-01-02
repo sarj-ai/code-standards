@@ -242,7 +242,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-import-retention-constant": RulePrefilter(None, ((False, ("import",)),)),
         "no-impossible-pydantic-field-bounds": RulePrefilter(None, ((False, ("Field", "pydantic")),)),
         "no-impossible-retry-end": RulePrefilter(
-            "prod", ((False, ("for ",)), (False, ("AssertionError", "assert False", "Retrying", "range", "None")))
+            "prod", ((False, ("for",)), (False, ("AssertionError", "assert False", "Retrying", "range", "None")))
         ),
         "no-impure-value-model-or-property": RulePrefilter("prod"),
         "no-injected-dependency-close": RulePrefilter(

@@ -188,6 +188,19 @@ return None
 """,
         signature="def send(write)",
     ),
+    "enumerated-no-space": _module(
+        """
+for(attempt, wait) in enumerate(WAITS):
+    try:
+        return write()
+    except OSError:
+        if attempt == len(WAITS) - 1:
+            raise
+        time.sleep(wait)
+raise AssertionError("unreachable")
+""",
+        signature="def send(write)",
+    ),
     "sentinel-none-tuple-custom-error": _module("""
 for pause in (*WAITS, None):
     answer = await write()
@@ -414,6 +427,97 @@ for attempt in range(4):
 raise ValueError("unhealthy")
 """,
         signature="def send(write)",
+    ),
+    "constant-range-inner-loop-else-continue": _module(
+        """
+for attempt in range(4):
+    for item in []:
+        if item:
+            return item
+    else:
+        continue
+    if attempt == 3:
+        raise ValueError("never")
+    time.sleep(1)
+raise RuntimeError("exhausted")
+""",
+        signature="def send(write)",
+    ),
+    "constant-range-def-rebinds-target": _module(
+        """
+for attempt in range(4):
+    def attempt():
+        pass
+    try:
+        return write()
+    except OSError:
+        if attempt == 3:
+            raise
+        time.sleep(1)
+raise RuntimeError("exhausted")
+""",
+        signature="def send(write)",
+    ),
+    "constant-range-default-walrus-rebinds-target": _module(
+        """
+for attempt in range(4):
+    def helper(x=(attempt := 0)):
+        return x
+    try:
+        return write()
+    except OSError:
+        if attempt == 3:
+            raise
+        time.sleep(1)
+raise RuntimeError("exhausted")
+""",
+        signature="def send(write)",
+    ),
+    "constant-range-nonlocal-mutates-target": _module(
+        """
+def reset():
+    nonlocal attempt
+    attempt = 0
+for attempt in range(4):
+    reset()
+    try:
+        return write()
+    except OSError:
+        if attempt == 3:
+            raise
+        time.sleep(1)
+raise RuntimeError("exhausted")
+""",
+        signature="def send(write)",
+    ),
+    "constant-range-wildcard-import": (
+        _HEADER
+        + """
+from config import *
+
+def send(write):
+    for attempt in range(ATTEMPTS):
+        try:
+            return write()
+        except OSError:
+            if attempt == 3:
+                raise
+            time.sleep(1)
+    raise RuntimeError("exhausted")
+"""
+    ),
+    "constant-range-pep695-typevar-shadows-constant": _module(
+        """
+for attempt in range(4):
+    try:
+        return write()
+    except OSError:
+        if attempt == ATTEMPTS:
+            raise
+        time.sleep(1)
+raise RuntimeError("exhausted")
+""",
+        signature="def send[ATTEMPTS](write)",
     ),
 }
 

@@ -189,7 +189,12 @@ class NoImpossibleRetryEnd(Rule):
             finding
             for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef)
             for block in statement_blocks(function.body)
-            for finding in self._impossible_ends(block, context, module_constants)
+            for finding in self._impossible_ends(
+                block,
+                context,
+                module_constants,
+                mutated_nonlocals=_nonlocal_or_global_names(function),
+            )
         ]
 
     def _impossible_ends(
@@ -197,6 +202,8 @@ class NoImpossibleRetryEnd(Rule):
         block: Sequence[ast.stmt],
         context: PythonFileContext,
         module_constants: _ModuleConstants,
+        *,
+        mutated_nonlocals: Collection[str],
     ) -> Iterator[Diagnostic]:
         for position, (loop, after) in enumerate(pairwise(block)):
             if not isinstance(loop, (ast.For, ast.AsyncFor)) or loop.orelse or _has_own_break(loop):
@@ -205,7 +212,7 @@ class NoImpossibleRetryEnd(Rule):
                 message = _AFTER_ASYNC_TENACITY if isinstance(loop, ast.AsyncFor) else _AFTER_TENACITY
             elif (
                 _asserts_impossible(block[position + 1 : position + 3]) and _decides_last_attempt(loop)
-            ) or _provably_ends_on_last_attempt(loop, module_constants):
+            ) or _provably_ends_on_last_attempt(loop, module_constants, mutated_nonlocals=mutated_nonlocals):
                 message = _AFTER_LAST_ATTEMPT
             else:
                 continue
@@ -285,18 +292,35 @@ def _has_own_break(loop: _Loop) -> bool:
     return False
 
 
-def _provably_ends_on_last_attempt(loop: _Loop, module_constants: _ModuleConstants) -> bool:
+def _provably_ends_on_last_attempt(
+    loop: _Loop, module_constants: _ModuleConstants, *, mutated_nonlocals: Collection[str]
+) -> bool:
     if not isinstance(loop, ast.For) or not isinstance(loop.target, ast.Name):
         return False
     last = _provable_last_value(loop.iter, module_constants)
-    if last is None or _rebinds_name(loop.body, loop.target.id) or not _decides_last_attempt(loop):
+    if (
+        last is None
+        or loop.target.id in mutated_nonlocals
+        or _rebinds_name(loop.body, loop.target.id)
+        or not _decides_last_attempt(loop)
+    ):
         return False
     flow = _block_flow(loop.body, _LastIteration(loop.target.id, last, module_constants.ints))
     return not flow.may_fallthrough and not flow.may_continue
 
 
+def _nonlocal_or_global_names(function: ast.FunctionDef | ast.AsyncFunctionDef) -> frozenset[str]:
+    names: set[str] = set()
+    for node in ast.walk(function):
+        if isinstance(node, (ast.Global, ast.Nonlocal)):
+            names.update(node.names)
+    return frozenset(names)
+
+
 def _module_int_constants(tree: ast.Module) -> _ModuleConstants:
     bindings = _all_binding_counts(tree)
+    if bindings["*"] > 0:
+        return _ModuleConstants({}, range_shadowed=True)
     constants: dict[str, int] = {}
     for statement in tree.body:
         match statement:
@@ -331,6 +355,9 @@ def _all_binding_counts(tree: ast.Module) -> Counter[str]:
                 ast.MatchAs(name=str() as name)
                 | ast.MatchStar(name=str() as name)
                 | ast.MatchMapping(rest=str() as name)
+                | ast.TypeVar(name=str() as name)
+                | ast.ParamSpec(name=str() as name)
+                | ast.TypeVarTuple(name=str() as name)
             ):
                 counts[name] += 1
             case _:
@@ -387,9 +414,13 @@ def _const_int(node: ast.expr, env: Mapping[str, int]) -> int | None:
 
 
 def _rebinds_name(statements: Sequence[ast.stmt], target: str) -> bool:
-    for node in _own_nodes(statements):
+    for node in _enclosing_scope_nodes(statements):
         match node:
             case ast.Name(id=name, ctx=ast.Store() | ast.Del()) if name == target:
+                return True
+            case ast.FunctionDef(name=name) | ast.AsyncFunctionDef(name=name) | ast.ClassDef(name=name) if (
+                name == target
+            ):
                 return True
             case ast.ExceptHandler(name=name) if name == target:
                 return True
@@ -400,6 +431,30 @@ def _rebinds_name(statements: Sequence[ast.stmt], target: str) -> bool:
             case _:
                 pass
     return False
+
+
+def _enclosing_scope_nodes(statements: Sequence[ast.stmt]) -> Iterator[ast.AST]:
+    pending: list[ast.AST] = list(statements)
+    while pending:
+        node = pending.pop()
+        yield node
+        match node:
+            case (
+                ast.FunctionDef(args=args, decorator_list=decorators)
+                | ast.AsyncFunctionDef(args=args, decorator_list=decorators)
+            ):
+                pending.extend(decorators)
+                pending.extend(args.defaults)
+                pending.extend(default for default in args.kw_defaults if default is not None)
+            case ast.Lambda(args=args):
+                pending.extend(args.defaults)
+                pending.extend(default for default in args.kw_defaults if default is not None)
+            case ast.ClassDef(bases=bases, keywords=keywords, decorator_list=decorators):
+                pending.extend(decorators)
+                pending.extend(bases)
+                pending.extend(keywords)
+            case _:
+                pending.extend(children(node))
 
 
 def _block_flow(statements: Sequence[ast.stmt], iteration: _LastIteration) -> _Flow:
@@ -435,8 +490,8 @@ def _stmt_flow(statement: ast.stmt, iteration: _LastIteration) -> _Flow:
         case ast.With(body=body) | ast.AsyncWith(body=body):
             body_flow = _block_flow(body, iteration)
             return _Flow(may_fallthrough=True, may_continue=body_flow.may_continue)
-        case ast.For() | ast.AsyncFor() | ast.While():
-            return _Flow(may_fallthrough=True, may_continue=False)
+        case ast.For(orelse=orelse) | ast.AsyncFor(orelse=orelse) | ast.While(orelse=orelse):
+            return _Flow(may_fallthrough=True, may_continue=_block_flow(orelse, iteration).may_continue)
         case ast.Match(cases=cases):
             return _Flow(may_fallthrough=True, may_continue=any(_has_own_continue(case.body) for case in cases))
         case _:
