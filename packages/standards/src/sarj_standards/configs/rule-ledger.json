@@ -1018,6 +1018,7 @@
       "require-button-accessible-name",
       "require-camelcase-properties",
       "require-constrained-schema-integer",
+      "require-dialog-accessible-name",
       "require-dialog-role",
       "require-disclosure-state",
       "require-draggable-keyboard-alternative",
