@@ -1880,7 +1880,7 @@ def test_ci_snippet_for_a_typescript_repo_does_not_require_a_python_project(
     assert "fetch-depth: 0" in workflow
     assert "  push:\n    branches: [main]\n" in workflow
     assert "  merge_group:\n" in workflow
-    assert "(github.event.pull_request.base.sha || github.event.merge_group.base_sha ||" in workflow
+    assert "(steps.merge.outputs.base || github.event.merge_group.base_sha ||" in workflow
     assert "check --staged" not in workflow
 
 
@@ -1953,7 +1953,7 @@ def test_generated_ci_initial_push_keeps_native_baseline_boundaries(
     assert step["env"]["SARJ_STANDARDS_BASE"] == (
         "${{ !(github.event_name == 'push' && github.event.created && "
         "github.event.before == '0000000000000000000000000000000000000000') && "
-        "(github.event.pull_request.base.sha || github.event.merge_group.base_sha || "
+        "(steps.merge.outputs.base || github.event.merge_group.base_sha || "
         "github.event.before) || '' }}"
     )
     command = step["run"]
@@ -2003,6 +2003,39 @@ def test_generated_ci_initial_push_keeps_native_baseline_boundaries(
         "completion": "partial" if expected_exit else "complete",
         "issues": ["baseline-comparison-failure"] if expected_exit else [],
     }
+
+
+_MERGE_HISTORY = """
+git() { command git -c user.name=t -c user.email=t@example.invalid "$@"; }
+git init -q -b main
+git commit -q --allow-empty -m "base in the event"
+git switch -q -c topic
+git commit -q --allow-empty -m "the pull request"
+git switch -q main
+git commit -q --allow-empty -m "merged by someone else"
+git merge -q --no-ff -m merge topic
+"""
+
+
+def test_generated_ci_compares_a_pull_request_with_the_target_it_was_merged_into(tmp_path: Path) -> None:
+    _python_repo(tmp_path)
+    workflow = manifest.as_table(parse_yaml(scaffold.github_ci_workflow(tmp_path)))
+    steps = normalize_json_value(manifest.table_field(manifest.table_field(workflow, "jobs"), "standards")["steps"])
+    assert isinstance(steps, list)
+    step = next(item for item in steps if isinstance(item, dict) and item.get("id") == "merge")
+    assert isinstance(step, dict)
+    assert step["if"] == "github.event_name == 'pull_request'"
+
+    subprocess.run(
+        ("bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", f"{_MERGE_HISTORY}\n{step['run']}"),
+        cwd=tmp_path,
+        env={**credential_free_environment(), "GITHUB_OUTPUT": str(tmp_path / "output")},
+        check=True,
+        timeout=30,
+    )
+
+    target = subprocess.check_output(("git", "log", "-1", "--format=%H", "main^1"), cwd=tmp_path, text=True)
+    assert (tmp_path / "output").read_text(encoding="utf-8") == f"base={target}"
 
 
 def test_setup_repairs_an_outdated_managed_yarn_workflow(tmp_path: Path) -> None:

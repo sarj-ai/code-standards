@@ -5297,6 +5297,14 @@
       "outcome": "Promoted SARJ340 to ERROR. Omitting the wrapper setting or using an invalid literal now fails the text check. Both explicit choices pass. There is no autofix because later steps may consume wrapper outputs."
     },
     {
+      "task": "rule-audit/text/workflow-stale-pull-request-base",
+      "family": "text",
+      "ruleId": "workflow-stale-pull-request-base",
+      "state": "pending",
+      "evidence": "Six fixed bugs in three repositories compared the merge that checkout makes with the older base commit in the event; a check then failed on lines that other people had merged. Replayed on the commit before each fix, the rule reports four, and is silent about those steps after the fix. The two it misses kept the base in a shell helper, or named the head commit beside it without using the merge's parent. Read over 203 workflows of this repository and seven others: 22 findings, 21 true; one step sets the variable for a command that may not read it. One true finding hides a missing version bump, because someone else's bump counts. This repository's generated Standards workflow had the same base in every adopter and is fixed with the rule. In 130 public workflows that name the event base, 31 findings were read, 30 true; one passes both the branch and the commit to a resolver. Two reviews with samples found a crash on recursive aliases, a slow pattern and false alarms for fetch-only steps, a head commit in job values, jobs that leave the merge or skip pull requests, and actions that look a commit up; all are fixed and tested. Neither actionlint nor zizmor reports this.",
+      "outcome": "Ship SARJ356 at warning, without autofix, because the replacement depends on the checkout depth and the other triggers. Promote to error after a warning release."
+    },
+    {
       "task": "rule-audit/text/workflow-terraform-plugin-cache",
       "family": "text",
       "ruleId": "workflow-terraform-plugin-cache",
