@@ -35972,6 +35972,55 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-legacy-http-status-name": {
+      "sourceSha256": "aa0094385320eef1877889ed001a72f6f8e4512f584cdce37a6d02c6a66a96b9",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "api.py",
+              "source": "from http import HTTPStatus\n\n\ndef validation_status() -> HTTPStatus:\n    return HTTPStatus.UNPROCESSABLE_CONTENT\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\nversion = \"0.1\"\nrequires-python = \">=3.13\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "api.py",
+          "id": "canonical-http-status",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Canonical RFC 9110 HTTPStatus member"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "api.py",
+              "source": "from http import HTTPStatus\n\n\ndef validation_status() -> HTTPStatus:\n    return HTTPStatus.UNPROCESSABLE_ENTITY\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\nversion = \"0.1\"\nrequires-python = \">=3.13\"\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "api.py",
+              "source": "from http import HTTPStatus\n\n\ndef validation_status() -> HTTPStatus:\n    return HTTPStatus.UNPROCESSABLE_CONTENT\n"
+            }
+          ],
+          "focusPath": "api.py",
+          "id": "legacy-http-status",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Legacy HTTPStatus alias on Python 3.13+"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-length-assert-before-unpacking": {
       "sourceSha256": "0972afbdb29b3c76ce6b535a0394042a4ee7447c0660a48714e9648dfa541291",
       "examples": [

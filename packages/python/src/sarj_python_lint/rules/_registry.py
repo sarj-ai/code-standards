@@ -383,6 +383,7 @@ from sarj_python_lint.rules.no_invalid_pydantic_validator_return import NoInvali
 from sarj_python_lint.rules.no_json_log_envelope_overwrite import NoJsonLogEnvelopeOverwrite
 from sarj_python_lint.rules.no_json_schema_example_values import NoJsonSchemaExampleValues
 from sarj_python_lint.rules.no_keyed_accessor_helper import NoKeyedAccessorHelper
+from sarj_python_lint.rules.no_legacy_http_status_name import NoLegacyHttpStatusName
 from sarj_python_lint.rules.no_length_assert_before_unpacking import NoLengthAssertBeforeUnpacking
 from sarj_python_lint.rules.no_literal_flag_argument import NoLiteralFlagArgument
 from sarj_python_lint.rules.no_logical_or_fallback import NoLogicalOrFallback
@@ -553,6 +554,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoLegacyHttpStatusName.id: NoLegacyHttpStatusName,
         RequireMaskedMcpErrors.id: RequireMaskedMcpErrors,
         NoPartialJsonGuard.id: NoPartialJsonGuard,
         NoJsonLogEnvelopeOverwrite.id: NoJsonLogEnvelopeOverwrite,
