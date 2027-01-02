@@ -12572,7 +12572,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-month-shift-overflow": {
-      "sourceSha256": "6316f9a3c177f1c86ef144991983b32f6dff89167cf3f2dc82f9d4ef04aa327b",
+      "sourceSha256": "b4741073b151bd28652261c069ff9425076c139f3434ffa83a195b5e4253b0c4",
       "examples": [
         {
           "expectedCount": 1,
@@ -12603,6 +12603,36 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "On 31 March the statement starts on the last day of February"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/renewal.ts",
+              "source": "export function nextRenewal(start: Date): Date {\n  const end = new Date(start);\n  end.setUTCFullYear(end.getUTCFullYear() + 1);\n  return end;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/renewal.ts",
+          "id": "year-renewal",
+          "outcome": "reject",
+          "scenarioId": "year-shift",
+          "title": "Adding one year to 29 February overflows to 1 March"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/renewal.ts",
+              "source": "export function nextRenewal(start: Date): Date {\n  const end = new Date(start);\n  const day = end.getUTCDate();\n  end.setUTCFullYear(end.getUTCFullYear() + 1);\n  if (end.getUTCDate() !== day) end.setUTCDate(0);\n  return end;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/renewal.ts",
+          "id": "year-renewal-clamped",
+          "outcome": "accept",
+          "scenarioId": "year-shift",
+          "title": "Clamping after setUTCFullYear keeps 29 February inside February"
         }
       ],
       "optionsSchemaSource": null
