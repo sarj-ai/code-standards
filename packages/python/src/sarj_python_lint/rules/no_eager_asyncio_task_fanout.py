@@ -14,7 +14,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._async_lifecycle import AsyncApiProof
-from sarj_python_lint.rules._eager_fanout import broad_fanout_dispatches
+from sarj_python_lint.rules._eager_fanout import BroadFanoutKind, ClassFanoutCache, broad_fanout_dispatches
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 from sarj_python_lint.rules._resource_provenance import import_name_for_binding
 
@@ -31,8 +31,18 @@ _MESSAGE = (
     "The semaphore limits work inside each task. "
     "Bound task allocation with a fixed batch size or worker pool."
 )
+_MAPPER_MESSAGE = (
+    "Unpacking this mapped iterable creates one task per input item before gather is awaited. "
+    "The semaphore limits work inside each task. "
+    "Bound task allocation with a fixed batch size or worker pool."
+)
 _TASK_GROUP_MESSAGE = (
     "This TaskGroup schedules one task per input item before any semaphore slot is acquired. "
+    "The semaphore limits work inside each task. "
+    "Bound task allocation with a fixed batch size or worker pool."
+)
+_TASK_COLLECTION_MESSAGE = (
+    "This task collection creates one task per input item before any semaphore slot is acquired. "
     "The semaphore limits work inside each task. "
     "Bound task allocation with a fixed batch size or worker pool."
 )
@@ -112,8 +122,10 @@ class NoEagerAsyncioTaskFanout(Rule):
             (
                 "Reports a warning for broader eager fan-outs in methods, safe-decorated functions, or functions with "
                 "setup statements before the semaphore, including class-owned self semaphores initialized in __init__, "
-                "semaphore parameters, multi-argument inner workers, filtered TaskGroup loops, and locally uncapped "
-                "Sequence, Mapping, collection, awaited-fetch, or comprehension sources."
+                "semaphore parameters, sibling class worker methods (direct or one-hop), multi-argument inner workers, "
+                "unpacked map/starmap gather calls, eager create_task collections awaited with wait/gather/as_completed, "
+                "filtered TaskGroup loops, and locally uncapped Sequence, Mapping, collection, awaited-fetch, or "
+                "comprehension sources."
             ),
             (
                 "Literal batches, slices, length-checked or helper-validated inputs, chunk loops, calls with explicit "
@@ -189,6 +201,7 @@ class NoEagerAsyncioTaskFanout(Rule):
             return []
 
         proof = AsyncApiProof(context)
+        class_cache: ClassFanoutCache = {}
         diagnostics: list[Diagnostic] = []
         for function in context.nodes(ast.AsyncFunctionDef):
             found = _straight_line_fanout(function, proof)
@@ -206,16 +219,25 @@ class NoEagerAsyncioTaskFanout(Rule):
                         )
                     )
                 continue
-            for broad in broad_fanout_dispatches(function, proof):
+            for broad in broad_fanout_dispatches(function, proof, class_cache=class_cache):
                 if context.suppressions.is_suppressed(broad.task.lineno, self.code):
                     continue
+                match broad.kind:
+                    case BroadFanoutKind.TASK_GROUP:
+                        message = _TASK_GROUP_MESSAGE
+                    case BroadFanoutKind.TASK_COLLECTION:
+                        message = _TASK_COLLECTION_MESSAGE
+                    case BroadFanoutKind.MAPPER:
+                        message = _MAPPER_MESSAGE
+                    case BroadFanoutKind.GATHER:
+                        message = _MESSAGE
                 diagnostics.append(
                     Diagnostic(
                         path=context.path,
                         line=broad.task.lineno,
                         col=broad.task.col_offset + 1,
                         code=self.code,
-                        message=_TASK_GROUP_MESSAGE if broad.is_task_group else _MESSAGE,
+                        message=message,
                         severity=Severity.WARNING,
                     )
                 )
@@ -223,7 +245,10 @@ class NoEagerAsyncioTaskFanout(Rule):
 
 
 def _has_candidate_symbols(symbols: str) -> bool:
-    return "Semaphore" in symbols and ("gather" in symbols or ("TaskGroup" in symbols and "create_task" in symbols))
+    return "Semaphore" in symbols and (
+        "gather" in symbols
+        or ("create_task" in symbols and ("TaskGroup" in symbols or "wait" in symbols or "as_completed" in symbols))
+    )
 
 
 def _straight_line_fanout(function: ast.AsyncFunctionDef, proof: AsyncApiProof) -> tuple[ast.Call, str] | None:

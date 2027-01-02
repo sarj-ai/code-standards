@@ -1,4 +1,5 @@
 import ast
+from enum import Enum, auto
 from typing import TYPE_CHECKING, Final, NamedTuple
 
 from sarj_python_lint.rules._ast_index import children
@@ -61,12 +62,45 @@ _LOGGER_NAMES: Final = frozenset({"log", "logger", "logging"})
 _SEMAPHORE_TYPES: Final = frozenset({"asyncio.BoundedSemaphore", "asyncio.Semaphore"})
 _NESTED_SCOPES: Final = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
 _COMPOUND_BLOCKS: Final = (ast.If, ast.Try, ast.TryStar, ast.With, ast.AsyncWith, ast.For, ast.AsyncFor, ast.While)
+_CREATE_TASK_KEYWORDS: Final = frozenset({"context", "eager_start", "name"})
+_ENUMERATE_MAX_ARGS: Final = 2
+_MAP_MIN_ARGS: Final = 2
+_MIN_SIBLING_PARAMS: Final = 2
+_STARMAP_ARGS: Final = 2
+_COMPREHENSION_NODES: Final = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
 _ORDER_COMPARE_OPS: Final = (ast.Lt, ast.LtE, ast.Gt, ast.GtE)
+_TASK_AWAIT_APIS: Final = ("asyncio.wait", "asyncio.gather", "asyncio.as_completed")
+
+
+class BroadFanoutKind(Enum):
+    GATHER = auto()
+    MAPPER = auto()
+    TASK_GROUP = auto()
+    TASK_COLLECTION = auto()
+
+
+class _CollectionAwaitShape(Enum):
+    DIRECT = auto()
+    DICT_VALUES = auto()
+    DICT_KEYS = auto()
 
 
 class BroadFanout(NamedTuple):
     task: ast.Call
-    is_task_group: bool
+    kind: BroadFanoutKind
+
+
+class _SiblingCandidate(NamedTuple):
+    method: ast.AsyncFunctionDef
+    self_param: ast.arg
+
+
+class _ClassFanoutInfo(NamedTuple):
+    sem_attrs: tuple[str, ...]
+    sibling_workers: Mapping[str, str]
+
+
+type ClassFanoutCache = dict[ast.ClassDef, _ClassFanoutInfo]
 
 
 class _SemaphoreRef(NamedTuple):
@@ -118,31 +152,46 @@ class _SourceCheck(NamedTuple):
     allow_attr_root: bool
 
 
+class _LoopTaskEntry(NamedTuple):
+    container: str
+    task: ast.Call
+    is_dict: bool
+
+
 class _FanoutContext(NamedTuple):
     function: ast.AsyncFunctionDef
     params: frozenset[ast.arg]
     receiver_param: ast.arg | None
     workers: Mapping[ast.AsyncFunctionDef, _SemaphoreRef]
+    sibling_workers: Mapping[str, _SemaphoreRef]
     locals_map: Mapping[str, _LocalDef]
     mutated: frozenset[str]
     proof: AsyncApiProof
 
 
-def broad_fanout_dispatches(function: ast.AsyncFunctionDef, proof: AsyncApiProof) -> list[BroadFanout]:
+def broad_fanout_dispatches(
+    function: ast.AsyncFunctionDef,
+    proof: AsyncApiProof,
+    *,
+    class_cache: ClassFanoutCache | None = None,
+) -> list[BroadFanout]:
     if not _safe_decorators(function, proof):
         return []
-    semaphores = _discover_semaphores(function, proof)
+    cache = class_cache if class_cache is not None else {}
+    semaphores = _discover_semaphores(function, proof, cache)
     if not semaphores:
         return []
     bindings = _local_definitions(function)
     workers = _discover_workers(function, semaphores, proof)
-    if not workers:
+    sibling_workers = _discover_sibling_workers(function, semaphores, bindings.mutated, proof, cache)
+    if not workers and not sibling_workers:
         return []
     ctx = _FanoutContext(
         function=function,
         params=frozenset(_all_params(function)),
         receiver_param=_method_receiver_param(function, proof),
         workers=workers,
+        sibling_workers=sibling_workers,
         locals_map=bindings.defs,
         mutated=bindings.mutated,
         proof=proof,
@@ -166,7 +215,9 @@ def _safe_decorators(function: ast.AsyncFunctionDef, proof: AsyncApiProof) -> bo
     return True
 
 
-def _discover_semaphores(function: ast.AsyncFunctionDef, proof: AsyncApiProof) -> list[_SemaphoreRef]:
+def _discover_semaphores(
+    function: ast.AsyncFunctionDef, proof: AsyncApiProof, class_cache: ClassFanoutCache
+) -> list[_SemaphoreRef]:
     params = _all_params(function)
     semaphores = [
         _SemaphoreRef(binding=param, self_param=None, attr=None)
@@ -185,9 +236,9 @@ def _discover_semaphores(function: ast.AsyncFunctionDef, proof: AsyncApiProof) -
             semaphores.append(_SemaphoreRef(binding=assigned.target, self_param=None, attr=None))
     self_param = _instance_self_param(function, proof)
     if self_param is not None and isinstance((owner := proof.context.parents.get(function)), ast.ClassDef):
+        class_info = _class_fanout_info(owner, proof, class_cache)
         semaphores.extend(
-            _SemaphoreRef(binding=None, self_param=self_param, attr=attr)
-            for attr in _class_semaphore_attrs(owner, proof)
+            _SemaphoreRef(binding=None, self_param=self_param, attr=attr) for attr in class_info.sem_attrs
         )
     return semaphores
 
@@ -246,16 +297,38 @@ def _method_receiver_param(function: ast.AsyncFunctionDef, proof: AsyncApiProof)
     return positional[0] if positional else None
 
 
-def _class_semaphore_attrs(owner: ast.ClassDef, proof: AsyncApiProof) -> list[str]:
+def _class_fanout_info(owner: ast.ClassDef, proof: AsyncApiProof, class_cache: ClassFanoutCache) -> _ClassFanoutInfo:
+    if (cached := class_cache.get(owner)) is not None:
+        return cached
     init_method = next(
         (node for node in owner.body if isinstance(node, ast.FunctionDef) and node.name == "__init__"),
         None,
     )
+    sem_candidates = _init_semaphore_candidates(init_method, proof)
+    if not sem_candidates:
+        info = _ClassFanoutInfo(sem_attrs=(), sibling_workers={})
+        class_cache[owner] = info
+        return info
+    candidate_methods = _collect_sibling_candidates(owner, _class_body_name_counts(owner), proof)
+    sem_attrs = tuple(sorted(sem_candidates - _reassigned_self_attrs(owner, init_method, sem_candidates)))
+    if not sem_attrs:
+        info = _ClassFanoutInfo(sem_attrs=(), sibling_workers={})
+        class_cache[owner] = info
+        return info
+    self_written_methods = _any_written_self_attrs(owner, {entry.method.name for entry in candidate_methods})
+    stable_candidates = [entry for entry in candidate_methods if entry.method.name not in self_written_methods]
+    sibling_workers = _resolve_class_sibling_workers(stable_candidates, frozenset(sem_attrs), proof)
+    info = _ClassFanoutInfo(sem_attrs=sem_attrs, sibling_workers=sibling_workers)
+    class_cache[owner] = info
+    return info
+
+
+def _init_semaphore_candidates(init_method: ast.FunctionDef | None, proof: AsyncApiProof) -> set[str]:
     if init_method is None:
-        return []
+        return set()
     positional = [*init_method.args.posonlyargs, *init_method.args.args]
     if not positional:
-        return []
+        return set()
     init_params = _all_params(init_method)
     self_name = positional[0].arg
     candidates: set[str] = set()
@@ -267,12 +340,83 @@ def _class_semaphore_attrs(owner: ast.ClassDef, proof: AsyncApiProof) -> list[st
             and _broad_semaphore_constructor(assigned.value, init_params, proof)
         ):
             candidates.add(assigned.attr)
-    if not candidates:
-        return []
-    return sorted(candidates - _reassigned_self_attrs(owner, init_method, candidates))
+    return candidates
 
 
-def _reassigned_self_attrs(owner: ast.ClassDef, init_method: ast.FunctionDef, candidates: Collection[str]) -> set[str]:
+def _class_body_name_counts(owner: ast.ClassDef) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for node in owner.body:
+        match node:
+            case ast.FunctionDef(name=name) | ast.AsyncFunctionDef(name=name) | ast.ClassDef(name=name):
+                counts[name] = counts.get(name, 0) + 1
+            case ast.Assign(targets=targets):
+                for target in targets:
+                    for name in _target_names(target):
+                        counts[name] = counts.get(name, 0) + 1
+            case ast.AnnAssign(target=ast.Name(id=name)):
+                counts[name] = counts.get(name, 0) + 1
+            case ast.Delete(targets=targets):
+                for target in targets:
+                    for name in _target_names(target):
+                        counts[name] = counts.get(name, 0) + 1
+            case _:
+                pass
+    return counts
+
+
+def _collect_sibling_candidates(
+    owner: ast.ClassDef, body_name_counts: Mapping[str, int], proof: AsyncApiProof
+) -> list[_SiblingCandidate]:
+    candidates: list[_SiblingCandidate] = []
+    for node in owner.body:
+        if (
+            not isinstance(node, ast.AsyncFunctionDef)
+            or body_name_counts.get(node.name, 0) != 1
+            or not _eligible_sibling_worker(node, proof)
+        ):
+            continue
+        positional = [*node.args.posonlyargs, *node.args.args]
+        candidates.append(_SiblingCandidate(method=node, self_param=positional[0]))
+    return candidates
+
+
+def _any_written_self_attrs(owner: ast.ClassDef, names: Collection[str]) -> set[str]:
+    if not names:
+        return set()
+    written: set[str] = set()
+    for node in owner.body:
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        positional = [*node.args.posonlyargs, *node.args.args]
+        if positional:
+            written.update(_written_self_attrs(node, positional[0].arg, names))
+    return written
+
+
+def _resolve_class_sibling_workers(
+    candidates: Sequence[_SiblingCandidate], sem_attrs: frozenset[str], proof: AsyncApiProof
+) -> dict[str, str]:
+    direct: dict[str, str] = {}
+    for entry in candidates:
+        method_sems = [_SemaphoreRef(binding=None, self_param=entry.self_param, attr=attr) for attr in sem_attrs]
+        matched = _worker_semaphore(entry.method, method_sems, proof)
+        if matched is not None and matched.attr is not None:
+            direct[entry.method.name] = matched.attr
+    if not direct:
+        return {}
+    siblings: dict[str, str] = dict(direct)
+    for entry in candidates:
+        if entry.method.name in siblings:
+            continue
+        forwarded = _forwarded_sibling_semaphore(entry.method, entry.self_param, direct, sem_attrs, proof)
+        if forwarded is not None:
+            siblings[entry.method.name] = forwarded
+    return siblings
+
+
+def _reassigned_self_attrs(
+    owner: ast.ClassDef, init_method: ast.FunctionDef | None, candidates: Collection[str]
+) -> set[str]:
     reassigned: set[str] = set()
     init_counts: dict[str, int] = dict.fromkeys(candidates, 0)
     for node in owner.body:
@@ -325,6 +469,151 @@ def _discover_workers(
     return workers
 
 
+def _discover_sibling_workers(
+    function: ast.AsyncFunctionDef,
+    semaphores: Sequence[_SemaphoreRef],
+    mutated: frozenset[str],
+    proof: AsyncApiProof,
+    class_cache: ClassFanoutCache,
+) -> dict[str, _SemaphoreRef]:
+    self_param = _instance_self_param(function, proof)
+    owner = proof.context.parents.get(function)
+    if self_param is None or self_param.arg in mutated or not isinstance(owner, ast.ClassDef):
+        return {}
+    class_sems = {sem.attr: sem for sem in semaphores if sem.self_param is self_param and sem.attr is not None}
+    if not class_sems:
+        return {}
+    info = _class_fanout_info(owner, proof, class_cache)
+    if not info.sibling_workers:
+        return {}
+    acquired_attrs = _acquired_self_sem_attrs(function, self_param, frozenset(class_sems), proof)
+    return {
+        name: class_sems[attr]
+        for name, attr in info.sibling_workers.items()
+        if name != function.name and attr in class_sems and attr not in acquired_attrs
+    }
+
+
+def _eligible_sibling_worker(method: ast.AsyncFunctionDef, proof: AsyncApiProof) -> bool:
+    if method.args.vararg is not None or method.args.kwarg is not None:
+        return False
+    for decorator in method.decorator_list:
+        if not (
+            isinstance(decorator, (ast.Name, ast.Attribute))
+            and _resolves_to_any(decorator, _OVERRIDE_DECORATORS, method, proof)
+        ):
+            return False
+    positional = [*method.args.posonlyargs, *method.args.args]
+    if not positional or len(positional) + len(method.args.kwonlyargs) < _MIN_SIBLING_PARAMS:
+        return False
+    body = method.body[1:] if ast.get_docstring(method, clean=False) is not None else method.body
+    match body:
+        case [] | [ast.Pass()]:
+            return False
+        case [ast.Expr(value=ast.Constant(value=value))] if value is Ellipsis:
+            return False
+        case _:
+            return True
+
+
+def _forwarded_sibling_semaphore(
+    method: ast.AsyncFunctionDef,
+    method_self: ast.arg,
+    direct: Mapping[str, str],
+    sem_attrs: frozenset[str],
+    proof: AsyncApiProof,
+) -> str | None:
+    if _acquired_self_sem_attrs(method, method_self, sem_attrs, proof):
+        return None
+    for statement in _branching_non_loop_statements(method.body):
+        for node in _expr_walk_without_nested(statement):
+            match node:
+                case ast.Call(func=ast.Attribute(value=ast.Name() as receiver, attr=attr)) if (
+                    attr in direct and proof.provenance.binding(receiver.id, receiver) is method_self
+                ):
+                    return direct[attr]
+                case _:
+                    pass
+    return None
+
+
+def _acquired_self_sem_attrs(
+    function: ast.AsyncFunctionDef,
+    self_param: ast.arg,
+    sem_attrs: frozenset[str],
+    proof: AsyncApiProof,
+) -> set[str]:
+    acquired: set[str] = set()
+    pending: list[ast.AST] = list(function.body)
+    while pending:
+        node = pending.pop()
+        if isinstance(node, _NESTED_SCOPES):
+            continue
+        match node:
+            case ast.AsyncWith(items=items):
+                for item in items:
+                    if (attr := _matching_self_sem_attr(item.context_expr, self_param, sem_attrs, proof)) is not None:
+                        acquired.add(attr)
+                pending.extend(children(node))
+            case ast.Call(func=ast.Attribute(value=receiver, attr="acquire")):
+                if (attr := _matching_self_sem_attr(receiver, self_param, sem_attrs, proof)) is not None:
+                    acquired.add(attr)
+                pending.extend(children(node))
+            case _:
+                pending.extend(children(node))
+    return acquired
+
+
+def _matching_self_sem_attr(
+    expr: ast.expr, self_param: ast.arg, sem_attrs: frozenset[str], proof: AsyncApiProof
+) -> str | None:
+    match expr:
+        case ast.Attribute(value=ast.Name() as receiver, attr=attr) if (
+            attr in sem_attrs and proof.provenance.binding(receiver.id, receiver) is self_param
+        ):
+            return attr
+        case _:
+            return None
+
+
+def _branching_non_loop_statements(body: Sequence[ast.stmt]) -> Iterator[ast.stmt]:
+    for statement in body:
+        match statement:
+            case ast.For() | ast.AsyncFor() | ast.While() | ast.FunctionDef() | ast.AsyncFunctionDef() | ast.ClassDef():
+                continue
+            case ast.If(test=ast.Constant(value=value), body=inner, orelse=orelse):
+                yield from _branching_non_loop_statements(inner if value else orelse)
+            case (
+                ast.If(body=inner, orelse=orelse)
+                | ast.Try(body=inner, orelse=orelse)
+                | ast.TryStar(body=inner, orelse=orelse)
+            ):
+                yield statement
+                yield from _branching_non_loop_statements(inner)
+                yield from _branching_non_loop_statements(orelse)
+            case ast.With(body=inner) | ast.AsyncWith(body=inner):
+                yield statement
+                yield from _branching_non_loop_statements(inner)
+            case _:
+                yield statement
+
+
+def _expr_walk_without_nested(statement: ast.stmt) -> Iterator[ast.AST]:
+    pending: list[ast.AST] = [statement]
+    while pending:
+        node = pending.pop()
+        if isinstance(node, (*_NESTED_SCOPES, *_COMPREHENSION_NODES, ast.For, ast.AsyncFor, ast.While)):
+            continue
+        yield node
+        match node:
+            case ast.If(test=test):
+                pending.append(test)
+            case ast.Try() | ast.TryStar() | ast.With() | ast.AsyncWith():
+                continue
+            case _:
+                pending.extend(children(node))
+
+
 def _worker_semaphore(
     worker: ast.AsyncFunctionDef, semaphores: Sequence[_SemaphoreRef], proof: AsyncApiProof
 ) -> _SemaphoreRef | None:
@@ -366,14 +655,14 @@ def _matches_semaphore(expr: ast.expr, sem: _SemaphoreRef, proof: AsyncApiProof)
 
 def _outer_acquires_semaphore(
     function: ast.AsyncFunctionDef,
-    worker: ast.AsyncFunctionDef,
+    worker: ast.AsyncFunctionDef | None,
     sem: _SemaphoreRef,
     proof: AsyncApiProof,
 ) -> bool:
     pending: list[ast.AST] = list(function.body)
     while pending:
         node = pending.pop()
-        if node is worker or isinstance(node, _NESTED_SCOPES):
+        if (worker is not None and node is worker) or isinstance(node, _NESTED_SCOPES):
             continue
         match node:
             case ast.AsyncWith(items=items) if any(_matches_semaphore(item.context_expr, sem, proof) for item in items):
@@ -390,11 +679,15 @@ def _outer_acquires_semaphore(
 def _collect_dispatches(body: Sequence[ast.stmt], ctx: _FanoutContext, found: list[BroadFanout]) -> None:
     for statement in body:
         match statement:
-            case ast.For() | ast.AsyncFor() | ast.While() | ast.FunctionDef() | ast.AsyncFunctionDef() | ast.ClassDef():
+            case ast.For() as loop_stmt:
+                if (task := _broad_task_collection_loop(loop_stmt, ctx)) is not None:
+                    found.append(BroadFanout(task=task, kind=BroadFanoutKind.TASK_COLLECTION))
+                continue
+            case ast.AsyncFor() | ast.While() | ast.FunctionDef() | ast.AsyncFunctionDef() | ast.ClassDef():
                 continue
             case ast.AsyncWith() as group_block if _is_task_group(group_block, ctx.proof):
                 if (task := _broad_task_group(group_block, ctx)) is not None:
-                    found.append(BroadFanout(task=task, is_task_group=True))
+                    found.append(BroadFanout(task=task, kind=BroadFanoutKind.TASK_GROUP))
                 continue
             case (
                 ast.Return(value=ast.Await(value=ast.Call() as gather))
@@ -402,8 +695,21 @@ def _collect_dispatches(body: Sequence[ast.stmt], ctx: _FanoutContext, found: li
                 | ast.Assign(value=ast.Await(value=ast.Call() as gather))
                 | ast.AnnAssign(value=ast.Await(value=ast.Call() as gather))
             ):
-                if (task := _broad_gather(gather, statement, ctx)) is not None:
-                    found.append(BroadFanout(task=task, is_task_group=False))
+                if (fanout := _broad_gather(gather, statement, ctx)) is not None:
+                    found.append(fanout)
+                continue
+            case (
+                ast.Assign(
+                    targets=[ast.Name() as target], value=(ast.ListComp() | ast.SetComp() | ast.DictComp()) as comp
+                )
+                | ast.AnnAssign(
+                    target=ast.Name() as target,
+                    simple=1,
+                    value=(ast.ListComp() | ast.SetComp() | ast.DictComp()) as comp,
+                )
+            ):
+                if (task := _broad_task_collection_comp(target, comp, statement, ctx)) is not None:
+                    found.append(BroadFanout(task=task, kind=BroadFanoutKind.TASK_COLLECTION))
                 continue
             case (
                 ast.Try(body=inner, orelse=orelse)
@@ -418,7 +724,7 @@ def _collect_dispatches(body: Sequence[ast.stmt], ctx: _FanoutContext, found: li
                 pass
 
 
-def _broad_gather(gather: ast.Call, statement: ast.stmt, ctx: _FanoutContext) -> ast.Call | None:
+def _broad_gather(gather: ast.Call, statement: ast.stmt, ctx: _FanoutContext) -> BroadFanout | None:
     if (
         not ctx.proof.imported(gather.func, "asyncio.gather")
         or len(gather.keywords) > 1
@@ -431,11 +737,80 @@ def _broad_gather(gather: ast.Call, statement: ast.stmt, ctx: _FanoutContext) ->
     ):
         return None
     for arg in gather.args:
-        if not isinstance(arg, ast.Starred) or not isinstance(arg.value, (ast.GeneratorExp, ast.ListComp)):
+        if not isinstance(arg, ast.Starred):
             continue
-        if (task := _broad_gather_comp(arg.value, statement, ctx)) is not None:
-            return task
+        match arg.value:
+            case ast.GeneratorExp() | ast.ListComp() as comp:
+                if (task := _broad_gather_comp(comp, statement, ctx)) is not None:
+                    return BroadFanout(task=task, kind=BroadFanoutKind.GATHER)
+            case ast.Call() as mapper:
+                if (task := _broad_gather_mapper(mapper, statement, ctx)) is not None:
+                    return BroadFanout(task=task, kind=BroadFanoutKind.MAPPER)
+            case _:
+                pass
     return None
+
+
+def _broad_gather_mapper(mapper: ast.Call, statement: ast.stmt, ctx: _FanoutContext) -> ast.Call | None:
+    if any(isinstance(arg, ast.Starred) for arg in mapper.args):
+        return None
+    if _is_map_mapper(mapper, ctx):
+        worker_expr = mapper.args[0]
+        sources = mapper.args[1:]
+        return (
+            mapper
+            if _is_worker_ref(worker_expr, statement, ctx) and _all_sources_unbounded(sources, statement, ctx)
+            else None
+        )
+    if (
+        not mapper.keywords
+        and ctx.proof.imported(mapper.func, "itertools.starmap")
+        and len(mapper.args) == _STARMAP_ARGS
+    ):
+        worker_expr, iter_expr = mapper.args
+        if not _is_worker_ref(worker_expr, statement, ctx):
+            return None
+        sources = _unwrap_starmap_sources(iter_expr, ctx)
+        return mapper if _all_sources_unbounded(sources, statement, ctx) else None
+    return None
+
+
+def _is_map_mapper(mapper: ast.Call, ctx: _FanoutContext) -> bool:
+    return (
+        isinstance(mapper.func, ast.Name)
+        and mapper.func.id == "map"
+        and len(mapper.args) >= _MAP_MIN_ARGS
+        and all(kw.arg == "strict" for kw in mapper.keywords)
+        and _is_unshadowed_builtin("map", ctx.function, ctx.proof)
+    )
+
+
+def _all_sources_unbounded(sources: Sequence[ast.expr], statement: ast.stmt, ctx: _FanoutContext) -> bool:
+    return (
+        bool(sources)
+        and not any(_is_empty_iterable(src) for src in sources)
+        and all(_is_unbounded_source(src, statement, ctx, seen=frozenset()) for src in sources)
+    )
+
+
+def _unwrap_starmap_sources(iter_expr: ast.expr, ctx: _FanoutContext) -> Sequence[ast.expr]:
+    match iter_expr:
+        case ast.Call(func=ast.Name(id="enumerate"), args=[src, *_] as args) if (
+            len(args) <= _ENUMERATE_MAX_ARGS
+            and not any(isinstance(a, ast.Starred) for a in args)
+            and all(kw.arg == "start" for kw in iter_expr.keywords)
+            and _is_unshadowed_builtin("enumerate", ctx.function, ctx.proof)
+        ):
+            return (src,)
+        case ast.Call(func=ast.Name(id="zip"), args=args) if (
+            args
+            and not any(isinstance(a, ast.Starred) for a in args)
+            and all(kw.arg == "strict" for kw in iter_expr.keywords)
+            and _is_unshadowed_builtin("zip", ctx.function, ctx.proof)
+        ):
+            return args
+        case _:
+            return (iter_expr,)
 
 
 def _broad_gather_comp(
@@ -444,10 +819,10 @@ def _broad_gather_comp(
     if _contains_await(comp) or any(gen.is_async for gen in comp.generators):
         return None
     match comp.elt:
-        case ast.Call(func=ast.Name() as coroutine) as task if _is_worker_call(coroutine, task, statement, ctx):
+        case ast.Call() as task if _is_worker_call(task.func, task, statement, ctx):
             worker_call = task
-        case ast.Call(args=[ast.Call(func=ast.Name() as coroutine) as inner], keywords=[]) as task if (
-            ctx.proof.imported(task.func, "asyncio.create_task") and _is_worker_call(coroutine, inner, statement, ctx)
+        case ast.Call(args=[ast.Call() as inner]) as task if _is_create_task_call(task, ctx.proof) and _is_worker_call(
+            inner.func, inner, statement, ctx
         ):
             worker_call = inner
         case _:
@@ -456,6 +831,210 @@ def _broad_gather_comp(
     if not unbounded_targets:
         return None
     return task if _call_uses_any_target(worker_call, unbounded_targets) else None
+
+
+def _broad_task_collection_comp(
+    target: ast.Name,
+    comp: ast.ListComp | ast.SetComp | ast.DictComp,
+    statement: ast.stmt,
+    ctx: _FanoutContext,
+) -> ast.Call | None:
+    if (
+        target.id in ctx.mutated
+        or _contains_await(comp)
+        or any(gen.is_async for gen in comp.generators)
+        or (extracted := _task_comp_entry(comp, statement, ctx)) is None
+    ):
+        return None
+    unbounded_targets = _unbounded_generator_targets(comp.generators, statement, ctx)
+    if not unbounded_targets or not _call_uses_any_target(extracted.worker_call, unbounded_targets):
+        return None
+    return extracted.task if _collection_is_awaited(target, statement, ctx, shape=extracted.shape) else None
+
+
+class _CompTaskEntry(NamedTuple):
+    task: ast.Call
+    worker_call: ast.Call
+    shape: _CollectionAwaitShape
+
+
+def _task_comp_entry(
+    comp: ast.ListComp | ast.SetComp | ast.DictComp, statement: ast.stmt, ctx: _FanoutContext
+) -> _CompTaskEntry | None:
+    if isinstance(comp, ast.DictComp):
+        if (
+            entry := _extract_create_task_entry(comp.value, statement, ctx, _CollectionAwaitShape.DICT_VALUES)
+        ) is not None:
+            return entry
+        return _extract_create_task_entry(comp.key, statement, ctx, _CollectionAwaitShape.DICT_KEYS)
+    return _extract_create_task_entry(comp.elt, statement, ctx, _CollectionAwaitShape.DIRECT)
+
+
+def _extract_create_task_entry(
+    expr: ast.expr | None,
+    statement: ast.stmt,
+    ctx: _FanoutContext,
+    shape: _CollectionAwaitShape,
+) -> _CompTaskEntry | None:
+    match expr:
+        case ast.Call(args=[ast.Call() as worker_call]) if _is_create_task_call(expr, ctx.proof) and _is_worker_call(
+            worker_call.func, worker_call, statement, ctx
+        ):
+            return _CompTaskEntry(task=expr, worker_call=worker_call, shape=shape)
+        case _:
+            return None
+
+
+def _broad_task_collection_loop(loop_stmt: ast.For, ctx: _FanoutContext) -> ast.Call | None:
+    if (
+        loop_stmt.orelse
+        or _contains_await(loop_stmt)
+        or _contains_break(loop_stmt.body)
+        or not _is_unbounded_source(loop_stmt.iter, loop_stmt, ctx, seen=frozenset())
+    ):
+        return None
+    extracted = _collection_task_from_loop_body(loop_stmt.body, loop_stmt, _target_names(loop_stmt.target), ctx)
+    if extracted is None or extracted.container in ctx.mutated:
+        return None
+    local_def = ctx.locals_map.get(extracted.container)
+    if (
+        local_def is None
+        or _stmt_start(local_def.statement) >= _stmt_start(loop_stmt)
+        or not _is_empty_collection_init(local_def.value, is_dict=extracted.is_dict, ctx=ctx)
+        or (assigned := _simple_assign(local_def.statement)) is None
+    ):
+        return None
+    shape = _CollectionAwaitShape.DICT_VALUES if extracted.is_dict else _CollectionAwaitShape.DIRECT
+    return extracted.task if _collection_is_awaited(assigned.target, loop_stmt, ctx, shape=shape) else None
+
+
+def _collection_task_from_loop_body(
+    body: Sequence[ast.stmt],
+    origin: ast.stmt,
+    targets: frozenset[str],
+    ctx: _FanoutContext,
+) -> _LoopTaskEntry | None:
+    match body:
+        case [
+            ast.Expr(
+                value=ast.Call(
+                    func=ast.Attribute(value=ast.Name(id=name), attr=("append" | "add")),
+                    args=[ast.Call() as task],
+                    keywords=[],
+                )
+            )
+        ]:
+            if _is_create_task_worker(task, origin, targets, ctx):
+                return _LoopTaskEntry(container=name, task=task, is_dict=False)
+            return None
+        case [ast.Assign(targets=[ast.Subscript(value=ast.Name(id=name))], value=ast.Call() as task)]:
+            if _is_create_task_worker(task, origin, targets, ctx):
+                return _LoopTaskEntry(container=name, task=task, is_dict=True)
+            return None
+        case [ast.If(test=test, body=inner, orelse=[])] if not _has_bound_check(test):
+            return _collection_task_from_loop_body(inner, origin, targets, ctx)
+        case _:
+            return None
+
+
+def _is_create_task_worker(call: ast.Call, origin: ast.stmt, targets: frozenset[str], ctx: _FanoutContext) -> bool:
+    match call:
+        case ast.Call(args=[ast.Call() as worker_call]) if (
+            _is_create_task_call(call, ctx.proof)
+            and _is_worker_call(worker_call.func, worker_call, origin, ctx)
+            and _call_uses_any_target(worker_call, targets)
+        ):
+            return True
+        case _:
+            return False
+
+
+def _is_create_task_call(call: ast.Call, proof: AsyncApiProof) -> bool:
+    return (
+        len(call.args) == 1
+        and all(kw.arg in _CREATE_TASK_KEYWORDS for kw in call.keywords)
+        and proof.imported(call.func, "asyncio.create_task")
+    )
+
+
+def _is_empty_collection_init(expr: ast.expr, *, is_dict: bool, ctx: _FanoutContext) -> bool:
+    if is_dict:
+        return (isinstance(expr, ast.Dict) and not expr.keys) or (
+            isinstance(expr, ast.Call)
+            and isinstance(expr.func, ast.Name)
+            and expr.func.id == "dict"
+            and not expr.args
+            and not expr.keywords
+            and _is_unshadowed_builtin("dict", ctx.function, ctx.proof)
+        )
+    return (isinstance(expr, ast.List) and not expr.elts) or (
+        isinstance(expr, ast.Call)
+        and isinstance(expr.func, ast.Name)
+        and expr.func.id in {"list", "set"}
+        and not expr.args
+        and not expr.keywords
+        and _is_unshadowed_builtin(expr.func.id, ctx.function, ctx.proof)
+    )
+
+
+def _collection_is_awaited(
+    binding: ast.Name,
+    origin: ast.stmt,
+    ctx: _FanoutContext,
+    *,
+    shape: _CollectionAwaitShape,
+) -> bool:
+    after = _stmt_end(origin)
+    pending: list[ast.AST] = list(ctx.function.body)
+    while pending:
+        node = pending.pop()
+        if isinstance(node, _NESTED_SCOPES) or node is origin:
+            continue
+        if (
+            isinstance(node, ast.Call)
+            and _Position(node.lineno, node.col_offset) >= after
+            and _awaits_task_collection(node, binding, ctx.proof, shape=shape)
+        ):
+            return True
+        pending.extend(children(node))
+    return False
+
+
+def _awaits_task_collection(
+    call: ast.Call, binding: ast.Name, proof: AsyncApiProof, *, shape: _CollectionAwaitShape
+) -> bool:
+    if not any(proof.imported(call.func, api) for api in _TASK_AWAIT_APIS):
+        return False
+    is_gather = proof.imported(call.func, "asyncio.gather")
+    for arg in call.args:
+        expr = arg.value if (is_gather and isinstance(arg, ast.Starred)) else arg
+        if is_gather and not isinstance(arg, ast.Starred):
+            continue
+        if _matches_collection_ref(expr, binding, proof, shape=shape):
+            return True
+    if proof.imported(call.func, "asyncio.wait"):
+        for keyword in call.keywords:
+            if keyword.arg == "fs" and _matches_collection_ref(keyword.value, binding, proof, shape=shape):
+                return True
+    return False
+
+
+def _matches_collection_ref(
+    expr: ast.expr, binding: ast.Name, proof: AsyncApiProof, *, shape: _CollectionAwaitShape
+) -> bool:
+    match expr:
+        case ast.Name() as ref if shape is not _CollectionAwaitShape.DICT_VALUES:
+            return proof.provenance.binding(ref.id, ref) is binding
+        case ast.Call(func=ast.Attribute(value=ast.Name() as ref, attr="values"), args=[], keywords=[]) if (
+            shape is _CollectionAwaitShape.DICT_VALUES
+        ):
+            return proof.provenance.binding(ref.id, ref) is binding
+        case ast.Call(func=ast.Attribute(value=ast.Name() as ref, attr="keys"), args=[], keywords=[]) if (
+            shape is _CollectionAwaitShape.DICT_KEYS
+        ):
+            return proof.provenance.binding(ref.id, ref) is binding
+        case _:
+            return False
 
 
 def _is_task_group(group_block: ast.AsyncWith, proof: AsyncApiProof) -> bool:
@@ -581,29 +1160,58 @@ def _is_group_create_task(
     match call:
         case ast.Call(
             func=ast.Attribute(value=ast.Name() as receiver, attr="create_task"),
-            args=[ast.Call(func=ast.Name() as coroutine) as worker_call],
+            args=[ast.Call() as worker_call],
         ):
             return (
                 ctx.proof.provenance.binding(receiver.id, receiver) is group_binding
-                and _is_worker_call(coroutine, worker_call, origin, ctx)
+                and _is_worker_call(worker_call.func, worker_call, origin, ctx)
                 and _call_uses_any_target(worker_call, targets)
             )
         case _:
             return False
 
 
-def _is_worker_call(coroutine: ast.Name, call: ast.Call, origin: ast.stmt, ctx: _FanoutContext) -> bool:
+def _is_worker_ref(expr: ast.expr, origin: ast.stmt, ctx: _FanoutContext) -> bool:
+    if ctx.proof.provenance.dynamic_namespace:
+        return False
+    match expr:
+        case ast.Name() as coroutine:
+            if coroutine.id in ctx.mutated:
+                return False
+            binding = ctx.proof.provenance.binding(coroutine.id, coroutine)
+            if isinstance(binding, ast.AsyncFunctionDef):
+                return binding in ctx.workers and binding.lineno < origin.lineno
+            target_fn = ctx.proof.provenance.async_function(coroutine, coroutine)
+            return target_fn is not None and target_fn in ctx.workers and target_fn.lineno < origin.lineno
+        case ast.Attribute(value=ast.Name() as receiver, attr=attr):
+            return (
+                ctx.receiver_param is not None
+                and ctx.proof.provenance.binding(receiver.id, receiver) is ctx.receiver_param
+                and attr in ctx.sibling_workers
+            )
+        case _:
+            return False
+
+
+def _is_worker_call(coroutine: ast.expr, call: ast.Call, origin: ast.stmt, ctx: _FanoutContext) -> bool:
     if any(isinstance(arg, ast.Starred) for arg in call.args) or any(kw.arg is None for kw in call.keywords):
         return False
-    target_fn = ctx.proof.provenance.async_function(coroutine, coroutine)
-    return target_fn is not None and target_fn in ctx.workers and target_fn.lineno < origin.lineno
+    return _is_worker_ref(coroutine, origin, ctx)
 
 
 def _call_uses_any_target(call: ast.Call, targets: frozenset[str]) -> bool:
     values = [*call.args, *(kw.value for kw in call.keywords)]
     if not values or not all(isinstance(v, (ast.Name, ast.Attribute, ast.Constant)) for v in values):
         return False
-    return any(isinstance(v, ast.Name) and v.id in targets for v in values)
+    for value in values:
+        match value:
+            case ast.Name(id=name) if name in targets:
+                return True
+            case ast.Attribute() if (root := _attribute_root_name(value)) is not None and root.id in targets:
+                return True
+            case _:
+                pass
+    return False
 
 
 def _unbounded_generator_targets(
@@ -928,9 +1536,19 @@ def _local_definitions(function: ast.AsyncFunctionDef) -> _LocalBindings:
 
 def _store_counts(function: ast.AsyncFunctionDef) -> dict[str, int]:
     counts: dict[str, int] = {}
-    for node in _walk_without_nested(function):
-        if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
-            counts[node.id] = counts.get(node.id, 0) + 1
+    pending: list[ast.AST] = list(children(function))
+    while pending:
+        node = pending.pop()
+        match node:
+            case ast.FunctionDef(name=name) | ast.AsyncFunctionDef(name=name) | ast.ClassDef(name=name):
+                counts[name] = counts.get(name, 0) + 1
+            case ast.Lambda():
+                pass
+            case ast.Name(id=name, ctx=(ast.Store() | ast.Del())):
+                counts[name] = counts.get(name, 0) + 1
+                pending.extend(children(node))
+            case _:
+                pending.extend(children(node))
     return counts
 
 
