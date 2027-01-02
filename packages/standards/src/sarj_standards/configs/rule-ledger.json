@@ -487,6 +487,7 @@
       "require-pydantic-for-structured-payload",
       "require-pydantic-ordinal-lower-bound",
       "require-request-model-length-bounds",
+      "require-server-keep-alive-timeout",
       "require-server-shutdown-timeout",
       "require-total-enum-mapping",
       "restated-test-docstring",
@@ -1602,7 +1603,8 @@
       "SARJ890",
       "SARJ891",
       "SARJ892",
-      "SARJ896"
+      "SARJ896",
+      "SARJ897"
     ],
     "sql": [
       "SARJ101",

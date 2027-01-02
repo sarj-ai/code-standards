@@ -1644,6 +1644,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("require-server-keep-alive-timeout"),
+        module="sarj_python_lint.rules.require_server_keep_alive_timeout",
+        class_name="RequireServerKeepAliveTimeout",
+        code="SARJ897",
+        description="A Uvicorn server without timeout_keep_alive closes idle connections after 5 seconds.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-raw-redirect-target-check"),
         module="sarj_python_lint.rules.no_raw_redirect_target_check",
         class_name="NoRawRedirectTargetCheck",

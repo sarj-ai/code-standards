@@ -11,27 +11,15 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_index import walk as walk_ast
-from sarj_python_lint.rules._ast_names import (
-    assigned_names,
-    assigned_values,
-    enclosing_scope,
-    is_none,
-    parameters_with_defaults,
-    root_name,
-)
-from sarj_python_lint.rules._imports import ambiguous_import_names
-from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
+from sarj_python_lint.rules._ast_names import is_none
+from sarj_python_lint.rules._uvicorn_server import public_uvicorn_calls
 
 
 if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
 
 
-_RUN: Final = frozenset({"uvicorn.run", "uvicorn.main.run"})
-_CONFIG: Final = frozenset({"uvicorn.Config", "uvicorn.config.Config"})
 _OPTION: Final = "timeout_graceful_shutdown"
-_LOOPBACK: Final = frozenset({"127.0.0.1", "::1", "localhost"})
 
 
 @final
@@ -47,8 +35,9 @@ class RequireServerShutdownTimeout(Rule):
             "kills it. The cleanup then never runs: pools stay open, and buffered logs and events are lost."
         ),
         remediation=(
-            "Pass timeout_graceful_shutdown in seconds. Choose less than the platform's time between SIGTERM and "
-            "SIGKILL, and leave enough of it for the lifespan cleanup."
+            "Pass timeout_graceful_shutdown in seconds. Choose a value longer than the requests the service has "
+            "to finish, shorter than the platform's time between SIGTERM and SIGKILL, and leaving enough of that "
+            "window for lifespan cleanup; Uvicorn does not wait for a cancelled request before running cleanup."
         ),
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
@@ -86,17 +75,6 @@ class RequireServerShutdownTimeout(Rule):
 
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
-        if (
-            "uvicorn" not in context.symbol_source
-            or context.tree is None
-            or context.generated
-            or is_test_path(context.path)
-            or is_test_support_path(context.path)
-        ):
-            return []
-        shadowed = ambiguous_import_names(context)
-        if "*" in shadowed:
-            return []
         return [
             Diagnostic(
                 path=context.path,
@@ -109,67 +87,10 @@ class RequireServerShutdownTimeout(Rule):
                 ),
                 severity=Severity.WARNING,
             )
-            for call in context.nodes(ast.Call)
-            if _waits_without_limit(call)
-            and _starts_uvicorn(call, context, shadowed)
-            and not _is_local_tool(call, context.tree)
-            and not context.suppressions.is_suppressed(call.lineno, self.code)
+            for call in public_uvicorn_calls(context)
+            if _waits_without_limit(call) and not context.suppressions.is_suppressed(call.lineno, self.code)
         ]
 
 
 def _waits_without_limit(call: ast.Call) -> bool:
-    options = {keyword.arg: keyword.value for keyword in call.keywords}
-    if None in options or any(isinstance(argument, ast.Starred) for argument in call.args):
-        return False
-    return _OPTION not in options or is_none(options[_OPTION])
-
-
-def _starts_uvicorn(call: ast.Call, context: PythonFileContext, shadowed: frozenset[str]) -> bool:
-    if _names_one_of(call.func, _RUN | _CONFIG, context, shadowed):
-        return True
-    if not isinstance(call.func, ast.Name):
-        return False
-    name = call.func.id
-    match enclosing_scope(context.parents, call, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)):
-        case ast.FunctionDef(args=arguments, body=body) | ast.AsyncFunctionDef(args=arguments, body=body):
-            stored = assigned_names(node for statement in body for node in walk_ast(statement))
-            return name not in set(stored) and any(
-                parameter.arg == name and default is not None and _names_one_of(default, _RUN, context, shadowed)
-                for parameter, default in parameters_with_defaults(arguments)
-            )
-        case _:
-            return False
-
-
-def _names_one_of(node: ast.expr, names: frozenset[str], context: PythonFileContext, shadowed: frozenset[str]) -> bool:
-    return root_name(node) not in shadowed and context.imports.resolved_qualified_name(node) in names
-
-
-def _is_local_tool(call: ast.Call, tree: ast.Module) -> bool:
-    options = {keyword.arg: keyword.value for keyword in call.keywords}
-    match options.get("reload"):
-        case ast.Constant(value=True):
-            return True
-        case _:
-            pass
-    host = call.args[1] if len(call.args) > 1 else options.get("host")
-    if host is None:
-        return not options.keys() & {"uds", "fd"}
-    return _is_loopback(host, tree)
-
-
-def _is_loopback(host: ast.expr, tree: ast.Module) -> bool:
-    match host:
-        case ast.Constant(value=str(address)):
-            return address in _LOOPBACK
-        case ast.Name(id=name):
-            values = [
-                value
-                for target, value in assigned_values(tree.body)
-                if isinstance(target, ast.Name) and target.id == name
-            ]
-            return bool(values) and all(
-                isinstance(value, ast.Constant) and value.value in _LOOPBACK for value in values
-            )
-        case _:
-            return False
+    return next((is_none(keyword.value) for keyword in call.keywords if keyword.arg == _OPTION), True)
