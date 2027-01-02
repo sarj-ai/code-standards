@@ -1,4 +1,4 @@
-/** @fileoverview no-success-status-for-invalid-request — a request that fails validation is answered with an error status, not with 200. */
+/** @fileoverview no-success-status-for-invalid-request — a request that fails validation is answered with an error status, not as a success. */
 
 import { defineRule, type ESTree, type Identifier, type Node, type SourceCode, type TsVariable } from "../types.js";
 import { isFunction, parentOf, unwrapChain } from "../utils/ast.js";
@@ -172,7 +172,7 @@ function isSuccessStatus(node: Node): boolean {
 }
 
 function reportsFailure(body: Node, source: SourceCode): boolean {
-  // `ok: false`, or an `error` that is not empty. JSON-RPC sends its errors with status 200.
+  // `ok: false`, or an `error` that is not empty. JSON-RPC sends its errors as successful answers.
   if (body.type !== "ObjectExpression") return false;
   const fields = new Map(body.properties.flatMap((property) => property.type === "Property" ? [[getPropertyName(property), property.value] as const] : []));
   const flags = [...SUCCESS_FLAGS].flatMap((name) => fields.get(name) ?? []).map((value) => staticValue(value)?.value);
