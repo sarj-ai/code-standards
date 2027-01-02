@@ -72,4 +72,4 @@ jobs:
           AFTER: ${{ github.sha }}
         run: >-
           uv run --project packages/standards --frozen code-standards --root . maintain rules changes
-          --before "$BEFORE" --after "$AFTER" --require-added-level warning
+          --before "$BEFORE" --after "$AFTER" --require-added-level warning --warn-error-level-changes
