@@ -70,6 +70,7 @@ import noDeprecatedZodV3Api from "./rules/no-deprecated-zod-v3-api.js";
 import noDetachedGlobalFetch from "./rules/no-detached-global-fetch.js";
 import noDialogCloseWhileSaving from "./rules/no-dialog-close-while-saving.js";
 import noDisabledReactStrictMode from "./rules/no-disabled-react-strict-mode.js";
+import noDisabledViewportZoom from "./rules/no-disabled-viewport-zoom.js";
 import noDiscardedTaggedOutcome from "./rules/no-discarded-tagged-outcome.js";
 import noDiscardedValidationResult from "./rules/no-discarded-validation-result.js";
 import noDroppedLoadFailure from "./rules/no-dropped-load-failure.js";
@@ -495,6 +496,7 @@ const RULES = {
   "no-detached-global-fetch": noDetachedGlobalFetch,
   "no-dialog-close-while-saving": noDialogCloseWhileSaving,
   "no-disabled-react-strict-mode": noDisabledReactStrictMode,
+  "no-disabled-viewport-zoom": noDisabledViewportZoom,
   "no-discarded-tagged-outcome": noDiscardedTaggedOutcome,
   "no-discarded-validation-result": noDiscardedValidationResult,
   "no-dropped-load-failure": noDroppedLoadFailure,

@@ -8551,6 +8551,72 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-disabled-viewport-zoom": {
+      "sourceSha256": "9caa778a71f23c524e3998789004a70439fe23b0332414c63c2fbe75f54bd486",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/document-head.tsx",
+              "source": "export function DocumentHead() {\n  return <meta content=\"width=device-width, initial-scale=1\" name=\"viewport\" />;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/document-head.tsx",
+          "id": "meta-viewport-allows-zoom",
+          "outcome": "accept",
+          "scenarioId": "meta-viewport",
+          "title": "Allow accessible <meta name=\"viewport\">"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/document-head.tsx",
+              "source": "export function DocumentHead() {\n  return (\n    <meta\n      content=\"width=device-width, initial-scale=1, user-scalable=no\"\n      name=\"viewport\"\n    />\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/document-head.tsx",
+          "id": "meta-viewport-disables-zoom",
+          "outcome": "reject",
+          "scenarioId": "meta-viewport",
+          "title": "Report <meta name=\"viewport\"> blocking user scaling"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/app/layout.tsx",
+              "source": "export const viewport = {\n  width: \"device-width\",\n  initialScale: 1,\n};\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app/layout.tsx",
+          "id": "viewport-export-allows-zoom",
+          "outcome": "accept",
+          "scenarioId": "nextjs-viewport",
+          "title": "Allow Next.js viewport export without zoom restrictions"
+        },
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "src/app/layout.tsx",
+              "source": "export const viewport = {\n  width: \"device-width\",\n  initialScale: 1,\n  maximumScale: 1,\n  userScalable: false,\n};\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app/layout.tsx",
+          "id": "viewport-export-disables-zoom",
+          "outcome": "reject",
+          "scenarioId": "nextjs-viewport",
+          "title": "Report Next.js viewport export disabling pinch-to-zoom"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-discarded-tagged-outcome": {
       "sourceSha256": "b0452ce63628cfcde2decb9104bfc2af0ae2206da9b68170911a8326736a9ae3",
       "examples": [
