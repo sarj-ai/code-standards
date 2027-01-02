@@ -51,6 +51,10 @@ def record_binding_or_mutation(
             writes[name] += 1
         case ast.NamedExpr(target=ast.Name(id=name)):
             writes[name] += 1
+        case ast.MatchAs(name=str() as name) | ast.MatchStar(name=str() as name) | ast.MatchMapping(rest=str() as name):
+            writes[name] += 1
+        case ast.TypeAlias(name=ast.Name(id=name)):
+            writes[name] += 1
         case ast.Global(names=names) | ast.Nonlocal(names=names):
             for name in names:
                 writes[name] += 2

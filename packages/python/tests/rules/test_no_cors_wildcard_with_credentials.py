@@ -405,6 +405,10 @@ def test_flags_constant_bindings_and_dict_unpacks(subtests: pytest.Subtests) -> 
             'app.add_middleware(CORSMiddleware, allow_origins=frozenset({"*"}), allow_credentials=True)\n',
         ),
         (
+            "list-concat-builtin",
+            'app.add_middleware(CORSMiddleware, allow_origins=["https://app.example.com"] + list("*"), allow_credentials=True)\n',
+        ),
+        (
             "const-dict-literal",
             (
                 'CORS_OPTS = {"allow_origins": ["*"], "allow_credentials": True}\n'
@@ -497,6 +501,62 @@ def test_allows_reassigned_mutated_shadowed_or_non_wildcard_bindings(subtests: p
             (
                 "dict = custom_dict\n"
                 'app.add_middleware(CORSMiddleware, **dict(allow_origins=["*"], allow_credentials=True))\n'
+            ),
+        ),
+        (
+            "class-scope-does-not-enclose-method",
+            (
+                'ORIGINS = ["https://app.example.com"]\n'
+                "class Config:\n"
+                '    ORIGINS = ["*"]\n'
+                "    def configure(self, app):\n"
+                "        app.add_middleware(CORSMiddleware, allow_origins=ORIGINS, allow_credentials=True)\n"
+            ),
+        ),
+        (
+            "lexical-scope-outer-constant-not-dynamically-shadowed",
+            (
+                'DEFAULT_ORIGIN = "https://app.example.com"\n'
+                "ORIGINS = [DEFAULT_ORIGIN]\n"
+                "def configure(app):\n"
+                '    DEFAULT_ORIGIN = "*"\n'
+                "    app.add_middleware(CORSMiddleware, allow_origins=ORIGINS, allow_credentials=True)\n"
+            ),
+        ),
+        (
+            "comprehension-target-shadows-outer-constant",
+            (
+                "from starlette.middleware import Middleware\n"
+                'ORIGINS = ["*"]\n'
+                "middlewares = [\n"
+                "    Middleware(CORSMiddleware, allow_origins=ORIGINS, allow_credentials=True)\n"
+                '    for ORIGINS in [["https://app.example.com"]]\n'
+                "]\n"
+            ),
+        ),
+        (
+            "match-capture-rebinds-constant",
+            (
+                'ORIGINS = ["*"]\n'
+                "match get_config():\n"
+                '    case {"origins": ORIGINS}:\n'
+                "        app.add_middleware(CORSMiddleware, allow_origins=ORIGINS, allow_credentials=True)\n"
+            ),
+        ),
+        (
+            "nested-container-mutating-method",
+            (
+                'CORS_OPTS = {"allow_origins": ["*"], "allow_credentials": True}\n'
+                'CORS_OPTS["allow_origins"].clear()\n'
+                "app.add_middleware(CORSMiddleware, **CORS_OPTS)\n"
+            ),
+        ),
+        (
+            "nested-container-subscript-write",
+            (
+                'CORS_OPTS = {"allow_origins": ["*"], "allow_credentials": True}\n'
+                'CORS_OPTS["allow_origins"][0] = "https://app.example.com"\n'
+                "app.add_middleware(CORSMiddleware, **CORS_OPTS)\n"
             ),
         ),
     )

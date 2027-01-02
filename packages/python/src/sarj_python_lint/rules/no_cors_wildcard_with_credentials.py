@@ -83,10 +83,17 @@ _MESSAGE: Final = (
 
 
 @dataclass(frozen=True, slots=True)
+class _BoundExpr:
+    expr: ast.expr
+    env: _ScopeEnv
+
+
+@dataclass(frozen=True, slots=True)
 class _ScopeEnv:
-    constants: Mapping[str, ast.expr]
+    constants: Mapping[str, _BoundExpr]
     local_bindings: frozenset[str]
     all_bindings: frozenset[str]
+    lexical_parent: _ScopeEnv | None = None
 
 
 _EMPTY_ENV: Final = _ScopeEnv(MappingProxyType({}), frozenset(), frozenset())
@@ -195,9 +202,16 @@ def _check_scope(
     diagnostics: list[Diagnostic],
     *,
     is_module: bool = False,
+    is_class: bool = False,
     shadowed_params: frozenset[str] = frozenset(),
 ) -> None:
-    env = _build_scope_env(statements, outer, is_module=is_module, shadowed_params=shadowed_params)
+    env = _build_scope_env(
+        statements,
+        outer,
+        is_module=is_module,
+        is_class=is_class,
+        shadowed_params=shadowed_params,
+    )
     for stmt in statements:
         _walk_scope_node(stmt, env, imports, context, diagnostics)
 
@@ -209,27 +223,40 @@ def _walk_scope_node(
     context: PythonFileContext,
     diagnostics: list[Diagnostic],
 ) -> None:
+    lexical_env = env.lexical_parent or env
     match node:
         case ast.FunctionDef() | ast.AsyncFunctionDef():
             for expr in _function_header_exprs(node.decorator_list, node.args):
                 _walk_scope_node(expr, env, imports, context, diagnostics)
-            _check_scope(node.body, env, imports, context, diagnostics, shadowed_params=_parameter_names(node.args))
+            _check_scope(
+                node.body,
+                lexical_env,
+                imports,
+                context,
+                diagnostics,
+                shadowed_params=_parameter_names(node.args),
+            )
             return
         case ast.ClassDef():
             for expr in (*node.decorator_list, *node.bases, *(kw.value for kw in node.keywords)):
                 _walk_scope_node(expr, env, imports, context, diagnostics)
-            _check_scope(node.body, env, imports, context, diagnostics)
+            _check_scope(node.body, lexical_env, imports, context, diagnostics, is_class=True)
             return
         case ast.Lambda():
             for expr in _function_header_exprs((), node.args):
                 _walk_scope_node(expr, env, imports, context, diagnostics)
-            params = _parameter_names(node.args)
-            inner_env = _ScopeEnv(
-                MappingProxyType({name: expr for name, expr in env.constants.items() if name not in params}),
-                env.local_bindings | params,
-                env.all_bindings | params,
-            )
+            inner_env = _shadow_names(lexical_env, _parameter_names(node.args))
             _walk_scope_node(node.body, inner_env, imports, context, diagnostics)
+            return
+        case (
+            ast.ListComp(generators=generators, elt=elt)
+            | ast.SetComp(generators=generators, elt=elt)
+            | ast.GeneratorExp(generators=generators, elt=elt)
+        ):
+            _walk_comprehension(generators, env, imports, context, diagnostics, body_exprs=(elt,))
+            return
+        case ast.DictComp(generators=generators, key=key, value=value):
+            _walk_comprehension(generators, env, imports, context, diagnostics, body_exprs=(key, value))
             return
         case ast.Call():
             _check_cors_call(node, env, imports, context, diagnostics)
@@ -239,11 +266,46 @@ def _walk_scope_node(
         _walk_scope_node(child, env, imports, context, diagnostics)
 
 
+def _walk_comprehension(
+    generators: Sequence[ast.comprehension],
+    env: _ScopeEnv,
+    imports: ImportIndex,
+    context: PythonFileContext,
+    diagnostics: list[Diagnostic],
+    *,
+    body_exprs: tuple[ast.expr, ...],
+) -> None:
+    comp_env = env.lexical_parent or env
+    for index, generator in enumerate(generators):
+        _walk_scope_node(generator.iter, env if index == 0 else comp_env, imports, context, diagnostics)
+        comp_env = _shadow_names(comp_env, _target_store_names(generator.target))
+        for if_expr in generator.ifs:
+            _walk_scope_node(if_expr, comp_env, imports, context, diagnostics)
+    for expr in body_exprs:
+        _walk_scope_node(expr, comp_env, imports, context, diagnostics)
+
+
+def _shadow_names(env: _ScopeEnv, names: frozenset[str]) -> _ScopeEnv:
+    if not names:
+        return env
+    return _ScopeEnv(
+        MappingProxyType({name: bound for name, bound in env.constants.items() if name not in names}),
+        env.local_bindings | names,
+        env.all_bindings | names,
+        lexical_parent=env.lexical_parent,
+    )
+
+
+def _target_store_names(target: ast.expr) -> frozenset[str]:
+    return frozenset(sub.id for sub in walk_ast(target) if isinstance(sub, ast.Name) and isinstance(sub.ctx, ast.Store))
+
+
 def _build_scope_env(
     statements: Sequence[ast.stmt],
     outer: _ScopeEnv,
     *,
     is_module: bool,
+    is_class: bool,
     shadowed_params: frozenset[str],
 ) -> _ScopeEnv:
     writes: Counter[str] = Counter()
@@ -253,19 +315,24 @@ def _build_scope_env(
         _collect_scope_bindings(stmt, writes, mutated, assigned_values)
 
     bound_here = frozenset(writes) | shadowed_params
-    constants: dict[str, ast.expr] = {
-        name: expr for name, expr in outer.constants.items() if name not in bound_here and name not in mutated
+    constants: dict[str, _BoundExpr] = {
+        name: bound for name, bound in outer.constants.items() if name not in bound_here and name not in mutated
     }
+    local_bindings = outer.local_bindings if is_module else outer.local_bindings | bound_here
+    env = _ScopeEnv(
+        MappingProxyType(constants),
+        local_bindings,
+        outer.all_bindings | bound_here,
+        lexical_parent=outer if is_class else None,
+    )
     constants.update(
         {
-            name: value
+            name: _BoundExpr(value, env)
             for name, value in assigned_values.items()
             if writes[name] == 1 and name not in mutated and name not in shadowed_params
         }
     )
-
-    local_bindings = outer.local_bindings if is_module else outer.local_bindings | bound_here
-    return _ScopeEnv(MappingProxyType(constants), local_bindings, outer.all_bindings | bound_here)
+    return env
 
 
 def _collect_scope_bindings(
@@ -314,10 +381,10 @@ def _collect_nested_mutations(node: ast.AST, mutated: set[str]) -> None:
 def _record_mutating_call(call: ast.Call, mutated: set[str]) -> None:
     if (
         isinstance(call.func, ast.Attribute)
-        and isinstance(call.func.value, ast.Name)
         and call.func.attr in _MUTATING_METHODS
+        and (root := _mutation_root(call.func.value)) is not None
     ):
-        mutated.add(call.func.value.id)
+        mutated.add(root)
 
 
 def _record_target_writes(target: ast.expr, writes: Counter[str], mutated: set[str]) -> None:
@@ -325,8 +392,10 @@ def _record_target_writes(target: ast.expr, writes: Counter[str], mutated: set[s
         match sub:
             case ast.Name(id=name, ctx=ast.Store() | ast.Del()):
                 writes[name] += 1
-            case ast.Subscript(value=ast.Name(id=name), ctx=ast.Store() | ast.Del()):
-                mutated.add(name)
+            case ast.Subscript(value=container, ctx=ast.Store() | ast.Del()) if (
+                root := _mutation_root(container)
+            ) is not None:
+                mutated.add(root)
             case _:
                 pass
 
@@ -335,10 +404,17 @@ def _record_target_mutations(target: ast.expr, mutated: set[str]) -> None:
     for sub in walk_ast(target):
         if (
             isinstance(sub, ast.Subscript)
-            and isinstance(sub.value, ast.Name)
             and isinstance(sub.ctx, (ast.Store, ast.Del))
+            and (root := _mutation_root(sub.value)) is not None
         ):
-            mutated.add(sub.value.id)
+            mutated.add(root)
+
+
+def _mutation_root(expr: ast.expr) -> str | None:
+    current: ast.expr = expr
+    while isinstance(current, (ast.Subscript, ast.Attribute)):
+        current = current.value
+    return current.id if isinstance(current, ast.Name) else None
 
 
 def _check_cors_call(
@@ -356,10 +432,10 @@ def _check_cors_call(
     if (
         credentials is None
         or (origins is None and origin_regex is None)
-        or not _is_true_literal(credentials, env)
+        or not _is_true_literal(credentials.expr, credentials.env)
         or not (
-            (origins is not None and _contains_star_literal(origins, env))
-            or (origin_regex is not None and _is_universal_origin_regex(origin_regex, env, imports))
+            (origins is not None and _contains_star_literal(origins.expr, origins.env))
+            or (origin_regex is not None and _is_universal_origin_regex(origin_regex.expr, origin_regex.env, imports))
         )
     ):
         return
@@ -378,10 +454,10 @@ def _extract_cors_options(
     node: ast.Call,
     env: _ScopeEnv,
     imports: ImportIndex,
-) -> dict[str, ast.expr] | None:
+) -> dict[str, _BoundExpr] | None:
     if _resolves_import(node.func, _CORS_MODULES, "CORSMiddleware", env, imports):
         positional = () if node.args and isinstance(node.args[0], ast.Starred) else tuple(node.args[1:])
-        return _merge_cors_options(positional, _effective_keywords(node, env))
+        return _merge_cors_options(positional, env, _effective_keywords(node, env))
 
     if isinstance(node.func, ast.Attribute) and node.func.attr == "add_middleware":
         if (
@@ -389,13 +465,13 @@ def _extract_cors_options(
             and not isinstance(node.args[0], ast.Starred)
             and _resolves_import(node.args[0], _CORS_MODULES, "CORSMiddleware", env, imports)
         ):
-            return _merge_cors_options(tuple(node.args[1:]), _effective_keywords(node, env))
+            return _merge_cors_options(tuple(node.args[1:]), env, _effective_keywords(node, env))
         keywords = _effective_keywords(node, env)
         middleware_class = keywords.get("middleware_class")
         if (
             not node.args
             and middleware_class is not None
-            and _resolves_import(middleware_class, _CORS_MODULES, "CORSMiddleware", env, imports)
+            and _resolves_import(middleware_class.expr, _CORS_MODULES, "CORSMiddleware", middleware_class.env, imports)
         ):
             return keywords
         return None
@@ -406,13 +482,13 @@ def _extract_cors_options(
             and not isinstance(node.args[0], ast.Starred)
             and _resolves_import(node.args[0], _CORS_MODULES, "CORSMiddleware", env, imports)
         ):
-            return _merge_cors_options(tuple(node.args[1:]), _effective_keywords(node, env))
+            return _merge_cors_options(tuple(node.args[1:]), env, _effective_keywords(node, env))
         keywords = _effective_keywords(node, env)
         cls_expr = keywords.get("cls")
         if (
             not node.args
             and cls_expr is not None
-            and _resolves_import(cls_expr, _CORS_MODULES, "CORSMiddleware", env, imports)
+            and _resolves_import(cls_expr.expr, _CORS_MODULES, "CORSMiddleware", cls_expr.env, imports)
         ):
             return keywords
         return None
@@ -422,8 +498,9 @@ def _extract_cors_options(
 
 def _merge_cors_options(
     positional: tuple[ast.expr, ...],
-    keywords: Mapping[str, ast.expr],
-) -> dict[str, ast.expr]:
+    env: _ScopeEnv,
+    keywords: Mapping[str, _BoundExpr],
+) -> dict[str, _BoundExpr]:
     options = dict(keywords)
     prefix: list[ast.expr] = []
     for arg in positional:
@@ -432,7 +509,7 @@ def _merge_cors_options(
         prefix.append(arg)
     for index, name in _POSITIONAL_CORS_PARAMS.items():
         if index < len(prefix) and name not in options:
-            options[name] = prefix[index]
+            options[name] = _BoundExpr(prefix[index], env)
     return options
 
 
@@ -443,24 +520,26 @@ def _resolves_import(
     env: _ScopeEnv,
     imports: ImportIndex,
 ) -> bool:
-    resolved = _resolve_constant_expr(expr, env)
-    root = root_name(resolved)
-    if root is not None and root in env.local_bindings:
+    bound = _resolve_constant_expr(expr, env)
+    root = root_name(bound.expr)
+    if root is not None and root in bound.env.local_bindings:
         return False
-    return imports.resolves(resolved, sources=sources, symbol=symbol)
+    return imports.resolves(bound.expr, sources=sources, symbol=symbol)
 
 
-def _resolve_constant_expr(node: ast.expr, env: _ScopeEnv, *, depth: int = 0) -> ast.expr:
+def _resolve_constant_expr(node: ast.expr, env: _ScopeEnv, *, depth: int = 0) -> _BoundExpr:
     current = node
+    current_env = env
     for _ in range(_MAX_RESOLVE_DEPTH - depth):
-        if not isinstance(current, ast.Name) or (target := env.constants.get(current.id)) is None:
-            return current
-        current = target
-    return current
+        if not isinstance(current, ast.Name) or (bound := current_env.constants.get(current.id)) is None:
+            return _BoundExpr(current, current_env)
+        current = bound.expr
+        current_env = bound.env
+    return _BoundExpr(current, current_env)
 
 
 def _is_true_literal(node: ast.expr, env: _ScopeEnv) -> bool:
-    resolved = _resolve_constant_expr(node, env)
+    resolved = _resolve_constant_expr(node, env).expr
     return isinstance(resolved, ast.Constant) and resolved.value is True
 
 
@@ -473,26 +552,27 @@ def _contains_star_literal(
 ) -> bool:
     if depth >= _MAX_RESOLVE_DEPTH:
         return False
-    match _resolve_constant_expr(node, env, depth=depth):
+    bound = _resolve_constant_expr(node, env, depth=depth)
+    match bound.expr:
         case ast.Constant(value="*"):
             return allow_bare_string
         case ast.List(elts=elements) | ast.Tuple(elts=elements) | ast.Set(elts=elements):
-            return any(_element_is_star(element, env, depth=depth + 1) for element in elements)
+            return any(_element_is_star(element, bound.env, depth=depth + 1) for element in elements)
         case ast.Call(func=ast.Name(id=name), args=[arg], keywords=[]) if (
-            name in _COLLECTION_BUILTINS and name not in env.all_bindings and not isinstance(arg, ast.Starred)
+            name in _COLLECTION_BUILTINS and name not in bound.env.all_bindings and not isinstance(arg, ast.Starred)
         ):
-            return _contains_star_literal(arg, env, depth=depth + 1, allow_bare_string=allow_bare_string)
+            return _contains_star_literal(arg, bound.env, depth=depth + 1, allow_bare_string=True)
         case ast.BinOp(op=ast.Add() | ast.BitOr(), left=left, right=right):
             return _contains_star_literal(
-                left, env, depth=depth + 1, allow_bare_string=False
-            ) or _contains_star_literal(right, env, depth=depth + 1, allow_bare_string=False)
+                left, bound.env, depth=depth + 1, allow_bare_string=False
+            ) or _contains_star_literal(right, bound.env, depth=depth + 1, allow_bare_string=False)
         case ast.IfExp(body=body, orelse=orelse):
             return _contains_star_literal(
-                body, env, depth=depth + 1, allow_bare_string=allow_bare_string
-            ) or _contains_star_literal(orelse, env, depth=depth + 1, allow_bare_string=allow_bare_string)
+                body, bound.env, depth=depth + 1, allow_bare_string=allow_bare_string
+            ) or _contains_star_literal(orelse, bound.env, depth=depth + 1, allow_bare_string=allow_bare_string)
         case ast.BoolOp(values=values):
             return any(
-                _contains_star_literal(value, env, depth=depth + 1, allow_bare_string=allow_bare_string)
+                _contains_star_literal(value, bound.env, depth=depth + 1, allow_bare_string=allow_bare_string)
                 for value in values
             )
         case _:
@@ -502,15 +582,15 @@ def _contains_star_literal(
 def _element_is_star(element: ast.expr, env: _ScopeEnv, *, depth: int) -> bool:
     if isinstance(element, ast.Starred):
         return _contains_star_literal(element.value, env, depth=depth)
-    item = _resolve_constant_expr(element, env, depth=depth)
+    item = _resolve_constant_expr(element, env, depth=depth).expr
     return isinstance(item, ast.Constant) and item.value == "*"
 
 
-def _effective_keywords(node: ast.Call, env: _ScopeEnv) -> dict[str, ast.expr]:
-    values: dict[str, ast.expr] = {}
+def _effective_keywords(node: ast.Call, env: _ScopeEnv) -> dict[str, _BoundExpr]:
+    values: dict[str, _BoundExpr] = {}
     for keyword in node.keywords:
         if keyword.arg is not None:
-            values[keyword.arg] = keyword.value
+            values[keyword.arg] = _BoundExpr(keyword.value, env)
         else:
             mapping_values = _resolve_mapping_values(keyword.value, env)
             if mapping_values is None:
@@ -520,24 +600,25 @@ def _effective_keywords(node: ast.Call, env: _ScopeEnv) -> dict[str, ast.expr]:
     return values
 
 
-def _resolve_mapping_values(node: ast.expr, env: _ScopeEnv, *, depth: int = 0) -> dict[str, ast.expr] | None:
+def _resolve_mapping_values(node: ast.expr, env: _ScopeEnv, *, depth: int = 0) -> dict[str, _BoundExpr] | None:
     if depth >= _MAX_RESOLVE_DEPTH:
         return None
-    match _resolve_constant_expr(node, env, depth=depth):
+    bound = _resolve_constant_expr(node, env, depth=depth)
+    match bound.expr:
         case ast.Dict() as mapping:
-            return _literal_dictionary_values(mapping, env, depth=depth + 1)
-        case ast.Call(func=ast.Name(id="dict")) as call if "dict" not in env.all_bindings:
-            return _dict_call_values(call, env, depth=depth + 1)
+            return _literal_dictionary_values(mapping, bound.env, depth=depth + 1)
+        case ast.Call(func=ast.Name(id="dict")) as call if "dict" not in bound.env.all_bindings:
+            return _dict_call_values(call, bound.env, depth=depth + 1)
         case _:
             return None
 
 
-def _literal_dictionary_values(node: ast.Dict, env: _ScopeEnv, *, depth: int) -> dict[str, ast.expr] | None:
-    values: dict[str, ast.expr] = {}
+def _literal_dictionary_values(node: ast.Dict, env: _ScopeEnv, *, depth: int) -> dict[str, _BoundExpr] | None:
+    values: dict[str, _BoundExpr] = {}
     for key, value in zip(node.keys, node.values, strict=True):
         match key:
             case ast.Constant(value=str() as key_name):
-                values[key_name] = value
+                values[key_name] = _BoundExpr(value, env)
             case None:
                 if (nested_values := _resolve_mapping_values(value, env, depth=depth)) is None:
                     return None
@@ -547,10 +628,10 @@ def _literal_dictionary_values(node: ast.Dict, env: _ScopeEnv, *, depth: int) ->
     return values
 
 
-def _dict_call_values(node: ast.Call, env: _ScopeEnv, *, depth: int) -> dict[str, ast.expr] | None:
+def _dict_call_values(node: ast.Call, env: _ScopeEnv, *, depth: int) -> dict[str, _BoundExpr] | None:
     if len(node.args) > 1:
         return None
-    values: dict[str, ast.expr] = {}
+    values: dict[str, _BoundExpr] = {}
     if node.args:
         if (
             isinstance(node.args[0], ast.Starred)
@@ -560,7 +641,7 @@ def _dict_call_values(node: ast.Call, env: _ScopeEnv, *, depth: int) -> dict[str
         values.update(base_values)
     for keyword in node.keywords:
         if keyword.arg is not None:
-            values[keyword.arg] = keyword.value
+            values[keyword.arg] = _BoundExpr(keyword.value, env)
         else:
             if (nested_values := _resolve_mapping_values(keyword.value, env, depth=depth)) is None:
                 return None
@@ -577,18 +658,21 @@ def _is_universal_origin_regex(
 ) -> bool:
     if depth >= _MAX_RESOLVE_DEPTH:
         return False
-    match _resolve_constant_expr(node, env, depth=depth):
+    bound = _resolve_constant_expr(node, env, depth=depth)
+    match bound.expr:
         case ast.Constant(value=str() as pattern):
             return _is_universal_origin_regex_str(pattern)
-        case ast.Call() as call if _resolves_import(call.func, _RE_MODULES, "compile", env, imports):
+        case ast.Call() as call if _resolves_import(call.func, _RE_MODULES, "compile", bound.env, imports):
             pattern_arg = _re_compile_pattern_arg(call)
-            return pattern_arg is not None and _is_universal_origin_regex(pattern_arg, env, imports, depth=depth + 1)
+            return pattern_arg is not None and _is_universal_origin_regex(
+                pattern_arg, bound.env, imports, depth=depth + 1
+            )
         case ast.IfExp(body=body, orelse=orelse):
-            return _is_universal_origin_regex(body, env, imports, depth=depth + 1) or _is_universal_origin_regex(
-                orelse, env, imports, depth=depth + 1
+            return _is_universal_origin_regex(body, bound.env, imports, depth=depth + 1) or _is_universal_origin_regex(
+                orelse, bound.env, imports, depth=depth + 1
             )
         case ast.BoolOp(values=values):
-            return any(_is_universal_origin_regex(value, env, imports, depth=depth + 1) for value in values)
+            return any(_is_universal_origin_regex(value, bound.env, imports, depth=depth + 1) for value in values)
         case _:
             return False
 
