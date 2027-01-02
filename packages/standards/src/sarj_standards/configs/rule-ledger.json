@@ -1129,6 +1129,7 @@
       "repeated-instruction-text",
       "require-download-checksum",
       "require-download-retry",
+      "shell-wait-without-limit",
       "slack-event-text-in-mrkdwn",
       "subshell-masked-pipeline-failure",
       "test-file-outside-testpaths",
@@ -1842,7 +1843,8 @@
       "SARJ361",
       "SARJ362",
       "SARJ363",
-      "SARJ364"
+      "SARJ364",
+      "SARJ366"
     ]
   },
   "retired": [
