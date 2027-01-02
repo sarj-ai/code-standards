@@ -34565,6 +34565,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-double-encoded-json-log-field": {
+      "sourceSha256": "26e182c4546a8d1e78267c2d30c5c06eaab651e1edf0eb367b6db099b47b8143",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/startup.py",
+              "source": "from loguru import logger\nfrom pydantic import BaseModel\n\n\nclass ProviderConfig(BaseModel):\n    provider: str\n\n\ndef report(config: ProviderConfig) -> None:\n    logger.info(\"Provider config created\", config=config.model_dump_json())\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/startup.py",
+          "id": "double-encoded-model-dump-json",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Pydantic model pre-encoded into a Loguru structured field"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/startup.py",
+              "source": "from loguru import logger\nfrom pydantic import BaseModel\n\n\nclass ProviderConfig(BaseModel):\n    provider: str\n\n\ndef report(config: ProviderConfig) -> None:\n    logger.info(\"Provider config created\", config=config.model_dump(mode=\"json\"))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/startup.py",
+          "id": "structured-model-dump",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Pydantic model passed as a JSON-compatible mapping"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-dual-shape-model-field-reader": {
       "sourceSha256": "8edc07297af07c0d74074f54ae7b7440068b7406c013d5da719754f8700de60d",
       "examples": [

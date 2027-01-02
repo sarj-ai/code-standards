@@ -160,6 +160,13 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-default-server-poll-in-test": RulePrefilter(None, ((False, ("serve_forever",)),)),
         "no-delete-statement": RulePrefilter(None, ((False, ("del",)),)),
         "no-dict-literal-from-dict": RulePrefilter("prod", ((False, ("from_dict", "model_validate")),)),
+        "no-double-encoded-json-log-field": RulePrefilter(
+            "prod",
+            (
+                (False, ("dumps", "model_dump_json")),
+                (False, ("loguru", "logging", "severity")),
+            ),
+        ),
         "no-dual-shape-model-field-reader": RulePrefilter(None, ((False, ("getattr",)),)),
         "no-dunder-all": RulePrefilter(None, ((False, ("__all__",)),)),
         "no-duplicate-dunder-all-entry": RulePrefilter(None, ((False, ("__all__",)),)),
