@@ -633,5 +633,6 @@
   "SARJ888": "no-response-middleware-after-cors",
   "SARJ889": "no-legacy-http-status-name",
   "SARJ890": "no-timedelta-seconds",
-  "SARJ891": "prefer-named-union-alias"
+  "SARJ891": "prefer-named-union-alias",
+  "SARJ896": "no-sql-day-without-time-zone"
 }

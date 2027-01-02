@@ -141,6 +141,7 @@ from sarj_python_lint.rules.no_single_arm_class_match import NoSingleArmClassMat
 from sarj_python_lint.rules.no_single_class_wildcard_match import NoSingleClassWildcardMatch
 from sarj_python_lint.rules.no_splitlines_for_json_lines import NoSplitlinesForJsonLines
 from sarj_python_lint.rules.no_sql_absence_sentinel import NoSqlAbsenceSentinel
+from sarj_python_lint.rules.no_sql_day_without_time_zone import NoSqlDayWithoutTimeZone
 from sarj_python_lint.rules.no_string_concat_in_loop import NoStringConcatInLoop
 from sarj_python_lint.rules.no_stringified_nominal_id import NoStringifiedNominalId
 from sarj_python_lint.rules.no_stringified_optional import NoStringifiedOptional
@@ -580,6 +581,7 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         RequireExplicitSessionRecording.id: RequireExplicitSessionRecording,
         NoUnknownErrorTextInLog.id: NoUnknownErrorTextInLog,
         NoUtcDateAsToday.id: NoUtcDateAsToday,
+        NoSqlDayWithoutTimeZone.id: NoSqlDayWithoutTimeZone,
         NoGuessedEventLoopTurns.id: NoGuessedEventLoopTurns,
         PreferLiteralRecordField.id: PreferLiteralRecordField,
         NoUnreadFailureReason.id: NoUnreadFailureReason,
