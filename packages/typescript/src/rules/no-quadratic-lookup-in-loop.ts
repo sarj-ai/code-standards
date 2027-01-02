@@ -136,6 +136,11 @@ interface ConstituentKinds {
   readonly tupleKindMap: ReadonlyMap<number, "small" | "large">;
 }
 
+interface NumericRange {
+  readonly min: number;
+  readonly max: number;
+}
+
 function unwrapNonExpandingIterable(node: Node): Node {
   let current = unwrapChain(node);
   for (let steps = 0; steps < 4; steps += 1) {
@@ -234,12 +239,12 @@ function smallSliceSpan(args: readonly ESTree.Argument[], sourceCode: Readonly<S
   if (startArg === undefined || endArg === undefined || startArg.type === "SpreadElement" || endArg.type === "SpreadElement") {
     return null;
   }
-  const start = staticNumericBound(startArg, sourceCode, 0);
-  const end = staticNumericBound(endArg, sourceCode, 0);
-  if (start === null || end === null || start < 0 || end < 0 || !Number.isInteger(start) || !Number.isInteger(end)) {
+  const start = staticNumericRange(startArg, sourceCode, 0);
+  const end = staticNumericRange(endArg, sourceCode, 0);
+  if (start === null || end === null || start.min < 0 || end.min < 0) {
     return null;
   }
-  const span = Math.max(0, end - start);
+  const span = Math.max(0, end.max - start.min);
   return span <= SMALL_LITERAL_LIMIT ? span : null;
 }
 
@@ -286,8 +291,8 @@ function hasSmallBound(loop: Node, sourceCode: Readonly<SourceCode>): boolean {
   if (loop.type !== "ForStatement" && loop.type !== "WhileStatement" && loop.type !== "DoWhileStatement") return false;
   const { test } = loop;
   if (test?.type !== "BinaryExpression" || (test.operator !== "<" && test.operator !== "<=")) return false;
-  const bound = staticNumericBound(test.right, sourceCode, 0);
-  if (bound === null || bound <= 0 || !Number.isInteger(bound) || bound > SMALL_LITERAL_LIMIT) return false;
+  const bound = staticNumericRange(test.right, sourceCode, 0);
+  if (bound === null || bound.min <= 0 || bound.max > SMALL_LITERAL_LIMIT) return false;
   if (loop.type === "ForStatement" && test.left.type === "Identifier") {
     return isNonNegativeForInit(loop.init, test.left.name, sourceCode) && isPositiveIntegerStep(loop.update, test.left.name, sourceCode);
   }
@@ -298,8 +303,8 @@ function isNonNegativeForInit(init: ESTree.ForStatement["init"], name: string, s
   if (init?.type !== "VariableDeclaration") return false;
   const declarator = init.declarations.find((decl) => decl.id.type === "Identifier" && decl.id.name === name);
   if (declarator?.init == null) return false;
-  const start = staticNumericBound(declarator.init, sourceCode, 0);
-  return start !== null && start >= 0 && Number.isInteger(start);
+  const start = staticNumericRange(declarator.init, sourceCode, 0);
+  return start !== null && start.min >= 0;
 }
 
 function isPositiveIntegerStep(update: ESTree.ForStatement["update"], name: string, sourceCode: Readonly<SourceCode>): boolean {
@@ -308,19 +313,29 @@ function isPositiveIntegerStep(update: ESTree.ForStatement["update"], name: stri
     return update.operator === "++" && update.argument.type === "Identifier" && update.argument.name === name;
   }
   if (update.type === "AssignmentExpression" && update.operator === "+=" && update.left.type === "Identifier" && update.left.name === name) {
-    const step = staticNumericBound(update.right, sourceCode, 0);
-    return step !== null && step >= 1 && Number.isInteger(step);
+    const step = staticNumericRange(update.right, sourceCode, 0);
+    return step !== null && step.min >= 1;
   }
   return false;
 }
 
-function staticNumericBound(node: Node, sourceCode: Readonly<SourceCode>, depth: number): number | null {
+function staticNumericRange(node: Node, sourceCode: Readonly<SourceCode>, depth: number): NumericRange | null {
   if (depth > 3) return null;
   const value = unwrapChain(node);
-  if (value.type === "Literal" && typeof value.value === "number") return value.value;
-  if (value.type !== "Identifier") return null;
-  const local = stableConstInitializer(sourceCode, value);
-  return local === null ? null : staticNumericBound(local.value, sourceCode, depth + 1);
+  if (value.type === "Literal" && typeof value.value === "number") {
+    return Number.isInteger(value.value) ? { min: value.value, max: value.value } : null;
+  }
+  if (value.type === "Identifier") {
+    const local = stableConstInitializer(sourceCode, value);
+    return local === null ? null : staticNumericRange(local.value, sourceCode, depth + 1);
+  }
+  if (value.type === "ConditionalExpression") {
+    const consequent = staticNumericRange(value.consequent, sourceCode, depth + 1);
+    const alternate = staticNumericRange(value.alternate, sourceCode, depth + 1);
+    if (consequent === null || alternate === null) return null;
+    return { min: Math.min(consequent.min, alternate.min), max: Math.max(consequent.max, alternate.max) };
+  }
+  return null;
 }
 
 function staticCollectionConstructorLength(
@@ -378,8 +393,8 @@ function staticArrayLikeLength(node: Node, sourceCode: Readonly<SourceCode>): nu
     if (name === "length") lengthValue = prop.kind === "init" ? prop.value : null;
   }
   if (lengthValue === null) return null;
-  const bound = staticNumericBound(lengthValue, sourceCode, 0);
-  return bound !== null && bound >= 0 && Number.isInteger(bound) && bound <= SMALL_LITERAL_LIMIT ? bound : null;
+  const bound = staticNumericRange(lengthValue, sourceCode, 0);
+  return bound !== null && bound.min >= 0 && bound.max <= SMALL_LITERAL_LIMIT ? bound.max : null;
 }
 
 function staticObjectPropertyCount(node: Node, sourceCode: Readonly<SourceCode>, depth: number): number | null {

@@ -156,6 +156,17 @@ export function importedFunction(
   return module !== null && binding?.kind === "function" ? { node: binding.node, module } : null;
 }
 
+// The constant expression that an import names, when another module of the same package declares and exports it.
+export function importedConstant(
+  from: Pick<ModuleBindings, "packageRoot" | "path">,
+  { source, imported }: { readonly source: string; readonly imported: string },
+): { readonly node: ESTree.Expression; readonly module: ModuleBindings } | null {
+  const found = exportedValue(importedModule(from, source), imported);
+  return found !== null && found.node.type !== "Program" && !isFunction(found.node)
+    ? { node: found.node as ESTree.Expression, module: found.module }
+    : null;
+}
+
 function importedModule(from: Pick<ModuleBindings, "packageRoot" | "path">, source: string): ModuleBindings | null {
   const path = importTarget(from, source);
   return isAbsolute(path) && isWithin(from.packageRoot, path) ? readModule(path, from.packageRoot) : null;
