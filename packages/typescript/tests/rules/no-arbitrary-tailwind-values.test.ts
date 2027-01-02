@@ -58,6 +58,7 @@ ruleTester({ lang: "tsx" }).run("no-arbitrary-tailwind-values", rule, {
     {
       name: "flags full viewport sizes and viewport units outside sizing utilities",
       code: '<div className="h-[100dvh] w-[100vw] text-[4vw] pt-[15vh]" />',
+      output: '<div className="h-dvh w-screen text-[4vw] pt-[15vh]" />',
       filename: COMPONENT,
       errors: [
         { messageId: "arbitraryValue", data: { utility: "h-[100dvh]" } },
@@ -69,6 +70,7 @@ ruleTester({ lang: "tsx" }).run("no-arbitrary-tailwind-values", rule, {
     {
       name: "flags percentages with a named fraction",
       code: '<div className="w-[50%] w-[100%] max-w-[80%] left-[33.33%] w-[16.6%] h-[8.33%] -left-[25%] left-[-75%] [width:50%]" />',
+      output: '<div className="w-1/2 w-full max-w-[80%] left-[33.33%] w-[16.6%] h-[8.33%] -left-[25%] left-[-75%] [width:50%]" />',
       filename: COMPONENT,
       errors: [
         { messageId: "arbitraryValue", data: { utility: "w-[50%]" } },
@@ -117,6 +119,7 @@ ruleTester({ lang: "tsx" }).run("no-arbitrary-tailwind-values", rule, {
     {
       name: "flags named values of utilities without a scale",
       code: '<div className="transform-[none] object-[center] origin-[top_left] aspect-[16/9] aspect-[16/10] aspect-[1] col-[span_2] origin-[--transform-origin]" />',
+      output: '<div className="transform-[none] object-[center] origin-[top_left] aspect-video aspect-[16/10] aspect-[1] col-[span_2] origin-[--transform-origin]" />',
       filename: COMPONENT,
       errors: [
         { messageId: "arbitraryValue", data: { utility: "transform-[none]" } },
@@ -272,6 +275,38 @@ ruleTester({ lang: "tsx" }).run("no-arbitrary-tailwind-values", rule, {
         { messageId: "arbitraryValue", data: { utility: "w-[120px]" } },
         { messageId: "arbitraryValue", data: { utility: "h-[40px]" } },
         { messageId: "arbitraryValue", data: { utility: "rounded-[7px]" } },
+      ],
+    },
+    {
+      name: "autofixes exact theme-independent built-in Tailwind equivalents in one pass",
+      code: '<div className="gap-[1px] mt-[1px] max-w-[fit-content] opacity-[0.5] aspect-[16/9] md:top-[50%] translate-x-[-50%] rounded-[9999px] h-[100dvh] leading-[1.0]" />',
+      output: '<div className="gap-px mt-px max-w-fit opacity-50 aspect-video md:top-1/2 -translate-x-1/2 rounded-full h-dvh leading-none" />',
+      filename: COMPONENT,
+      errors: [
+        { messageId: "arbitraryValue", data: { utility: "gap-[1px]" } },
+        { messageId: "arbitraryValue", data: { utility: "mt-[1px]" } },
+        { messageId: "arbitraryValue", data: { utility: "max-w-[fit-content]" } },
+        { messageId: "arbitraryValue", data: { utility: "opacity-[0.5]" } },
+        { messageId: "arbitraryValue", data: { utility: "aspect-[16/9]" } },
+        { messageId: "arbitraryValue", data: { utility: "md:top-[50%]" } },
+        { messageId: "arbitraryValue", data: { utility: "translate-x-[-50%]" } },
+        { messageId: "arbitraryValue", data: { utility: "rounded-[9999px]" } },
+        { messageId: "arbitraryValue", data: { utility: "h-[100dvh]" } },
+        { messageId: "arbitraryValue", data: { utility: "leading-[1.0]" } },
+      ],
+    },
+    {
+      name: "leaves non-equivalent arbitrary values, rounded-[50%], duplicate targets, and glued interpolations unfixed",
+      code: '<><div className="rounded-[50%] w-[120px] opacity-[0.33]" /><div className="mt-px mt-[1px]" /><div className={`${prefix}mt-[1px]`} /><div className={clsx({ "gap-[1px]": true })} /></>',
+      output: null,
+      filename: COMPONENT,
+      errors: [
+        { messageId: "arbitraryValue", data: { utility: "rounded-[50%]" } },
+        { messageId: "arbitraryValue", data: { utility: "w-[120px]" } },
+        { messageId: "arbitraryValue", data: { utility: "opacity-[0.33]" } },
+        { messageId: "arbitraryValue", data: { utility: "mt-[1px]" } },
+        { messageId: "arbitraryValue", data: { utility: "mt-[1px]" } },
+        { messageId: "arbitraryValue", data: { utility: "gap-[1px]" } },
       ],
     },
   ],
