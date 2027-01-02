@@ -385,6 +385,7 @@
       "prefer-named-literal-alias",
       "prefer-named-sql-parameters",
       "prefer-named-state-transition",
+      "prefer-named-union-alias",
       "prefer-native-string-check",
       "prefer-next-over-search-loop",
       "prefer-no-key-update-lock",
@@ -1583,7 +1584,8 @@
       "SARJ886",
       "SARJ887",
       "SARJ888",
-      "SARJ889"
+      "SARJ889",
+      "SARJ891"
     ],
     "sql": [
       "SARJ101",
