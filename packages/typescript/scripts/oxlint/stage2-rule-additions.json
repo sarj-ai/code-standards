@@ -1249,6 +1249,9 @@
     "@sarj/require-tailwind-reduced-motion": {
       "level": "warn"
     },
+    "@sarj/require-time-datetime": {
+      "level": "warn"
+    },
     "@sarj/require-dialog-role": {
       "level": "warn"
     },
