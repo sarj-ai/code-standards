@@ -1764,6 +1764,7 @@ def test_registry_exposes_complete_neutral_rule_metadata() -> None:
         "workflow-tool-version-matches-mise",
         "workflow-job-timeout",
         "build-image-digest",
+        "wrangler-opennext-html-handling",
     }
 
     for rule_id, meta in textlint.REGISTRY.items():
