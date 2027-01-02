@@ -12846,8 +12846,38 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-manual-currency-format": {
-      "sourceSha256": "971695f8b8bc5b9079cd2370aa7ae9ce149d7b4958360418d4fa63e5dbd1a5ea",
+      "sourceSha256": "1595266b6bb1834dd741cd3ff5ba6fb36c98d483970baa34e4a1ada2cc0e4326",
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/card-figure.tsx",
+              "source": "export function formatAmount(value: number, currency: string) {\n  const figure = value.toLocaleString(\"en-US\", {\n    minimumFractionDigits: 2,\n    maximumFractionDigits: 2,\n  });\n  return `${currency} ${figure}`;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/card-figure.tsx",
+          "id": "const-binding-prefix-sign",
+          "outcome": "reject",
+          "scenarioId": "const-binding",
+          "title": "A local formatted binding placed after a currency prefix still traps a minus sign"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/card-figure.tsx",
+              "source": "export function formatAmount(value: number, currency: string) {\n  const sign = value < 0 ? \"-\" : \"\";\n  const figure = Math.abs(value).toLocaleString(\"en-US\", {\n    minimumFractionDigits: 2,\n    maximumFractionDigits: 2,\n  });\n  return `${sign}${currency} ${figure}`;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/card-figure.tsx",
+          "id": "const-binding-split-sign",
+          "outcome": "accept",
+          "scenarioId": "const-binding",
+          "title": "Splitting the sign before the currency keeps negative values readable"
+        },
         {
           "expectedCount": 0,
           "files": [
