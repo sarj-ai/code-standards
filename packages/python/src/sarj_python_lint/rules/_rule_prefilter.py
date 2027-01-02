@@ -211,6 +211,13 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-fail-open-settings": RulePrefilter("prod", ((False, ("Settings",)),)),
         "no-failure-conflated-with-absence": RulePrefilter("prod", ((False, ("except",)),)),
         "no-false-default-in-patch-model": RulePrefilter("prod", ((False, ("False",)),)),
+        "no-fastapi-default-parameter-marker": RulePrefilter(
+            "prod",
+            (
+                (False, ("fastapi",)),
+                (False, ("Body", "Cookie", "Depends", "File", "Form", "Header", "Path", "Query", "Security")),
+            ),
+        ),
         "no-fastapi-http-exception-handler": RulePrefilter(
             None,
             (
