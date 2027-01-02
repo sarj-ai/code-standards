@@ -619,6 +619,7 @@
   "SARJ867": "no-ungrouped-currency",
   "SARJ868": "no-non-finite-json-log-line",
   "SARJ870": "require-explicit-session-recording",
+  "SARJ871": "no-repeated-livekit-model-retry",
   "SARJ872": "no-escaped-json-for-model",
   "SARJ873": "prefer-whole-model-comparison",
   "SARJ874": "prefer-isdecimal-before-int",

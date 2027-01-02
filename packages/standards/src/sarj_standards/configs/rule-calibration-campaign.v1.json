@@ -2640,6 +2640,14 @@
       "outcome": "Shipped SARJ786 at WARNING in 9.270.0; promoted to ERROR (18/19 meets the error bar). The one false finding already converts at a single boundary function."
     },
     {
+      "task": "rule-audit/python/no-repeated-livekit-model-retry",
+      "family": "python",
+      "ruleId": "no-repeated-livekit-model-retry",
+      "state": "pending",
+      "evidence": "With livekit-agents 1.9.5 and openai 3.65.0 a loopback server that always answered 503 got 12 requests from an LLM that was given a default client, and 4 when the client had max_retries=0 or when the plugin made its own. With a server that never answered and a limit of 1 second, the failure took 21.7 seconds against 8.3. The OpenAI, Anthropic and Groq plugins of LiveKit set the client's retries to 0 in the clients they make. In three product repositories 73 files import livekit.plugins: 4 findings, all real, in one factory, and the clients that set max_retries are silent. In 58 public files that build an OpenAI client beside LiveKit plugins: 23 findings, all read: each hands a client with default retries to a LiveKit model. One of them lowers LiveKit's retries to 1, so 6 requests instead of 12, and two use an old LiveKit API whose retries were not checked. Of the silent files 18 set max_retries=0 on the client they give to LiveKit.",
+      "outcome": "Introduce at WARNING without autofix, because the project may want the client to retry instead. Clients that come from a function or another file remain open."
+    },
+    {
       "task": "rule-audit/python/no-repeated-route-dependency-annotation",
       "family": "python",
       "ruleId": "no-repeated-route-dependency-annotation",
