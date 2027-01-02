@@ -7,7 +7,7 @@ export const REQUIRE_TAILWIND_REDUCED_MOTION_DOCUMENTATION = {
   summary:
     "Pair Tailwind infinite animation utilities with motion-safe: or motion-reduce:animate-none.",
   rationale:
-    "Tailwind's built-in `animate-spin`, `animate-ping`, `animate-pulse`, and `animate-bounce` utilities run infinite keyframe animations. Without a `motion-safe:` prefix or a `motion-reduce:animate-none` override, continuous motion keeps running when users enable reduced motion in their operating system (WCAG 2.3.3).",
+    "Tailwind's built-in `animate-spin`, `animate-ping`, `animate-pulse`, and `animate-bounce` utilities—as well as arbitrary `animate-[...infinite...]` and `[animation:...infinite...]` declarations—run infinite keyframe animations. Without a `motion-safe:` prefix or a `motion-reduce:animate-none` override, continuous motion keeps running when users enable reduced motion in their operating system (WCAG 2.3.3).",
   remediation:
     "Add `motion-reduce:animate-none` (or `motion-reduce:hidden` for decorative ping rings) alongside the animation utility, or gate the utility with `motion-safe:` (for example `motion-safe:animate-pulse`).",
   category: "correctness",
@@ -17,7 +17,7 @@ export const REQUIRE_TAILWIND_REDUCED_MOTION_DOCUMENTATION = {
   ],
   limitations: [
     "Checks static class fragments in JSX `className` attributes and Tailwind class compositors (`cn`, `clsx`, `cx`, `twMerge`, `cva`, `tv`, `classnames`, `classNames`).",
-    "Targets Tailwind's four built-in infinite animation utilities (`animate-spin`, `animate-ping`, `animate-pulse`, `animate-bounce`); custom one-shot animations and dynamic token interpolations are skipped.",
+    "Targets Tailwind's four built-in infinite animation utilities (`animate-spin`, `animate-ping`, `animate-pulse`, `animate-bounce`) and arbitrary animation utilities containing the CSS `infinite` keyword (`animate-[...infinite...]`, `[animation:...infinite...]`, `[animation-iteration-count:infinite]`); custom one-shot animations and dynamic token interpolations are skipped.",
     "Does not detect stylesheet-level global `@media (prefers-reduced-motion: reduce)` resets outside the component; adding an explicit `motion-reduce:` or `motion-safe:` utility keeps component behavior self-contained.",
     "No autofix is provided because choosing between `motion-reduce:animate-none`, `motion-safe:animate-*`, or a static fallback (such as `motion-reduce:opacity-60`) depends on the component.",
   ],

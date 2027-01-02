@@ -28444,7 +28444,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:require-tailwind-reduced-motion": {
-      "sourceSha256": "9f3f11a874d992a0c1169dacf27454af3502128a3cb518b37f1c833410fe5916",
+      "sourceSha256": "6a402f2fa644e21e084eb582db010cc701c90b2f605b09c2048e152614339eb0",
       "examples": [
         {
           "expectedCount": 1,
