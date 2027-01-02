@@ -406,6 +406,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-transport-error-text-in-log": RulePrefilter("prod"),
         "no-type-checking-only-model-annotation": RulePrefilter("prod", ((False, ("TYPE_CHECKING",)),)),
         "no-reused-iterable-parameter": RulePrefilter("prod", ((False, ("Iterable",)),)),
+        "no-unbounded-asyncio-gather-fanout": RulePrefilter("prod", ((False, ("gather",)),)),
         "no-unclosed-forwarded-async-generator": RulePrefilter("prod", ((False, ("async for",)),)),
         "no-ungrouped-currency": RulePrefilter("prod"),
         "no-unguarded-min-max": RulePrefilter("prod"),

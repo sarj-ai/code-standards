@@ -2960,6 +2960,14 @@
       "outcome": "Promoted SARJ680 to error without autofix after zero-FP calibration across third-party, consumer, and dogfood repositories."
     },
     {
+      "task": "rule-audit/python/no-unbounded-asyncio-gather-fanout",
+      "family": "python",
+      "ruleId": "no-unbounded-asyncio-gather-fanout",
+      "state": "pending",
+      "evidence": "Calibrated across 9,730 Python files in four repositories (three consumer repositories plus code-standards dogfood): 15 findings total (10, 5, 0, 0), all read and verified as un-semaphored asyncio.gather fan-outs over locally unbounded dynamic collections, 0 duplicates with SARJ624, 0 findings on cleanup/join/executor/batched/sliced/semaphored/test code. Warm 5-round median across 1,318 asyncio files is 767.99 ms (peak traced memory 164.0 KB); single-pass capping index keeps N=400 gathers at 139.36 ms and K=400 zip at 24.21 ms.",
+      "outcome": "Introduce SARJ881 (no-unbounded-asyncio-gather-fanout) at WARNING without autofix as the Python counterpart to @sarj/no-unbounded-promise-all-fanout. Promote only after warning rollout settles."
+    },
+    {
       "task": "rule-audit/python/no-unclosed-forwarded-async-generator",
       "family": "python",
       "ruleId": "no-unclosed-forwarded-async-generator",

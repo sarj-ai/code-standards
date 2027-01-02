@@ -626,6 +626,7 @@
   "SARJ878": "no-unclosed-forwarded-async-generator",
   "SARJ879": "no-super-linear-regex",
   "SARJ880": "prefer-query-parameter-model",
+  "SARJ881": "no-unbounded-asyncio-gather-fanout",
   "SARJ882": "no-partial-json-guard",
   "SARJ883": "require-masked-mcp-errors",
   "SARJ884": "no-splitlines-for-json-lines",
