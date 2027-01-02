@@ -154,6 +154,7 @@ import noNegativeOnlyHttpStatusAssertion from "./rules/no-negative-only-http-sta
 import noNestedNextDynamic from "./rules/no-nested-next-dynamic.js";
 import noNextImagePriority from "./rules/no-next-image-priority.js";
 import noNonExhaustiveUnionBranch from "./rules/no-non-exhaustive-union-branch.js";
+import noNonIsoSqliteTimestamp from "./rules/no-non-iso-sqlite-timestamp.js";
 import noNonePassthroughParameter from "./rules/no-none-passthrough-parameter.js";
 import noNullAndUndefinedComparison from "./rules/no-null-and-undefined-comparison.js";
 import noNullableDependencyFallback from "./rules/no-nullable-dependency-fallback.js";
@@ -225,7 +226,7 @@ import noServerOnlyMock from "./rules/no-server-only-mock.js";
 import noSharedMutableZodDefault from "./rules/no-shared-mutable-zod-default.js";
 import noSharedMutableZodFallback from "./rules/no-shared-mutable-zod-fallback.js";
 import noSharedRequestAndServerErrorStatus from "./rules/no-shared-request-and-server-error-status.js";
-import noShortArabicWeekday from "./rules/no-short-arabic-weekday.js";
+import noShortArWeekday from "./rules/no-short-ar-weekday.js";
 import noSilentCallRoomFailure from "./rules/no-silent-call-room-failure.js";
 import noSilentPromiseCatch from "./rules/no-silent-promise-catch.js";
 import noSilentZodRecovery from "./rules/no-silent-zod-recovery.js";
@@ -246,6 +247,7 @@ import noStaticMotionClickHandler from "./rules/no-static-motion-click-handler.j
 import noStorageInStatelessModules from "./rules/no-storage-in-stateless-modules.js";
 import noStringConcatInLoop from "./rules/no-string-concat-in-loop.js";
 import noStuckBusyFlag from "./rules/no-stuck-busy-flag.js";
+import noSuccessStatusForCaughtFailure from "./rules/no-success-status-for-caught-failure.js";
 import noSuccessStatusForInvalidRequest from "./rules/no-success-status-for-invalid-request.js";
 import noSwapPronePositionalParameters from "./rules/no-swap-prone-positional-parameters.js";
 import noTailwindImportant from "./rules/no-tailwind-important.js";
@@ -254,6 +256,7 @@ import noTestComments from "./rules/no-test-comments.js";
 import noTestMethodGrafting from "./rules/no-test-method-grafting.js";
 import noThreeDeepConditional from "./rules/no-three-deep-conditional.js";
 import noThrowingParseInHonoHandler from "./rules/no-throwing-parse-in-hono-handler.js";
+import noThrowingZodRefinement from "./rules/no-throwing-zod-refinement.js";
 import noTimeDerivedListKey from "./rules/no-time-derived-list-key.js";
 import noTrailingValueNarration from "./rules/no-trailing-value-narration.js";
 import noTransitionAll from "./rules/no-transition-all.js";
@@ -357,6 +360,7 @@ import preferShadcnComposites from "./rules/prefer-shadcn-composites.js";
 import preferShadcnPrimitives from "./rules/prefer-shadcn-primitives.js";
 import preferShadcnSurfaces from "./rules/prefer-shadcn-surfaces.js";
 import preferSharedNonemptyStringSchema from "./rules/prefer-shared-nonempty-string-schema.js";
+import preferSharedZodConstraint from "./rules/prefer-shared-zod-constraint.js";
 import preferSharedZodEnum from "./rules/prefer-shared-zod-enum.js";
 import preferSomeOrFindOverFilter from "./rules/prefer-some-or-find-over-filter.js";
 import preferStrictRequestSchema from "./rules/prefer-strict-request-schema.js";
@@ -420,7 +424,9 @@ import requireRequestSchemaLengthBounds from "./rules/require-request-schema-len
 import requireSchemaForServerActionInput from "./rules/require-schema-for-server-action-input.js";
 import requireSqlAccessClass from "./rules/require-sql-access-class.js";
 import requireStaticNextMatcher from "./rules/require-static-next-matcher.js";
+import requireStreamEncoding from "./rules/require-stream-encoding.js";
 import requireSvgAccessibleName from "./rules/require-svg-accessible-name.js";
+import requireTailwindReducedMotion from "./rules/require-tailwind-reduced-motion.js";
 import requireTimeUnitInName from "./rules/require-time-unit-in-name.js";
 import requireTypedMockFn from "./rules/require-typed-mock-fn.js";
 import requireUseFormDefaultValues from "./rules/require-use-form-default-values.js";
@@ -584,6 +590,7 @@ const RULES = {
   "no-nested-next-dynamic": noNestedNextDynamic,
   "no-next-image-priority": noNextImagePriority,
   "no-non-exhaustive-union-branch": noNonExhaustiveUnionBranch,
+  "no-non-iso-sqlite-timestamp": noNonIsoSqliteTimestamp,
   "no-none-passthrough-parameter": noNonePassthroughParameter,
   "no-null-and-undefined-comparison": noNullAndUndefinedComparison,
   "no-nullable-dependency-fallback": noNullableDependencyFallback,
@@ -655,7 +662,7 @@ const RULES = {
   "no-shared-mutable-zod-default": noSharedMutableZodDefault,
   "no-shared-mutable-zod-fallback": noSharedMutableZodFallback,
   "no-shared-request-and-server-error-status": noSharedRequestAndServerErrorStatus,
-  "no-short-arabic-weekday": noShortArabicWeekday,
+  "no-short-ar-weekday": noShortArWeekday,
   "no-silent-call-room-failure": noSilentCallRoomFailure,
   "no-silent-promise-catch": noSilentPromiseCatch,
   "no-silent-zod-recovery": noSilentZodRecovery,
@@ -676,6 +683,7 @@ const RULES = {
   "no-storage-in-stateless-modules": noStorageInStatelessModules,
   "no-string-concat-in-loop": noStringConcatInLoop,
   "no-stuck-busy-flag": noStuckBusyFlag,
+  "no-success-status-for-caught-failure": noSuccessStatusForCaughtFailure,
   "no-success-status-for-invalid-request": noSuccessStatusForInvalidRequest,
   "no-swap-prone-positional-parameters": noSwapPronePositionalParameters,
   "no-tailwind-important": noTailwindImportant,
@@ -684,6 +692,7 @@ const RULES = {
   "no-test-method-grafting": noTestMethodGrafting,
   "no-three-deep-conditional": noThreeDeepConditional,
   "no-throwing-parse-in-hono-handler": noThrowingParseInHonoHandler,
+  "no-throwing-zod-refinement": noThrowingZodRefinement,
   "no-time-derived-list-key": noTimeDerivedListKey,
   "no-trailing-value-narration": noTrailingValueNarration,
   "no-transition-all": noTransitionAll,
@@ -787,6 +796,7 @@ const RULES = {
   "prefer-shadcn-primitives": preferShadcnPrimitives,
   "prefer-shadcn-surfaces": preferShadcnSurfaces,
   "prefer-shared-nonempty-string-schema": preferSharedNonemptyStringSchema,
+  "prefer-shared-zod-constraint": preferSharedZodConstraint,
   "prefer-shared-zod-enum": preferSharedZodEnum,
   "prefer-some-or-find-over-filter": preferSomeOrFindOverFilter,
   "prefer-strict-request-schema": preferStrictRequestSchema,
@@ -850,7 +860,9 @@ const RULES = {
   "require-schema-for-server-action-input": requireSchemaForServerActionInput,
   "require-sql-access-class": requireSqlAccessClass,
   "require-static-next-matcher": requireStaticNextMatcher,
+  "require-stream-encoding": requireStreamEncoding,
   "require-svg-accessible-name": requireSvgAccessibleName,
+  "require-tailwind-reduced-motion": requireTailwindReducedMotion,
   "require-time-unit-in-name": requireTimeUnitInName,
   "require-typed-mock-fn": requireTypedMockFn,
   "require-use-form-default-values": requireUseFormDefaultValues,

@@ -153,6 +153,7 @@ import { NO_NEGATIVE_ONLY_HTTP_STATUS_ASSERTION_DOCUMENTATION } from "./no-negat
 import { NO_NESTED_NEXT_DYNAMIC_DOCUMENTATION } from "./no-nested-next-dynamic.js";
 import { NO_NEXT_IMAGE_PRIORITY_DOCUMENTATION } from "./no-next-image-priority.js";
 import { NO_NON_EXHAUSTIVE_UNION_BRANCH_DOCUMENTATION } from "./no-non-exhaustive-union-branch.js";
+import { NO_NON_ISO_SQLITE_TIMESTAMP_DOCUMENTATION } from "./no-non-iso-sqlite-timestamp.js";
 import { NO_NONE_PASSTHROUGH_PARAMETER_DOCUMENTATION } from "./no-none-passthrough-parameter.js";
 import { NO_NULL_AND_UNDEFINED_COMPARISON_DOCUMENTATION } from "./no-null-and-undefined-comparison.js";
 import { NO_NULLABLE_DEPENDENCY_FALLBACK_DOCUMENTATION } from "./no-nullable-dependency-fallback.js";
@@ -224,7 +225,7 @@ import { NO_SERVER_ONLY_MOCK_DOCUMENTATION } from "./no-server-only-mock.js";
 import { NO_SHARED_MUTABLE_ZOD_DEFAULT_DOCUMENTATION } from "./no-shared-mutable-zod-default.js";
 import { NO_SHARED_MUTABLE_ZOD_FALLBACK_DOCUMENTATION } from "./no-shared-mutable-zod-fallback.js";
 import { NO_SHARED_REQUEST_AND_SERVER_ERROR_STATUS_DOCUMENTATION } from "./no-shared-request-and-server-error-status.js";
-import { NO_SHORT_ARABIC_WEEKDAY_DOCUMENTATION } from "./no-short-arabic-weekday.js";
+import { NO_SHORT_AR_WEEKDAY_DOCUMENTATION } from "./no-short-ar-weekday.js";
 import { NO_SILENT_CALL_ROOM_FAILURE_DOCUMENTATION } from "./no-silent-call-room-failure.js";
 import { NO_SILENT_PROMISE_CATCH_DOCUMENTATION } from "./no-silent-promise-catch.js";
 import { NO_SILENT_ZOD_RECOVERY_DOCUMENTATION } from "./no-silent-zod-recovery.js";
@@ -245,6 +246,7 @@ import { NO_STATIC_MOTION_CLICK_HANDLER_DOCUMENTATION } from "./no-static-motion
 import { NO_STORAGE_IN_STATELESS_MODULES_DOCUMENTATION } from "./no-storage-in-stateless-modules.js";
 import { NO_STRING_CONCAT_IN_LOOP_DOCUMENTATION } from "./no-string-concat-in-loop.js";
 import { NO_STUCK_BUSY_FLAG_DOCUMENTATION } from "./no-stuck-busy-flag.js";
+import { NO_SUCCESS_STATUS_FOR_CAUGHT_FAILURE_DOCUMENTATION } from "./no-success-status-for-caught-failure.js";
 import { NO_SUCCESS_STATUS_FOR_INVALID_REQUEST_DOCUMENTATION } from "./no-success-status-for-invalid-request.js";
 import { NO_SWAP_PRONE_POSITIONAL_PARAMETERS_DOCUMENTATION } from "./no-swap-prone-positional-parameters.js";
 import { NO_TAILWIND_IMPORTANT_DOCUMENTATION } from "./no-tailwind-important.js";
@@ -253,6 +255,7 @@ import { NO_TEST_COMMENTS_DOCUMENTATION } from "./no-test-comments.js";
 import { NO_TEST_METHOD_GRAFTING_DOCUMENTATION } from "./no-test-method-grafting.js";
 import { NO_THREE_DEEP_CONDITIONAL_DOCUMENTATION } from "./no-three-deep-conditional.js";
 import { NO_THROWING_PARSE_IN_HONO_HANDLER_DOCUMENTATION } from "./no-throwing-parse-in-hono-handler.js";
+import { NO_THROWING_ZOD_REFINEMENT_DOCUMENTATION } from "./no-throwing-zod-refinement.js";
 import { NO_TIME_DERIVED_LIST_KEY_DOCUMENTATION } from "./no-time-derived-list-key.js";
 import { NO_TRAILING_VALUE_NARRATION_DOCUMENTATION } from "./no-trailing-value-narration.js";
 import { NO_TRANSITION_ALL_DOCUMENTATION } from "./no-transition-all.js";
@@ -356,6 +359,7 @@ import { PREFER_SHADCN_COMPOSITES_DOCUMENTATION } from "./prefer-shadcn-composit
 import { PREFER_SHADCN_PRIMITIVES_DOCUMENTATION } from "./prefer-shadcn-primitives.js";
 import { PREFER_SHADCN_SURFACES_DOCUMENTATION } from "./prefer-shadcn-surfaces.js";
 import { PREFER_SHARED_NONEMPTY_STRING_SCHEMA_DOCUMENTATION } from "./prefer-shared-nonempty-string-schema.js";
+import { PREFER_SHARED_ZOD_CONSTRAINT_DOCUMENTATION } from "./prefer-shared-zod-constraint.js";
 import { PREFER_SHARED_ZOD_ENUM_DOCUMENTATION } from "./prefer-shared-zod-enum.js";
 import { PREFER_SOME_OR_FIND_OVER_FILTER_DOCUMENTATION } from "./prefer-some-or-find-over-filter.js";
 import { PREFER_STRICT_REQUEST_SCHEMA_DOCUMENTATION } from "./prefer-strict-request-schema.js";
@@ -419,7 +423,9 @@ import { REQUIRE_REQUEST_SCHEMA_LENGTH_BOUNDS_DOCUMENTATION } from "./require-re
 import { REQUIRE_SCHEMA_FOR_SERVER_ACTION_INPUT_DOCUMENTATION } from "./require-schema-for-server-action-input.js";
 import { REQUIRE_SQL_ACCESS_CLASS_DOCUMENTATION } from "./require-sql-access-class.js";
 import { REQUIRE_STATIC_NEXT_MATCHER_DOCUMENTATION } from "./require-static-next-matcher.js";
+import { REQUIRE_STREAM_ENCODING_DOCUMENTATION } from "./require-stream-encoding.js";
 import { REQUIRE_SVG_ACCESSIBLE_NAME_DOCUMENTATION } from "./require-svg-accessible-name.js";
+import { REQUIRE_TAILWIND_REDUCED_MOTION_DOCUMENTATION } from "./require-tailwind-reduced-motion.js";
 import { REQUIRE_TIME_UNIT_IN_NAME_DOCUMENTATION } from "./require-time-unit-in-name.js";
 import { REQUIRE_TYPED_MOCK_FN_DOCUMENTATION } from "./require-typed-mock-fn.js";
 import { REQUIRE_USE_FORM_DEFAULT_VALUES_DOCUMENTATION } from "./require-use-form-default-values.js";
@@ -583,6 +589,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-nested-next-dynamic": NO_NESTED_NEXT_DYNAMIC_DOCUMENTATION,
   "no-next-image-priority": NO_NEXT_IMAGE_PRIORITY_DOCUMENTATION,
   "no-non-exhaustive-union-branch": NO_NON_EXHAUSTIVE_UNION_BRANCH_DOCUMENTATION,
+  "no-non-iso-sqlite-timestamp": NO_NON_ISO_SQLITE_TIMESTAMP_DOCUMENTATION,
   "no-none-passthrough-parameter": NO_NONE_PASSTHROUGH_PARAMETER_DOCUMENTATION,
   "no-null-and-undefined-comparison": NO_NULL_AND_UNDEFINED_COMPARISON_DOCUMENTATION,
   "no-nullable-dependency-fallback": NO_NULLABLE_DEPENDENCY_FALLBACK_DOCUMENTATION,
@@ -654,7 +661,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-shared-mutable-zod-default": NO_SHARED_MUTABLE_ZOD_DEFAULT_DOCUMENTATION,
   "no-shared-mutable-zod-fallback": NO_SHARED_MUTABLE_ZOD_FALLBACK_DOCUMENTATION,
   "no-shared-request-and-server-error-status": NO_SHARED_REQUEST_AND_SERVER_ERROR_STATUS_DOCUMENTATION,
-  "no-short-arabic-weekday": NO_SHORT_ARABIC_WEEKDAY_DOCUMENTATION,
+  "no-short-ar-weekday": NO_SHORT_AR_WEEKDAY_DOCUMENTATION,
   "no-silent-call-room-failure": NO_SILENT_CALL_ROOM_FAILURE_DOCUMENTATION,
   "no-silent-promise-catch": NO_SILENT_PROMISE_CATCH_DOCUMENTATION,
   "no-silent-zod-recovery": NO_SILENT_ZOD_RECOVERY_DOCUMENTATION,
@@ -675,6 +682,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-storage-in-stateless-modules": NO_STORAGE_IN_STATELESS_MODULES_DOCUMENTATION,
   "no-string-concat-in-loop": NO_STRING_CONCAT_IN_LOOP_DOCUMENTATION,
   "no-stuck-busy-flag": NO_STUCK_BUSY_FLAG_DOCUMENTATION,
+  "no-success-status-for-caught-failure": NO_SUCCESS_STATUS_FOR_CAUGHT_FAILURE_DOCUMENTATION,
   "no-success-status-for-invalid-request": NO_SUCCESS_STATUS_FOR_INVALID_REQUEST_DOCUMENTATION,
   "no-swap-prone-positional-parameters": NO_SWAP_PRONE_POSITIONAL_PARAMETERS_DOCUMENTATION,
   "no-tailwind-important": NO_TAILWIND_IMPORTANT_DOCUMENTATION,
@@ -683,6 +691,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-test-method-grafting": NO_TEST_METHOD_GRAFTING_DOCUMENTATION,
   "no-three-deep-conditional": NO_THREE_DEEP_CONDITIONAL_DOCUMENTATION,
   "no-throwing-parse-in-hono-handler": NO_THROWING_PARSE_IN_HONO_HANDLER_DOCUMENTATION,
+  "no-throwing-zod-refinement": NO_THROWING_ZOD_REFINEMENT_DOCUMENTATION,
   "no-time-derived-list-key": NO_TIME_DERIVED_LIST_KEY_DOCUMENTATION,
   "no-trailing-value-narration": NO_TRAILING_VALUE_NARRATION_DOCUMENTATION,
   "no-transition-all": NO_TRANSITION_ALL_DOCUMENTATION,
@@ -786,6 +795,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "prefer-shadcn-primitives": PREFER_SHADCN_PRIMITIVES_DOCUMENTATION,
   "prefer-shadcn-surfaces": PREFER_SHADCN_SURFACES_DOCUMENTATION,
   "prefer-shared-nonempty-string-schema": PREFER_SHARED_NONEMPTY_STRING_SCHEMA_DOCUMENTATION,
+  "prefer-shared-zod-constraint": PREFER_SHARED_ZOD_CONSTRAINT_DOCUMENTATION,
   "prefer-shared-zod-enum": PREFER_SHARED_ZOD_ENUM_DOCUMENTATION,
   "prefer-some-or-find-over-filter": PREFER_SOME_OR_FIND_OVER_FILTER_DOCUMENTATION,
   "prefer-strict-request-schema": PREFER_STRICT_REQUEST_SCHEMA_DOCUMENTATION,
@@ -849,7 +859,9 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "require-schema-for-server-action-input": REQUIRE_SCHEMA_FOR_SERVER_ACTION_INPUT_DOCUMENTATION,
   "require-sql-access-class": REQUIRE_SQL_ACCESS_CLASS_DOCUMENTATION,
   "require-static-next-matcher": REQUIRE_STATIC_NEXT_MATCHER_DOCUMENTATION,
+  "require-stream-encoding": REQUIRE_STREAM_ENCODING_DOCUMENTATION,
   "require-svg-accessible-name": REQUIRE_SVG_ACCESSIBLE_NAME_DOCUMENTATION,
+  "require-tailwind-reduced-motion": REQUIRE_TAILWIND_REDUCED_MOTION_DOCUMENTATION,
   "require-time-unit-in-name": REQUIRE_TIME_UNIT_IN_NAME_DOCUMENTATION,
   "require-typed-mock-fn": REQUIRE_TYPED_MOCK_FN_DOCUMENTATION,
   "require-use-form-default-values": REQUIRE_USE_FORM_DEFAULT_VALUES_DOCUMENTATION,

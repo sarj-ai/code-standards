@@ -136,7 +136,7 @@
   },
   "src/rules/_module-bindings.ts": {
     "@sarj/no-frontend-comments": {
-      "count": 4
+      "count": 3
     }
   },
   "src/rules/_module-mock-members.ts": {
@@ -641,7 +641,7 @@
   },
   "src/rules/no-quadratic-lookup-in-loop.ts": {
     "@sarj/no-frontend-comments": {
-      "count": 3
+      "count": 1
     }
   },
   "src/rules/no-query-error-before-data.ts": {
@@ -1119,11 +1119,6 @@
       "count": 10
     }
   },
-  "src/rules/prefer-safe-parse-data.ts": {
-    "@sarj/no-frontend-comments": {
-      "count": 9
-    }
-  },
   "src/rules/prefer-schema-for-api-payload.ts": {
     "@sarj/no-frontend-comments": {
       "count": 46
@@ -1262,11 +1257,6 @@
   "src/rules/require-dialog-role.ts": {
     "@sarj/no-frontend-comments": {
       "count": 6
-    }
-  },
-  "src/rules/require-disclosure-state.ts": {
-    "@sarj/no-frontend-comments": {
-      "count": 9
     }
   },
   "src/rules/require-draggable-keyboard-alternative.ts": {

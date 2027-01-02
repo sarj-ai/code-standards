@@ -5,7 +5,7 @@
 import { defineRule, type ESTree, type Identifier, type Node, type SourceCode, type TsVariable } from "../types.js";
 import { forEachAstChild, isWrittenOrDeleted, outerExpression, parentOf, unwrapChain } from "../utils/ast.js";
 import { NON_EXPANDING_ARRAY_METHODS, OBJECT_COLLECTION_METHODS } from "../utils/built-in-names.js";
-import { type NativeTypes, nativeTypes } from "../utils/checked-native-source.js";
+import { type NativeTypes, nativeTypes, unionMembers } from "../utils/checked-native-source.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import {
@@ -14,6 +14,7 @@ import {
   type StableConstInitializer,
   stableConstInitializer,
   stableValueBinding,
+  typeOnlyReference,
   writtenMember,
 } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName, staticString } from "../utils/static-string.js";
@@ -27,6 +28,13 @@ import {
   type TsrsType,
 } from "../utils/tsrs-services.js";
 import { hasFewPossibleElements, isShortImportedList } from "./_fixed-list-size.js";
+import {
+  finiteDomainDedupKey,
+  type GrowingCapContext,
+  hasSmallLengthCap,
+  isFunctionOrLoop,
+  MUTATING_ARRAY_METHODS,
+} from "./_growing-array-cap.js";
 import { type QuadraticIncludesFix, quadraticIncludesFix } from "./_quadratic-includes-fix.js";
 import { zodFactory } from "./_zod-schema.js";
 
@@ -37,16 +45,19 @@ const VALUE_LOOKUP_METHODS: ReadonlySet<string> = new Set(["includes", "indexOf"
 const PREDICATE_LOOKUP_METHODS: ReadonlySet<string> = new Set([
   "find", "findIndex", "findLast", "findLastIndex", "some", "filter",
 ]);
+const KEY_NORMALIZE_METHODS: ReadonlySet<string> = new Set([
+  "toLowerCase", "toUpperCase", "trim", "trimStart", "trimEnd",
+]);
 /** Lookups that only make sense in a list with repeats, which can be long even when its elements are a few literals. */
 const REPEAT_METHODS: ReadonlySet<string> = new Set(["filter", "findLast", "findLastIndex", "lastIndexOf"]);
-const LOOKUP_TEXT_RE = /\.(?:includes|indexOf|lastIndexOf|find|findIndex|findLast|findLastIndex|some|filter)\s*\(/;
+const LOOKUP_TEXT_RE = /\.(?:includes|indexOf|lastIndexOf|find|findIndex|findLast|findLastIndex|some|filter|every)\s*\(/;
 const ITERATION_CALLBACK_METHODS: ReadonlySet<string> = new Set([
   "every", "filter", "find", "findIndex", "findLast", "findLastIndex", "flatMap", "forEach", "map", "reduce", "reduceRight", "some", "sort", "toSorted",
 ]);
-const MUTATING_ARRAY_METHODS: ReadonlySet<string> = new Set([
-  "copyWithin", "fill", "pop", "push", "reverse", "shift", "sort", "splice", "unshift",
-]);
 const GROWING_METHODS: ReadonlySet<string> = new Set(["add", "push", "set", "unshift"]);
+const READ_ONLY_OBJECT_METHODS: ReadonlySet<string> = new Set(["keys", "values", "entries", "freeze", "hasOwn"]);
+const MUTATING_OBJECT_METHODS: ReadonlySet<string> = new Set(["assign", "defineProperty", "defineProperties"]);
+const MUTATING_REFLECT_METHODS: ReadonlySet<string> = new Set(["set", "defineProperty"]);
 const STATIC_ITERATION_CALLBACKS: ReadonlyMap<string, string> = new Map([
   ["Array", "from"],
   ["Map", "groupBy"],
@@ -62,6 +73,7 @@ type LookupMethod =
   | "findLast"
   | "findLastIndex"
   | "some"
+  | "every"
   | "filter";
 
 type MessageId =
@@ -70,7 +82,9 @@ type MessageId =
   | "quadraticFind"
   | "quadraticFindIndex"
   | "quadraticSome"
+  | "quadraticEvery"
   | "quadraticFilter"
+  | "quadraticObjectKeysLookup"
   | "quadraticInvariantLookup"
   | "quadraticCompositeLookup"
   | "quadraticCompositeIndex"
@@ -91,17 +105,36 @@ interface LookupCallMatch {
   readonly method: LookupMethod;
   /** The value each condition of the predicate compares with a key of the element; null for a value lookup. */
   readonly predicateKeys: readonly Node[] | null;
+  /** Direct unnormalized element-key expression for single-key predicates (e.g. `l.lang`). */
+  readonly predicateParamKey: Node | null;
+  /** Predicate parameter pattern for mapping destructured keys back to property names. */
+  readonly predicateParam: ESTree.ArrowFunctionExpression["params"][number] | null;
 }
 
 interface LookupCandidate {
   readonly call: ESTree.CallExpression;
   readonly receiver: Node;
+  readonly objectKeysTarget: Node | null;
+  readonly outerIterables: readonly (Node | null)[];
   readonly iterable: Node | null;
   readonly method: LookupMethod;
   readonly invariantKey: boolean;
   readonly compositeKey: boolean;
   readonly changing: boolean;
+  readonly dedupKeyNodes: readonly Node[] | null;
+  readonly dedupLimit: number;
   readonly hoist: QuadraticIncludesFix | null;
+}
+
+interface ComparedKeyMatch {
+  readonly key: Node;
+  readonly directParamKey: Node | null;
+}
+
+interface ComparedKeysResult {
+  readonly keys: readonly Node[];
+  readonly paramKey: Node | null;
+  readonly param: ESTree.ArrowFunctionExpression["params"][number];
 }
 
 interface CandidateVerdict {
@@ -129,7 +162,9 @@ interface StatementScanMode {
 
 interface CandidateTypes {
   readonly receiverTypes: readonly (TsrsType | undefined)[];
-  readonly iterableTypes: readonly (TsrsType | undefined)[];
+  readonly outerIterableSlices: readonly { readonly start: number; readonly count: number }[];
+  readonly outerIterableNodes: readonly (Node | null)[];
+  readonly outerIterableTypes: readonly (TsrsType | undefined)[];
   readonly bindingTypes: readonly (TsrsType | undefined)[];
   readonly allTypes: readonly (TsrsType | undefined)[];
 }
@@ -168,15 +203,6 @@ function isInsideNode(child: Node, container: Node): boolean {
   return container.range[0] <= child.range[0] && child.range[1] <= container.range[1];
 }
 
-function isFunctionOrLoop(node: Node): boolean {
-  return (
-    node.type === "ArrowFunctionExpression" ||
-    node.type === "FunctionExpression" ||
-    node.type === "FunctionDeclaration" ||
-    LOOP_TYPES.has(node.type)
-  );
-}
-
 function rootBinding(node: Node): RootBinding | null {
   let current = unwrapChain(node);
   while (current.type === "MemberExpression") {
@@ -202,9 +228,11 @@ function staticNodeArrayLength(node: Node, sourceCode: Readonly<SourceCode>, dep
       return staticArrayLength(value, sourceCode, depth);
     case "Identifier": {
       const local = stableConstInitializer(sourceCode, value) ?? hoistedModuleConst(sourceCode, value);
-      return local !== null && !growsInIteration(local, sourceCode, depth)
-        ? staticNodeArrayLength(local.value, sourceCode, depth + 1)
-        : null;
+      if (local === null) return null;
+      const base = staticNodeArrayLength(local.value, sourceCode, depth + 1);
+      if (base === null) return null;
+      const added = addedElementsCount(local, sourceCode, depth);
+      return added !== null && base + added <= SMALL_LITERAL_LIMIT ? base + added : null;
     }
     case "MemberExpression":
       return staticEnumOptionsLength(value, sourceCode, depth);
@@ -253,63 +281,121 @@ function smallSliceSpan(args: readonly ESTree.Argument[], sourceCode: Readonly<S
   return span <= SMALL_LITERAL_LIMIT ? span : null;
 }
 
-/** Whether a loop or a spread adds an unknown number of elements to a collection that starts as a literal. */
-function growsInIteration(
+// Upper bound on elements added to a local collection via push/unshift/splice/add/set, or null if unbounded.
+function addedElementsCount(
   { variable, declaration }: StableConstInitializer,
   sourceCode: Readonly<SourceCode>,
   depth: number,
-): boolean {
-  return variable.references.some((reference) => {
+): number | null {
+  let added = 0;
+  for (const reference of variable.references) {
     const outer = outerExpression(reference.identifier);
     const member = parentOf(outer);
-    if (member?.type !== "MemberExpression" || member.object !== outer) return false;
+    if (member?.type !== "MemberExpression" || member.object !== outer) continue;
     const method = getPropertyName(member);
     const callee = outerExpression(member);
     const call = parentOf(callee);
-    if (method === null || !GROWING_METHODS.has(method) || call?.type !== "CallExpression" || call.callee !== callee) {
-      return false;
-    }
-    return (
-      call.arguments.some((arg) => arg.type === "SpreadElement" && staticNodeArrayLength(arg.argument, sourceCode, depth + 1) === null) ||
-      isRepeated(call, declaration, sourceCode, depth)
-    );
-  });
+    if (method === null || call?.type !== "CallExpression" || call.callee !== callee) continue;
+    const insertedArgs = insertedArguments(method, call.arguments);
+    if (insertedArgs === null) continue;
+    const perCall = insertedElementCount(method, insertedArgs, sourceCode, depth);
+    if (perCall === null) return null;
+    if (perCall === 0) continue;
+    const passes = repetitionPasses(call, declaration, sourceCode, depth);
+    if (passes === null) return null;
+    added += perCall * passes;
+    if (added > SMALL_LITERAL_LIMIT) return null;
+  }
+  return added;
 }
 
-function isRepeated(node: Node, declaration: Node, sourceCode: Readonly<SourceCode>, depth: number): boolean {
+function insertedArguments(method: string, args: readonly ESTree.Argument[]): readonly ESTree.Argument[] | null {
+  if (GROWING_METHODS.has(method)) return args;
+  if (method === "splice") return args.slice(2);
+  return null;
+}
+
+function insertedElementCount(
+  method: string,
+  args: readonly ESTree.Argument[],
+  sourceCode: Readonly<SourceCode>,
+  depth: number,
+): number | null {
+  if (method === "add" || method === "set") return 1;
+  let total = 0;
+  for (const arg of args) {
+    if (arg.type === "SpreadElement") {
+      const len = staticNodeArrayLength(arg.argument, sourceCode, depth + 1);
+      if (len === null) return null;
+      total += len;
+    } else {
+      total += 1;
+    }
+    if (total > SMALL_LITERAL_LIMIT) return null;
+  }
+  return total;
+}
+
+function repetitionPasses(node: Node, declaration: Node, sourceCode: Readonly<SourceCode>, depth: number): number | null {
+  // A push inside a different function can run arbitrarily many times as that function is called.
+  if (enclosingFunction(node) !== enclosingFunction(declaration)) return null;
+  let passes = 1;
   for (
     let iteration = enclosingIteration(node, sourceCode);
     iteration !== null && !isInsideNode(declaration, iteration.node);
     iteration = enclosingIteration(iteration.node, sourceCode)
   ) {
-    const fewPasses = iteration.iterable === null
-      ? hasSmallBound(iteration.node, sourceCode)
-      : (iteration.arrayLikeIterable === true && staticArrayLikeLength(iteration.iterable, sourceCode) !== null) ||
-        staticNodeArrayLength(iteration.iterable, sourceCode, depth + 1) !== null;
-    if (!fewPasses && !(iteration.isLoopStatement && isUnconditionalLoopExitAfter(node, iteration.node, sourceCode))) return true;
+    const iterPasses = iteration.isLoopStatement && isUnconditionalLoopExitAfter(node, iteration.node, sourceCode)
+      ? 1
+      : iteration.iterable === null
+        ? smallBoundPasses(iteration.node, sourceCode)
+        : (iteration.arrayLikeIterable === true ? staticArrayLikeLength(iteration.iterable, sourceCode) : null) ??
+          staticNodeArrayLength(iteration.iterable, sourceCode, depth + 1);
+    if (iterPasses === null) return null;
+    passes *= iterPasses;
+    if (passes > SMALL_LITERAL_LIMIT) return null;
   }
-  return false;
+  return passes;
 }
 
-/** A `for` or `while` loop that counts up to a small positive integer literal or stable constant, such as `i < 3` or `i < TICKS`. */
-function hasSmallBound(loop: Node, sourceCode: Readonly<SourceCode>): boolean {
-  if (loop.type !== "ForStatement" && loop.type !== "WhileStatement" && loop.type !== "DoWhileStatement") return false;
+// Upper bound on iterations for a `for` loop counting from a non-negative integer up to a small constant.
+function smallBoundPasses(loop: Node, sourceCode: Readonly<SourceCode>): number | null {
+  if (loop.type !== "ForStatement") return null;
   const { test } = loop;
-  if (test?.type !== "BinaryExpression" || (test.operator !== "<" && test.operator !== "<=")) return false;
-  const bound = staticNumericRange(test.right, sourceCode, 0);
-  if (bound === null || bound.min <= 0 || bound.max > SMALL_LITERAL_LIMIT) return false;
-  if (loop.type === "ForStatement" && test.left.type === "Identifier") {
-    return isNonNegativeForInit(loop.init, test.left.name, sourceCode) && isPositiveIntegerStep(loop.update, test.left.name, sourceCode);
+  if (
+    test?.type !== "BinaryExpression" ||
+    (test.operator !== "<" && test.operator !== "<=") ||
+    test.left.type !== "Identifier"
+  ) {
+    return null;
   }
-  return true;
+  const bound = staticNumericRange(test.right, sourceCode, 0);
+  const startMin = nonNegativeForInitMin(loop.init, test.left.name, sourceCode);
+  if (bound === null || startMin === null || bound.min < 0) return null;
+  const maxPasses = test.operator === "<=" ? bound.max - startMin + 1 : bound.max - startMin;
+  if (
+    maxPasses <= 0 ||
+    maxPasses > SMALL_LITERAL_LIMIT ||
+    !isPositiveIntegerStep(loop.update, test.left.name, sourceCode)
+  ) {
+    return null;
+  }
+  const counterVar = findVariable(sourceCode.getScope(test.left), test.left.name);
+  if (
+    counterVar !== null &&
+    counterVar.references.some((ref) => ref.isWrite() && isInsideNode(ref.identifier, loop.body))
+  ) {
+    return null;
+  }
+  return maxPasses;
 }
 
-function isNonNegativeForInit(init: ESTree.ForStatement["init"], name: string, sourceCode: Readonly<SourceCode>): boolean {
-  if (init?.type !== "VariableDeclaration") return false;
+function nonNegativeForInitMin(init: ESTree.ForStatement["init"], name: string, sourceCode: Readonly<SourceCode>): number | null {
+  if (init?.type !== "VariableDeclaration") return null;
   const declarator = init.declarations.find((decl) => decl.id.type === "Identifier" && decl.id.name === name);
-  if (declarator?.init == null) return false;
+  if (declarator?.init == null) return null;
   const start = staticNumericRange(declarator.init, sourceCode, 0);
-  return start !== null && start.min >= 0;
+  return start !== null && start.min >= 0 ? start.min : null;
 }
 
 function isPositiveIntegerStep(update: ESTree.ForStatement["update"], name: string, sourceCode: Readonly<SourceCode>): boolean {
@@ -461,37 +547,143 @@ function staticArrayLikeLength(node: Node, sourceCode: Readonly<SourceCode>): nu
 }
 
 function staticObjectPropertyCount(node: Node, sourceCode: Readonly<SourceCode>, depth: number): number | null {
-  if (depth > 3) return null;
+  if (depth > 5) return null;
   const value = unwrapChain(node);
-  if (value.type === "ObjectExpression") {
-    if (value.properties.length > SMALL_LITERAL_LIMIT) return null;
-    for (const prop of value.properties) {
-      if (prop.type === "SpreadElement") return null;
+  switch (value.type) {
+    case "ObjectExpression":
+      return staticObjectLiteralPropertyCount(value, sourceCode, depth);
+    case "Identifier": {
+      const local = stableConstInitializer(sourceCode, value) ?? hoistedModuleConst(sourceCode, value);
+      return local !== null && !objectGrowsDynamically(local, sourceCode)
+        ? staticObjectPropertyCount(local.value, sourceCode, depth + 1)
+        : null;
     }
-    return value.properties.length;
-  }
-  if (value.type === "Identifier") {
-    const local = stableConstInitializer(sourceCode, value);
-    return local !== null && !growsInIteration(local, sourceCode, depth)
-      ? staticObjectPropertyCount(local.value, sourceCode, depth + 1)
-      : null;
-  }
-  if (value.type === "CallExpression" && !value.optional) {
-    const [first, extra] = value.arguments;
-    const callee = unwrapChain(value.callee);
-    if (
-      first !== undefined &&
-      extra === undefined &&
-      first.type !== "SpreadElement" &&
-      callee.type === "MemberExpression" &&
-      !callee.optional &&
-      getPropertyName(callee) === "freeze" &&
-      isUnshadowedGlobal(callee.object, "Object", sourceCode)
-    ) {
-      return staticObjectPropertyCount(first, sourceCode, depth + 1);
+    case "ConditionalExpression": {
+      const consequent = staticObjectPropertyCount(value.consequent, sourceCode, depth + 1);
+      const alternate = staticObjectPropertyCount(value.alternate, sourceCode, depth + 1);
+      return consequent === null || alternate === null ? null : Math.max(consequent, alternate);
     }
+    case "CallExpression":
+      return staticFrozenObjectPropertyCount(value, sourceCode, depth);
+    default:
+      return null;
   }
-  return null;
+}
+
+function staticObjectLiteralPropertyCount(
+  value: ESTree.ObjectExpression,
+  sourceCode: Readonly<SourceCode>,
+  depth: number,
+): number | null {
+  let total = 0;
+  for (const prop of value.properties) {
+    if (prop.type === "SpreadElement") {
+      const spreadLen = staticObjectPropertyCount(prop.argument, sourceCode, depth + 1);
+      if (spreadLen === null) return null;
+      total += spreadLen;
+    } else {
+      total += 1;
+    }
+    if (total > SMALL_LITERAL_LIMIT) return null;
+  }
+  return total;
+}
+
+function staticFrozenObjectPropertyCount(
+  value: ESTree.CallExpression,
+  sourceCode: Readonly<SourceCode>,
+  depth: number,
+): number | null {
+  if (value.optional) return null;
+  const [first, extra] = value.arguments;
+  const callee = unwrapChain(value.callee);
+  if (
+    first === undefined ||
+    extra !== undefined ||
+    first.type === "SpreadElement" ||
+    callee.type !== "MemberExpression" ||
+    callee.optional ||
+    getPropertyName(callee) !== "freeze" ||
+    !isUnshadowedGlobal(callee.object, "Object", sourceCode)
+  ) {
+    return null;
+  }
+  return staticObjectPropertyCount(first, sourceCode, depth + 1);
+}
+
+// Whether a local object escapes as a call argument or receives new/dynamic property writes or deletes.
+function objectGrowsDynamically(
+  { variable, declaration, value }: StableConstInitializer,
+  sourceCode: Readonly<SourceCode>,
+): boolean {
+  if (isFrozenObjectExpression(value, sourceCode)) return false;
+  const existingKeys = staticOwnPropertyNames(value);
+  return variable.references.some((reference) => {
+    if (reference.identifier === declaration.id || typeOnlyReference(reference)) return false;
+    if (reference.isWrite()) return true;
+    const outer = outerExpression(reference.identifier);
+    const parent = parentOf(outer);
+    if (parent === null) return false;
+    if (parent.type === "MemberExpression" && parent.object === outer) {
+      return isDynamicOrNewMemberWrite(parent, existingKeys);
+    }
+    if (parent.type === "CallExpression" || parent.type === "NewExpression") {
+      return isMutatingObjectCallArg(parent, outer, sourceCode);
+    }
+    return false;
+  });
+}
+
+function isFrozenObjectExpression(node: Node, sourceCode: Readonly<SourceCode>): boolean {
+  const value = unwrapChain(node);
+  if (value.type !== "CallExpression" || value.optional || value.arguments.length !== 1) return false;
+  const [first] = value.arguments;
+  const callee = unwrapChain(value.callee);
+  return (
+    first !== undefined &&
+    first.type !== "SpreadElement" &&
+    callee.type === "MemberExpression" &&
+    !callee.optional &&
+    getPropertyName(callee) === "freeze" &&
+    isUnshadowedGlobal(callee.object, "Object", sourceCode)
+  );
+}
+
+function isDynamicOrNewMemberWrite(member: ESTree.MemberExpression, existingKeys: ReadonlySet<string>): boolean {
+  if (!writtenMember(member)) return false;
+  const staticKey = !member.computed ? getPropertyName(member) : staticString(member.property);
+  const enclosing = parentOf(outerExpression(member));
+  const isDelete = enclosing?.type === "UnaryExpression" && enclosing.operator === "delete";
+  return isDelete || staticKey === null || !existingKeys.has(staticKey);
+}
+
+function isMutatingObjectCallArg(
+  call: ESTree.CallExpression | ESTree.NewExpression,
+  outer: Node,
+  sourceCode: Readonly<SourceCode>,
+): boolean {
+  if (!call.arguments.includes(outer as ESTree.Argument)) return false;
+  if (call.type !== "CallExpression" || call.optional) return true;
+  const callee = unwrapChain(call.callee);
+  if (callee.type !== "MemberExpression" || callee.optional || !isUnshadowedGlobal(callee.object, "Object", sourceCode)) {
+    return true;
+  }
+  const method = getPropertyName(callee);
+  if (method === null) return true;
+  if (call.arguments[0] === outer) return !READ_ONLY_OBJECT_METHODS.has(method);
+  return method !== "assign";
+}
+
+function staticOwnPropertyNames(node: Node): ReadonlySet<string> {
+  const value = unwrapChain(node);
+  const names = new Set<string>();
+  if (value.type !== "ObjectExpression") return names;
+  for (const prop of value.properties) {
+    if (prop.type === "SpreadElement") continue;
+    const name = getPropertyName(prop);
+    if (name !== null) names.add(name);
+  }
+  return names;
 }
 
 function staticArrayLength(
@@ -511,6 +703,18 @@ function staticArrayLength(
     if (total > SMALL_LITERAL_LIMIT) return null;
   }
   return total;
+}
+
+function enclosingIterations(node: Node, sourceCode: Readonly<SourceCode>): IterationContext[] {
+  const result: IterationContext[] = [];
+  for (
+    let iteration = enclosingIteration(node, sourceCode);
+    iteration !== null;
+    iteration = enclosingIteration(iteration.node, sourceCode)
+  ) {
+    result.push(iteration);
+  }
+  return result;
 }
 
 function enclosingIteration(node: Node, sourceCode: Readonly<SourceCode>): IterationContext | null {
@@ -562,25 +766,45 @@ function callbackIteration(fn: ESTree.ArrowFunctionExpression | ESTree.Function,
 }
 
 function isUnconditionalLoopExitAfter(call: Node, loop: Node, sourceCode: Readonly<SourceCode>): boolean {
-  const ancestors = collectLoopAncestors(call, loop);
+  const ancestors = collectLoopAncestors(call, loop, false);
   if (ancestors === null) return false;
-  const highestSwitchIndex = findHighestSwitchIndex(ancestors);
+  return evaluateAncestorsExit(call, ancestors, findHighestSwitchIndex(ancestors), sourceCode);
+}
+
+// Whether `call` unconditionally exits via `return` or `throw` (never `break`) across all enclosing statement loops up to `stopAt`.
+function isUnconditionalFunctionExitAfter(call: Node, stopAt: Node, sourceCode: Readonly<SourceCode>): boolean {
+  const ancestors = collectLoopAncestors(call, stopAt, true);
+  if (ancestors === null) return false;
+  return evaluateAncestorsExit(call, ancestors, ancestors.length, sourceCode);
+}
+
+function evaluateAncestorsExit(
+  call: Node,
+  ancestors: readonly Node[],
+  disableBreakBelowIndex: number,
+  sourceCode: Readonly<SourceCode>,
+): boolean {
   let exited = false;
   for (let i = 0; i < ancestors.length; i += 1) {
     const current = ancestors[i];
     const child = i === 0 ? call : ancestors[i - 1];
     if (current === undefined || child === undefined) break;
-    const step = evaluateAncestorExit(current, child, { inSwitch: i < highestSwitchIndex, exited }, sourceCode);
+    const step = evaluateAncestorExit(current, child, { inSwitch: i < disableBreakBelowIndex, exited }, sourceCode);
     if (step === "continue") return false;
     exited = step === "exited";
   }
   return exited;
 }
 
-function collectLoopAncestors(call: Node, loop: Node): Node[] | null {
+function collectLoopAncestors(call: Node, stopAt: Node, crossLoops: boolean): Node[] | null {
   const ancestors: Node[] = [];
-  for (let current = parentOf(call); current !== null && current !== loop; current = parentOf(current)) {
-    if (isFunctionOrLoop(current)) return null;
+  for (let current = parentOf(call); current !== null && current !== stopAt; current = parentOf(current)) {
+    const blocked = crossLoops
+      ? current.type === "ArrowFunctionExpression" ||
+        current.type === "FunctionExpression" ||
+        current.type === "FunctionDeclaration"
+      : isFunctionOrLoop(current);
+    if (blocked) return null;
     ancestors.push(current);
   }
   return ancestors;
@@ -745,72 +969,151 @@ function containsUnlabeledBreak(node: Node, sourceCode: Readonly<SourceCode>): b
   return forEachAstChild(node, sourceCode.visitorKeys, (child) => containsUnlabeledBreak(child, sourceCode));
 }
 
-// Whether a direct early-exit length guard (`if (arr.length >= K) break`) caps a growing array to at most SMALL_LITERAL_LIMIT.
-function hasSmallLengthCap(
-  iteration: IterationContext,
-  call: Node,
+function objectKeysTarget(node: Node, sourceCode: Readonly<SourceCode>): Node | null {
+  const value = unwrapChain(node);
+  if (value.type !== "CallExpression" || value.optional || value.arguments.length !== 1) return null;
+  const [first] = value.arguments;
+  if (first === undefined || first.type === "SpreadElement") return null;
+  const callee = unwrapChain(value.callee);
+  if (
+    callee.type !== "MemberExpression" ||
+    callee.optional ||
+    callee.computed ||
+    getPropertyName(callee) !== "keys" ||
+    !isUnshadowedGlobal(callee.object, "Object", sourceCode)
+  ) {
+    return null;
+  }
+  return unwrapChain(first);
+}
+
+interface StableIterations {
+  readonly iterations: readonly IterationContext[];
+  readonly changing: boolean;
+  readonly rearranged: boolean;
+}
+
+function collectStableIterations(
+  iterations: readonly IterationContext[],
   receiver: Node,
+  objKeysTarget: Node | null,
+  allowRearrangedObjKeys: boolean,
   sourceCode: Readonly<SourceCode>,
-): boolean {
-  if (!iteration.isLoopStatement || iteration.body.type !== "BlockStatement") return false;
-  const statements = iteration.body.body;
-  const lookupIndex = statements.findIndex((stmt) => isInsideNode(call, stmt));
-  if (lookupIndex === -1) return false;
-  const receiverName = sourceCode.getText(receiver);
-  for (let index = 0; index < statements.length; index += 1) {
-    const stmt = statements[index];
-    if (stmt === undefined || !isSmallLengthExitGuard(stmt, receiverName, sourceCode)) continue;
-    if (
-      index < lookupIndex ||
-      (index > lookupIndex && !statements.slice(lookupIndex, index).some((step) => mayContinueLoop(step, sourceCode)))
-    ) {
-      return true;
+): StableIterations | null {
+  const receiverForStability = objKeysTarget ?? receiver;
+  const stable: IterationContext[] = [];
+  let changing = false;
+  let rearranged = false;
+  for (const iter of iterations) {
+    const change =
+      objKeysTarget !== null
+        ? objectChange(iter.body, objKeysTarget, sourceCode)
+        : arrayChange(iter.body, receiver, sourceCode);
+    if (change === "rearranged" && !allowRearrangedObjKeys) {
+      // Neither an index built earlier nor one kept beside the collection fits elements that move or leave.
+      if (stable.length === 0) return null;
+      break;
     }
+    const iterChanging = change === "appended";
+    if (!isStableOuterReceiver(receiverForStability, iter.node, iterChanging ? iter.accumulator : null, sourceCode)) {
+      break;
+    }
+    if (change === "rearranged") rearranged = true;
+    else if (iterChanging) changing = true;
+    stable.push(iter);
   }
-  return false;
+  return stable.length === 0 ? null : { iterations: stable, changing, rearranged };
 }
 
-function isSmallLengthExitGuard(
-  stmt: ESTree.Statement,
-  receiverName: string,
+function buildLookupCandidate(
+  node: ESTree.CallExpression,
+  lookup: LookupCallMatch,
+  objKeysTarget: Node | null,
+  stable: StableIterations,
+  nonSmallIterations: readonly IterationContext[],
   sourceCode: Readonly<SourceCode>,
-): boolean {
-  if (stmt.type !== "IfStatement" || stmt.alternate !== null || !alwaysExitsLoop(stmt.consequent, false, sourceCode)) {
-    return false;
+): LookupCandidate | null {
+  const { iterations: stableIterations, changing, rearranged } = stable;
+  const [innermostIter] = stableIterations;
+  const outermostIter = stableIterations.at(-1);
+  const [effectiveIter] = nonSmallIterations;
+  const outermostNonSmallIter = nonSmallIterations.at(-1);
+  if (
+    innermostIter === undefined ||
+    outermostIter === undefined ||
+    effectiveIter === undefined ||
+    outermostNonSmallIter === undefined
+  ) {
+    return null;
   }
-  const test = unwrapChain(stmt.test);
-  if (test.type !== "BinaryExpression") return false;
-  if (isReceiverLength(test.left, receiverName, sourceCode)) {
-    return isSmallUpperBound(test.right, test.operator, ">=", ">", sourceCode);
+  const capCtx = growingCapContext(sourceCode);
+  if (
+    changing &&
+    objKeysTarget === null &&
+    hasSmallLengthCap(effectiveIter, outermostIter, node, lookup.receiver, capCtx)
+  ) {
+    return null;
   }
-  if (isReceiverLength(test.right, receiverName, sourceCode)) {
-    return isSmallUpperBound(test.left, test.operator, "<=", "<", sourceCode);
-  }
-  return false;
-}
-
-function isReceiverLength(node: Node, receiverName: string, sourceCode: Readonly<SourceCode>): boolean {
-  const member = unwrapChain(node);
-  return (
-    member.type === "MemberExpression" &&
-    !member.optional &&
-    getPropertyName(member) === "length" &&
-    sourceCode.getText(unwrapChain(member.object)) === receiverName
+  const invariantKey = (lookup.predicateKeys ?? node.arguments).every(
+    (key) => key.type !== "SpreadElement" && isPureLoopInvariant(key, outermostNonSmallIter.node, sourceCode),
   );
+  const compositeKey = (lookup.predicateKeys?.length ?? 0) > 1;
+  const isDirectObjectKeysHasOwn = objKeysTarget !== null && lookup.method === "includes" && !invariantKey;
+  if ((!isDirectObjectKeysHasOwn && rearranged) || (invariantKey && (compositeKey || changing))) return null;
+
+  const dedup =
+    changing && objKeysTarget === null && !compositeKey && !REPEAT_METHODS.has(lookup.method)
+      ? finiteDomainDedupKey(outermostIter, node, lookup, capCtx)
+      : null;
+  const singleIteration = stableIterations.length === 1;
+  const canHoist =
+    objKeysTarget === null && singleIteration && !effectiveIter.isLoopStatement && !invariantKey && !changing;
+
+  return {
+    call: node,
+    receiver: lookup.receiver,
+    objectKeysTarget: objKeysTarget,
+    outerIterables: nonSmallIterations.map((iter) =>
+      iter.iterable !== null ? unwrapNonExpandingIterable(iter.iterable) : null,
+    ),
+    iterable:
+      singleIteration && innermostIter.iterable !== null
+        ? unwrapNonExpandingIterable(innermostIter.iterable)
+        : null,
+    method: lookup.method,
+    invariantKey,
+    compositeKey,
+    changing,
+    dedupKeyNodes: dedup?.keyNodes ?? null,
+    dedupLimit: dedup?.limit ?? SMALL_LITERAL_LIMIT,
+    hoist: canHoist ? quadraticIncludesFix(sourceCode, node, effectiveIter.node) : null,
+  };
 }
 
-function isSmallUpperBound(
-  node: Node,
-  operator: string,
-  inclusive: string,
-  exclusive: string,
+function growingCapContext(sourceCode: Readonly<SourceCode>): GrowingCapContext {
+  return {
+    sourceCode,
+    limit: SMALL_LITERAL_LIMIT,
+    staticNumericRange: (node) => staticNumericRange(node, sourceCode, 0),
+    staticArrayLength: (node) => staticNodeArrayLength(node, sourceCode, 0),
+    enclosingIteration: (node) => enclosingIteration(node, sourceCode),
+    alwaysExitsLoop: (stmt) => alwaysExitsLoop(stmt, false, sourceCode),
+    mayContinueLoop: (node) => mayContinueLoop(node, sourceCode),
+  };
+}
+
+function isStaticallySmallIteration(
+  iteration: IterationContext,
+  nodeInIteration: Node,
   sourceCode: Readonly<SourceCode>,
 ): boolean {
-  if (operator !== inclusive && operator !== exclusive) return false;
-  const bound = staticNumericRange(node, sourceCode, 0);
-  if (bound === null || bound.min < 0) return false;
-  const maxLength = operator === exclusive ? bound.max + 1 : bound.max;
-  return maxLength <= SMALL_LITERAL_LIMIT;
+  if (iteration.isLoopStatement && isUnconditionalLoopExitAfter(nodeInIteration, iteration.node, sourceCode)) {
+    return true;
+  }
+  return iteration.iterable === null
+    ? smallBoundPasses(iteration.node, sourceCode) !== null
+    : (iteration.arrayLikeIterable === true && staticArrayLikeLength(iteration.iterable, sourceCode) !== null) ||
+      isSmallStaticArray(iteration.iterable, sourceCode);
 }
 
 function resolveLookupCall(node: ESTree.CallExpression, sourceCode: Readonly<SourceCode>): LookupCallMatch | null {
@@ -820,20 +1123,27 @@ function resolveLookupCall(node: ESTree.CallExpression, sourceCode: Readonly<Sou
   const method = getPropertyName(callee);
   if (method === null) return null;
   const isValueLookup = VALUE_LOOKUP_METHODS.has(method);
-  const isPredicateLookup = !isValueLookup && PREDICATE_LOOKUP_METHODS.has(method);
+  const isNegatedPredicate = !isValueLookup && method === "every";
+  const isPredicateLookup = isNegatedPredicate || (!isValueLookup && PREDICATE_LOOKUP_METHODS.has(method));
   if (!isValueLookup && !isPredicateLookup) return null;
   const [firstArg] = node.arguments;
   if (firstArg === undefined || firstArg.type === "SpreadElement") return null;
-  const predicateKeys = isPredicateLookup ? comparedKeys(firstArg, sourceCode) : null;
-  if (isPredicateLookup && predicateKeys === null) return null;
+  const predicate = isPredicateLookup ? comparedKeys(firstArg, sourceCode, isNegatedPredicate) : null;
+  if (isPredicateLookup && predicate === null) return null;
   return {
     receiver: unwrapChain(callee.object),
     method: method as LookupMethod,
-    predicateKeys,
+    predicateKeys: predicate?.keys ?? null,
+    predicateParamKey: predicate?.paramKey ?? null,
+    predicateParam: predicate?.param ?? null,
   };
 }
 
-function comparedKeys(argument: Node, sourceCode: Readonly<SourceCode>): readonly Node[] | null {
+function comparedKeys(
+  argument: Node,
+  sourceCode: Readonly<SourceCode>,
+  negated: boolean,
+): ComparedKeysResult | null {
   const fn = unwrapChain(argument);
   if (
     (fn.type !== "ArrowFunctionExpression" && fn.type !== "FunctionExpression") ||
@@ -854,11 +1164,24 @@ function comparedKeys(argument: Node, sourceCode: Readonly<SourceCode>): readonl
     body = body.body[0].argument;
   }
   if (body === null) return null;
-  const conditions = conjuncts(body);
-  const keys = conditions.flatMap((condition) => comparedKey(condition, paramNames, sourceCode) ?? []);
-  if (keys.length !== conditions.length) return null;
+  const unwrappedBody = unwrapChain(body);
+  const effectiveNegated =
+    negated && !(unwrappedBody.type === "UnaryExpression" && unwrappedBody.operator === "!");
+  const targetExpr =
+    negated && unwrappedBody.type === "UnaryExpression" && unwrappedBody.operator === "!"
+      ? unwrappedBody.argument
+      : unwrappedBody;
+  const conditions = effectiveNegated ? disjuncts(targetExpr) : conjuncts(targetExpr);
+  const matches = conditions.flatMap((condition) => comparedKey(condition, paramNames, sourceCode, effectiveNegated) ?? []);
+  if (matches.length !== conditions.length) return null;
+  const keys = matches.map((match) => match.key);
   // A literal beside another key usually selects one member of a union, and a group would lose that narrowing.
-  return keys.length > 1 && keys.some((key) => unwrapChain(key).type === "Literal") ? null : keys;
+  if (keys.length > 1 && keys.some((key) => unwrapChain(key).type === "Literal")) return null;
+  return {
+    keys,
+    paramKey: matches.length === 1 ? (matches[0]?.directParamKey ?? null) : null,
+    param: fn.params[0],
+  };
 }
 
 function conjuncts(expr: Node): readonly Node[] {
@@ -868,25 +1191,52 @@ function conjuncts(expr: Node): readonly Node[] {
     : [value];
 }
 
-function comparedKey(condition: Node, paramNames: ReadonlySet<string>, sourceCode: Readonly<SourceCode>): Node | null {
-  const operands = equalityOperands(condition, sourceCode);
+function disjuncts(expr: Node): readonly Node[] {
+  const value = unwrapChain(expr);
+  return value.type === "LogicalExpression" && value.operator === "||"
+    ? [...disjuncts(value.left), ...disjuncts(value.right)]
+    : [value];
+}
+
+function comparedKey(
+  condition: Node,
+  paramNames: ReadonlySet<string>,
+  sourceCode: Readonly<SourceCode>,
+  negated: boolean,
+): ComparedKeyMatch | null {
+  const operands = equalityOperands(condition, sourceCode, negated);
   if (operands === null) return null;
   const { left, right } = operands;
-  if (isParamKeyAccess(left, paramNames) && !referencesAnyParam(right, paramNames, sourceCode)) return right;
-  if (isParamKeyAccess(right, paramNames) && !referencesAnyParam(left, paramNames, sourceCode)) return left;
+  if (isParamKeyAccess(left, paramNames) && !referencesAnyParam(right, paramNames, sourceCode)) {
+    return { key: right, directParamKey: isDirectParamKeyAccess(left, paramNames) ? left : null };
+  }
+  if (isParamKeyAccess(right, paramNames) && !referencesAnyParam(left, paramNames, sourceCode)) {
+    return { key: left, directParamKey: isDirectParamKeyAccess(right, paramNames) ? right : null };
+  }
   return null;
 }
 
 function equalityOperands(
   expr: Node,
   sourceCode: Readonly<SourceCode>,
+  negated: boolean,
 ): { readonly left: Node; readonly right: Node } | null {
-  if (expr.type === "BinaryExpression" && (expr.operator === "===" || expr.operator === "==")) {
-    return { left: expr.left, right: expr.right };
+  const value = unwrapChain(expr);
+  if (negated) {
+    if (value.type === "BinaryExpression" && (value.operator === "!==" || value.operator === "!=")) {
+      return { left: value.left, right: value.right };
+    }
+    if (value.type === "UnaryExpression" && value.operator === "!") {
+      return equalityOperands(value.argument, sourceCode, false);
+    }
+    return null;
   }
-  if (expr.type === "CallExpression" && !expr.optional && expr.arguments.length === 2) {
-    const callee = unwrapChain(expr.callee);
-    const [first, second] = expr.arguments;
+  if (value.type === "BinaryExpression" && (value.operator === "===" || value.operator === "==")) {
+    return { left: value.left, right: value.right };
+  }
+  if (value.type === "CallExpression" && !value.optional && value.arguments.length === 2) {
+    const callee = unwrapChain(value.callee);
+    const [first, second] = value.arguments;
     if (
       callee.type === "MemberExpression" &&
       !callee.optional &&
@@ -932,17 +1282,40 @@ function extractObjectPatternNames(pattern: ESTree.ObjectPattern, out: Set<strin
 }
 
 function isParamKeyAccess(node: Node, paramNames: ReadonlySet<string>): boolean {
+  return isDirectParamKeyAccess(unwrapKeyNormalization(node), paramNames);
+}
+
+function isDirectParamKeyAccess(node: Node, paramNames: ReadonlySet<string>): boolean {
   let current = unwrapChain(node);
-  // `(row.key ?? "fallback")` still derives one key per element, so the scan can be pre-grouped on it.
-  if (current.type === "LogicalExpression" && current.operator === "??" && staticString(current.right) !== null) {
-    current = unwrapChain(current.left);
-  }
   if (current.type === "Identifier") return paramNames.has(current.name);
   while (current.type === "MemberExpression") {
     if (current.computed && staticString(current.property) === null) return false;
     current = unwrapChain(current.object);
   }
   return current.type === "Identifier" && paramNames.has(current.name);
+}
+
+// Peels static `?? "fallback"` and zero-arg case/whitespace normalization calls (`.toLowerCase()`, `.toUpperCase()`, `.trim()`).
+function unwrapKeyNormalization(node: Node): Node {
+  let current = unwrapChain(node);
+  for (let steps = 0; steps < 4; steps += 1) {
+    if (current.type === "LogicalExpression" && current.operator === "??" && staticString(current.right) !== null) {
+      current = unwrapChain(current.left);
+      continue;
+    }
+    if (current.type === "CallExpression" && current.arguments.length === 0) {
+      const callee = unwrapChain(current.callee);
+      if (callee.type === "MemberExpression" && !callee.computed) {
+        const method = getPropertyName(callee);
+        if (method !== null && KEY_NORMALIZE_METHODS.has(method)) {
+          current = unwrapChain(callee.object);
+          continue;
+        }
+      }
+    }
+    break;
+  }
+  return current;
 }
 
 function referencesAnyParam(node: Node, paramNames: ReadonlySet<string>, sourceCode: Readonly<SourceCode>): boolean {
@@ -977,8 +1350,14 @@ function isStableOuterReceiver(
 }
 
 function isPureLoopInvariant(expr: Node, iterationNode: Node, sourceCode: Readonly<SourceCode>): boolean {
-  const value = unwrapChain(expr);
-  if (value.type === "Literal" || (value.type === "TemplateLiteral" && value.expressions.length === 0)) return true;
+  const value = unwrapKeyNormalization(expr);
+  if (
+    value.type === "Literal" ||
+    (value.type === "TemplateLiteral" && value.expressions.length === 0) ||
+    (value.type === "Identifier" && value.name === "undefined" && isUnshadowedGlobal(value, "undefined", sourceCode))
+  ) {
+    return true;
+  }
   const root = rootBinding(value);
   if (root === null) return false;
   if (root.kind === "this") return !hasWrittenThisMember(iterationNode, sourceCode);
@@ -997,6 +1376,67 @@ function hasWrittenReferenceIn(variable: TsVariable, container: Node): boolean {
     const parent = parentOf(outer);
     return parent?.type === "MemberExpression" && parent.object === outer && writtenMember(parent);
   });
+}
+
+// How the code mutates the target object inside an iteration: deletes -> "rearranged", property writes/assigns -> "appended".
+function objectChange(container: Node, target: Node, sourceCode: Readonly<SourceCode>): ArrayChange {
+  const name = sourceCode.getText(target);
+  let change: ArrayChange = "none";
+  const visit = (node: Node): boolean => {
+    if (isObjectDeleteOn(node, name, sourceCode)) {
+      change = "rearranged";
+      return true;
+    }
+    if (isObjectWriteOn(node, name, sourceCode)) {
+      change = "appended";
+    }
+    return forEachAstChild(node, sourceCode.visitorKeys, visit);
+  };
+  visit(container);
+  return change;
+}
+
+function isObjectDeleteOn(node: Node, targetName: string, sourceCode: Readonly<SourceCode>): boolean {
+  if (node.type === "UnaryExpression" && node.operator === "delete") {
+    const arg = unwrapChain(node.argument);
+    return arg.type === "MemberExpression" && sourceCode.getText(unwrapChain(arg.object)) === targetName;
+  }
+  if (node.type !== "CallExpression" || node.optional) return false;
+  const [first] = node.arguments;
+  const callee = unwrapChain(node.callee);
+  return (
+    first !== undefined &&
+    first.type !== "SpreadElement" &&
+    sourceCode.getText(unwrapChain(first)) === targetName &&
+    callee.type === "MemberExpression" &&
+    !callee.optional &&
+    getPropertyName(callee) === "deleteProperty" &&
+    isUnshadowedGlobal(callee.object, "Reflect", sourceCode)
+  );
+}
+
+function isObjectWriteOn(node: Node, targetName: string, sourceCode: Readonly<SourceCode>): boolean {
+  if (node.type === "MemberExpression" && sourceCode.getText(unwrapChain(node.object)) === targetName) {
+    return isWrittenOrDeleted(node);
+  }
+  if (node.type !== "CallExpression" || node.optional) return false;
+  const [first] = node.arguments;
+  const callee = unwrapChain(node.callee);
+  if (
+    first === undefined ||
+    first.type === "SpreadElement" ||
+    sourceCode.getText(unwrapChain(first)) !== targetName ||
+    callee.type !== "MemberExpression" ||
+    callee.optional
+  ) {
+    return false;
+  }
+  const method = getPropertyName(callee);
+  return (
+    method !== null &&
+    ((MUTATING_OBJECT_METHODS.has(method) && isUnshadowedGlobal(callee.object, "Object", sourceCode)) ||
+      (MUTATING_REFLECT_METHODS.has(method) && isUnshadowedGlobal(callee.object, "Reflect", sourceCode)))
+  );
 }
 
 /** How the code changes the array itself. A write to a field of one element is not a change of the array. */
@@ -1037,8 +1477,9 @@ function hasWrittenThisMember(container: Node, sourceCode: Readonly<SourceCode>)
 }
 
 function classifyTypes(file: TsrsFile, candidates: readonly LookupCandidate[], sourceCode: SourceCode): CandidateVerdict[] {
-  const { receiverTypes, iterableTypes, bindingTypes, allTypes } = fetchCandidateTypes(file, candidates);
-  const unionMembers = expandUniqueUnions(file, allTypes);
+  const { receiverTypes, outerIterableSlices, outerIterableNodes, outerIterableTypes, bindingTypes, allTypes } =
+    fetchCandidateTypes(file, candidates);
+  const unionMap = expandUniqueUnions(file, allTypes);
   const nullishFlags = file.flags.Null | file.flags.Undefined;
   const primitiveFlags =
     file.flags.StringLike |
@@ -1054,47 +1495,78 @@ function classifyTypes(file: TsrsFile, candidates: readonly LookupCandidate[], s
 
   const constituentsOf = (type: TsrsType | undefined): readonly TsrsType[] => {
     if (type === undefined) return [];
-    const members = type.isUnionType() ? (unionMembers.get(type.id) ?? []) : [type];
+    const members = type.isUnionType() ? (unionMap.get(type.id) ?? []) : [type];
     return members.filter((member) => (member.flags & nullishFlags) === 0);
   };
 
   const { isArrayMap, tupleKindMap } = queryConstituentKinds(
     file,
     receiverTypes,
-    iterableTypes,
+    outerIterableTypes,
     primitiveFlags,
     constituentsOf,
   );
 
   const native = nativeTypes(file);
   return candidates.map((candidate, index) => {
-    const iterConstituents = constituentsOf(iterableTypes[index]);
-    if (
-      iterConstituents.length > 0 &&
-      iterConstituents.every((member) => tupleKindMap.get(member.id) === "small")
-    ) {
+    const slice = outerIterableSlices[index]!;
+    const allOuterSmall =
+      slice.count > 0 &&
+      Array.from({ length: slice.count }, (_, offset) => {
+        const slot = slice.start + offset;
+        const iterNode = outerIterableNodes[slot] ?? null;
+        if (iterNode === null) return false;
+        const constituents = constituentsOf(outerIterableTypes[slot]);
+        return (
+          (constituents.length > 0 && constituents.every((member) => tupleKindMap.get(member.id) === "small")) ||
+          isShortImportedList(iterNode, SMALL_LITERAL_LIMIT, native)
+        );
+      }).every(Boolean);
+    if (allOuterSmall) {
       return { reported: false, fixable: false };
     }
     const receiverType = receiverTypes[index];
     const recvConstituents = constituentsOf(receiverType);
     const isLinear = recvConstituents.length > 0 &&
       recvConstituents.every((member) => isArrayMap.get(member.id) === true || tupleKindMap.get(member.id) === "large");
+    const primaryIterConstituents =
+      candidate.iterable !== null && slice.count === 1 ? constituentsOf(outerIterableTypes[slice.start]) : [];
     return {
       reported: isLinear && !isShortList(candidate, native, sourceCode),
       fixable:
         // An iterator or stream runs its callback later, after the array may have changed.
-        iterConstituents.length > 0 &&
-        iterConstituents.every((member) => isArrayMap.get(member.id) === true || tupleKindMap.has(member.id)) &&
+        primaryIterConstituents.length > 0 &&
+        primaryIterConstituents.every((member) => isArrayMap.get(member.id) === true || tupleKindMap.has(member.id)) &&
         receiverType !== undefined && isArrayMap.get(receiverType.id) === true && bindingTypes[index]?.id === receiverType.id,
     };
   });
 }
 
-function isShortList({ receiver, iterable, method }: LookupCandidate, native: NativeTypes, sourceCode: SourceCode): boolean {
+function isShortList(
+  { receiver, method, changing, dedupKeyNodes, dedupLimit }: LookupCandidate,
+  native: NativeTypes,
+  sourceCode: SourceCode,
+): boolean {
   return (
     isShortImportedList(receiver, SMALL_LITERAL_LIMIT, native) ||
-    (iterable !== null && isShortImportedList(iterable, SMALL_LITERAL_LIMIT, native)) ||
-    (!REPEAT_METHODS.has(method) && !isProjection(receiver, sourceCode) && hasFewPossibleElements(receiver, SMALL_LITERAL_LIMIT, native))
+    (!changing &&
+      !REPEAT_METHODS.has(method) &&
+      !isProjection(receiver, sourceCode) &&
+      hasFewPossibleElements(receiver, SMALL_LITERAL_LIMIT, native)) ||
+    (dedupKeyNodes !== null && dedupKeyNodes.some((keyNode) => hasFewLiteralValues(keyNode, dedupLimit, native)))
+  );
+}
+
+// Whether an expression's TypeScript type is a finite union of at most `limit` string or number literals.
+function hasFewLiteralValues(node: Node, limit: number, native: NativeTypes): boolean {
+  const tsNode = native.node(node);
+  if (tsNode === undefined) return false;
+  const type = native.checker.getTypeAtLocation(tsNode);
+  const members = unionMembers(type);
+  return (
+    members.length > 0 &&
+    members.length <= limit &&
+    members.every((member) => member.isStringLiteralType() || member.isNumberLiteralType())
   );
 }
 
@@ -1109,20 +1581,29 @@ function isProjection(list: Node, sourceCode: SourceCode): boolean {
 
 function fetchCandidateTypes(file: TsrsFile, candidates: readonly LookupCandidate[]): CandidateTypes {
   const allNodes: Node[] = candidates.map((candidate) => candidate.receiver);
-  const iterableSlots: number[] = [];
+  const outerIterableSlices: { readonly start: number; readonly count: number }[] = [];
+  const outerIterableNodes: (Node | null)[] = [];
+  const outerIterableSlots: number[] = [];
   for (const candidate of candidates) {
-    if (candidate.iterable !== null) {
-      iterableSlots.push(allNodes.length);
-      allNodes.push(candidate.iterable);
-    } else {
-      iterableSlots.push(-1);
+    const start = outerIterableNodes.length;
+    for (const iterNode of candidate.outerIterables) {
+      outerIterableNodes.push(iterNode);
+      if (iterNode !== null) {
+        outerIterableSlots.push(allNodes.length);
+        allNodes.push(iterNode);
+      } else {
+        outerIterableSlots.push(-1);
+      }
     }
+    outerIterableSlices.push({ start, count: candidate.outerIterables.length });
   }
   const bindingSlots = candidates.map(({ hoist }) => (hoist === null ? -1 : allNodes.push(hoist.binding) - 1));
   const allTypes = file.typesOf(allNodes);
   return {
     receiverTypes: allTypes.slice(0, candidates.length),
-    iterableTypes: iterableSlots.map((slot) => (slot >= 0 ? allTypes[slot] : undefined)),
+    outerIterableSlices,
+    outerIterableNodes,
+    outerIterableTypes: outerIterableSlots.map((slot) => (slot >= 0 ? allTypes[slot] : undefined)),
     bindingTypes: bindingSlots.map((slot) => (slot >= 0 ? allTypes[slot] : undefined)),
     allTypes,
   };
@@ -1197,6 +1678,9 @@ function collectConstituents(
 }
 
 function messageFor(candidate: LookupCandidate): MessageId {
+  if (candidate.objectKeysTarget !== null && candidate.method === "includes" && !candidate.invariantKey) {
+    return "quadraticObjectKeysLookup";
+  }
   if (candidate.changing) return "quadraticChangingLookup";
   if (candidate.invariantKey) return "quadraticInvariantLookup";
   if (candidate.compositeKey) {
@@ -1218,6 +1702,8 @@ function messageFor(candidate: LookupCandidate): MessageId {
       return "quadraticFindIndex";
     case "some":
       return "quadraticSome";
+    case "every":
+      return "quadraticEvery";
     case "filter":
       return "quadraticFilter";
   }
@@ -1240,8 +1726,12 @@ export default defineRule({
         "Linear `.{{method}}()` key lookup on array `{{name}}` inside an iteration is O(n*m). Index `{{name}}` keys to indices in a `Map` before the loop for O(1) lookups.",
       quadraticSome:
         "Linear `.some()` key lookup on array `{{name}}` inside an iteration is O(n*m). Hoist a `Set` of keys from `{{name}}` before the loop for O(1) membership checks.",
+      quadraticEvery:
+        "Linear `.every()` key lookup on array `{{name}}` inside an iteration is O(n*m). Hoist a `Set` of keys from `{{name}}` before the loop for O(1) membership checks.",
       quadraticFilter:
         "Linear `.filter()` key lookup on array `{{name}}` inside an iteration is O(n*m). Pre-group `{{name}}` with `Map.groupBy()` before the loop for O(1) bucket lookups.",
+      quadraticObjectKeysLookup:
+        "Linear `.{{method}}()` lookup on `Object.keys({{name}})` inside an iteration allocates an array and scans it in O(n*m). Use `Object.hasOwn({{name}}, key)` for O(1) own-property checks.",
       quadraticInvariantLookup:
         "Loop-invariant `.{{method}}()` lookup on array `{{name}}` repeats an O(m) scan on every iteration. Hoist the lookup result before the loop.",
       quadraticCompositeLookup:
@@ -1259,49 +1749,38 @@ export default defineRule({
 
     function checkCall(node: ESTree.CallExpression): void {
       const lookup = resolveLookupCall(node, sourceCode);
-      if (lookup === null) return;
-      const iteration = enclosingIteration(node, sourceCode);
-      if (
-        iteration === null ||
-        (iteration.isLoopStatement && isUnconditionalLoopExitAfter(node, iteration.node, sourceCode))
-      ) {
-        return;
-      }
-      const outerIterable = iteration.iterable !== null ? unwrapNonExpandingIterable(iteration.iterable) : null;
-      const smallOuter = iteration.iterable === null
-        ? hasSmallBound(iteration.node, sourceCode)
-        : (iteration.arrayLikeIterable === true && staticArrayLikeLength(iteration.iterable, sourceCode) !== null) ||
-          isSmallStaticArray(iteration.iterable, sourceCode);
-      if (isSmallStaticArray(lookup.receiver, sourceCode) || smallOuter) {
-        return;
-      }
-      const change = arrayChange(iteration.body, lookup.receiver, sourceCode);
-      // Neither an index built earlier nor one kept beside the array fits elements that move or leave.
-      if (change === "rearranged") return;
-      const changing = change === "appended";
-      if (
-        (changing && hasSmallLengthCap(iteration, node, lookup.receiver, sourceCode)) ||
-        !isStableOuterReceiver(lookup.receiver, iteration.node, changing ? iteration.accumulator : null, sourceCode)
-      ) {
-        return;
-      }
-      const invariantKey = (lookup.predicateKeys ?? node.arguments).every(
-        (key) => key.type !== "SpreadElement" && isPureLoopInvariant(key, iteration.node, sourceCode),
+      if (lookup === null || isSmallStaticArray(lookup.receiver, sourceCode)) return;
+      const objKeysTarget = objectKeysTarget(lookup.receiver, sourceCode);
+      const iterations = enclosingIterations(node, sourceCode);
+      const allowRearrangedObjKeys = objKeysTarget !== null && lookup.method === "includes";
+      const stable = collectStableIterations(
+        iterations,
+        lookup.receiver,
+        objKeysTarget,
+        allowRearrangedObjKeys,
+        sourceCode,
       );
-      const compositeKey = (lookup.predicateKeys?.length ?? 0) > 1;
-      // A lookup that never varies may search for elements that the loop changes.
-      if (invariantKey && (compositeKey || changing)) return;
-
-      candidates.push({
-        call: node,
-        receiver: lookup.receiver,
-        iterable: outerIterable,
-        method: lookup.method,
-        invariantKey,
-        compositeKey,
-        changing,
-        hoist: iteration.isLoopStatement || invariantKey ? null : quadraticIncludesFix(sourceCode, node, iteration.node),
-      });
+      const outermostIter = stable?.iterations.at(-1);
+      if (
+        stable === null ||
+        outermostIter === undefined ||
+        (stable.iterations.every((iter) => iter.isLoopStatement) &&
+          isUnconditionalFunctionExitAfter(node, outermostIter.node, sourceCode))
+      ) {
+        return;
+      }
+      const nonSmallIterations = stable.iterations.filter((iter, idx) =>
+        !isStaticallySmallIteration(iter, idx === 0 ? node : stable.iterations[idx - 1]!.node, sourceCode),
+      );
+      const candidate = buildLookupCandidate(
+        node,
+        lookup,
+        objKeysTarget,
+        stable,
+        nonSmallIterations,
+        sourceCode,
+      );
+      if (candidate !== null) candidates.push(candidate);
     }
 
     return {
@@ -1329,12 +1808,17 @@ export default defineRule({
           // One Set per name and pass: a second fix in the same block would declare it twice.
           const hoist = verdict.fixable && !hoisted.has(candidate.hoist?.setName ?? "") ? candidate.hoist : null;
           if (hoist !== null) hoisted.add(hoist.setName);
+          const messageId = messageFor(candidate);
+          const nameNode =
+            messageId === "quadraticObjectKeysLookup" && candidate.objectKeysTarget !== null
+              ? candidate.objectKeysTarget
+              : candidate.receiver;
           context.report({
             node: candidate.call,
-            messageId: messageFor(candidate),
+            messageId,
             data: {
               method: candidate.method,
-              name: sourceCode.getText(candidate.receiver),
+              name: sourceCode.getText(nameNode),
             },
             ...(hoist !== null && { fix: hoist.fix }),
           });

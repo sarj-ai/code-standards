@@ -31,7 +31,7 @@ export default defineRule({
         const callee = unwrapExpression(node.callee);
         if (callee.type !== "MemberExpression" || getPropertyName(callee) !== "toFixed") return;
         const text = surroundings(shownExpression(node));
-        if (text !== null && showsMoney(text)) context.report({ node, messageId: "noFixedPointCurrency" });
+        if (text !== null && showsMoney(text, context.sourceCode)) context.report({ node, messageId: "noFixedPointCurrency" });
       },
     };
   },

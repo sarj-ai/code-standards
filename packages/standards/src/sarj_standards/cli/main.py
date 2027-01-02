@@ -203,6 +203,7 @@ class _Args:
     selector: RuleSelector | None = None
     evaluation_scope: _EvaluationScope = _EvaluationScope.CORPUS
     required_added_level: str | None = None
+    warn_error_level_changes: bool = False
     baseline: Path | None = None
     baseline_budget: Path | None = None
     baseline_rules: list[str] = field(default_factory=list)
@@ -5596,6 +5597,13 @@ def build_app(handler: Callable[[_Args], int] = _dispatch) -> typer.Typer:
             _RequiredAddedLevel | None,
             typer.Option("--require-added-level", help="fail when an added rule does not start at this level"),
         ] = None,
+        warn_error_level_changes: Annotated[
+            bool,
+            typer.Option(
+                "--warn-error-level-changes",
+                help="emit non-blocking rollout warnings when existing error-level rules change behavior or policy",
+            ),
+        ] = False,
     ) -> int:
         return handler(
             _Args(
@@ -5607,6 +5615,7 @@ def build_app(handler: Callable[[_Args], int] = _dispatch) -> typer.Typer:
                 after=after,
                 output_format=output_format.value,
                 required_added_level=required_added_level.value if required_added_level is not None else None,
+                warn_error_level_changes=warn_error_level_changes,
             )
         )
 
@@ -6074,7 +6083,7 @@ def _run_repo_rules_changes(args: _Args) -> int:
     from sarj_standards.libs.repository import rule_changes  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.repository only when this selected operation executes.
 
     try:
-        comparison = rule_changes.compare(
+        inspection = rule_changes.inspect(
             _resolve_dest(args.dest),
             before=args.before,
             after=args.after,
@@ -6082,6 +6091,7 @@ def _run_repo_rules_changes(args: _Args) -> int:
     except (OSError, TypeError, ValueError, ProcessFailureError) as exc:
         print(f"error: cannot compare rule revisions: {exc}", file=sys.stderr)
         return 2
+    comparison = inspection.change_set
     required_added_level: rule_changes.RuleLevel | None = "warning" if args.required_added_level == "warning" else None
     if required_added_level is not None:
         invalid = rule_changes.added_rules_at_other_levels(
@@ -6096,6 +6106,15 @@ def _run_repo_rules_changes(args: _Args) -> int:
             for selector in invalid:
                 print(f"Run: code-standards --root . maintain rules stage-warning {selector}", file=sys.stderr)
             return 1
+    if args.warn_error_level_changes and inspection.error_level_impacts:
+        github_actions = (
+            os.environ.get("GITHUB_ACTIONS") == "true"  # ruff: ignore[banned-api] -- GitHub Actions runtime probe, not application settings.
+        )
+        advisory = rule_changes.render_error_level_advisories(
+            inspection.error_level_impacts,
+            github_actions=github_actions,
+        )
+        print(advisory, file=sys.stderr)
     print(json.dumps(comparison, indent=2) if args.output_format == "json" else rule_changes.render_text(comparison))
     return 0
 

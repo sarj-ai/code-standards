@@ -465,3 +465,40 @@ def test_supports_timedelta_and_negated_const_bounds_and_suppression(tmp_path: P
 )
 def test_does_not_flag_below_threshold_or_metadata_only_fields(tmp_path: Path, below_threshold_source: str) -> None:
     assert _diagnostics(tmp_path, {"app/models.py": below_threshold_source}) == []
+
+
+def test_one_selected_module_is_compared_with_the_modules_that_name_the_same_type(tmp_path: Path) -> None:
+    focus = (
+        "from pydantic import BaseModel, Field\n"
+        "from app.domain import MAX_KEY_LEN, Language\n"
+        "from app.kinds import Kind\n\n"
+        "class Job(BaseModel):\n"
+        "    language: Language = Field(strict=True)\n"
+        "    key: str = Field(max_length=MAX_KEY_LEN, pattern='a')\n"
+        "    kind: list[Kind] = Field(min_length=2)\n"
+        "    other_kind: list[Kind] = Field(min_length=2)\n"
+        "    last_kind: list[Kind] = Field(min_length=2)\n"
+    )
+    other = (
+        "import app.domain as rules\n"
+        "from app.domain import Language as Tongue\n"
+        "from pydantic import BaseModel, Field\n\n"
+        "class {name}(BaseModel):\n"
+        "    spoken: Tongue = Field(strict=True)\n"
+        "    key: str = Field(max_length=rules.MAX_KEY_LEN, pattern='\\x61')\n"
+    )
+    files = {
+        "pyproject.toml": _PROJECT,
+        "app/domain.py": _DOMAIN,
+        "app/kinds.py": "from typing import TypeVar\n\nKind = TypeVar('Kind')\n",
+        "app/first.py": other.format(name="First"),
+        "app/second.py": other.format(name="Second"),
+        "app/job.py": focus,
+    }
+    (tmp_path / "app").mkdir()
+    for name, content in files.items():
+        (tmp_path / name).write_text(content, encoding="utf-8")
+
+    found = analyze([PreferNamedFieldConstraintAlias.id], [tmp_path / "app/job.py"])
+
+    assert [(item.line, "across modules" in item.message) for item in found] == [(6, True), (7, True)]

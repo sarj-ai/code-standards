@@ -2,12 +2,12 @@
  * @fileoverview no-shared-request-and-server-error-status — Answer a broken request body and a server failure with different statuses.
  */
 
-import { defineRule, type ESTree, type Node, type SourceCode, type TsVariable } from "../types.js";
+import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
 import { parentOf, unconditionallyTerminates, unwrapChain } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { behindConstants, isConstDeclaration } from "../utils/stable-value-binding.js";
-import { findVariable, getPropertyName, staticValue } from "../utils/static-string.js";
+import { getPropertyName, staticValue, variableOf } from "../utils/static-string.js";
 import { isHonoContext } from "./_http-hono-bindings.js";
 import { importBinding } from "./_import-binding.js";
 import { isFetchRequest, memberPath } from "./_request-header-read.js";
@@ -159,10 +159,6 @@ function isEnvironment(node: Node, source: SourceCode): boolean {
 
 function isSetting(name: string | null): boolean {
   return name !== null && SETTING.test(name.replaceAll(/(?<=[a-z])(?=[A-Z])/gu, "_"));
-}
-
-function variableOf(node: Node, source: SourceCode): TsVariable | null {
-  return node.type === "Identifier" ? findVariable(source.getScope(node), node.name) : null;
 }
 
 function errorStatuses(handler: ESTree.CatchClause, source: SourceCode): readonly FixedStatus[] {

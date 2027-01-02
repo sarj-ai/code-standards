@@ -1,13 +1,13 @@
 import { expect, it } from "vitest";
 
 import { RULES } from "../../src/catalog.js";
-import rule from "../../src/rules/no-short-arabic-weekday.js";
+import rule from "../../src/rules/no-short-ar-weekday.js";
 import { verifyRuleExamples } from "../../src/verify-rule-examples.js";
 import { ruleTester, withDefaults } from "./_tester.js";
 
 const shortArabicWeekday = [{ messageId: "shortArabicWeekday" }];
 
-ruleTester({ lang: "tsx" }).run("no-short-arabic-weekday", rule, withDefaults({ filename: "src/format-date.ts" }, {
+ruleTester({ lang: "tsx" }).run("no-short-ar-weekday", rule, withDefaults({ filename: "src/format-date.ts" }, {
   valid: [
     { name: "Arabic with weekday long", code: 'new Intl.DateTimeFormat("ar-SA-u-ca-gregory-nu-latn", { weekday: "long", timeZone: "Asia/Riyadh" }).format(d);' },
     { name: "Arabic with weekday narrow", code: 'new Intl.DateTimeFormat("ar", { weekday: "narrow", timeZone: "UTC" }).format(d);' },
@@ -91,5 +91,5 @@ ruleTester({ lang: "tsx" }).run("no-short-arabic-weekday", rule, withDefaults({ 
 }));
 
 it("documents executable examples", async () => {
-  await expect(verifyRuleExamples(RULES["no-short-arabic-weekday"])).resolves.toBeGreaterThan(0);
+  await expect(verifyRuleExamples(RULES["no-short-ar-weekday"])).resolves.toBeGreaterThan(0);
 });

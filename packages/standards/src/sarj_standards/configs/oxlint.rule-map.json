@@ -11553,20 +11553,19 @@
     "reason": "The options are the ESLint rule's defaults; the native rule takes none and behaves as those defaults."
   },
   "unicorn/prefer-set-methods": {
-    "kind": "dropped",
-    "oxlintId": null,
+    "kind": "js-alias",
+    "oxlintId": "unicorn-js/prefer-set-methods",
     "contexts": {
-      "source-ts": "error",
-      "source-tsx": "error",
-      "source-js": "error",
-      "source-jsx": "error",
-      "test-ts": "error",
-      "test-bun-ts": "error",
-      "test-playwright-ts": "error",
-      "config-ts": "error",
-      "design-system-tsx": "error"
-    },
-    "reason": "Asks for Set#isSubsetOf() and Set#isDisjointFrom(), which Safari has only since 17 and the web app for older Safari does not add; the rule has no option to leave them out."
+      "source-ts": "warn",
+      "source-tsx": "warn",
+      "source-js": "warn",
+      "source-jsx": "warn",
+      "test-ts": "warn",
+      "test-bun-ts": "warn",
+      "test-playwright-ts": "warn",
+      "config-ts": "warn",
+      "design-system-tsx": "warn"
+    }
   },
   "unicorn/prefer-set-size": {
     "kind": "native",

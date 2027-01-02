@@ -76,6 +76,60 @@ def test_reports_a_host_constant_that_may_be_public() -> None:
     assert _lines(source) == [4]
 
 
+_WIDENED_SHORT = (
+    (
+        "function-local-import",
+        'def main():\n    import uvicorn\n    uvicorn.run(app, host="0.0.0.0")\n',
+        [3],
+    ),
+    (
+        "main-guard-import",
+        'if __name__ == "__main__":\n    import uvicorn\n    uvicorn.run(app, host="0.0.0.0")\n',
+        [3],
+    ),
+    (
+        "dataclass-ensure-object-default-serve",
+        (
+            "import dataclasses\n"
+            "import uvicorn\n"
+            "@dataclasses.dataclass(frozen=True)\n"
+            "class Runtime:\n"
+            "    serve = uvicorn.run\n"
+            "def execute(ctx):\n"
+            "    runtime = ctx.ensure_object(Runtime)\n"
+            '    runtime.serve("app:app", host="0.0.0.0", port=8080)\n'
+        ),
+        [8],
+    ),
+    (
+        "local-dict-unpack-missing-keep-alive",
+        (
+            "import uvicorn\n"
+            "def start(serve=uvicorn.run):\n"
+            '    cfg = {"app": "app:app", "host": "0.0.0.0", "timeout_graceful_shutdown": 30}\n'
+            "    serve(**cfg)\n"
+        ),
+        [4],
+    ),
+    (
+        "local-dict-unpack-short-keep-alive",
+        (
+            "import uvicorn\n"
+            "def start(serve=uvicorn.run):\n"
+            '    cfg = {"app": "app:app", "host": "0.0.0.0", "timeout_keep_alive": 5}\n'
+            "    serve(**cfg)\n"
+        ),
+        [4],
+    ),
+)
+
+
+def test_reports_scoped_imports_class_defaults_and_literal_dict_unpacks(subtests: pytest.Subtests) -> None:
+    for name, source, expected in _WIDENED_SHORT:
+        with subtests.test(name):
+            assert _lines(source) == expected
+
+
 _ACCEPTED = (
     'import uvicorn\nuvicorn.run(app, host="0.0.0.0", timeout_keep_alive=65)\n',
     'import uvicorn\nuvicorn.run(app, host="0.0.0.0", timeout_keep_alive=6)\n',
@@ -95,7 +149,6 @@ _ACCEPTED = (
     'import uvicorn\nKEEP_ALIVE = 5\nclass ProdServer:\n    KEEP_ALIVE = 60\n    config = uvicorn.Config(app, host="0.0.0.0", timeout_keep_alive=KEEP_ALIVE)\n',
     'import uvicorn\nKEEP_ALIVE = 5\nconfigs = [uvicorn.Config(app, host="0.0.0.0", timeout_keep_alive=KEEP_ALIVE) for KEEP_ALIVE in (60, 65)]\n',
     "import uvicorn\nuvicorn.run(app)\n",
-    'def main():\n    import uvicorn\n    uvicorn.run(app, host="0.0.0.0")\n',
     'import uvicorn\nuvicorn.run(app, host="127.0.0.1")\n',
     'import uvicorn\nuvicorn.Config(app, "localhost")\n',
     'import uvicorn\nHOST = "127.0.0.1"\nuvicorn.run(app, host=HOST)\n',
@@ -108,6 +161,8 @@ _ACCEPTED = (
     'import uvicorn\ndef main(serve):\n    serve(app, host="0.0.0.0")\n',
     'import uvicorn\ndef main(serve=uvicorn.run):\n    serve = other\n    serve(app, host="0.0.0.0")\n',
     'import uvicorn\ndef main(serve=uvicorn.run):\n    def inner(serve):\n        serve(app, host="0.0.0.0")\n',
+    'import uvicorn\ndef start(serve=uvicorn.run):\n    cfg = {"app": "app:app", "host": "0.0.0.0", "timeout_keep_alive": 60}\n    if prod:\n        cfg.update({"reload": False})\n    serve(**cfg)\n',
+    'import uvicorn\ndef start():\n    cfg = {"app": "app:app", "host": "0.0.0.0", "timeout_keep_alive": 5}\n    if prod:\n        cfg["timeout_keep_alive"] = 60\n    uvicorn.run(**cfg)\n',
 )
 
 

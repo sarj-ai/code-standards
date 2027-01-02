@@ -132,6 +132,24 @@ def test_copied_constant_rule_masks_the_cited_line() -> None:
     assert _copied_constant(3).fingerprint == _copied_constant(30).fingerprint
 
 
+def _copied_zod_constraint(line: int) -> Diagnostic:
+    (finding,) = _report(
+        Diagnostic(
+            "sarj(prefer-shared-zod-constraint)",
+            f"Reuse the constrained Zod schema exported in apps/web/src/hashes.ts:{line} instead of repeating it here.",
+            Severity.WARNING,
+            "oxlint",
+            Location(_COPY),
+            rule_id="@sarj/prefer-shared-zod-constraint",
+        )
+    ).diagnostics
+    return finding
+
+
+def test_shared_zod_constraint_rule_masks_the_cited_line() -> None:
+    assert _copied_zod_constraint(3).fingerprint == _copied_zod_constraint(30).fingerprint
+
+
 def test_a_cited_route_group_file_masks_the_line_after_redaction() -> None:
     def cited(line: int) -> str:
         return redact_message(f"apps/web/src/app/(shop)/orders/page.tsx:{line}", Path("/repository"))

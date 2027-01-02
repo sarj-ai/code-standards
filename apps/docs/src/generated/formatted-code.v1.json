@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "cliSha256": "391ab043102f751826fb0c31fafe73f05d85bb03af2ddef549413b7dd808db41",
+  "cliSha256": "277e4af352f428802896d0e58015edf2b59eed3e68f98b9a4eea4dd1d51effd6",
   "formatterVersions": {
     "prettier": "3.10.3",
     "prettierPluginSh": "0.20.2",
@@ -4675,6 +4675,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:require-liveness-probe-timeout": {
+      "sourceSha256": "70dd90349b7f3de767b601a15f60e90a50abd0079d5f061b86247ac9704f1bd6",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_deployment_v1\" \"api\" {\n  metadata {\n    name = \"api\"\n  }\n  spec {\n    template {\n      spec {\n        automount_service_account_token = false\n        container {\n          name  = \"api\"\n          image = var.image\n          liveness_probe {\n            http_get {\n              path = \"/health/liveness\"\n              port = 8080\n            }\n            period_seconds    = 10\n            failure_threshold = 3\n          }\n        }\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "one-second-by-default",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A busy API is restarted after three checks of one second"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_deployment_v1\" \"api\" {\n  metadata {\n    name = \"api\"\n  }\n  spec {\n    template {\n      spec {\n        automount_service_account_token = false\n        container {\n          name  = \"api\"\n          image = var.image\n          liveness_probe {\n            http_get {\n              path = \"/health/liveness\"\n              port = 8080\n            }\n            period_seconds    = 10\n            timeout_seconds   = 5\n            failure_threshold = 3\n          }\n        }\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "stated-timeout",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The API has five seconds for each answer"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:require-load-balancing-scheme": {
       "sourceSha256": "0d1bad96666e8253b3c990a7ef3ba856cabc8556a78b57fbe292acb2d748c3c3",
       "examples": [
@@ -7884,7 +7920,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-credential-in-browser-storage": {
-      "sourceSha256": "7d4bfe21aaf6f1b54a84b1c02480e637c7b1623ab6d32aaaf7ab3b7e7edd0df6",
+      "sourceSha256": "0c839e57c5eeb40b1d1c1d0294ebddd588153affc782d45145c429117fce75f5",
       "examples": [
         {
           "expectedCount": 0,
@@ -10334,7 +10370,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"additionalModulePrefixes\": {\n      \"description\": \"Additional maintained module prefixes that tests must not mock.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:no-fixed-point-currency": {
-      "sourceSha256": "30a67e14ef54208eb1b55dd92219e482e77e1f193e5507f956d6010b50a5945e",
+      "sourceSha256": "d96c8ac25e5e3b70621b74cf03e13304c44d35217dc47c53afe8fdd4dbb23855",
       "examples": [
         {
           "expectedCount": 0,
@@ -12708,7 +12744,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-magic-arithmetic": {
-      "sourceSha256": "753f3b373c56d2603222821b17345e07fd1509f7fc3514ba2e1bf16e793c23b8",
+      "sourceSha256": "45d7c74f2e2be45f5e0eb69181e17ac42c19582f0868d0a4df2a1d7af53d7a52",
       "examples": [
         {
           "expectedCount": 0,
@@ -12846,8 +12882,38 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-manual-currency-format": {
-      "sourceSha256": "b7fd73468162fa0be7b461501ad821deebeebcb2a9172cf4b0b2c8ec41369ac3",
+      "sourceSha256": "1595266b6bb1834dd741cd3ff5ba6fb36c98d483970baa34e4a1ada2cc0e4326",
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/card-figure.tsx",
+              "source": "export function formatAmount(value: number, currency: string) {\n  const figure = value.toLocaleString(\"en-US\", {\n    minimumFractionDigits: 2,\n    maximumFractionDigits: 2,\n  });\n  return `${currency} ${figure}`;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/card-figure.tsx",
+          "id": "const-binding-prefix-sign",
+          "outcome": "reject",
+          "scenarioId": "const-binding",
+          "title": "A local formatted binding placed after a currency prefix still traps a minus sign"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/card-figure.tsx",
+              "source": "export function formatAmount(value: number, currency: string) {\n  const sign = value < 0 ? \"-\" : \"\";\n  const figure = Math.abs(value).toLocaleString(\"en-US\", {\n    minimumFractionDigits: 2,\n    maximumFractionDigits: 2,\n  });\n  return `${sign}${currency} ${figure}`;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/card-figure.tsx",
+          "id": "const-binding-split-sign",
+          "outcome": "accept",
+          "scenarioId": "const-binding",
+          "title": "Splitting the sign before the currency keeps negative values readable"
+        },
         {
           "expectedCount": 0,
           "files": [
@@ -13421,6 +13487,42 @@
           "outcome": "accept",
           "scenarioId": "non-exhaustive-union-branch",
           "title": "A total record maps every union member explicitly"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-non-iso-sqlite-timestamp": {
+      "sourceSha256": "ff75793b7e45319803ce3054ad689891da794f5faf06960b28580fe821c0ab2b",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/jobs.ts",
+              "source": "export async function markJobRunning(db: D1Database, id: string): Promise<void> {\n  await db\n    .prepare(\n      \"UPDATE jobs SET status = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?\",\n    )\n    .bind(\"running\", id)\n    .run();\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/jobs.ts",
+          "id": "sqlite-iso-utc-timestamp",
+          "outcome": "accept",
+          "scenarioId": "record-job-update",
+          "title": "Format UTC timestamps as ISO-8601 with strftime"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/jobs.ts",
+              "source": "export async function markJobRunning(db: D1Database, id: string): Promise<void> {\n  await db\n    .prepare(\"UPDATE jobs SET status = ?, updated_at = datetime('now') WHERE id = ?\")\n    .bind(\"running\", id)\n    .run();\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/jobs.ts",
+          "id": "sqlite-non-iso-timestamp",
+          "outcome": "reject",
+          "scenarioId": "record-job-update",
+          "title": "SQLite datetime('now') writes a naive space-separated timestamp"
         }
       ],
       "optionsSchemaSource": null
@@ -14651,7 +14753,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-quadratic-lookup-in-loop": {
-      "sourceSha256": "be1f27bc0aee1a4c1e78733a71e55eb6126b1ff5bebc2d54a6137fe01e982df5",
+      "sourceSha256": "89b6aa8425b5d4d12e43aa2c798f05ebe473744fed8dc7ef9c6e5826dd13c2ba",
       "examples": [
         {
           "expectedCount": 0,
@@ -14788,7 +14890,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-raw-content-type-comparison": {
-      "sourceSha256": "fbd5a7d527578ab401ac65476706777a4d84ea9cd77771889ad8046f982b0b12",
+      "sourceSha256": "e0e7216a3bf52e0f514da2fa60c82bce11849c93b35b16d23d2695b5ddbb0c98",
       "examples": [
         {
           "expectedCount": 0,
@@ -16521,8 +16623,68 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-rounding-after-unit-choice": {
-      "sourceSha256": "1eb2dd238611c81f28a97e40e4edafb8f35b3bba505e5b71d887c506dadad651",
+      "sourceSha256": "c803728659ee96f6f8b7dd1c4f88118993f899eeda785a257d06d41eb340a24a",
       "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/rate.ts",
+              "source": "export function formatRate(value: number): string {\n  const rounded = Math.round(value * 10) / 10;\n  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/rate.ts",
+          "id": "integer-checked-after-rounding",
+          "outcome": "accept",
+          "scenarioId": "integer-check",
+          "title": "Round before checking whether a value is whole"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/rate.ts",
+              "source": "export function formatRate(value: number): string {\n  return Number.isInteger(value) ? String(value) : value.toFixed(1);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/rate.ts",
+          "id": "integer-checked-before-rounding",
+          "outcome": "reject",
+          "scenarioId": "integer-check",
+          "title": "Round before checking whether a value is whole"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/score.ts",
+              "source": "export function formatScore(value: number): string {\n  const rounded = Number(value.toFixed(1));\n  return rounded < 10 ? rounded.toFixed(1) : String(Math.round(value));\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/score.ts",
+          "id": "precision-chosen-after-rounding",
+          "outcome": "accept",
+          "scenarioId": "precision",
+          "title": "Choose decimal places by the rounded number"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/score.ts",
+              "source": "export function formatScore(value: number): string {\n  return value < 10 ? value.toFixed(1) : String(Math.round(value));\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/score.ts",
+          "id": "precision-chosen-before-rounding",
+          "outcome": "reject",
+          "scenarioId": "precision",
+          "title": "Choose decimal places by the rounded number"
+        },
         {
           "expectedCount": 1,
           "files": [
@@ -17695,8 +17857,8 @@
       ],
       "optionsSchemaSource": null
     },
-    "oxlint:no-short-arabic-weekday": {
-      "sourceSha256": "0686ed4d4a34c8b02d0ff13c1f6d7420077030ffb91f6591e251f1b8efb10c80",
+    "oxlint:no-short-ar-weekday": {
+      "sourceSha256": "178cd2b46cfab44919d64211e1cf792f0acf2f4a3a6d9e86e754d6bab6989a32",
       "examples": [
         {
           "expectedCount": 0,
@@ -18384,7 +18546,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-state-dependent-nullable": {
-      "sourceSha256": "3b69d159718b40af6704576a406244f5d31ee77a72444c027d5f6741c350ccea",
+      "sourceSha256": "69d28c08912e20df09c20661943051d81954b76770453b29b46c2ddecc93288c",
       "examples": [
         {
           "expectedCount": 0,
@@ -18777,6 +18939,42 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Reset the flag in finally"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-success-status-for-caught-failure": {
+      "sourceSha256": "5efce85a094a704c7a75dc23a11137c1852f93cbfb4ad19f0f97e5216aa3e884",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/orders.ts",
+              "source": "import { Hono } from \"hono\";\nimport { listOrders } from \"./store.js\";\n\nexport const orders = new Hono<{ Bindings: Env }>();\n\norders.get(\"/\", async (c) => {\n  try {\n    return c.json({ ok: true, orders: await listOrders(c.env.DB) });\n  } catch (error) {\n    console.error(\"Could not list orders\", error);\n    return c.json({ ok: false, error: \"unavailable\" });\n  }\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/orders.ts",
+          "id": "failed-read-200",
+          "outcome": "reject",
+          "scenarioId": "failed-read",
+          "title": "A failed database read gets status 200"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/orders.ts",
+              "source": "import { Hono } from \"hono\";\nimport { listOrders } from \"./store.js\";\n\nexport const orders = new Hono<{ Bindings: Env }>();\n\norders.get(\"/\", async (c) => {\n  try {\n    return c.json({ ok: true, orders: await listOrders(c.env.DB) });\n  } catch (error) {\n    console.error(\"Could not list orders\", error);\n    return c.json({ ok: false, error: \"unavailable\" }, 503);\n  }\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/orders.ts",
+          "id": "failed-read-503",
+          "outcome": "accept",
+          "scenarioId": "failed-read",
+          "title": "A failed database read gets status 503"
         }
       ],
       "optionsSchemaSource": null
@@ -19275,6 +19473,42 @@
           "outcome": "reject",
           "scenarioId": "query",
           "title": "An invalid query gets status 500"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-throwing-zod-refinement": {
+      "sourceSha256": "1c21c171b05691b4e9a73793bc92bca33686136aab4751bac44ad91f3bac85d5",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/webhook-settings.ts",
+              "source": "import { z } from \"zod\";\n\nexport const OriginSchema = z\n  .url({ abort: true })\n  .refine((value) => new URL(value).origin === value, \"Expected an origin\");\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/webhook-settings.ts",
+          "id": "aborting-url",
+          "outcome": "accept",
+          "scenarioId": "origin",
+          "title": "The failed URL check stops the chain"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/webhook-settings.ts",
+              "source": "import { z } from \"zod\";\n\nexport const OriginSchema = z\n  .url()\n  .refine((value) => new URL(value).origin === value, \"Expected an origin\");\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/webhook-settings.ts",
+          "id": "throwing-url",
+          "outcome": "reject",
+          "scenarioId": "origin",
+          "title": "The refinement parses text that is not a URL"
         }
       ],
       "optionsSchemaSource": null
@@ -19878,7 +20112,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-unformatted-currency": {
-      "sourceSha256": "93fabbde227059ed4333674b63f74b47dcac5b782fe711ec73d8b81074f84d63",
+      "sourceSha256": "3452908e0931e1ab51ccaf38fe9e925e570842986da42985c848ee52a47ffce2",
       "examples": [
         {
           "expectedCount": 0,
@@ -20340,7 +20574,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-unproven-zod-custom": {
-      "sourceSha256": "19622753343f07385b5bef82d9106db68de47640aec101b3ffaddc3fbee87568",
+      "sourceSha256": "2e0a67de2b92a8732e3092368e0251c363ed8bdb74c4ea3aa350635ba730a1cc",
       "examples": [
         {
           "expectedCount": 1,
@@ -20409,12 +20643,12 @@
           "expectedCount": 0,
           "files": [
             {
-              "path": "src/queue.ts",
-              "source": "import { z } from \"zod\";\n\ninterface Queue {\n  send(message: string): Promise<void>;\n}\n\nexport const QueueSchema = z.custom<Queue>(\n  (value) => typeof value === \"object\" && value !== null && \"send\" in value,\n);\n"
+              "path": "src/queue-schema.ts",
+              "source": "import { z } from \"zod\";\n\ninterface Queue {\n  readonly send: (message: string) => Promise<void>;\n}\n\nconst QueueShapeSchema = z.looseObject({ send: z.function() });\n\nexport const QueueSchema = z.custom<Queue>(\n  (value) => QueueShapeSchema.safeParse(value).success,\n);\n"
             }
           ],
           "fixedFiles": [],
-          "focusPath": "src/queue.ts",
+          "focusPath": "src/queue-schema.ts",
           "id": "opaque-binding",
           "installedDependencies": [
             {
@@ -20424,7 +20658,49 @@
           ],
           "outcome": "accept",
           "scenarioId": "queue",
-          "title": "A binding with methods has no object schema"
+          "title": "A binding with verified methods keeps z.custom"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/store-schema.ts",
+              "source": "import { z } from \"zod\";\n\ninterface Store {\n  readonly name: string;\n  readonly query: (sql: string) => Promise<unknown>;\n}\n\nexport const StoreSchema = z.custom<Store>(\n  (value) => typeof value === \"object\" && value !== null && \"query\" in value,\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/store-schema.ts",
+          "id": "unproven-binding",
+          "installedDependencies": [
+            {
+              "module": "zod",
+              "version": "4.6.7"
+            }
+          ],
+          "outcome": "reject",
+          "scenarioId": "binding",
+          "title": "Property presence alone does not prove a callable method"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/store-schema.ts",
+              "source": "import { z } from \"zod\";\n\ninterface Store {\n  readonly name: string;\n  readonly query: (sql: string) => Promise<unknown>;\n}\n\nconst StoreShapeSchema = z.looseObject({ name: z.string(), query: z.function() });\n\nexport const StoreSchema = z.custom<Store>(\n  (value) => StoreShapeSchema.safeParse(value).success,\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/store-schema.ts",
+          "id": "verified-binding",
+          "installedDependencies": [
+            {
+              "module": "zod",
+              "version": "4.6.7"
+            }
+          ],
+          "outcome": "accept",
+          "scenarioId": "binding",
+          "title": "Verify required methods and fields on a host binding"
         }
       ],
       "optionsSchemaSource": null
@@ -24351,7 +24627,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-safe-parse-data": {
-      "sourceSha256": "6285ac199d0867330760a19f47680c678bbc1624ff0a07a7836c9d3ace84c7a5",
+      "sourceSha256": "a4c7944f836026280157ac94a0cac7edfac522639ea19ff0a33326faff6117fb",
       "examples": [
         {
           "expectedCount": 1,
@@ -25093,6 +25369,88 @@
         }
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"schema\": { \"minLength\": 1, \"type\": \"string\" },\n    \"trimmedSchema\": { \"minLength\": 1, \"type\": \"string\" }\n  },\n  \"type\": \"object\"\n}\n"
+    },
+    "oxlint:prefer-shared-zod-constraint": {
+      "sourceSha256": "bced1aada3bf22c92d8ff82ffbcc87da79b9628e39c52ab5ed72aeda3d2519e9",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{ \"name\": \"shop\" }\n"
+            },
+            {
+              "path": "src/artifact.ts",
+              "source": "import { z } from \"zod\";\nexport const ArtifactSchema = z.object({ digest: z.string().regex(/^[a-f0-9]{64}$/u) });\n"
+            },
+            {
+              "path": "src/hashes.ts",
+              "source": "import { z } from \"zod\";\nexport const Sha256Schema = z.string().regex(/^[a-f0-9]{64}$/u);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/artifact.ts",
+          "id": "duplicated-package-constraint",
+          "outcome": "reject",
+          "scenarioId": "package",
+          "title": "Do not copy a regex schema into another module"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{ \"name\": \"shop\" }\n"
+            },
+            {
+              "path": "src/artifact.ts",
+              "source": "import { z } from \"zod\";\nimport { Sha256Schema } from \"./hashes\";\nexport const ArtifactSchema = z.object({ digest: Sha256Schema });\n"
+            },
+            {
+              "path": "src/hashes.ts",
+              "source": "import { z } from \"zod\";\nexport const Sha256Schema = z.string().regex(/^[a-f0-9]{64}$/u);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/artifact.ts",
+          "id": "imported-package-constraint",
+          "outcome": "accept",
+          "scenarioId": "package",
+          "title": "Import a shared regex schema from one module"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/metrics.ts",
+              "source": "import { z } from \"zod\";\nconst UnitScoreSchema = z.number().min(0).max(1);\nexport const MetricsSchema = z.object({\n  precision: UnitScoreSchema,\n  recall: UnitScoreSchema,\n  f1: UnitScoreSchema.nullable(),\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/metrics.ts",
+          "id": "named-inline-constraint",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Reuse one module-level constrained schema"
+        },
+        {
+          "expectedCount": 3,
+          "files": [
+            {
+              "path": "src/metrics.ts",
+              "source": "import { z } from \"zod\";\nexport const MetricsSchema = z.object({\n  precision: z.number().min(0).max(1),\n  recall: z.number().min(0).max(1),\n  f1: z.number().min(0).max(1).nullable(),\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/metrics.ts",
+          "id": "repeated-inline-constraint",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not repeat constrained primitive schemas inline"
+        }
+      ],
+      "optionsSchemaSource": null
     },
     "oxlint:prefer-shared-zod-enum": {
       "sourceSha256": "9d9e212fadd7b9e3ad2ebf1dcec88a87d110450e05431d09eacdd05b251a0f80",
@@ -25951,7 +26309,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-url-search-params-for-view-state": {
-      "sourceSha256": "00fe98cfffd29fe18727fd418ffda51e7e79e4d3fa1a4ed75328cb33a581c389",
+      "sourceSha256": "5922ca135965a5c5d29e17acaa7c896fdb03c34cb5d3bb1893f0cc9a39c3e38e",
       "examples": [
         {
           "expectedCount": 1,
@@ -27282,7 +27640,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:require-disclosure-state": {
-      "sourceSha256": "90e2efc439eec46c0c3529203484bebfaa8e6fc0bc4b65f0897191ee52b2413c",
+      "sourceSha256": "c893da317cee7a45086a797829a1de3b696d77d56e7a281224b2f531150bd423",
       "examples": [
         {
           "expectedCount": 0,
@@ -27298,6 +27656,36 @@
           "outcome": "accept",
           "scenarioId": "panel",
           "title": "The button tells whether the rows are open"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/mute-button.tsx",
+              "source": "export function MuteButton({ muted, onToggle }) {\n  return (\n    <button aria-pressed={muted} onClick={onToggle} type=\"button\">\n      {muted ? \"Unmute\" : \"Mute\"}\n    </button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/mute-button.tsx",
+          "id": "pressed-changing-label",
+          "outcome": "reject",
+          "scenarioId": "mute-toggle",
+          "title": "Toggle button swaps its label alongside aria-pressed"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/mute-button.tsx",
+              "source": "export function MuteButton({ muted, onToggle }) {\n  return (\n    <button aria-pressed={muted} onClick={onToggle} type=\"button\">\n      Mute\n    </button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/mute-button.tsx",
+          "id": "pressed-constant-label",
+          "outcome": "accept",
+          "scenarioId": "mute-toggle",
+          "title": "Toggle button keeps a constant label with aria-pressed"
         },
         {
           "expectedCount": 1,
@@ -28223,6 +28611,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:require-stream-encoding": {
+      "sourceSha256": "ce5a9b1f6726eb88552f782dfabd68749eea2c0f409d42c8861308301fb12e30",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "run.ts",
+              "source": "import { spawn } from \"node:child_process\";\nimport { once } from \"node:events\";\n\nexport async function run(command: string): Promise<string> {\n  const child = spawn(command, { stdio: [\"ignore\", \"pipe\", \"inherit\"] });\n  let output = \"\";\n  child.stdout.setEncoding(\"utf8\");\n  child.stdout.on(\"data\", (chunk) => {\n    output += chunk;\n  });\n  await once(child, \"close\");\n  return output;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "run.ts",
+          "id": "accepts-encoding",
+          "outcome": "accept",
+          "scenarioId": "child-output",
+          "title": "Node keeps split letters together"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "run.ts",
+              "source": "import { spawn } from \"node:child_process\";\nimport { once } from \"node:events\";\n\nexport async function run(command: string): Promise<string> {\n  const child = spawn(command, { stdio: [\"ignore\", \"pipe\", \"inherit\"] });\n  let output = \"\";\n  child.stdout.on(\"data\", (chunk) => {\n    output += chunk;\n  });\n  await once(child, \"close\");\n  return output;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "run.ts",
+          "id": "rejects-chunk-as-text",
+          "outcome": "reject",
+          "scenarioId": "child-output",
+          "title": "Each chunk is decoded alone"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:require-svg-accessible-name": {
       "sourceSha256": "c743055acb1080be0e2da524c3a265cf8efdb7a217d2bf19c055261f359a2a0a",
       "examples": [
@@ -28255,6 +28679,102 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Name meaningful graphics"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:require-tailwind-reduced-motion": {
+      "sourceSha256": "6a402f2fa644e21e084eb582db010cc701c90b2f605b09c2048e152614339eb0",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/refresh-icon.tsx",
+              "source": "declare function cn(...inputs: unknown[]): string;\nexport function RefreshIcon({ loading }: { loading: boolean }) {\n  return <svg className={cn(\"size-4\", loading && \"animate-spin\")} />;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/refresh-icon.tsx",
+          "id": "cn-conditional-animation",
+          "outcome": "reject",
+          "scenarioId": "cn-compositor",
+          "title": "Report conditional animate-spin in cn() without reduced-motion guard"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/refresh-icon.tsx",
+              "source": "declare function cn(...inputs: unknown[]): string;\nexport function RefreshIcon({ loading }: { loading: boolean }) {\n  return (\n    <svg\n      className={cn(\"size-4 motion-reduce:animate-none\", loading && \"animate-spin\")}\n    />\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/refresh-icon.tsx",
+          "id": "cn-shared-guard",
+          "outcome": "accept",
+          "scenarioId": "cn-compositor",
+          "title": "Allow conditional animate-spin guarded by an unconditional motion-reduce:animate-none"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/status-dot.tsx",
+              "source": "export function StatusDot() {\n  return (\n    <span className=\"size-2 animate-pulse rounded-full bg-emerald-500 motion-reduce:animate-none\" />\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/status-dot.tsx",
+          "id": "motion-reduce-override",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Allow animate-pulse paired with motion-reduce:animate-none"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/spinner.tsx",
+              "source": "export function Spinner() {\n  return <span className=\"size-4 motion-safe:animate-spin\" />;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/spinner.tsx",
+          "id": "motion-safe-prefix",
+          "outcome": "accept",
+          "scenarioId": "motion-safe",
+          "title": "Allow motion-safe: prefixed animation utility"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/status-dot.tsx",
+              "source": "export function StatusDot() {\n  return <span className=\"size-2 animate-pulse rounded-full bg-emerald-500\" />;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/status-dot.tsx",
+          "id": "unguarded-pulse",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Report unguarded animate-pulse utility"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/spinner.tsx",
+              "source": "export function Spinner() {\n  return <span className=\"size-4 animate-spin\" />;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/spinner.tsx",
+          "id": "unguarded-spinner",
+          "outcome": "reject",
+          "scenarioId": "motion-safe",
+          "title": "Report unguarded animate-spin utility"
         }
       ],
       "optionsSchemaSource": null
@@ -28800,7 +29320,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:stepdown": {
-      "sourceSha256": "b670fd18795e92663b34cf9d865cd8bc328ced44d58c8e3382139933ebc5af22",
+      "sourceSha256": "337fceb952e0b342611a53e2feb39457963217285af1cbb5b2c169068b3b3a1b",
       "examples": [
         {
           "expectedCount": 0,
@@ -34285,6 +34805,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-double-encoded-json-log-field": {
+      "sourceSha256": "26e182c4546a8d1e78267c2d30c5c06eaab651e1edf0eb367b6db099b47b8143",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/startup.py",
+              "source": "from loguru import logger\nfrom pydantic import BaseModel\n\n\nclass ProviderConfig(BaseModel):\n    provider: str\n\n\ndef report(config: ProviderConfig) -> None:\n    logger.info(\"Provider config created\", config=config.model_dump_json())\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/startup.py",
+          "id": "double-encoded-model-dump-json",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Pydantic model pre-encoded into a Loguru structured field"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/startup.py",
+              "source": "from loguru import logger\nfrom pydantic import BaseModel\n\n\nclass ProviderConfig(BaseModel):\n    provider: str\n\n\ndef report(config: ProviderConfig) -> None:\n    logger.info(\"Provider config created\", config=config.model_dump(mode=\"json\"))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/startup.py",
+          "id": "structured-model-dump",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Pydantic model passed as a JSON-compatible mapping"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-dual-shape-model-field-reader": {
       "sourceSha256": "8edc07297af07c0d74074f54ae7b7440068b7406c013d5da719754f8700de60d",
       "examples": [
@@ -35623,7 +36179,7 @@
       "optionsSchemaSource": null
     },
     "python:no-fail-open-settings": {
-      "sourceSha256": "d0feee7ba5dfbeb90769bfcf7c126b65105b06050d4288c7575b42bacc143b80",
+      "sourceSha256": "76624e69c142315da775ec255db36db090eebd26eefd9a3bc98285013aca3805",
       "examples": [
         {
           "expectedCount": 0,
@@ -40925,7 +41481,7 @@
       "optionsSchemaSource": null
     },
     "python:no-raw-redirect-target-check": {
-      "sourceSha256": "f157dcbaaf12f432f76da63deb40b4b5f0851a7122714a2b573b109ba5fd2149",
+      "sourceSha256": "e971a185674a93b1fe964016c11c339991a26f6a2aebb69db03becf2ebae3da0",
       "examples": [
         {
           "expectedCount": 1,
@@ -44008,6 +44564,72 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-unbounded-asyncio-gather-fanout": {
+      "sourceSha256": "2145af083e0bd9932262d240eb13fd57a53f9cf060fbc04d7860f0e857de1ef3",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/fetch.py",
+              "source": "from collections.abc import Sequence\nfrom itertools import batched\nimport asyncio\n\n\nasync def fetch_all(urls: Sequence[str], fetch):\n    results = []\n    for batch in batched(urls, 16, strict=False):\n        results.extend(await asyncio.gather(*(fetch(url) for url in batch)))\n    return results\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/fetch.py",
+          "id": "batched-gather-comprehension",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Fixed-size batched asyncio.gather loop"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/sync.py",
+              "source": "from collections.abc import Sequence\nimport asyncio\n\n\nasync def sync_all(ids: Sequence[str], sync_one):\n    return await asyncio.gather(*map(sync_one, ids[:8]))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/sync.py",
+          "id": "sliced-gather-map",
+          "outcome": "accept",
+          "scenarioId": "map-fanout",
+          "title": "Bounded slice passed to asyncio.gather map"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/fetch.py",
+              "source": "from collections.abc import Sequence\nimport asyncio\n\n\nasync def fetch_all(urls: Sequence[str], fetch):\n    return await asyncio.gather(*(fetch(url) for url in urls))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/fetch.py",
+          "id": "unbounded-gather-comprehension",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Unbounded asyncio.gather comprehension over dynamic URLs"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/sync.py",
+              "source": "from collections.abc import Sequence\nimport asyncio\n\n\nasync def sync_all(ids: Sequence[str], sync_one):\n    return await asyncio.gather(*map(sync_one, ids))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/sync.py",
+          "id": "unbounded-gather-map",
+          "outcome": "reject",
+          "scenarioId": "map-fanout",
+          "title": "Unbounded asyncio.gather map over dynamic IDs"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-unclosed-forwarded-async-generator": {
       "sourceSha256": "6b5a37323c2185108e26a3a69fd2ddfaca088a3053e2915b4f8ee8e7f757edcd",
       "examples": [
@@ -46660,7 +47282,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-constant-time-secret-compare": {
-      "sourceSha256": "0a4819597456088d7b322bb25c3d7500a0e77c17c66fa83b8a7c0f316b1357f2",
+      "sourceSha256": "f140c8d6e5494322bfc1763f6205d5f00933a68b1048cfa70155d3898c6949d1",
       "examples": [
         {
           "expectedCount": 0,
@@ -51443,7 +52065,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-query-parameter-model": {
-      "sourceSha256": "05166179a8ef3bcecc942468761e0a1bd0105d571428dfc724eb55f542b05ded",
+      "sourceSha256": "c92254707c6b65f8620e821dcf4ac77db6f0432be646ae9c1b5f8e4a94aa76db",
       "examples": [
         {
           "expectedCount": 1,
@@ -56232,7 +56854,7 @@
       "optionsSchemaSource": null
     },
     "python:require-server-keep-alive-timeout": {
-      "sourceSha256": "8369713ac3c6a65a89d05a7cd28050db1c1a671c85e8df788f4a04320556e6ca",
+      "sourceSha256": "2847bf5f4d5fc49d31591704cf4ada09550e9613831f999fc7010a361436cfc4",
       "examples": [
         {
           "expectedCount": 0,
@@ -56268,7 +56890,7 @@
       "optionsSchemaSource": null
     },
     "python:require-server-shutdown-timeout": {
-      "sourceSha256": "b0a6cc267a7cde26cd5910e4105718e97bb5a7cee54c498f4bb84f0174fe3268",
+      "sourceSha256": "1fa7749ad9516078bd50e72acd607acfb9d4bcc3bf09faf80e2ab49f29c3b3f9",
       "examples": [
         {
           "expectedCount": 0,
@@ -58832,6 +59454,72 @@
       ],
       "optionsSchemaSource": null
     },
+    "sql:no-leaked-migration-session-setting": {
+      "sourceSha256": "15f3230dcf259c927c93da692008ba98bffbe3ec2f7426834b2fe8cccde79b85",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "migrations/002_drop_old_index.sql",
+              "source": "-- migrate:up transaction:false\nSET\n  lock_timeout = '2s';\n\n-- migrate:up transaction:false\nDROP INDEX CONCURRENTLY IF EXISTS account_old_idx;\n\n-- migrate:up transaction:false\nRESET lock_timeout;\n\n-- migrate:down transaction:false\nRESET lock_timeout;\n\n-- migrate:down transaction:false\nCREATE INDEX CONCURRENTLY account_old_idx ON account (label);\n\n-- migrate:down transaction:false\nSET\n  lock_timeout = '2s';\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "migrations/002_drop_old_index.sql",
+          "id": "nontx-set-with-reset",
+          "outcome": "accept",
+          "scenarioId": "nontx-session-setting-reset",
+          "title": "Session-scoped SET in transaction:false paired with RESET in a later section"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "migrations/002_drop_old_index.sql",
+              "source": "-- migrate:up transaction:false\nSET\n  lock_timeout = '2s';\n\n-- migrate:up transaction:false\nDROP INDEX CONCURRENTLY IF EXISTS account_old_idx;\n\n-- migrate:down transaction:false\nCREATE INDEX CONCURRENTLY account_old_idx ON account (label);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "migrations/002_drop_old_index.sql",
+          "id": "nontx-set-without-reset",
+          "outcome": "reject",
+          "scenarioId": "nontx-session-setting-reset",
+          "title": "Session-scoped SET in transaction:false without RESET leaks across migrations"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "migrations/001_add_index_setting.sql",
+              "source": "-- migrate:up\nSET\n  LOCAL lock_timeout = '2s';\n\nALTER TABLE account\nADD COLUMN label TEXT;\n\n-- migrate:down\nALTER TABLE account\nDROP COLUMN label;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "migrations/001_add_index_setting.sql",
+          "id": "set-local-in-transaction",
+          "outcome": "accept",
+          "scenarioId": "migration-session-setting-leak",
+          "title": "SET LOCAL automatically resets when the migration transaction ends"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "migrations/001_add_index_setting.sql",
+              "source": "-- migrate:up\nSET\n  lock_timeout = '2s';\n\nALTER TABLE account\nADD COLUMN label TEXT;\n\n-- migrate:down\nALTER TABLE account\nDROP COLUMN label;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "migrations/001_add_index_setting.sql",
+          "id": "unreset-session-set",
+          "outcome": "reject",
+          "scenarioId": "migration-session-setting-leak",
+          "title": "Session-scoped SET without LOCAL or RESET leaks into later migrations"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "sql:no-migration-comment-cruft": {
       "sourceSha256": "5561a09dbea2fd63ba81b75d4aaadb8d190fe88f5b879a4fe922be0979bce8a4",
       "examples": [
@@ -59391,6 +60079,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Nullable columns need no NULL clause"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "sql:no-single-arg-trim-in-check": {
+      "sourceSha256": "5902b295b5961867bda7ddb5c136741697be6b668b7bae618a5578b6469c39a2",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "migrations/001_customers.sql",
+              "source": "CREATE TABLE customers (\n  id UUID PRIMARY KEY,\n  display_name TEXT NOT NULL CHECK (btrim(display_name, E' \\t\\r\\n') <> '')\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "migrations/001_customers.sql",
+          "id": "explicit-whitespace-btrim-check",
+          "outcome": "accept",
+          "scenarioId": "check-trim-whitespace",
+          "title": "Explicit whitespace characters reject tabs and newlines"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "migrations/001_customers.sql",
+              "source": "CREATE TABLE customers (\n  id UUID PRIMARY KEY,\n  display_name TEXT NOT NULL CHECK (btrim(display_name) <> '')\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "migrations/001_customers.sql",
+          "id": "single-arg-btrim-check",
+          "outcome": "reject",
+          "scenarioId": "check-trim-whitespace",
+          "title": "Single-argument BTRIM in CHECK lets tabs and newlines pass"
         }
       ],
       "optionsSchemaSource": null
@@ -61379,6 +62103,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "text:liveness-probe-timeout": {
+      "sourceSha256": "9d88a165dcc1822835d9a04efe93c5c5d793c257052ee1f7fee84f86cb1f675d",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "api.yaml",
+              "source": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: api\nspec:\n  selector:\n    matchLabels: { app: api }\n  template:\n    metadata:\n      labels: { app: api }\n    spec:\n      containers:\n        - name: api\n          image: example/api\n          livenessProbe:\n            httpGet: { path: /health/liveness, port: 8080 }\n            periodSeconds: 10\n            failureThreshold: 3\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "api.yaml",
+          "id": "one-second-by-default",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A busy API is restarted after three checks of one second"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "api.yaml",
+              "source": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: api\nspec:\n  selector:\n    matchLabels: { app: api }\n  template:\n    metadata:\n      labels: { app: api }\n    spec:\n      containers:\n        - name: api\n          image: example/api\n          livenessProbe:\n            httpGet: { path: /health/liveness, port: 8080 }\n            periodSeconds: 10\n            timeoutSeconds: 5\n            failureThreshold: 3\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "api.yaml",
+          "id": "stated-timeout",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The API has five seconds for each answer"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "text:no-bare-python-script-launch": {
       "sourceSha256": "16a63769e4c789a0dad655c06593ceeefa3728b1798d6035e7eda35acc474809",
       "examples": [
@@ -61683,6 +62443,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not preapprove every secret-value read"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "text:openapi-generic-schema-name": {
+      "sourceSha256": "735dee7eae5172df088f86d392512440ac20c6d2110e8cfe48cc297e8d3f281a",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "openapi.json",
+              "source": "{\n  \"openapi\": \"3.1.0\",\n  \"components\": {\n    \"schemas\": {\n      \"OrderPage\": {\n        \"properties\": { \"total\": { \"type\": \"integer\" } },\n        \"type\": \"object\"\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "openapi.json",
+          "id": "chosen-name",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A `type` statement names the variant"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "openapi.json",
+              "source": "{\n  \"openapi\": \"3.1.0\",\n  \"components\": {\n    \"schemas\": {\n      \"Page_Order_\": {\n        \"properties\": { \"total\": { \"type\": \"integer\" } },\n        \"type\": \"object\"\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "openapi.json",
+          "id": "generated-name",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The schema name of `Page[Order]` is built from its brackets"
         }
       ],
       "optionsSchemaSource": null
@@ -62007,6 +62803,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "One failed request ends the script"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "text:shell-wait-without-limit": {
+      "sourceSha256": "7c758e54f3072292afcc0054fb01085285efe072efaab950c07e51dfc0668518",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "start-database.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\ndocker compose up -d db\ntries=0\nuntil docker compose exec -T db pg_isready -U app > /dev/null 2>&1; do\n  tries=$((tries + 1))\n  if [ \"$tries\" -ge 60 ]; then\n    echo \"db is not ready after 60 attempts\" >&2\n    docker compose logs --tail 20 db >&2\n    exit 1\n  fi\n  sleep 1\ndone\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "start-database.sh",
+          "id": "gives-up-with-a-reason",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The wait ends after 60 attempts and shows the reason"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "start-database.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\ndocker compose up -d db\nuntil docker compose exec -T db pg_isready -U app > /dev/null 2>&1; do\n  sleep 1\ndone\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "start-database.sh",
+          "id": "waits-forever",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A database that failed to start is awaited forever"
         }
       ],
       "optionsSchemaSource": null
@@ -62617,6 +63449,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "text:workflow-setup-python-cache": {
+      "sourceSha256": "a7cb2dc8fb4dbddefa9867773c02742133012fe2e048f2a933cf66a90c79732b",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": ".github/workflows/ci.yml",
+              "source": "on: push\njobs:\n  test:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-python@v5\n        with:\n          python-version: \"3.14\"\n          cache: pip\n          cache-dependency-path: requirements.txt\n      - run: python -m pip install -r requirements.txt\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": ".github/workflows/ci.yml",
+          "id": "cached-setup-python",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "actions/setup-python configures with.cache before pip install -r"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": ".github/workflows/ci.yml",
+              "source": "on: push\njobs:\n  test:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-python@v5\n        with:\n          python-version: \"3.14\"\n      - run: python -m pip install -r requirements.txt\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": ".github/workflows/ci.yml",
+          "id": "uncached-setup-python",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "actions/setup-python omits cache before pip install -r"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "text:workflow-setup-terraform-wrapper": {
       "sourceSha256": "a6c7ddeea23b993619267590f43169b4df0b4a8874b875f2fb97b55020f36e9d",
       "examples": [
@@ -62721,6 +63589,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A job runs terraform init twice without TF_PLUGIN_CACHE_DIR"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "text:workflow-token-opens-pull-request": {
+      "sourceSha256": "5ffe809c5cffdce005299c373381904cf64fbd87a1f2dd690cbae94a99ca8de4",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": ".github/workflows/update.yml",
+              "source": "on: workflow_dispatch\njobs:\n  update:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 10\n    steps:\n      - uses: actions/create-github-app-token@v3\n        id: bot\n        with:\n          client-id: ${{ vars.BOT_CLIENT_ID }}\n          private-key: ${{ secrets.BOT_PRIVATE_KEY }}\n          permission-contents: write\n          permission-pull-requests: write\n      - run: gh pr create --head update-prices --fill\n        env:\n          GH_TOKEN: ${{ steps.bot.outputs.token }}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": ".github/workflows/update.yml",
+          "id": "bot-token",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A GitHub App opens it, so the checks start"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": ".github/workflows/update.yml",
+              "source": "on: workflow_dispatch\njobs:\n  update:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 10\n    steps:\n      - run: gh pr create --head update-prices --fill\n        env:\n          GH_TOKEN: ${{ github.token }}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": ".github/workflows/update.yml",
+          "id": "workflow-token",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The pull request waits for a person before any check runs"
         }
       ],
       "optionsSchemaSource": null
@@ -62884,7 +63788,7 @@
       "maintain/rules/prepare": "code-standards maintain rules prepare [-h] SELECTOR [--check]\n",
       "maintain/rules/verify": "code-standards maintain rules verify [-h] SELECTOR\n",
       "maintain/rules/bench": "code-standards maintain rules bench [-h] FILES ... [--repeats REPEATS] [--rule SELECTED_RULES ...]\n",
-      "maintain/rules/changes": "code-standards maintain rules changes [-h] --before BEFORE --after AFTER [--format OUTPUT_FORMAT] [--require-added-level REQUIRED_ADDED_LEVEL]\n",
+      "maintain/rules/changes": "code-standards maintain rules changes [-h] --before BEFORE --after AFTER [--format OUTPUT_FORMAT] [--require-added-level REQUIRED_ADDED_LEVEL] [--warn-error-level-changes]\n",
       "maintain/rules/evaluate": "code-standards maintain rules evaluate [-h] --rule SELECTED_RULES ... [--corpus-manifest CORPUS_MANIFEST] [--private-overlay PRIVATE_OVERLAY] [--scope EVALUATION_SCOPE] [--format OUTPUT_FORMAT] [--output OUTPUT] [--trust-repository-code] [FILES ...]\n",
       "maintain/catalog": "code-standards maintain catalog [-h] {check,sync}\n",
       "maintain/catalog/check": "code-standards maintain catalog check [-h] [--typescript-built]\n",

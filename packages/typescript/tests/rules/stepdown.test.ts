@@ -642,6 +642,102 @@ RULE_TESTER.run("stepdown", rule, {
       name: "allows a module helper already placed below its sole class caller",
       code: "export class Service { run() { return helper(); } }\nfunction helper() { return 1; }",
     },
+    {
+      name: "does not resolve a forward-referenced const as a pure literal before a hoisted function",
+      code: "const load = () => 1;\nconst SET = new Set(ACTIONS);\nconst ACTIONS = ['a'] as const;\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not resolve a self-referential const cycle as a pure literal before a hoisted function",
+      code: "const load = () => 1;\nconst LOOP: unknown = { self: LOOP };\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not resolve a let binding as a pure literal before a hoisted function",
+      code: "let MAX = 1024;\nconst load = () => 1;\nconst LIMITS = { EXIF: MAX };\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not resolve a var binding as a pure literal before a hoisted function",
+      code: "var MAX = 1024;\nconst load = () => 1;\nconst LIMITS = { EXIF: MAX };\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not resolve an imported binding as a pure literal before a hoisted function",
+      code: "import { ACTIONS } from './actions';\nconst load = () => 1;\nconst SET = new Set(ACTIONS);\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not resolve a non-pure prior const as a pure literal before a hoisted function",
+      code: "const X = getValue();\nconst load = () => 1;\nconst Y = { a: X };\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not move a const helper across Object.freeze of a prior pure const object",
+      code: "const BASE = { a: 1 };\nconst load = () => 1;\nconst FROZEN = Object.freeze(BASE);\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not move a const helper across Object.freeze of a type-asserted prior pure const object",
+      code: "const BASE = { a: 1 };\nconst load = () => 1;\nconst FROZEN = Object.freeze(BASE as { a: number });\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not resolve a getter-valued const in an object spread before a hoisted function",
+      code: "const WITH_GETTER = { get a() { return 1; } };\nconst load = () => 1;\nconst COMBINED = { ...WITH_GETTER };\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not resolve a function-valued const as a pure literal property before a hoisted function",
+      code: "const fn = () => 1;\nconst load = () => 1;\nconst MAP = { fn };\nfunction run() { return load(); }",
+    },
+    {
+      name: "drops non-primitive pure bindings across an earlier runtime barrier",
+      code: "const ACTIONS = ['a'];\nmutate(ACTIONS);\nconst load = () => 1;\nconst SET = new Set(ACTIONS);\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not allow new Set over a prior pure plain object before a hoisted function",
+      code: "const OBJ = { a: 1 };\nconst load = () => 1;\nconst SET = new Set(OBJ as never);\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not allow array spread of a prior pure plain object before a hoisted function",
+      code: "const OBJ = { a: 1 };\nconst load = () => 1;\nconst ARR = [...(OBJ as never)];\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not allow object spread of a prior pure array before a hoisted function",
+      code: "const ARR = ['a'];\nconst load = () => 1;\nconst OBJ = { ...ARR };\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not allow template interpolation of a prior pure non-primitive const",
+      code: "const OBJ = { a: 1 };\nconst load = () => 1;\nconst LABEL = `${OBJ}`;\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not allow binary arithmetic over a prior pure non-primitive const",
+      code: "const OBJ = { a: 1 };\nconst load = () => 1;\nconst VAL = (OBJ as unknown as number) + 1;\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not allow unary operations over a prior pure non-primitive const",
+      code: "const OBJ = { a: 1 };\nconst load = () => 1;\nconst VAL = !OBJ;\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not resolve an outer-scope const inside a nested function body",
+      code: "const MAX = 1024;\nfunction outer() { const load = () => 1; const LIMITS = { EXIF: MAX }; function run() { return load(); } return run(); }",
+    },
+    {
+      name: "does not resolve a parameter that shadows an outer pure const",
+      code: "const MAX = 1024;\nfunction outer(MAX: number) { const load = () => 1; const LIMITS = { EXIF: MAX }; function run() { return load(); } return run(); }",
+    },
+    {
+      name: "does not treat a class static field spreading a barrier-tainted prior object as deferred",
+      code: "const BASE = { a: 1 };\nmutate(BASE);\nconst helper = () => 1;\nclass Service { static CFG = { ...BASE }; run() { return helper(); } }",
+    },
+    {
+      name: "does not allow new RegExp with a prior pure numeric pattern",
+      code: "const NUM = 123;\nconst load = () => 1;\nconst RE = new RegExp(NUM as never);\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not allow new RegExp with prior pure numeric flags",
+      code: "const PAT = 'a';\nconst FLAGS = 123;\nconst load = () => 1;\nconst RE = new RegExp(PAT, FLAGS as never);\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not record an earlier declarator from a multi-declarator statement that fails purity",
+      code: "const A = 1, B = init();\nconst load = () => 1;\nconst C = { a: A };\nfunction run() { return load(); }",
+    },
+    {
+      name: "does not resolve a const binding that has a write reference",
+      code: "const MAX = 1024;\nfunction mutate() { MAX = 2048; }\nconst load = () => 1;\nconst LIMITS = { EXIF: MAX };\nfunction run() { return load(); }",
+    },
   ],
   invalid: [
     {
@@ -995,10 +1091,42 @@ RULE_TESTER.run("stepdown", rule, {
       errors: [{ messageId: "helperAboveOnlyCaller" }],
     },
     {
-      name: "moves a caller below its own caller although its const helper stays",
+      name: "does not move a caller past its non-movable const helper",
       code: [
         "function load() { return parse(); }",
         "const parse = () => 1;",
+        "export function run() { return load(); }",
+      ].join("\n"),
+      output: null,
+      errors: [{ messageId: "helperAboveOnlyCaller" }],
+    },
+    {
+      name: "does not move a caller past its non-movable commented function helper",
+      code: [
+        "function load() { return parse(); }",
+        "/** Parses input. */",
+        "function parse() { return 1; }",
+        "export function run() { return load(); }",
+      ].join("\n"),
+      output: null,
+      errors: [{ messageId: "helperAboveOnlyCaller" }],
+    },
+    {
+      name: "withholds a transitive caller chain when a deeper non-movable helper would be stranded",
+      code: [
+        "function prepare() { return load(); }",
+        "function load() { return parse(); }",
+        "const parse = () => 1;",
+        "export function run() { return prepare(); }",
+      ].join("\n"),
+      output: null,
+      errors: [helperAbove({ helper: "prepare", caller: "run" })],
+    },
+    {
+      name: "still moves a caller when its non-movable helper is already above it",
+      code: [
+        "const parse = () => 1;",
+        "function load() { return parse(); }",
         "export function run() { return load(); }",
       ].join("\n"),
       output: [
@@ -1006,7 +1134,74 @@ RULE_TESTER.run("stepdown", rule, {
         "export function run() { return load(); }",
         "function load() { return parse(); }",
       ].join("\n"),
-      errors: [{ messageId: "helperAboveOnlyCaller" }],
+      errors: [
+        helperAbove({ helper: "parse", caller: "load" }),
+        helperAbove({ helper: "load", caller: "run" }),
+      ],
+    },
+    {
+      name: "still moves a caller when its non-movable helper stays below the destination",
+      code: [
+        "function load() { return parse(); }",
+        "export function run() { return load(); }",
+        "const parse = () => 1;",
+      ].join("\n"),
+      output: [
+        "export function run() { return load(); }",
+        "function load() { return parse(); }",
+        "const parse = () => 1;",
+      ].join("\n"),
+      errors: [helperAbove({ helper: "load", caller: "run" })],
+    },
+    {
+      name: "keeps a staying caller's already-below movable helper in place when the caller cannot move",
+      code: [
+        "function load() { return format() + parse(); }",
+        "const LIMIT = 1;",
+        "function format() { return LIMIT; }",
+        "const parse = () => 1;",
+        "export function run() { return load(); }",
+      ].join("\n"),
+      output: null,
+      errors: [helperAbove({ helper: "load", caller: "run" })],
+    },
+    {
+      name: "still fixes a movable helper above a caller withheld by a non-movable helper",
+      code: [
+        "function format() { return 1; }",
+        "function load() { return format() + parse(); }",
+        "const parse = () => 1;",
+        "export function run() { return load(); }",
+      ].join("\n"),
+      output: [
+        "function load() { return format() + parse(); }",
+        "function format() { return 1; }",
+        "const parse = () => 1;",
+        "export function run() { return load(); }",
+      ].join("\n"),
+      errors: [
+        helperAbove({ helper: "format", caller: "load" }),
+        helperAbove({ helper: "load", caller: "run" }),
+      ],
+    },
+    {
+      name: "still moves an independent sibling helper when another sibling is withheld by a non-movable helper",
+      code: [
+        "function load() { return parse(); }",
+        "const parse = () => 1;",
+        "function extra() { return 2; }",
+        "export function run() { return load() + extra(); }",
+      ].join("\n"),
+      output: [
+        "function load() { return parse(); }",
+        "const parse = () => 1;",
+        "export function run() { return load() + extra(); }",
+        "function extra() { return 2; }",
+      ].join("\n"),
+      errors: [
+        helperAbove({ helper: "load", caller: "run" }),
+        helperAbove({ helper: "extra", caller: "run" }),
+      ],
     },
     {
       name: "leaves mutually recursive helpers alone and moves the single helper",
@@ -1551,6 +1746,60 @@ RULE_TESTER.run("stepdown", rule, {
       output: null,
       errors: [helperAbove({ helper: "helper", caller: "Service" })],
     },
+    {
+      name: "reports a const helper above a hoisted caller across Set constructed from prior pure const array or Set",
+      code: "const ACTIONS = ['a', 'b'] as const;\nconst load = () => 1;\nconst SET = new Set(ACTIONS);\nconst SET2 = new Set(SET);\nexport function run() { return load(); }",
+      output: null,
+      errors: [helperAbove({ helper: "load", caller: "run" })],
+    },
+    {
+      name: "reports a const helper above a hoisted caller across object spreads and fresh Object.freeze over prior pure const objects",
+      code: "const BASE = { a: 1 } as const;\nconst EXTRA = Object.freeze({ b: 2 });\nconst load = () => 1;\nconst COMBINED = { ...BASE, ...EXTRA, c: 3 };\nconst FROZEN_COPY = Object.freeze({ ...BASE });\nexport function run() { return load(); }",
+      output: null,
+      errors: [helperAbove({ helper: "load", caller: "run" })],
+    },
+    {
+      name: "reports a const helper above a hoisted caller across object values and shorthand referencing prior pure consts",
+      code: "const MAX_CHUNK_BYTES = 1024;\nconst load = () => 1;\nconst LIMITS = { EXIF: MAX_CHUNK_BYTES, MAX_CHUNK_BYTES };\nexport function run() { return load(); }",
+      output: null,
+      errors: [helperAbove({ helper: "load", caller: "run" })],
+    },
+    {
+      name: "reports a const helper above a hoisted caller across array spreads of prior pure arrays and Sets",
+      code: "const BASE_ITEMS = ['a'] as const;\nconst PRIOR_SET = new Set(BASE_ITEMS);\nconst load = () => 1;\nconst ALL = [...BASE_ITEMS, ...PRIOR_SET, 'extra'];\nexport function run() { return load(); }",
+      output: null,
+      errors: [helperAbove({ helper: "load", caller: "run" })],
+    },
+    {
+      name: "reports a const helper above a hoisted caller across templates, arithmetic, RegExp, and Map using prior pure primitive consts",
+      code: "const PREFIX = 'api';\nconst MAX = 10;\nconst load = () => 1;\nconst PATH = `/${PREFIX}/${MAX}`;\nconst DOUBLE = MAX * 2;\nconst NEG = -MAX;\nconst FULL = PREFIX + '/v1';\nconst RE = new RegExp(FULL, 'u');\nconst MAP = new Map([[PREFIX, MAX]]);\nexport function run() { return load(); }",
+      output: null,
+      errors: [helperAbove({ helper: "load", caller: "run" })],
+    },
+    {
+      name: "keeps prior pure primitive consts usable after an earlier barrier",
+      code: "const MAX = 1024;\ninit();\nconst load = () => 1;\nconst LIMITS = { EXIF: MAX };\nexport function run() { return load(); }",
+      output: null,
+      errors: [helperAbove({ helper: "load", caller: "run" })],
+    },
+    {
+      name: "reports a const helper across a pure multi-declarator const referencing an earlier declarator",
+      code: "const load = () => 1;\nconst A = 1, B = A + 2;\nexport function run() { return load(); }",
+      output: null,
+      errors: [helperAbove({ helper: "load", caller: "run" })],
+    },
+    {
+      name: "reports a const helper above a deferred class whose static field uses prior pure consts",
+      code: "const BASE = { a: 1 } as const;\nconst MAX = 10;\nconst helper = () => 1;\nexport class Service {\n  static CFG = { ...BASE, max: MAX };\n  run() { return helper(); }\n}",
+      output: null,
+      errors: [helperAbove({ helper: "helper", caller: "Service" })],
+    },
+    {
+      name: "reports a nested const helper across Set over a prior same-scope pure const array",
+      code: "function outer() {\n  const BASE = ['a'] as const;\n  const load = () => 1;\n  const SET = new Set(BASE);\n  function run() { return load(); }\n  return run();\n}",
+      output: null,
+      errors: [helperAbove({ helper: "load", caller: "run" })],
+    },
   ],
 });
 
@@ -1631,6 +1880,50 @@ ruleTester({ lang: "tsx" }).run("stepdown JSX components", rule, {
     {
       name: "allows mutual recursion between a helper rendering a JSX class component and the class calling the helper",
       code: "function helper() { return <Service />; }\nclass Service extends Component { render() { return helper(); } }",
+    },
+    {
+      name: "allows a helper already placed below its useCallback caller",
+      code: 'import { useCallback } from "react";\nexport function Page() {\n  const poll = useCallback(() => helper(), []);\n  function helper() { return 1; }\n  return <button onClick={poll} />;\n}',
+    },
+    {
+      name: "pins a helper referenced in a useCallback dependency array",
+      code: 'import { useCallback } from "react";\nexport function Page() {\n  const helper = () => 1;\n  const poll = useCallback(() => helper(), [helper]);\n  return <button onClick={poll} />;\n}',
+    },
+    {
+      name: "pins a helper invoked eagerly inside a useCallback dependency array",
+      code: 'import { useCallback } from "react";\nexport function Page() {\n  const helper = () => 1;\n  const poll = useCallback(() => helper(), [helper()]);\n  return <button onClick={poll} />;\n}',
+    },
+    {
+      name: "does not treat useMemo as a deferred wrapper for const helpers",
+      code: 'import { useMemo } from "react";\nexport function Page() {\n  const helper = () => 1;\n  const compute = useMemo(() => () => helper(), []);\n  return <button onClick={compute} />;\n}',
+    },
+    {
+      name: "does not treat synchronous useMemo callback as a deferred wrapper",
+      code: 'import { useMemo } from "react";\nexport function Page() {\n  const helper = () => 1;\n  const value = useMemo(() => helper(), []);\n  return <span>{value}</span>;\n}',
+    },
+    {
+      name: "does not report a useCallback binding itself as a movable helper",
+      code: 'import { useCallback } from "react";\nexport function Page() {\n  const poll = useCallback(() => 1, []);\n  function run() { return poll(); }\n  return <button onClick={run} />;\n}',
+    },
+    {
+      name: "keeps useCallback as a runtime barrier for a const helper called by a later hoisted function",
+      code: 'import { useCallback } from "react";\nexport function Page() {\n  const helper = () => 1;\n  const other = useCallback(() => 2, []);\n  function run() { return helper(); }\n  return <button onClick={() => run() + other()} />;\n}',
+    },
+    {
+      name: "does not treat a shadowed local useCallback as React.useCallback",
+      code: "export function Page() {\n  const useCallback = (fn: () => number) => fn;\n  function helper() { return 1; }\n  const poll = useCallback(() => helper());\n  return <button onClick={poll} />;\n}",
+    },
+    {
+      name: "does not treat an unimported bare useCallback as React.useCallback",
+      code: "export function Page() {\n  function helper() { return 1; }\n  const poll = useCallback(() => helper(), []);\n  return <button onClick={poll} />;\n}",
+    },
+    {
+      name: "does not treat useCallback imported from a non-react module as React.useCallback",
+      code: 'import { useCallback } from "./hooks";\nexport function Page() {\n  function helper() { return 1; }\n  const poll = useCallback(() => helper(), []);\n  return <button onClick={poll} />;\n}',
+    },
+    {
+      name: "does not treat a shadowed local React.useCallback as React.useCallback",
+      code: "const React = { useCallback: (fn: () => number) => fn };\nexport function Page() {\n  function helper() { return 1; }\n  const poll = React.useCallback(() => helper());\n  return <button onClick={poll} />;\n}",
     },
   ],
   invalid: [
@@ -1747,6 +2040,42 @@ ruleTester({ lang: "tsx" }).run("stepdown JSX components", rule, {
       code: 'import { memo as m } from "react";\nfunction Helper() { return <div />; }\nconst Page = m(function Page() { return <Helper />; });',
       output: 'import { memo as m } from "react";\nconst Page = m(function Page() { return <Helper />; });\nfunction Helper() { return <div />; }',
       errors: [helperAbove({ helper: "Helper", caller: "Page" })],
+    },
+    {
+      name: "reports and autofixes a function helper above a useCallback caller in a component",
+      code: 'import { useCallback } from "react";\nexport function Page() {\n  function helper() { return 1; }\n  const poll = useCallback(() => helper(), []);\n  return <button onClick={poll} />;\n}',
+      output: 'import { useCallback } from "react";\nexport function Page() {\n  const poll = useCallback(() => helper(), []);\n  function helper() { return 1; }\n  return <button onClick={poll} />;\n}',
+      errors: [helperAbove({ helper: "helper", caller: "poll" })],
+    },
+    {
+      name: "reports a const helper above a useCallback caller across an eager hook call",
+      code: 'import { useCallback, useState } from "react";\nexport function Page() {\n  const helper = () => 1;\n  const [count] = useState(0);\n  const poll = useCallback(() => helper() + count, [count]);\n  return <button onClick={poll} />;\n}',
+      output: null,
+      errors: [helperAbove({ helper: "helper", caller: "poll" })],
+    },
+    {
+      name: "reports and autofixes a function helper above a useCallback caller in a custom hook",
+      code: 'import { useCallback } from "react";\nexport function usePoller() {\n  function helper() { return 1; }\n  const poll = useCallback(() => helper(), []);\n  return poll;\n}',
+      output: 'import { useCallback } from "react";\nexport function usePoller() {\n  const poll = useCallback(() => helper(), []);\n  function helper() { return 1; }\n  return poll;\n}',
+      errors: [helperAbove({ helper: "helper", caller: "poll" })],
+    },
+    {
+      name: "reports and autofixes a function helper above a React.useCallback caller (default import)",
+      code: 'import React from "react";\nexport function Page() {\n  function helper() { return 1; }\n  const poll = React.useCallback(() => helper(), []);\n  return <button onClick={poll} />;\n}',
+      output: 'import React from "react";\nexport function Page() {\n  const poll = React.useCallback(() => helper(), []);\n  function helper() { return 1; }\n  return <button onClick={poll} />;\n}',
+      errors: [helperAbove({ helper: "helper", caller: "poll" })],
+    },
+    {
+      name: "reports and autofixes a function helper above an unshadowed global React.useCallback caller",
+      code: "export function Page() {\n  function helper() { return 1; }\n  const poll = React.useCallback(() => helper(), []);\n  return <button onClick={poll} />;\n}",
+      output: "export function Page() {\n  const poll = React.useCallback(() => helper(), []);\n  function helper() { return 1; }\n  return <button onClick={poll} />;\n}",
+      errors: [helperAbove({ helper: "helper", caller: "poll" })],
+    },
+    {
+      name: "reports and autofixes a function helper above an aliased useCallback import",
+      code: 'import { useCallback as cb } from "react";\nexport function Page() {\n  function helper() { return 1; }\n  const poll = cb(() => helper(), []);\n  return <button onClick={poll} />;\n}',
+      output: 'import { useCallback as cb } from "react";\nexport function Page() {\n  const poll = cb(() => helper(), []);\n  function helper() { return 1; }\n  return <button onClick={poll} />;\n}',
+      errors: [helperAbove({ helper: "helper", caller: "poll" })],
     },
   ],
 });

@@ -1,5 +1,5 @@
 /**
- * @fileoverview no-short-arabic-weekday — do not format Arabic weekdays with `weekday: "short"`.
+ * @fileoverview no-short-ar-weekday — do not format Arabic weekdays with `weekday: "short"`.
  *
  * Chromium and Node.js print the full Arabic weekday with its definite article for `weekday: "short"`, matching
  * `weekday: "long"`, whereas Safari and iOS drop the definite article. Use `weekday: "long"` for Arabic locales.
@@ -14,7 +14,7 @@ import { isGeneratedFile, isScriptFile, isStoryFile, isTestFile } from "../utils
 import { stableConstInitializer, stableValueBinding } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName, staticString } from "../utils/static-string.js";
 
-const NAME = "no-short-arabic-weekday";
+const NAME = "no-short-ar-weekday";
 const WEEKDAY_FORMAT_TEXT = /\bDateTimeFormat\b|\.\s*toLocale(?:Date|Time)?String\b|\[\s*["'`]toLocale/u;
 const ARABIC_LOCALE = /^ar(?![a-z\d])/iu;
 const OBJECT: ReadonlySet<string> = new Set(["Object"]);

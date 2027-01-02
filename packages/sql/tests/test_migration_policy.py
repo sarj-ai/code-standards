@@ -63,7 +63,7 @@ def test_timeout_requirement_is_retired_and_timeout_free_migration_passes(tmp_pa
     "statement",
     [
         "SET LOCAL lock_timeout = '5s';",
-        "SET statement_timeout = '60s';",
+        "SET statement_timeout = '60s';\nRESET statement_timeout;",
         "RESET lock_timeout;",
         "RESET statement_timeout;",
     ],

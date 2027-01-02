@@ -8,14 +8,29 @@
 import { defineRule, type ESTree, type Identifier, type Node, type SourceCode, type TsVariable } from "../types.js";
 import { outerExpression, parentOf, unwrapChain, unwrapExpression } from "../utils/ast.js";
 import { ROUNDING_METHODS } from "../utils/built-in-names.js";
-import { currencyPosition, isCurrencyFrontendFile, MENTIONS_CURRENCY, shownExpression, surroundings } from "../utils/currency-context.js";
+import {
+  currencyPosition,
+  type CurrencyPosition,
+  isCurrencyFrontendFile,
+  MENTIONS_CURRENCY,
+  type Surroundings,
+  surroundings,
+} from "../utils/currency-context.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGlobalName, isIntl } from "../utils/intl.js";
-import { behindConstants, enclosingFunction, stableConstInitializer, stableValueBinding } from "../utils/stable-value-binding.js";
+import {
+  behindConstants,
+  enclosingFunction,
+  isConstDeclaration,
+  stableConstInitializer,
+  stableValueBinding,
+  typeOnlyReference,
+} from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName, staticString, staticValue } from "../utils/static-string.js";
 
 const NAME = "no-manual-currency-format";
 const MAX_DEPTH = 6;
+const MAX_BINDING_DEPTH = 3;
 const UNDEFINED_GLOBAL: ReadonlySet<string> = new Set(["undefined"]);
 const MATH_GLOBAL: ReadonlySet<string> = new Set(["Math"]);
 const NUMBER_GLOBAL: ReadonlySet<string> = new Set(["Number"]);
@@ -66,6 +81,11 @@ interface MatchedFormatCall {
   readonly options: OptionsAnalysis;
 }
 
+interface DisplaySite {
+  readonly position: CurrencyPosition;
+  readonly anchors: readonly Node[];
+}
+
 interface GuardTarget {
   readonly path: string;
   readonly variable: TsVariable;
@@ -109,22 +129,91 @@ export default defineRule({
       CallExpression(node) {
         const matched = matchFormatCall(source, node);
         if (matched === null || matched.options.kind !== "plain") return;
-        const text = surroundings(shownExpression(node));
-        if (text === null) return;
-        const position = currencyPosition(text);
-        if (position === null || (position === "before" && DOLLAR_BEFORE.test(text.before) && DOLLAR_AFTER.test(text.after))) {
-          return;
-        }
-        const prefixSignBug = position === "before" &&
-          !matched.options.hidesSign &&
-          !isKnownNonNegative(source, matched.valueExpr, 0);
+        const sites = collectDisplaySites(source, node);
+        if (sites.length === 0) return;
         const missingDecimalsBug = !matched.options.hasFractionPolicy && !isKnownInteger(source, matched.valueExpr, 0);
+        const prefixSignBug = !matched.options.hidesSign && sites.some((site) =>
+          site.position === "before" &&
+          !isKnownNonNegative(source, matched.valueExpr, 0, site.anchors));
         const messageId = pickMessageId({ prefixSignBug, missingDecimalsBug });
         if (messageId !== null) context.report({ node, messageId });
       },
     };
   },
 });
+
+function collectDisplaySites(source: SourceCode, node: ESTree.CallExpression): DisplaySite[] {
+  const shown = valueThroughExpression(node);
+  const directText = surroundings(shown);
+  if (directText !== null) {
+    const position = validCurrencyPosition(source, directText);
+    return position === null ? [] : [{ position, anchors: [] }];
+  }
+  const sites: DisplaySite[] = [];
+  collectBoundDisplaySites({ source, expr: node, sites, anchors: [], seen: new Set(), depth: 0 });
+  return sites;
+}
+
+function collectBoundDisplaySites({
+  anchors,
+  depth,
+  expr,
+  seen,
+  sites,
+  source,
+}: {
+  readonly source: SourceCode;
+  readonly expr: Node;
+  readonly sites: DisplaySite[];
+  readonly anchors: readonly Node[];
+  readonly seen: Set<TsVariable>;
+  readonly depth: number;
+}): void {
+  if (depth >= MAX_BINDING_DEPTH) return;
+  const root = valueThroughExpression(expr);
+  const declarator = parentOf(root);
+  if (declarator?.type !== "VariableDeclarator" || declarator.init !== root ||
+    declarator.id.type !== "Identifier" || !isConstDeclaration(parentOf(declarator))) return;
+  const variable = findVariable(source.getScope(declarator.id), declarator.id.name);
+  if (variable === null || variable.defs.length !== 1 || !stableValueBinding(variable) || seen.has(variable)) return;
+  seen.add(variable);
+  const declFn = enclosingFunction(declarator);
+  try {
+    for (const ref of variable.references) {
+      if (ref.init === true || typeOnlyReference(ref) ||
+        (enclosingFunction(ref.identifier) === declFn && ref.identifier.range[0] <= declarator.range[1])) continue;
+      const nextAnchors = [...anchors, ref.identifier];
+      const shown = valueThroughExpression(ref.identifier);
+      const text = surroundings(shown);
+      if (text !== null) {
+        const position = validCurrencyPosition(source, text);
+        if (position !== null) sites.push({ position, anchors: nextAnchors });
+        continue;
+      }
+      collectBoundDisplaySites({ source, expr: ref.identifier, sites, anchors: nextAnchors, seen, depth: depth + 1 });
+    }
+  } finally {
+    seen.delete(variable);
+  }
+}
+
+function valueThroughExpression(target: Node): Node {
+  let node = outerExpression(target);
+  for (;;) {
+    const parent = parentOf(node);
+    const passesThrough = parent?.type === "ChainExpression" ||
+      (parent?.type === "LogicalExpression" && (parent.operator !== "&&" || parent.right === node)) ||
+      (parent?.type === "ConditionalExpression" && parent.test !== node);
+    if (parent === null || !passesThrough) return node;
+    node = outerExpression(parent);
+  }
+}
+
+function validCurrencyPosition(source: SourceCode, text: Surroundings): CurrencyPosition | null {
+  const position = currencyPosition(text, source);
+  if (position === "before" && DOLLAR_BEFORE.test(text.before) && DOLLAR_AFTER.test(text.after)) return null;
+  return position;
+}
 
 function pickMessageId({
   missingDecimalsBug,
@@ -189,38 +278,58 @@ function inspectOptions(
   depth: number,
 ): OptionsAnalysis {
   if (depth > MAX_DEPTH) return { kind: "unknown" };
-  const resolved = resolveImmutableObject(source, node);
-  if (resolved === "undefined") return { kind: "plain", hasFractionPolicy: false, hidesSign: false };
-  if (resolved === null) return { kind: "unknown" };
-  return inspectObjectOptions(source, resolved, rejectDateTimeOptions, depth);
-}
-
-function resolveImmutableObject(source: SourceCode, node: Node): ESTree.ObjectExpression | "undefined" | null {
-  let current = unwrapExpression(node);
-  for (let step = 0; step <= MAX_DEPTH; step++) {
-    if (isUndefinedExpression(source, current)) return "undefined";
-    if (current.type === "ObjectExpression") return current;
-    if (current.type !== "Identifier" || isOptionsPotentiallyMutated(source, current)) return null;
-    const initial = stableConstInitializer(source, current);
-    if (initial === null) return null;
-    current = unwrapExpression(initial.value);
+  const unwrapped = unwrapExpression(node);
+  if (unwrapped.type === "ConditionalExpression") {
+    return combineConditionalOptions(
+      inspectOptions(source, unwrapped.consequent, rejectDateTimeOptions, depth + 1),
+      inspectOptions(source, unwrapped.alternate, rejectDateTimeOptions, depth + 1),
+    );
   }
-  return null;
+  if (isUndefinedExpression(source, unwrapped)) return { kind: "plain", hasFractionPolicy: false, hidesSign: false };
+  if (unwrapped.type === "ObjectExpression") return inspectObjectOptions(source, unwrapped, rejectDateTimeOptions, depth);
+  if (unwrapped.type === "Identifier" && !isOptionsPotentiallyMutated(source, unwrapped)) {
+    const initial = stableConstInitializer(source, unwrapped);
+    if (initial !== null) return inspectOptions(source, initial.value, rejectDateTimeOptions, depth + 1);
+  }
+  return { kind: "unknown" };
 }
 
-function isOptionsPotentiallyMutated(source: SourceCode, identifier: Identifier): boolean {
+function combineConditionalOptions(left: OptionsAnalysis, right: OptionsAnalysis): OptionsAnalysis {
+  if (left.kind !== "plain" || right.kind !== "plain") return { kind: "unknown" };
+  return {
+    kind: "plain",
+    hasFractionPolicy: left.hasFractionPolicy || right.hasFractionPolicy,
+    hidesSign: left.hidesSign || right.hidesSign,
+  };
+}
+
+function isOptionsPotentiallyMutated(
+  source: SourceCode,
+  identifier: Identifier,
+  visited: Set<TsVariable> = new Set(),
+): boolean {
   const variable = findVariable(source.getScope(identifier), identifier.name);
   if (variable === null || !stableValueBinding(variable)) return true;
+  if (visited.has(variable)) return false;
+  visited.add(variable);
   return variable.references.some((reference) => {
-    if (reference.init === true) return false;
-    return !isSafeOptionsRead(source, outerExpression(reference.identifier));
+    if (reference.init === true || typeOnlyReference(reference)) return false;
+    return !isSafeOptionsRead(source, outerExpression(reference.identifier), visited, 0);
   });
 }
 
-function isSafeOptionsRead(source: SourceCode, use: Node): boolean {
+function isSafeOptionsRead(source: SourceCode, use: Node, visited: Set<TsVariable>, depth: number): boolean {
+  if (depth > MAX_DEPTH) return false;
   const parent = parentOf(use);
   if (parent === null) return false;
   if (parent.type === "SpreadElement") return parentOf(parent)?.type === "ObjectExpression";
+  if (parent.type === "ConditionalExpression" && parent.test !== use) {
+    return isSafeOptionsRead(source, outerExpression(parent), visited, depth + 1);
+  }
+  if (parent.type === "VariableDeclarator" && parent.init === use &&
+    parent.id.type === "Identifier" && isConstDeclaration(parentOf(parent))) {
+    return !isOptionsPotentiallyMutated(source, parent.id, visited);
+  }
   if ((parent.type === "CallExpression" || parent.type === "NewExpression") && parent.arguments[1] === use) {
     const callee = unwrapExpression(parent.callee);
     if (callee.type !== "MemberExpression") return false;
@@ -284,6 +393,19 @@ function collectStaticProperties(
     result.set(name, entry.value);
   }
   return result;
+}
+
+function resolveImmutableObject(source: SourceCode, node: Node): ESTree.ObjectExpression | "undefined" | null {
+  let current = unwrapExpression(node);
+  for (let step = 0; step <= MAX_DEPTH; step++) {
+    if (isUndefinedExpression(source, current)) return "undefined";
+    if (current.type === "ObjectExpression") return current;
+    if (current.type !== "Identifier" || isOptionsPotentiallyMutated(source, current)) return null;
+    const initial = stableConstInitializer(source, current);
+    if (initial === null) return null;
+    current = unwrapExpression(initial.value);
+  }
+  return null;
 }
 
 function isUndefinedExpression(source: SourceCode, node: Node): boolean {
@@ -380,34 +502,39 @@ function isNonNumericType(typeNode: ESTree.TSTypeAnnotation["typeAnnotation"]): 
   return false;
 }
 
-function isKnownNonNegative(source: SourceCode, expr: Node, depth: number): boolean {
+function isKnownNonNegative(source: SourceCode, expr: Node, depth: number, anchors: readonly Node[]): boolean {
   if (depth > MAX_DEPTH) return false;
   const unwrapped = unwrapChain(expr);
   const literal = staticNumericOrBigInt(unwrapped);
   if (literal !== null) return isNonNegativeNumber(literal);
-  if (isGuardedSign(source, unwrapped, "non-negative")) return true;
+  if (isGuardedSign(source, unwrapped, "non-negative", anchors)) return true;
   if (unwrapped.type === "Identifier") {
     const resolved = behindConstants(unwrapped, source);
-    return resolved !== unwrapped && isKnownNonNegative(source, resolved, depth + 1);
+    return resolved !== unwrapped && isKnownNonNegative(source, resolved, depth + 1, anchors);
   }
   if (unwrapped.type === "UnaryExpression" && unwrapped.operator === "-") {
-    return isGuardedSign(source, unwrapChain(unwrapped.argument), "strictly-negative");
+    return isGuardedSign(source, unwrapChain(unwrapped.argument), "strictly-negative", anchors);
   }
   if (unwrapped.type === "MemberExpression") {
     const prop = getPropertyName(unwrapped);
     return prop !== null && INTEGER_PROPERTIES.has(prop);
   }
-  if (unwrapped.type === "CallExpression") return isNonNegativeCall(source, unwrapped, depth);
+  if (unwrapped.type === "CallExpression") return isNonNegativeCall(source, unwrapped, depth, anchors);
   if (unwrapped.type === "ConditionalExpression") {
-    return isKnownNonNegative(source, unwrapped.consequent, depth + 1) &&
-      isKnownNonNegative(source, unwrapped.alternate, depth + 1);
+    return isKnownNonNegative(source, unwrapped.consequent, depth + 1, anchors) &&
+      isKnownNonNegative(source, unwrapped.alternate, depth + 1, anchors);
   }
   return unwrapped.type === "LogicalExpression" && (unwrapped.operator === "??" || unwrapped.operator === "||") &&
-    isKnownNonNegative(source, unwrapped.left, depth + 1) &&
-    isKnownNonNegative(source, unwrapped.right, depth + 1);
+    isKnownNonNegative(source, unwrapped.left, depth + 1, anchors) &&
+    isKnownNonNegative(source, unwrapped.right, depth + 1, anchors);
 }
 
-function isNonNegativeCall(source: SourceCode, call: ESTree.CallExpression, depth: number): boolean {
+function isNonNegativeCall(
+  source: SourceCode,
+  call: ESTree.CallExpression,
+  depth: number,
+  anchors: readonly Node[],
+): boolean {
   const callee = unwrapExpression(call.callee);
   if (callee.type !== "MemberExpression" || !isGlobalName(source, unwrapExpression(callee.object), MATH_GLOBAL)) {
     return false;
@@ -417,25 +544,48 @@ function isNonNegativeCall(source: SourceCode, call: ESTree.CallExpression, dept
     case "abs":
       return call.arguments.length === 1;
     case "max":
-      return call.arguments.some((arg) => arg.type !== "SpreadElement" && isKnownNonNegative(source, arg, depth + 1));
+      return call.arguments.some((arg) => arg.type !== "SpreadElement" && isKnownNonNegative(source, arg, depth + 1, anchors));
     case "min":
       return call.arguments.length > 0 &&
-        call.arguments.every((arg) => arg.type !== "SpreadElement" && isKnownNonNegative(source, arg, depth + 1));
+        call.arguments.every((arg) => arg.type !== "SpreadElement" && isKnownNonNegative(source, arg, depth + 1, anchors));
     default: {
       if (method === null || !ROUNDING_METHODS.has(method) || call.arguments.length !== 1) return false;
       const [arg] = call.arguments;
-      return arg !== undefined && arg.type !== "SpreadElement" && isKnownNonNegative(source, arg, depth + 1);
+      return arg !== undefined && arg.type !== "SpreadElement" && isKnownNonNegative(source, arg, depth + 1, anchors);
     }
   }
 }
 
-function isGuardedSign(source: SourceCode, targetNode: Node, goal: SignGoal): boolean {
+function isGuardedSign(source: SourceCode, targetNode: Node, goal: SignGoal, anchors: readonly Node[]): boolean {
   const target = resolveGuardTarget(source, targetNode);
   if (target === null) return false;
   const allowStatements = targetNode.type === "Identifier";
-  let current: Node = outerExpression(targetNode);
-  const boundary = enclosingFunction(targetNode);
-  for (let parent = parentOf(current); parent !== null && parent !== boundary; parent = parentOf(current)) {
+  if (isGuardedAtNode({ source, startNode: targetNode, target, allowStatements, goal })) return true;
+  if (!allowStatements) return false;
+  return anchors.some((anchor) =>
+    isGuardedAtNode({ source, startNode: anchor, target, allowStatements: true, goal }));
+}
+
+function isGuardedAtNode({
+  allowStatements,
+  goal,
+  source,
+  startNode,
+  target,
+}: {
+  readonly source: SourceCode;
+  readonly startNode: Node;
+  readonly target: GuardTarget;
+  readonly allowStatements: boolean;
+  readonly goal: SignGoal;
+}): boolean {
+  let current: Node = outerExpression(startNode);
+  const stopAtAnyFunction = !allowStatements;
+  for (let parent = parentOf(current); parent !== null; parent = parentOf(current)) {
+    if (parent.type === "FunctionDeclaration" ||
+      (stopAtAnyFunction && (parent.type === "ArrowFunctionExpression" || parent.type === "FunctionExpression"))) {
+      return false;
+    }
     if (parentProvesSign({ source, parent, current, target, allowStatements, goal })) return true;
     current = parent;
   }

@@ -1424,6 +1424,175 @@ def test_cached_python_data_registry_recomputes_when_authored_sources_grow(repos
     ]
 
 
+def test_inspect_reports_error_level_source_and_helper_changes(repository: Path) -> None:
+    entry = _rule("strict", level="error")
+    entry["source"] = "packages/python/src/rules/strict.py"
+    _write(repository / "packages/python/src/rules/__init__.py", "")
+    _write(repository / "packages/python/src/rules/helper.py", "LIMIT = 1\n")
+    _write(repository / "packages/python/src/rules/strict.py", "from .helper import LIMIT\nVALUE = LIMIT\n")
+    before = _write_revision(repository, [entry], "base")
+    _write(repository / "packages/python/src/rules/helper.py", "LIMIT = 2\n")
+    after = _commit(repository, "packages/python/src/rules/helper.py", "widen helper")
+
+    inspection = rule_changes.inspect(repository, before=before, after=after)
+
+    assert inspection.error_level_impacts == (
+        rule_changes.ErrorLevelRuleImpact(
+            key="python:strict",
+            code="SARJ999",
+            source="packages/python/src/rules/strict.py",
+            reasons=("error-implementation-changed",),
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    ("before_entry", "after_entry", "expected_reasons"),
+    [
+        pytest.param(
+            _rule("strict", level="warning"),
+            _rule("strict", level="error"),
+            ("promoted-to-error",),
+            id="promoted-warning-to-error",
+        ),
+        pytest.param(
+            _rule("strict", level="off"),
+            _rule("strict", level="error"),
+            ("promoted-to-error",),
+            id="promoted-off-to-error",
+        ),
+        pytest.param(
+            {**_rule("strict", level="error"), "optionsSchema": {"type": "object"}},
+            {**_rule("strict", level="error"), "optionsSchema": {"type": "object", "required": ["mode"]}},
+            ("error-options-changed",),
+            id="error-options-changed",
+        ),
+        pytest.param(
+            {**_rule("strict", level="error"), "filePatterns": ["**/*.py"]},
+            {**_rule("strict", level="error"), "filePatterns": ["**/*.py", "**/*.pyi"]},
+            ("error-implementation-changed",),
+            id="error-file-patterns-changed",
+        ),
+        pytest.param(
+            {**_rule("strict", level="error"), "messageIds": ["problem"]},
+            {**_rule("strict", level="error"), "messageIds": ["problem", "extra"]},
+            ("error-implementation-changed",),
+            id="error-message-ids-changed",
+        ),
+        pytest.param(
+            {**_rule("strict", level="warning"), "optionsSchema": None},
+            {**_rule("strict", level="error"), "optionsSchema": {"type": "object"}, "status": "deprecated"},
+            ("promoted-to-error", "error-options-changed", "error-implementation-changed"),
+            id="combined-reasons",
+        ),
+    ],
+)
+def test_inspect_classifies_error_level_policy_and_behavior_impacts(
+    repository: Path,
+    before_entry: dict[str, JsonValue],
+    after_entry: dict[str, JsonValue],
+    expected_reasons: tuple[rule_changes.ErrorLevelImpactReason, ...],
+) -> None:
+    before = _write_revision(repository, [before_entry], "base")
+    after = _write_revision(repository, [after_entry], "candidate")
+
+    inspection = rule_changes.inspect(repository, before=before, after=after)
+
+    assert [impact.reasons for impact in inspection.error_level_impacts] == [expected_reasons]
+
+
+def test_inspect_ignores_test_only_and_docs_only_edits_to_error_rules(repository: Path) -> None:
+    strict = _rule("strict", level="error")
+    before = _write_revision(repository, [strict], "base")
+    _write(repository / str(strict["test"]), "# added regression test\n")
+    after_test = _commit(repository, str(strict["test"]), "test only")
+    docs_edit = {
+        **strict,
+        "summary": "Updated summary",
+        "rationale": "Updated rationale",
+        "remediation": "Updated remediation",
+    }
+    after_docs = _write_revision(repository, [docs_edit], "docs only")
+
+    assert rule_changes.inspect(repository, before=before, after=after_test).error_level_impacts == ()
+    assert rule_changes.inspect(repository, before=before, after=after_docs).error_level_impacts == ()
+
+
+def test_inspect_ignores_warning_demotion_removal_and_new_error_rules(repository: Path) -> None:
+    before = _write_revision(
+        repository,
+        [_rule("warn-rule", level="warning"), _rule("demoted", level="error"), _rule("removed", level="error")],
+        "base",
+    )
+    warn_rule = _rule("warn-rule", level="warning")
+    _write(repository / str(warn_rule["source"]), "VALUE = 2\n")
+    after = _write_revision(
+        repository,
+        [warn_rule, _rule("demoted", level="warning"), _rule("added-error", level="error")],
+        "candidate",
+    )
+
+    assert rule_changes.inspect(repository, before=before, after=after).error_level_impacts == ()
+
+
+def test_inspect_isolates_sibling_rule_edits_through_package_init(repository: Path) -> None:
+    alpha, beta = _rule("alpha", level="error"), _rule("beta", level="error")
+    rules_dir = repository / "packages/python/src/rules"
+    _write(rules_dir / "__init__.py", "from . import alpha, beta\nRULES = (alpha, beta)\n")
+    _write(rules_dir / "alpha.py", "from . import RULES\nVALUE = 1\n")
+    _write(rules_dir / "beta.py", "from . import RULES\nVALUE = 1\n")
+    before = _write_revision(repository, [alpha, beta], "base")
+    _write(rules_dir / "alpha.py", "from . import RULES\nVALUE = 2\n")
+    after = _commit(repository, "packages/python/src/rules/alpha.py", "widen alpha only")
+
+    inspection = rule_changes.inspect(repository, before=before, after=after)
+
+    assert [impact.key for impact in inspection.error_level_impacts] == ["python:alpha"]
+
+
+def test_cli_warn_error_level_changes_is_non_blocking_and_preserves_json_stdout(
+    repository: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    strict = _rule("strict", level="error")
+    before = _write_revision(repository, [strict], "base")
+    _write(repository / str(strict["source"]), "WIDENED = True\n")
+    after = _commit(repository, str(strict["source"]), "widen strict rule")
+
+    assert _changes_cli(repository, before, after, "--format", "json") == 0
+    assert not capsys.readouterr().err
+    assert _changes_cli(repository, before, after, "--format", "json", "--warn-error-level-changes") == 0
+    warned = capsys.readouterr()
+    payload: dict[str, object] = json.loads(warned.out)  # pyright: ignore[reportAny] -- inspect the stdlib decoder's untyped JSON payload before asserting the serialized contract.
+    assert payload["changedSelectors"] == ["python:strict"]
+    assert "python:strict (SARJ999) [error-implementation-changed]" in warned.err
+    assert "::warning " not in warned.err
+
+
+def test_cli_warn_error_level_changes_emits_capped_github_annotations_on_stderr(
+    repository: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    rules = [_rule(f"strict-{index:02d}", level="error") for index in range(12)]
+    before = _write_revision(repository, rules, "base")
+    for entry in rules:
+        _write(repository / str(entry["source"]), "WIDENED = True\n")
+    after = _commit(repository, "packages/python/src/rules", "widen twelve rules")
+
+    status = _changes_cli(repository, before, after, "--format", "json", "--warn-error-level-changes")
+    captured = capsys.readouterr()
+
+    assert status == 0
+    payload: dict[str, object] = json.loads(captured.out)  # pyright: ignore[reportAny] -- inspect the stdlib decoder's untyped JSON payload before asserting the serialized contract.
+    assert payload["changedSelectors"] == [f"python:strict-{index:02d}" for index in range(12)]
+    assert captured.err.count("::warning file=") == 10
+    assert "2 additional error-level rule annotation(s) omitted" in captured.err
+
+
 def _change_rule_comparison_parser_metadata(repository: Path, case: str) -> None:
     from sarj_standards.libs.json_boundary import parse_json  # ruff: ignore[import-outside-top-level] -- fixture metadata is used only by native parser controls.
 

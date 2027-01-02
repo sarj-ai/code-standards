@@ -24,6 +24,7 @@ from sarj_sql_lint.rules.no_database_functions import NoDatabaseFunctions
 from sarj_sql_lint.rules.no_duplicate_index import NoDuplicateIndex
 from sarj_sql_lint.rules.no_empty_string_default_sql import NoEmptyStringDefaultSql
 from sarj_sql_lint.rules.no_file_metadata_outside_files_table import NoFileMetadataOutsideFilesTable
+from sarj_sql_lint.rules.no_leaked_migration_session_setting import NoLeakedMigrationSessionSetting
 from sarj_sql_lint.rules.no_migration_comments import NoMigrationComments
 from sarj_sql_lint.rules.no_narrow_one_to_one_table import NoNarrowOneToOneTable
 from sarj_sql_lint.rules.no_noop_migration_down import NoNoopMigrationDown
@@ -31,6 +32,7 @@ from sarj_sql_lint.rules.no_null_comparison import NoNullComparison
 from sarj_sql_lint.rules.no_offset_pagination import NoOffsetPagination
 from sarj_sql_lint.rules.no_pg_enum import NoPgEnum
 from sarj_sql_lint.rules.no_redundant_nullability import NoRedundantNullability
+from sarj_sql_lint.rules.no_single_arg_trim_in_check import NoSingleArgTrimInCheck
 from sarj_sql_lint.rules.no_transaction_clock_after_lock import NoTransactionClockAfterLock
 from sarj_sql_lint.rules.no_unscoped_unique_on_soft_delete_table import NoUnscopedUniqueOnSoftDeleteTable
 from sarj_sql_lint.rules.prefer_constrained_status import PreferConstrainedStatus
@@ -58,6 +60,8 @@ if TYPE_CHECKING:
 
 REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoSingleArgTrimInCheck.id: NoSingleArgTrimInCheck,
+        NoLeakedMigrationSessionSetting.id: NoLeakedMigrationSessionSetting,
         ValidateNewColumnConstraint.id: ValidateNewColumnConstraint,
         SetNotNullRequiresValidatedConstraint.id: SetNotNullRequiresValidatedConstraint,
         NoNarrowOneToOneTable.id: NoNarrowOneToOneTable,
