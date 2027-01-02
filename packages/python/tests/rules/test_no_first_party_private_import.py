@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from shutil import copytree
 from typing import TYPE_CHECKING
 
 import pytest
@@ -279,3 +280,79 @@ def test_private_submodule_without_python_source_is_exempt(extension_package: Pa
 
 def test_compiled_extension_exemption_does_not_cover_a_sibling_with_source(extension_package: Path):
     assert len(_check(extension_package, _TEST_FILE, "from ext._pure import Thing")) == 1
+
+
+@pytest.fixture
+def namespace_project(tmp_path: Path) -> Path:
+    (tmp_path / ".git").mkdir()
+    for member, module_root in (("service", ""), ("core", "src")):
+        distribution = tmp_path / "python" / member
+        package = distribution / module_root / "shared" / member
+        package.mkdir(parents=True)
+        (package / "__init__.py").touch()
+        (package / "helpers.py").write_text("_value = 1\n", encoding="utf-8")
+        (package / "_internals.py").touch()
+        (package / "_native.pyi").touch()
+        root_setting = "" if module_root == "src" else f'module-root = "{module_root}"\n'
+        (distribution / "pyproject.toml").write_text(
+            f'[project]\nname = "{member}"\n'
+            '[build-system]\nbuild-backend = "uv_build"\n'
+            '[tool.uv.build-backend]\nmodule-name = "shared"\n'
+            f"{root_setting}namespace = true\n",
+            encoding="utf-8",
+        )
+    return tmp_path
+
+
+@pytest.mark.parametrize(
+    ("relative", "source", "private_name"),
+    [
+        ("python/service/tests/test_api.py", "from shared.core.helpers import _value as sample", "_value"),
+        ("python/service/shared/service/api.py", "import shared.core._internals as helpers", "_internals"),
+    ],
+)
+def test_flags_private_import_from_another_namespace_distribution(
+    namespace_project: Path, relative: str, source: str, private_name: str
+) -> None:
+    findings = _check(namespace_project, relative, source)
+    assert [finding.message.split("`")[1] for finding in findings] == [private_name]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from shared.service.helpers import _value",
+        "import shared.service._internals as helpers",
+        "from shared.core.helpers import public as _alias",
+        "from shared.core.helpers import __version__",
+        "from shared.core.missing import _value",
+        "import shared.core._native",
+        "from .helpers import _value",
+    ],
+)
+def test_allows_namespace_near_misses(namespace_project: Path, source: str) -> None:
+    assert _check(namespace_project, "python/service/shared/service/api.py", source) == []
+
+
+def test_allows_namespace_tests_to_import_from_their_distribution(namespace_project: Path) -> None:
+    source = "from shared.service.helpers import _value"
+    assert _check(namespace_project, "python/service/tests/test_api.py", source) == []
+
+
+def test_allows_namespace_private_import_when_the_provider_is_ambiguous(namespace_project: Path) -> None:
+    core = namespace_project / "python/core"
+    other = namespace_project / "python/other"
+    copytree(core, other)
+    manifest = other / "pyproject.toml"
+    manifest.write_text(
+        manifest.read_text(encoding="utf-8").replace('name = "core"', 'name = "other"'),
+        encoding="utf-8",
+    )
+
+    source = "from shared.core.helpers import _value"
+    assert _check(namespace_project, "python/service/tests/test_api.py", source) == []
+
+
+def test_allows_namespace_private_import_without_a_declared_consumer(namespace_project: Path) -> None:
+    source = "from shared.core.helpers import _value"
+    assert _check(namespace_project, "scripts/backfill.py", source) == []
