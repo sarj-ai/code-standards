@@ -311,6 +311,7 @@ import preferNamedComplexReturnType from "./rules/prefer-named-complex-return-ty
 import preferNamedLiteralUnion from "./rules/prefer-named-literal-union.js";
 import preferNativeFetchInServerActions from "./rules/prefer-native-fetch-in-server-actions.js";
 import preferNativeRandomUuid from "./rules/prefer-native-random-uuid.js";
+import preferNextRequestNextUrl from "./rules/prefer-next-request-next-url.js";
 import preferNodeCryptoHash from "./rules/prefer-node-crypto-hash.js";
 import preferNodeFsPromises from "./rules/prefer-node-fs-promises.js";
 import preferNominalIdMembers from "./rules/prefer-nominal-id-members.js";
@@ -715,6 +716,7 @@ const RULES = {
   "prefer-named-literal-union": preferNamedLiteralUnion,
   "prefer-native-fetch-in-server-actions": preferNativeFetchInServerActions,
   "prefer-native-random-uuid": preferNativeRandomUuid,
+  "prefer-next-request-next-url": preferNextRequestNextUrl,
   "prefer-node-crypto-hash": preferNodeCryptoHash,
   "prefer-node-fs-promises": preferNodeFsPromises,
   "prefer-nominal-id-members": preferNominalIdMembers,
