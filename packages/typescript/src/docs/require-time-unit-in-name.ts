@@ -15,6 +15,7 @@ export const REQUIRE_TIME_UNIT_IN_NAME_DOCUMENTATION = {
     "Names with a counting word (steps, retries, share) or a word for a code (exit, error, status), and the values 408 and 504, are skipped. A probability, a number of hops or an exit code under another name is still reported.",
     "Skipped because others choose the name: quoted keys, `z.looseObject`, a schema with a snake_case key (unless the reported key is in capitals) or in a constant whose name contains FromApi, properties of a type imported from a library, and the exports `maxDuration` and `streamTimeout`. Library props behind a wrapper such as `Omit<TooltipProps, \"id\">` or `ComponentProps<typeof Tooltip>`, a type argument or an interface are still reported. A foreign payload in camelCase in a plain `z.object` is still reported. So is a key whose unit stands in another file, as in `.meta(docs.searchLimit)`.",
     "Also reports a number that the code receives and hands directly to `setTimeout`, `setInterval` or `AbortSignal.timeout`, whatever its name is, such as `wait` or `speed`. It can be a parameter or a property taken out of an object. The type must be `number` in this file, or the default a number. Names of one or two letters, property names in snake_case, properties of a nested pattern or of a type from another file, computed variables, reads such as `options.wait`, reassigned variables, conversions, timer aliases and your own sleep helpers are skipped for this check. Each variable is reported once. The rule skips `setTimeout` or `setInterval` when the current file writes directly to its binding or to its statically resolved property on an unshadowed `globalThis`, `global`, `window` or `self`.",
+    "Also reports a variable or a default that holds milliseconds divided by 1000, whatever its name is, such as `now = Math.floor(Date.now() / 1000)`: it holds seconds, while `now = Date.now()` holds milliseconds. The milliseconds must come from `Date.now()`, `Date.parse()`, `performance.now()`, `getTime()` or a name that ends in `Ms`, and the divisor must be 1000 or a constant such as `MS_PER_SECOND`. A number or a constant in capitals may be added afterwards, as in `+ 3600`; any other sum is skipped. A default that a timer then reads as milliseconds gets both warnings. Names with `iat`, `exp`, `nbf` or `unix` mean seconds by definition and are skipped. So are names of one or two letters, plain assignments to an existing variable, properties, return values and injected clocks such as `clock.now()`. A variable that is named after an option of a library, such as `expiration`, is still reported: write `{ expiration: expirationSeconds }`.",
     "Other parameters or properties without a default, `config.timeout ?? 5000`, class fields, object literals, enum members, `z.bigint()`, a union such as `z.string().or(z.number())` and schemas that pass through `.transform()`, `.refine()` or an alias are not checked. Tests and generated files are skipped.",
   ],
   examples: [
@@ -103,6 +104,38 @@ export const DISMISS_DELAY_MS = 4000;`,
 }`,
       }],
       focusPath: "src/typewriter.ts",
+      expectedCount: 0,
+      public: true,
+    },
+    {
+      id: "clock-in-seconds-hides-its-unit",
+      scenarioId: "clock-seconds",
+      title: "Everywhere else, `now` is in milliseconds",
+      outcome: "match",
+      files: [{
+        path: "src/session.ts",
+        source: `export function isExpired(expiresAtSeconds: number): boolean {
+  const now = Math.floor(Date.now() / 1000);
+  return expiresAtSeconds <= now;
+}`,
+      }],
+      focusPath: "src/session.ts",
+      expectedCount: 1,
+      public: true,
+    },
+    {
+      id: "clock-in-seconds-names-its-unit",
+      scenarioId: "clock-seconds",
+      title: "Both sides of the comparison show their unit",
+      outcome: "no-match",
+      files: [{
+        path: "src/session.ts",
+        source: `export function isExpired(expiresAtSeconds: number): boolean {
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  return expiresAtSeconds <= nowSeconds;
+}`,
+      }],
+      focusPath: "src/session.ts",
       expectedCount: 0,
       public: true,
     },

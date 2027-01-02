@@ -27596,8 +27596,38 @@
       "optionsSchemaSource": null
     },
     "oxlint:require-time-unit-in-name": {
-      "sourceSha256": "992de10974c4c71de35e3a9fb447c3dfae8b6e4a30b005e272274bbfdb3ed1b2",
+      "sourceSha256": "4ac28097eb6deb8a9a3d88d3188f2ac5e12a934603198bb83886197327415a69",
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/session.ts",
+              "source": "export function isExpired(expiresAtSeconds: number): boolean {\n  const now = Math.floor(Date.now() / 1000);\n  return expiresAtSeconds <= now;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/session.ts",
+          "id": "clock-in-seconds-hides-its-unit",
+          "outcome": "reject",
+          "scenarioId": "clock-seconds",
+          "title": "Everywhere else, `now` is in milliseconds"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/session.ts",
+              "source": "export function isExpired(expiresAtSeconds: number): boolean {\n  const nowSeconds = Math.floor(Date.now() / 1000);\n  return expiresAtSeconds <= nowSeconds;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/session.ts",
+          "id": "clock-in-seconds-names-its-unit",
+          "outcome": "accept",
+          "scenarioId": "clock-seconds",
+          "title": "Both sides of the comparison show their unit"
+        },
         {
           "expectedCount": 2,
           "files": [
