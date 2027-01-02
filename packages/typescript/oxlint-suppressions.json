@@ -1311,7 +1311,7 @@
   },
   "src/rules/require-time-unit-in-name.ts": {
     "@sarj/no-frontend-comments": {
-      "count": 4
+      "count": 3
     }
   },
   "src/rules/require-use-form-default-values.ts": {
