@@ -22,6 +22,9 @@ ruleTester().run("no-message-origin-string-matching", rule, {
     'window.onmessage = { handleEvent(event) { event.origin.startsWith("https://trusted.example"); } };',
     'window.addEventListener("message", { set handleEvent(value) { value.origin.startsWith("https://trusted.example"); } });',
     'window.addEventListener("message", { handleEvent(event) { event.origin.startsWith("https://trusted.example"); }, handleEvent(event) { return event.origin === "https://trusted.example"; } });',
+    'const safe = { handleEvent(event: MessageEvent) { return event.origin === "https://trusted.example"; } }; window.addEventListener("message", { handleEvent(event: MessageEvent) { event.origin.startsWith("https://trusted.example"); }, ...safe });',
+    'window.addEventListener("message", { handleEvent(event: MessageEvent) { event.origin.startsWith("https://trusted.example"); }, get handleEvent() { return (event: MessageEvent) => event.origin === "https://trusted.example"; } });',
+    'window.addEventListener("message", { handleEvent(event: MessageEvent) { event.origin.startsWith("https://trusted.example"); }, [dynamicKey]: safe });',
     'channel.addEventListener("message", (event) => event.origin.startsWith("https://trusted.example"));',
     'const onMessage = (event) => event.origin.startsWith("https://trusted.example"); port.addEventListener("message", onMessage);',
     'port.onmessage = (event) => event.origin.startsWith("https://trusted.example");',
@@ -44,6 +47,12 @@ ruleTester().run("no-message-origin-string-matching", rule, {
     'window.addEventListener("message", (event) => { if (/^https:\\/\\/[a[|]\\.trusted\\.example$/.test(event.origin)) accept(event.data); });',
     'window.addEventListener("message", (event) => { if (/^https:\\/\\/[[a-z]\\q{a|b}]\\.trusted\\.example$/v.test(event.origin)) accept(event.data); });',
     'window.addEventListener("message", (event) => { if (new RegExp("^https://[[a-z]\\\\q{a|b}]\\\\.trusted\\\\.example$", "v").test(event.origin)) accept(event.data); });',
+    'window.addEventListener("message", (event) => { if (new RegExp(/^https:\\/\\/[[a-z]\\q{a|b}]\\.trusted\\.example$/v, undefined).test(event.origin)) accept(event.data); });',
+    'window.addEventListener("message", (event) => { if (new RegExp("^https://[[a-z]\\\\q{a|b}]\\\\.trusted\\\\.example$", "i" + "v").test(event.origin)) accept(event.data); });',
+    'window.addEventListener("message", (event) => { if (new RegExp("^https://[[a-z]\\\\q{a|b}]\\\\.trusted\\\\.example$", dynamicFlags).test(event.origin)) accept(event.data); });',
+    'window.addEventListener("message", (event) => { if (new RegExp("^https://[[a-z]\\\\q{a|b}]\\\\.trusted\\\\.example$", ...flags).test(event.origin)) accept(event.data); });',
+    'window.addEventListener("message", (event) => { if (/(^https:\\/\\/trusted\\.example)(?::\\d+)?$/.test(event.origin)) accept(event.data); });',
+    'window.addEventListener("message", (event) => { if (/^https:\\/\\/trusted\\.example(?::\\d+$|$)/.test(event.origin)) accept(event.data); });',
     'window.addEventListener("message", (event) => { if (new RegExp("^https://trusted\\\\.example$").test(event.origin)) accept(event.data); });',
     'window.addEventListener("message", (event) => { if (event.origin.match(/^https:\\/\\/[a-z0-9-]+\\.trusted\\.example$/i)) accept(event.data); });',
     'window.addEventListener("message", (event) => { if (event.origin.search("^https://trusted\\\\.example$") === 0) accept(event.data); });',
@@ -204,6 +213,22 @@ ruleTester().run("no-message-origin-string-matching", rule, {
     },
     {
       code: 'window.addEventListener("message", (event) => { if (/^https:\\/\\/trusted\\.example\\$/.test(event.origin)) accept(event.data); });',
+      errors: [{ messageId: "originMatch" }],
+    },
+    {
+      code: 'window.onmessage ??= (event) => { if (event.origin.startsWith("https://trusted.example")) accept(event.data); };',
+      errors: [{ messageId: "originMatch" }],
+    },
+    {
+      code: 'window.addEventListener("message", (event) => { const { origin: raw, origin } = event; if (origin.startsWith("https://trusted.example")) accept(raw); });',
+      errors: [{ messageId: "originMatch" }],
+    },
+    {
+      code: 'window.addEventListener("message", (event) => { if (/(?:^https:\\/\\/trusted\\.example$){0,1}/.test(event.origin)) accept(event.data); });',
+      errors: [{ messageId: "originMatch" }],
+    },
+    {
+      code: 'window.addEventListener("message", (event) => { if (/(^https:\\/\\/a\\.example|https:\\/\\/b\\.example)(?::\\d+)?$/.test(event.origin)) accept(event.data); });',
       errors: [{ messageId: "originMatch" }],
     },
     {

@@ -111,11 +111,13 @@ function addEventListenerCallback(
   return resolveListenerFunction(listener, source, true, 0, new Set());
 }
 
+const MESSAGE_ASSIGNMENT_OPERATORS: ReadonlySet<string> = new Set(["=", "??=", "||="]);
+
 function onMessageCallback(
   assignment: ESTree.AssignmentExpression,
   source: SourceCode,
 ): ListenerFunction | null {
-  if (assignment.operator !== "=") return null;
+  if (!MESSAGE_ASSIGNMENT_OPERATORS.has(assignment.operator)) return null;
   const left = unwrapExpression(assignment.left);
   const ambientGlobalProp =
     left.type === "Identifier" &&
@@ -188,25 +190,27 @@ function findLastInitPropertyValue(
 ): Node | null {
   for (let index = object.properties.length - 1; index >= 0; index--) {
     const property = object.properties[index];
-    if (property?.type === "Property" && property.kind === "init" && propertyKeyMatches(property, name, source)) {
-      return property.value;
-    }
+    if (property === undefined) continue;
+    if (property.type === "SpreadElement") return null;
+    const key = staticPropertyKey(property, source);
+    if (key === null) return null;
+    if (key === name) return property.kind === "init" ? property.value : null;
   }
   return null;
 }
 
-function propertyKeyMatches(
+function staticPropertyKey(
   property: { readonly computed: boolean; readonly key: Node },
-  name: string,
   source: SourceCode,
-): boolean {
+): string | null {
   if (property.computed) {
-    if (scopedStaticString(property.key, source) === name) return true;
+    const scoped = scopedStaticString(property.key, source);
+    if (scoped !== null) return scoped;
     const evaluated = staticValue(property.key);
-    return evaluated !== null && String(evaluated.value) === name;
+    return evaluated === null ? null : String(evaluated.value);
   }
-  if (property.key.type === "Identifier") return property.key.name === name;
-  return property.key.type === "Literal" && String(property.key.value) === name;
+  if (property.key.type === "Identifier") return property.key.name;
+  return property.key.type === "Literal" ? String(property.key.value) : null;
 }
 
 function collectListenerBindings(
@@ -229,25 +233,26 @@ function collectListenerBindings(
     return;
   }
   if (param.type === "ObjectPattern") {
-    const originIdentifier = destructuredOriginIdentifier(param, source);
-    if (originIdentifier === null) return;
-    const binding = findVariable(bodyScope, originIdentifier.name);
-    if (binding !== null && binding.defs.length === 1 && stableValueBinding(binding)) {
-      originBindings.add(binding);
+    for (const originIdentifier of destructuredOriginIdentifiers(param, source)) {
+      const binding = findVariable(bodyScope, originIdentifier.name);
+      if (binding !== null && binding.defs.length === 1 && stableValueBinding(binding)) {
+        originBindings.add(binding);
+      }
     }
   }
 }
 
-function destructuredOriginIdentifier(
+function destructuredOriginIdentifiers(
   pattern: ESTree.ObjectPattern,
   source: SourceCode,
-): ESTree.BindingIdentifier | null {
+): ESTree.BindingIdentifier[] {
+  const identifiers: ESTree.BindingIdentifier[] = [];
   for (const property of pattern.properties) {
-    if (property.type !== "Property" || !propertyKeyMatches(property, "origin", source)) continue;
+    if (property.type !== "Property" || staticPropertyKey(property, source) !== "origin") continue;
     const target = property.value.type === "AssignmentPattern" ? property.value.left : property.value;
-    if (target.type === "Identifier") return target;
+    if (target.type === "Identifier") identifiers.push(target);
   }
-  return null;
+  return identifiers;
 }
 
 function findOriginMatchCalls(
@@ -306,8 +311,7 @@ function traceEventReference(
       return;
     }
     if (parent.id.type === "ObjectPattern") {
-      const originIdentifier = destructuredOriginIdentifier(parent.id, source);
-      if (originIdentifier !== null) {
+      for (const originIdentifier of destructuredOriginIdentifiers(parent.id, source)) {
         addStableBinding(originIdentifier, source, originBindings, originQueue);
       }
     }
@@ -489,10 +493,28 @@ function regExpConstructorInfo(
   const [patternArg, flagsArg] = call.arguments;
   if (patternArg === undefined || patternArg.type === "SpreadElement") return null;
   const inner = staticRegexInfo(patternArg, source, true, depth + 1, visited);
-  if (inner === null) return null;
-  if (flagsArg === undefined || flagsArg.type === "SpreadElement") return inner;
-  const flags = scopedStaticString(flagsArg, source);
-  return { pattern: inner.pattern, unicodeSets: flags !== null && flags.includes("v") };
+  if (inner === null || flagsArg === undefined) return inner;
+  if (flagsArg.type === "SpreadElement") return null;
+  if (isStaticUndefined(flagsArg, source)) return inner;
+  const flags = staticStringValue(flagsArg, source);
+  return flags === null ? null : { pattern: inner.pattern, unicodeSets: flags.includes("v") };
+}
+
+function isStaticUndefined(node: Node, source: SourceCode): boolean {
+  const current = unwrapChain(node);
+  if (current.type === "Identifier" && current.name === "undefined") {
+    return isUnshadowedGlobal(source, current);
+  }
+  if (current.type === "UnaryExpression" && current.operator === "void") return true;
+  const evaluated = staticValue(current);
+  return evaluated !== null && evaluated.value === undefined;
+}
+
+function staticStringValue(node: Node, source: SourceCode): string | null {
+  const scoped = scopedStaticString(node, source);
+  if (scoped !== null) return scoped;
+  const evaluated = staticValue(node);
+  return evaluated !== null && typeof evaluated.value === "string" ? evaluated.value : null;
 }
 
 function isAmbientRegExp(callee: Node, source: SourceCode): boolean {
@@ -531,23 +553,45 @@ function isAnchoredPattern(pattern: string, requirements: AnchorRequirements, de
     body = body.slice(0, -1);
     missingEnd = false;
   }
-  if (!missingStart && !missingEnd) return true;
-  const unwrapped = unwrapSingleGroup(body, requirements.unicodeSets);
+  if (missingStart && leadingGroupStartsAnchored(body, requirements.unicodeSets, depth)) {
+    missingStart = false;
+  }
+  if (missingEnd && trailingGroupEndsAnchored(body, requirements.unicodeSets, depth)) {
+    missingEnd = false;
+  }
+  return !missingStart && !missingEnd;
+}
+
+function leadingGroupStartsAnchored(body: string, unicodeSets: boolean, depth: number): boolean {
+  if (!body.startsWith("(")) return false;
+  const close = matchingGroupClose(body, unicodeSets);
+  if (close <= 0 || allowsZeroRepetitions(body, close + 1)) return false;
+  const inner = unwrapGroupHeader(body.slice(1, close));
   return (
-    unwrapped !== null &&
-    isAnchoredPattern(
-      unwrapped,
-      { unicodeSets: requirements.unicodeSets, needStart: missingStart, needEnd: missingEnd },
-      depth + 1,
-    )
+    inner !== null &&
+    isAnchoredPattern(inner, { unicodeSets, needStart: true, needEnd: false }, depth + 1)
   );
 }
 
-function unwrapSingleGroup(pattern: string, unicodeSets: boolean): string | null {
-  if (!pattern.startsWith("(") || !pattern.endsWith(")") || matchingGroupClose(pattern, unicodeSets) !== pattern.length - 1) {
-    return null;
-  }
-  const body = pattern.slice(1, -1);
+function trailingGroupEndsAnchored(body: string, unicodeSets: boolean, depth: number): boolean {
+  if (!body.endsWith(")")) return false;
+  const open = matchingGroupOpen(body, unicodeSets);
+  if (open < 0) return false;
+  const inner = unwrapGroupHeader(body.slice(open + 1, -1));
+  return (
+    inner !== null &&
+    isAnchoredPattern(inner, { unicodeSets, needStart: false, needEnd: true }, depth + 1)
+  );
+}
+
+function allowsZeroRepetitions(pattern: string, quantifierIndex: number): boolean {
+  const ch = pattern[quantifierIndex];
+  if (ch === "?" || ch === "*") return true;
+  if (ch !== "{") return false;
+  return /^\{0(?:,\d*)?\}/.test(pattern.slice(quantifierIndex));
+}
+
+function unwrapGroupHeader(body: string): string | null {
   if (!body.startsWith("?")) return body;
   if (body.startsWith("?:")) return body.slice(2);
   if (body.startsWith("?<") && !body.startsWith("?<=") && !body.startsWith("?<!")) {
@@ -556,6 +600,33 @@ function unwrapSingleGroup(pattern: string, unicodeSets: boolean): string | null
   }
   const modifierMatch = /^\?[ims-]+:/.exec(body);
   return modifierMatch === null ? null : body.slice(modifierMatch[0].length);
+}
+
+function matchingGroupOpen(pattern: string, unicodeSets: boolean): number {
+  const openStack: number[] = [];
+  let charClassDepth = 0;
+  let escaped = false;
+  for (let index = 0; index < pattern.length; index++) {
+    const ch = pattern[index];
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (ch === "\\") {
+      escaped = true;
+    } else if (ch === "[" && (charClassDepth === 0 || unicodeSets)) {
+      charClassDepth++;
+    } else if (ch === "]" && charClassDepth > 0) {
+      charClassDepth--;
+    } else if (charClassDepth === 0) {
+      if (ch === "(") openStack.push(index);
+      else if (ch === ")") {
+        const openedAt = openStack.pop();
+        if (index === pattern.length - 1) return openedAt ?? -1;
+      }
+    }
+  }
+  return -1;
 }
 
 function matchingGroupClose(pattern: string, unicodeSets: boolean): number {
