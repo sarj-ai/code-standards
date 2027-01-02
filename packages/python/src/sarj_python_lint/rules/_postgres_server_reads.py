@@ -97,7 +97,11 @@ def selects_only_constants(sql: str) -> bool:
     if not isinstance(query, exp.Select):
         return False
     values: list[exp.Expr] = query.expressions
-    return bool(values) and _has_only(query, "expressions") and all(isinstance(value, exp.Literal) for value in values)
+    return (
+        bool(values)
+        and _has_only(query, "expressions")
+        and all(isinstance(value, (exp.Literal, exp.Placeholder)) for value in values)
+    )
 
 
 def only_ages_rows(sql: str) -> bool:
