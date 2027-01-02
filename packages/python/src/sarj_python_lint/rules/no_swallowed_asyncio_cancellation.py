@@ -71,7 +71,7 @@ class NoSwallowedAsyncioCancellation(Rule):
             "Inspects explicit, import-proven asyncio.CancelledError handlers in async functions. Broad handlers, tests, support fixtures, and generated files are excluded.",
             "Also warns when cancel(), optionally guarded by `if not task.done()`, immediately precedes contextlib.suppress(asyncio.CancelledError) around a single await of the same name or attribute. Further exception types in suppress() and further context managers after it do not hide the finding. Local futures visible from a parameter annotation or assignment, handlers that catch CancelledError and end by raising, other completion checks of the task, and explicit cancelling() or uncancel() handling are excluded.",
             "Only straight-line handlers with a return or normal fallthrough are reported. Compound handlers, re-raising, and translated exceptions are excluded. Any attribute call named uncancel is conservatively excluded without proving its receiver, so unrelated methods can hide a finding.",
-            "A wait loop may save the caught exception in a local initialized to None and raise it on exit. This exclusion requires the original binding and a proven raise on the normal paths out of the loop.",
+            "A wait loop may save the caught exception in a local initialized to None, or set a local flag from False to True, and raise the cancellation after the loop. This exclusion requires that the initialization directly precedes the loop, the cancellation handler comes first and only saves, no other statement binds the local, the rest of the loop body neither awaits nor returns, and every normal path after the loop raises while the local is set. Loops with a constant condition are still reported; whether any other loop ends is not proven.",
             "A single-name task created by asyncio.create_task, immediately cancelled before a try that only awaits it, is intentionally excluded as child cleanup; this does not prove concurrent caller cancellation cannot occur.",
             "Try statements with control-transferring or compound finalizers are excluded, including handlers nested beneath them. Runtime helper effects and interprocedural task ownership are not inferred.",
             "Only a try body consisting of one awaited, unmodified canonical asyncio.sleep call with literal arguments is blocking. Unresolved operations and child cancellation remain advisory.",
@@ -278,40 +278,87 @@ def _defers_cancellation(
     context: PythonFileContext,
 ) -> bool:
     match context.parents.get(node):
-        case ast.While(body=[only_statement], orelse=[]) as loop if (
-            only_statement is node and context.parents.get(loop) is function
+        case ast.While(test=test, body=[*before, last], orelse=[]) as loop if (
+            last is node
+            and context.parents.get(loop) is function
+            and not isinstance(test, ast.Constant)
+            and not _has_yield(test)
+            and all(map(_stays_in_function, before))
         ):
             pass
         case _:
             return False
     caught = handler.type
-    if node.handlers != [handler] or node.orelse or node.finalbody or caught is None or not _single_await(node):
+    local = _saved_local(handler, previous.get(id(loop)))
+    if (
+        caught is None
+        or local is None
+        or not _only_awaits_and_saves(node, handler)
+        or not _static_cancellation_import(caught, context)
+    ):
         return False
+    saved = local.capture.id
+    inventory = context.binding_inventory
+    if saved in inventory.external_bindings or set(inventory.bindings.get(function, {}).get(saved, ())) != {
+        local.initial,
+        local.capture,
+    }:
+        return False
+    tail = function.body[function.body.index(loop) + 1 :]
+    exits = _SavedCancellation(saved, context, is_flag=local.is_flag).exits(tail)
+    return _TailExit.CANCELLATION in exits and not exits & (_TailExit.FALLTHROUGH | _TailExit.UNPROVEN)
+
+
+@dataclass(frozen=True, slots=True)
+class _SavedLocal:
+    initial: ast.Name
+    capture: ast.Name
+    is_flag: bool
+
+
+def _saved_local(handler: ast.ExceptHandler, before_loop: ast.stmt | None) -> _SavedLocal | None:
     match handler.body:
         case [ast.Assign(targets=[ast.Name(id=saved) as capture], value=ast.Name(id=exception))] if (
             exception == handler.name and exception != saved
         ):
-            pass
+            unset = None
+        case [ast.Assign(targets=[ast.Name(id=saved) as capture], value=ast.Constant(value=True))]:
+            unset = False
         case _:
-            return False
-    match previous.get(id(loop)):
+            return None
+    match before_loop:
         case (
-            ast.Assign(targets=[ast.Name(id=name) as initial], value=ast.Constant(value=None))
-            | ast.AnnAssign(target=ast.Name(id=name) as initial, value=ast.Constant(value=None), simple=1)
-        ) if name == saved:
-            pass
+            ast.Assign(targets=[ast.Name(id=name) as initial], value=ast.Constant(value=value))
+            | ast.AnnAssign(target=ast.Name(id=name) as initial, value=ast.Constant(value=value), simple=1)
+        ) if name == saved and value is unset:
+            return _SavedLocal(initial, capture, is_flag=unset is False)
         case _:
-            return False
-    if _has_yield(loop.test) or not _static_cancellation_import(caught, context):
-        return False
-    inventory = context.binding_inventory
-    if saved in inventory.external_bindings or set(inventory.bindings.get(function, {}).get(saved, ())) != {
-        initial,
-        capture,
-    }:
-        return False
-    exits = _saved_cancellation_exits(function.body[function.body.index(loop) + 1 :], saved)
-    return _TailExit.CANCELLATION in exits and not exits & (_TailExit.FALLTHROUGH | _TailExit.UNPROVEN)
+            return None
+
+
+def _only_awaits_and_saves(node: ast.Try, handler: ast.ExceptHandler) -> bool:
+    first, *others = node.handlers
+    return (
+        first is handler
+        and not node.orelse
+        and not node.finalbody
+        and _single_await(node)
+        and all(_stays_in_function(statement) for other in others for statement in other.body)
+    )
+
+
+def _stays_in_function(statement: ast.stmt) -> bool:
+    match statement:
+        case ast.Break() | ast.Continue():
+            return True
+        case ast.If(test=test, body=body, orelse=otherwise):
+            return not _suspends(test) and all(map(_stays_in_function, (*body, *otherwise)))
+        case _:
+            return isinstance(statement, _SIMPLE_STATEMENTS) and not _suspends(statement)
+
+
+def _suspends(node: ast.AST) -> bool:
+    return any(isinstance(child, ast.Await | ast.Yield | ast.YieldFrom) for child in walk_ast(node))
 
 
 def _static_cancellation_import(caught: ast.expr, context: PythonFileContext) -> bool:
@@ -342,46 +389,62 @@ class _TailExit(Flag):
     UNPROVEN = auto()
 
 
-def _saved_cancellation_exits(statements: Sequence[ast.stmt], saved: str) -> _TailExit:
-    exits = _TailExit.FALLTHROUGH
-    for statement in statements:
-        if _TailExit.FALLTHROUGH not in exits:
-            break
-        exits = (exits & ~_TailExit.FALLTHROUGH) | _saved_cancellation_exit(statement, saved)
-    return exits
+@dataclass(frozen=True, slots=True)
+class _SavedCancellation:
+    name: str
+    context: PythonFileContext
+    is_flag: bool
 
+    def exits(self, statements: Sequence[ast.stmt]) -> _TailExit:
+        exits = _TailExit.FALLTHROUGH
+        for statement in statements:
+            if _TailExit.FALLTHROUGH not in exits:
+                break
+            exits = (exits & ~_TailExit.FALLTHROUGH) | self._exit(statement)
+        return exits
 
-def _saved_cancellation_exit(statement: ast.stmt, saved: str) -> _TailExit:
-    match statement:
-        case ast.Raise(exc=ast.Name(id=name)) if name == saved and not _has_yield(statement):
-            return _TailExit.CANCELLATION
-        case ast.Raise() if not _has_yield(statement):
-            return _TailExit.OTHER_EXCEPTION
-        case ast.If(test=test, body=body, orelse=otherwise) if not _has_yield(test):
-            match test:
-                case ast.Compare(left=ast.Name(id=name), ops=[ast.IsNot()], comparators=[ast.Constant(value=None)]) if (
-                    name == saved
-                ):
-                    return _guarded_cancellation_exits(body, saved)
-                case ast.Compare(left=ast.Name(id=name), ops=[ast.Is()], comparators=[ast.Constant(value=None)]) if (
-                    name == saved
-                ):
-                    return _guarded_cancellation_exits(otherwise, saved)
-                case ast.Constant(value=True):
-                    return _saved_cancellation_exits(body, saved)
-                case ast.Constant(value=False):
-                    return _saved_cancellation_exits(otherwise, saved)
-                case _:
-                    return _saved_cancellation_exits(body, saved) | _saved_cancellation_exits(otherwise, saved)
-        case _ if isinstance(statement, _SIMPLE_STATEMENTS) and not _has_yield(statement):
-            return _TailExit.FALLTHROUGH
-        case _:
-            return _TailExit.UNPROVEN
+    def _exit(self, statement: ast.stmt) -> _TailExit:
+        match statement:
+            case ast.Raise(exc=raised) if not _has_yield(statement):
+                return _TailExit.CANCELLATION if self._is_cancellation(raised) else _TailExit.OTHER_EXCEPTION
+            case ast.If(test=test, body=body, orelse=otherwise) if not _has_yield(test):
+                return self._branch_exits(test, body, otherwise)
+            case _ if isinstance(statement, _SIMPLE_STATEMENTS) and not _has_yield(statement):
+                return _TailExit.FALLTHROUGH
+            case _:
+                return _TailExit.UNPROVEN
 
+    def _branch_exits(self, test: ast.expr, body: Sequence[ast.stmt], otherwise: Sequence[ast.stmt]) -> _TailExit:
+        match test:
+            case (
+                ast.Name(id=name)
+                | ast.Compare(left=ast.Name(id=name), ops=[ast.IsNot()], comparators=[ast.Constant(value=None)])
+            ) if name == self.name:
+                return self._guarded_exits(body)
+            case (
+                ast.UnaryOp(op=ast.Not(), operand=ast.Name(id=name))
+                | ast.Compare(left=ast.Name(id=name), ops=[ast.Is()], comparators=[ast.Constant(value=None)])
+            ) if name == self.name:
+                return self._guarded_exits(otherwise)
+            case ast.Constant(value=True):
+                return self.exits(body)
+            case ast.Constant(value=False):
+                return self.exits(otherwise)
+            case _:
+                return self.exits(body) | self.exits(otherwise)
 
-def _guarded_cancellation_exits(statements: Sequence[ast.stmt], saved: str) -> _TailExit:
-    exits = _saved_cancellation_exits(statements, saved)
-    return _TailExit.UNPROVEN if _TailExit.OTHER_EXCEPTION in exits else exits
+    def _guarded_exits(self, statements: Sequence[ast.stmt]) -> _TailExit:
+        exits = self.exits(statements)
+        return _TailExit.UNPROVEN if _TailExit.OTHER_EXCEPTION in exits else exits
+
+    def _is_cancellation(self, raised: ast.expr | None) -> bool:
+        match raised:
+            case ast.Name(id=name) if name == self.name:
+                return not self.is_flag
+            case ast.Call(func=kind) | (ast.Name() | ast.Attribute() as kind):
+                return _is_cancellation_type(kind, AsyncApiProof(self.context))
+            case _:
+                return False
 
 
 def _has_yield(node: ast.AST) -> bool:

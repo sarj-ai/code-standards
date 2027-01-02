@@ -44262,7 +44262,7 @@
       "optionsSchemaSource": null
     },
     "python:no-swallowed-asyncio-cancellation": {
-      "sourceSha256": "140724f550309d56c1d4ce94629717b5c0dee07b7280bd0b6f249a096ab5f2dc",
+      "sourceSha256": "4af3b895c058eddc267f5f60e619791c63b5ede2122a9940b80555c382d95559",
       "examples": [
         {
           "expectedCount": 0,
