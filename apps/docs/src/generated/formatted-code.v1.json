@@ -27459,7 +27459,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:require-time-unit-in-name": {
-      "sourceSha256": "1c9ae592f42a8cf13f255c8b181744796bac6d4552b1961ce0dfb53a94c48173",
+      "sourceSha256": "992de10974c4c71de35e3a9fb447c3dfae8b6e4a30b005e272274bbfdb3ed1b2",
       "examples": [
         {
           "expectedCount": 2,
@@ -27520,6 +27520,36 @@
           "outcome": "accept",
           "scenarioId": "schema",
           "title": "The key carries the unit"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/typewriter.ts",
+              "source": "export function typeText(showNext: () => void, speed = 28) {\n  return setInterval(showNext, speed);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/typewriter.ts",
+          "id": "timer-delay-has-another-word",
+          "outcome": "reject",
+          "scenarioId": "timer-delay-word",
+          "title": "A higher speed makes the text slower"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/typewriter.ts",
+              "source": "export function typeText(showNext: () => void, letterDelayMs = 28) {\n  return setInterval(showNext, letterDelayMs);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/typewriter.ts",
+          "id": "timer-delay-says-milliseconds",
+          "outcome": "accept",
+          "scenarioId": "timer-delay-word",
+          "title": "The name says what the number does"
         },
         {
           "expectedCount": 1,
