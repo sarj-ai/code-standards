@@ -7575,7 +7575,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-copied-zod-enum-members": {
-      "sourceSha256": "bc14d54ba49a2e82ff69495ef2e19022f860f5a8374944728dedf3b1cc91e623",
+      "sourceSha256": "cb1db782cefecd1850f2858db5bfacbd2349566858eaf386cab034d9b93af959",
       "examples": [
         {
           "expectedCount": 1,
@@ -7622,6 +7622,44 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "The schema writes the members of the type again"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{ \"name\": \"shop\" }\n"
+            },
+            {
+              "path": "src/stored-job.ts",
+              "source": "import { z } from \"zod\";\n\nexport type JobStatus = \"queued\" | \"running\" | \"done\";\n\nexport const StoredJobSchema = z.object({\n  id: z.string(),\n  status: z.enum([\"queued\", \"running\", \"done\"]),\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/stored-job.ts",
+          "id": "same-file-copied-union",
+          "outcome": "reject",
+          "scenarioId": "same-file",
+          "title": "The schema writes the members of a type in the same file again"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{ \"name\": \"shop\" }\n"
+            },
+            {
+              "path": "src/stored-job.ts",
+              "source": "import { z } from \"zod\";\n\nexport const JOB_STATUSES = [\"queued\", \"running\", \"done\"] as const;\nexport type JobStatus = (typeof JOB_STATUSES)[number];\n\nexport const StoredJobSchema = z.object({\n  id: z.string(),\n  status: z.enum(JOB_STATUSES),\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/stored-job.ts",
+          "id": "same-file-shared-list",
+          "outcome": "accept",
+          "scenarioId": "same-file",
+          "title": "The type and schema in one file read one list"
         },
         {
           "expectedCount": 0,
@@ -7888,6 +7926,42 @@
           "outcome": "reject",
           "scenarioId": "explicit-hardening",
           "title": "A later duplicate cannot replace the effective policy"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-dead-button": {
+      "sourceSha256": "1ba6c59c088b66f82fb4be0a05713ded43648058936e83a08b184f6ad45cbc73",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/receipt.tsx",
+              "source": "export function Receipt({ total, share }) {\n  return (\n    <section>\n      <p>{total}</p>\n      <button type=\"button\" className=\"rounded-full border\" onClick={share}>\n        Share\n      </button>\n    </section>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/receipt.tsx",
+          "id": "button-with-action",
+          "outcome": "accept",
+          "scenarioId": "share",
+          "title": "The button shares the receipt"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/receipt.tsx",
+              "source": "export function Receipt({ total }) {\n  return (\n    <section>\n      <p>{total}</p>\n      <button type=\"button\" className=\"rounded-full border\">\n        Share\n      </button>\n    </section>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/receipt.tsx",
+          "id": "button-without-action",
+          "outcome": "reject",
+          "scenarioId": "share",
+          "title": "The button to share does nothing"
         }
       ],
       "optionsSchemaSource": null
@@ -8481,7 +8555,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-dropped-load-failure": {
-      "sourceSha256": "5b8e8eea2f89d07b4596b3f5d37d680a21b8344cae692889237b09f235e5f573",
+      "sourceSha256": "3c445cea8bbf23f010367780a0dd71acd37ba66008ee4e9e3f8c999a642ba1bd",
       "examples": [
         {
           "expectedCount": 0,
@@ -10858,7 +10932,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-inherited-table-handler": {
-      "sourceSha256": "094c92c9989d189f528de19aed2d4481a7f7eddce7367808211434926a5f9132",
+      "sourceSha256": "3a3f6c83617ffc5cd86313daba99d661f7699a1ad5a4c0090eb0e78d9d4c2998",
       "examples": [
         {
           "expectedCount": 1,
@@ -17322,6 +17396,72 @@
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"debounceFunctions\": {\n      \"description\": \"Names of debounce or throttle helpers whose first argument runs later.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
+    "oxlint:no-stale-selected-snapshot": {
+      "sourceSha256": "341926a2ef059eae9e64466cd07e236a49e502e31b1537fcc2f8ce1a1443f577",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/orders-view.tsx",
+              "source": "import { useEffect, useState } from \"react\";\n\ninterface Order {\n  readonly id: string;\n  readonly customer: string;\n  readonly status: \"pending\" | \"confirmed\" | \"cancelled\";\n}\n\nexport function OrdersView() {\n  const [orders, setOrders] = useState<readonly Order[]>([]);\n  const [selectedId, setSelectedId] = useState<string | null>(null);\n\n  useEffect(() => {\n    async function load() {\n      const response = await fetch(\"/api/orders\");\n      const data = (await response.json()) as Order[];\n      setOrders(data);\n    }\n    void load();\n    const id = setInterval(() => {\n      void load();\n    }, 5000);\n    return () => {\n      clearInterval(id);\n    };\n  }, []);\n\n  const selected = orders.find((order) => order.id === selectedId) ?? null;\n\n  return (\n    <div>\n      <ul>\n        {orders.map((order) => (\n          <li key={order.id}>\n            <button\n              onClick={() => {\n                setSelectedId(order.id);\n              }}\n              type=\"button\"\n            >\n              {order.customer}\n            </button>\n          </li>\n        ))}\n      </ul>\n      {selected !== null ? (\n        <section>\n          <h3>{selected.customer}</h3>\n          <p>{selected.status}</p>\n        </section>\n      ) : null}\n    </div>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/orders-view.tsx",
+          "id": "derive-selected-by-id",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Store the selected item ID and derive the live item"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/paged-orders-view.tsx",
+              "source": "import { useEffect, useState } from \"react\";\n\ninterface Order {\n  readonly id: string;\n  readonly customer: string;\n  readonly status: \"pending\" | \"confirmed\" | \"cancelled\";\n}\n\nexport function PagedOrdersView({ page }: { readonly page: number }) {\n  const [orders, setOrders] = useState<readonly Order[]>([]);\n  const [selected, setSelected] = useState<Order | null>(null);\n\n  useEffect(() => {\n    async function load() {\n      const response = await fetch(`/api/orders?page=${page}`);\n      const data = (await response.json()) as Order[];\n      setOrders(data);\n    }\n    void load();\n    const id = setInterval(() => {\n      void load();\n    }, 5000);\n    return () => {\n      clearInterval(id);\n    };\n  }, [page]);\n\n  const current =\n    selected === null\n      ? null\n      : (orders.find((order) => order.id === selected.id) ?? selected);\n\n  return (\n    <div>\n      <ul>\n        {orders.map((order) => (\n          <li key={order.id}>\n            <button\n              onClick={() => {\n                setSelected(order);\n              }}\n              type=\"button\"\n            >\n              {order.customer}\n            </button>\n          </li>\n        ))}\n      </ul>\n      {current !== null ? (\n        <section>\n          <h3>{current.customer}</h3>\n          <p>{current.status}</p>\n        </section>\n      ) : null}\n    </div>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/paged-orders-view.tsx",
+          "id": "fallback-behind-live-lookup",
+          "outcome": "accept",
+          "scenarioId": "server-paged",
+          "title": "Fall back to the snapshot behind a live lookup for server-paged lists"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/orders-view.tsx",
+              "source": "import { useEffect, useState } from \"react\";\n\ninterface Order {\n  readonly id: string;\n  readonly customer: string;\n  readonly status: \"pending\" | \"confirmed\" | \"cancelled\";\n}\n\nexport function OrdersView() {\n  const [orders, setOrders] = useState<readonly Order[]>([]);\n  const [selected, setSelected] = useState<Order | null>(null);\n\n  useEffect(() => {\n    async function load() {\n      const response = await fetch(\"/api/orders\");\n      const data = (await response.json()) as Order[];\n      setOrders(data);\n    }\n    void load();\n    const id = setInterval(() => {\n      void load();\n    }, 5000);\n    return () => {\n      clearInterval(id);\n    };\n  }, []);\n\n  return (\n    <div>\n      <ul>\n        {orders.map((order) => (\n          <li key={order.id}>\n            <button\n              onClick={() => {\n                setSelected(order);\n              }}\n              type=\"button\"\n            >\n              {order.customer}\n            </button>\n          </li>\n        ))}\n      </ul>\n      {selected !== null ? (\n        <section>\n          <h3>{selected.customer}</h3>\n          <p>{selected.status}</p>\n        </section>\n      ) : null}\n    </div>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/orders-view.tsx",
+          "id": "stale-selected-snapshot",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not render an unsynced snapshot from a polled list"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/paged-orders-view.tsx",
+              "source": "import { useEffect, useState } from \"react\";\n\ninterface Order {\n  readonly id: string;\n  readonly customer: string;\n  readonly status: \"pending\" | \"confirmed\" | \"cancelled\";\n}\n\nexport function PagedOrdersView({ page }: { readonly page: number }) {\n  const [orders, setOrders] = useState<readonly Order[]>([]);\n  const [selected, setSelected] = useState<Order | null>(null);\n\n  useEffect(() => {\n    async function load() {\n      const response = await fetch(`/api/orders?page=${page}`);\n      const data = (await response.json()) as Order[];\n      setOrders(data);\n    }\n    void load();\n    const id = setInterval(() => {\n      void load();\n    }, 5000);\n    return () => {\n      clearInterval(id);\n    };\n  }, [page]);\n\n  return (\n    <div>\n      <ul>\n        {orders.map((order) => (\n          <li key={order.id}>\n            <button\n              onClick={() => {\n                setSelected(order);\n              }}\n              type=\"button\"\n            >\n              {order.customer}\n            </button>\n          </li>\n        ))}\n      </ul>\n      {selected !== null ? (\n        <section>\n          <h3>{selected.customer}</h3>\n          <p>{selected.status}</p>\n        </section>\n      ) : null}\n    </div>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/paged-orders-view.tsx",
+          "id": "stale-server-paged-snapshot",
+          "outcome": "reject",
+          "scenarioId": "server-paged",
+          "title": "Do not render an unsynced snapshot from a server-paged list"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-state-update-before-transition-await": {
       "sourceSha256": "990a735b94a654d860c42b5236120a2068397cf2753be181607bb597ec3c7d1c",
       "examples": [
@@ -20035,7 +20175,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-cn-class-composition": {
-      "sourceSha256": "2ea730592559a06b705f29415644b09373599406d613058cde99d95f063ae9ec",
+      "sourceSha256": "7691dfc65283b25b1cea17e4c0dbced64ffb57ac5bda98219774a18d40ba2ba7",
       "examples": [
         {
           "expectedCount": 0,
@@ -20086,6 +20226,45 @@
           "outcome": "reject",
           "scenarioId": "css-modules",
           "title": "Pass CSS module classes to cn"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/cn.ts",
+              "source": "import { clsx, type ClassValue } from \"clsx\";\nimport { twMerge } from \"tailwind-merge\";\nexport function cn(...inputs: ClassValue[]): string {\n  return twMerge(clsx(inputs));\n}\n"
+            },
+            {
+              "path": "src/dropzone.tsx",
+              "source": "import { cn } from \"./cn\";\nexport function Dropzone({ active }: { active: boolean }) {\n  return (\n    <div\n      className={\n        active\n          ? \"border-primary rounded-lg border border-dashed p-4 text-center text-sm\"\n          : \"border-border rounded-lg border border-dashed p-4 text-center text-sm\"\n      }\n    />\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "src/dropzone.tsx",
+              "source": "import { cn } from \"./cn\";\nexport function Dropzone({ active }: { active: boolean }) {\n  return (\n    <div\n      className={cn(\n        \"rounded-lg border border-dashed p-4 text-center text-sm\",\n        active ? \"border-primary\" : \"border-border\",\n      )}\n    />\n  );\n}\n"
+            }
+          ],
+          "focusPath": "src/dropzone.tsx",
+          "id": "shared-class-ternary",
+          "outcome": "reject",
+          "scenarioId": "shared-class-ternary",
+          "title": "Extract repeated base classes from a class ternary"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/dropzone.tsx",
+              "source": "import { cn } from \"./cn\";\nexport function Dropzone({ active }: { active: boolean }) {\n  return (\n    <div\n      className={cn(\n        \"rounded-lg border border-dashed p-4 text-center text-sm\",\n        active ? \"border-primary\" : \"border-border\",\n      )}\n    />\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/dropzone.tsx",
+          "id": "shared-class-ternary-extracted",
+          "outcome": "accept",
+          "scenarioId": "shared-class-ternary",
+          "title": "Pass shared classes once to cn"
         },
         {
           "expectedCount": 2,
@@ -57456,7 +57635,7 @@
       "optionsSchemaSource": null
     },
     "sql:require-org-composite-fk": {
-      "sourceSha256": "f296c02f4538b310f620ff2d6363120b5d9a05b68727276e1c1d023d4af23afd",
+      "sourceSha256": "d7858fbb26a1d2d1b4b1361ad7560ec45ce2270d93c648f19633c8681b891897",
       "examples": [
         {
           "expectedCount": 0,
@@ -57472,6 +57651,36 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Child references the parent by organization and id"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "migrations/001_templates.sql",
+              "source": "-- migrate:up\nCREATE TABLE template (\n  id UUID PRIMARY KEY,\n  organization_id UUID NOT NULL,\n  UNIQUE (organization_id, id)\n);\n\nCREATE TABLE template_default (\n  organization_id UUID NOT NULL,\n  template_id UUID,\n  FOREIGN KEY (organization_id, template_id) REFERENCES template (organization_id, id) ON DELETE SET NULL (template_id)\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "migrations/001_templates.sql",
+          "id": "composite-set-null-with-column-list",
+          "outcome": "accept",
+          "scenarioId": "composite-set-null",
+          "title": "Composite ON DELETE SET NULL restricts nulling to the non-organization column"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "migrations/001_templates.sql",
+              "source": "-- migrate:up\nCREATE TABLE template (\n  id UUID PRIMARY KEY,\n  organization_id UUID NOT NULL,\n  UNIQUE (organization_id, id)\n);\n\nCREATE TABLE template_default (\n  organization_id UUID NOT NULL,\n  template_id UUID,\n  FOREIGN KEY (organization_id, template_id) REFERENCES template (organization_id, id) ON DELETE SET NULL\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "migrations/001_templates.sql",
+          "id": "composite-set-null-without-column-list",
+          "outcome": "reject",
+          "scenarioId": "composite-set-null",
+          "title": "Composite ON DELETE SET NULL without a column list also nulls organization_id"
         },
         {
           "expectedCount": 1,
@@ -58249,6 +58458,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A direct sync can leave its download cache in the image"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "text:docker-uvicorn-shutdown-timeout": {
+      "sourceSha256": "222a48ad4a8ed30ef97b67c11a3020fd0915beb72c0bbe6269ad82b588dfd109",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "Dockerfile",
+              "source": "FROM python:3.14-slim@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nCMD [\"uvicorn\", \"app.main:app\", \"--host\", \"0.0.0.0\", \"--port\", \"8080\", \"--timeout-graceful-shutdown\", \"8\"]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "Dockerfile",
+          "id": "bounded-container-shutdown",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A bounded graceful shutdown leaves room for lifespan cleanup"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "Dockerfile",
+              "source": "FROM python:3.14-slim@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nCMD [\"uvicorn\", \"app.main:app\", \"--host\", \"0.0.0.0\", \"--port\", \"8080\"]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "Dockerfile",
+          "id": "unbounded-container-shutdown",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A container CMD without --timeout-graceful-shutdown waits until SIGKILL"
         }
       ],
       "optionsSchemaSource": null

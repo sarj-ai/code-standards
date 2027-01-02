@@ -166,12 +166,21 @@ function isBooleanState(declarator: ESTree.VariableDeclarator, name: Node): bool
     init.arguments[0]?.type === "Literal" && typeof init.arguments[0].value === "boolean";
 }
 
-function typeMembers(shape: Node | null | undefined, sourceCode: Readonly<SourceCode>): readonly Node[] | null {
-  if (shape?.type === "TSTypeLiteral") return shape.members;
-  if (shape?.type !== "TSTypeReference" || shape.typeName.type !== "Identifier") return null;
+function typeMembers(
+  shape: Node | null | undefined,
+  sourceCode: Readonly<SourceCode>,
+  seen: Set<Node> = new Set(),
+): readonly Node[] | null {
+  if (shape == null || seen.has(shape)) return null;
+  seen.add(shape);
+  if (shape.type === "TSTypeLiteral") return shape.members;
+  if (shape.type !== "TSTypeReference" || shape.typeName.type !== "Identifier") return null;
   const declaration = findVariable(sourceCode.getScope(shape), shape.typeName.name)?.defs[0]?.node;
+  if (declaration === undefined && shape.typeName.name === "Readonly" && shape.typeArguments?.params.length === 1) {
+    return typeMembers(shape.typeArguments.params[0], sourceCode, seen);
+  }
   if (declaration?.type === "TSInterfaceDeclaration") return declaration.body.body;
-  return declaration?.type === "TSTypeAliasDeclaration" && declaration.typeAnnotation.type === "TSTypeLiteral"
-    ? declaration.typeAnnotation.members
+  return declaration?.type === "TSTypeAliasDeclaration"
+    ? typeMembers(declaration.typeAnnotation, sourceCode, seen)
     : null;
 }

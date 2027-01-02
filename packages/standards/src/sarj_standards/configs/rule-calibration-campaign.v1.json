@@ -4971,6 +4971,14 @@
       "outcome": "Promoted SARJ342 to ERROR. A plain final-stage uv sync now fails the text check. Disabling the cache or mounting it with BuildKit passes. Detection stays limited to simple final-stage commands, so base image settings and project configuration remain outside this check. There is no autofix because the right choice depends on how the image is built."
     },
     {
+      "task": "rule-audit/text/docker-uvicorn-shutdown-timeout",
+      "family": "text",
+      "ruleId": "docker-uvicorn-shutdown-timeout",
+      "state": "pending",
+      "evidence": "Verified on Uvicorn 0.58.0 CLI that --timeout-graceful-shutdown defaults to None (auto_envvar_prefix=UVICORN) and waits forever for open streams on SIGTERM until SIGKILL skips lifespan cleanup. Scanned every Dockerfile across six repositories: 4 findings across 3 repositories (exec-form CMD, sh -c exec wrapper, and shell-form CMD), all verified true positives, and 0 findings on Dockerfiles passing --timeout-graceful-shutdown or commenting on uvicorn.",
+      "outcome": "Introduce SARJ358 at WARNING without autofix because the graceful shutdown limit must fit the deployment platform's SIGTERM-to-SIGKILL grace period, request duration, and lifespan teardown budget."
+    },
+    {
       "task": "rule-audit/text/ephemeral-execution-artifact",
       "family": "text",
       "ruleId": "ephemeral-execution-artifact",
@@ -5638,6 +5646,14 @@
       "state": "complete",
       "evidence": "Latest-50 review reproduced a false positive for Next.js's documented hardened SVG configuration and adversarially checked weak, duplicated, dynamic, inline, and script-capable CSP variants. The pinned <private-corpus> scan had zero findings; 20 focused cases pass.",
       "outcome": "Keep the existing severity. Accept only effective SVG enablement protected by attachment disposition, exactly one script-src 'none' directive, and a sandbox directive without script allowances; continue to abstain on unknown exported configuration."
+    },
+    {
+      "task": "rule-audit/typescript/no-dead-button",
+      "family": "typescript",
+      "ruleId": "no-dead-button",
+      "state": "pending",
+      "evidence": "86 focused unit and executable documentation tests pass (25 of 30 mutation probes killed). Consumer snapshot scans across demo applications produced 138 findings in 20 applications, with an independent 30-finding random sample verified at 30/30 true positives, and zero findings across two product web repositories and 15 adversarial valid controls.",
+      "outcome": "Introduce at warning severity without autofix so interactive buttons without handlers, submit behavior, or acting wrappers are wired, disabled with an explanation, or converted to non-interactive markup."
     },
     {
       "task": "rule-audit/typescript/no-declaration-comment-wall",
@@ -6928,6 +6944,14 @@
       "state": "complete",
       "evidence": "Calibrated against sarj-ai/platform apps/web/src (1,988+ files) and code-standards docs: 0 findings (0 FP). All unit and executable doc example tests pass.",
       "outcome": "Promoted to ERROR; deterministic Next.js App Router searchParams timer invariant."
+    },
+    {
+      "task": "rule-audit/typescript/no-stale-selected-snapshot",
+      "family": "typescript",
+      "ruleId": "no-stale-selected-snapshot",
+      "state": "pending",
+      "evidence": "8 findings across 5 distinct views (3 independent origins) in 20,400 TypeScript files of demo applications, and 0 findings across 5,709 TypeScript files in three product repositories. All 8 findings were read in full and each keeps a stale copy of a row from a polled collection in useState while rendering status and actions in a detail panel. Static lists, unrelated timers, separate detail fetches, edit/wizard seeds, confirmation dialogs, controlled table/picker props, render-time or effect-synced snapshots, and live lookup fallbacks stay silent.",
+      "outcome": "Introduce at WARNING without an autofix, because choosing between storing an ID, deriving a live fallback for server-paged views, or fetching the detail by ID depends on the view."
     },
     {
       "task": "rule-audit/typescript/no-state-update-before-transition-await",

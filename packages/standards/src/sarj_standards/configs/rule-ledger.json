@@ -694,6 +694,7 @@
       "no-credential-in-browser-storage",
       "no-cross-request-promise",
       "no-dangerously-allow-svg",
+      "no-dead-button",
       "no-declaration-comment-wall",
       "no-default-before-comparison",
       "no-default-in-sql-coalesce",
@@ -857,6 +858,7 @@
       "no-spy-outliving-test",
       "no-stale-effect-answer",
       "no-stale-search-params-in-timer",
+      "no-stale-selected-snapshot",
       "no-state-update-before-transition-await",
       "no-static-file-parser-import",
       "no-static-heavy-client-import",
@@ -1060,6 +1062,7 @@
       "curl-without-fail",
       "declarative-deployment-boundary",
       "docker-uv-sync-cache",
+      "docker-uvicorn-shutdown-timeout",
       "ephemeral-execution-artifact",
       "exact-config-comment-restatement",
       "gcloud-secret-out-file",
@@ -1769,7 +1772,8 @@
       "SARJ352",
       "SARJ354",
       "SARJ355",
-      "SARJ357"
+      "SARJ357",
+      "SARJ358"
     ]
   },
   "retired": [

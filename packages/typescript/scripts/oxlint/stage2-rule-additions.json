@@ -91,6 +91,9 @@
     "@sarj/no-default-in-sql-coalesce": {
       "level": "warn"
     },
+    "@sarj/no-stale-selected-snapshot": {
+      "level": "warn"
+    },
     "@sarj/no-json-throw-before-safe-parse": {
       "level": "warn"
     },
@@ -1274,6 +1277,9 @@
       "level": "warn"
     },
     "@sarj/prefer-link-for-navigation": {
+      "level": "warn"
+    },
+    "@sarj/no-dead-button": {
       "level": "warn"
     },
     "@sarj/no-server-data-in-effect": {

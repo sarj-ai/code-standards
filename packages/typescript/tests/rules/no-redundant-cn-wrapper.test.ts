@@ -71,6 +71,12 @@ ruleTester().run("no-redundant-cn-wrapper", rule, {
     },
     {
       filename: "src/badge.tsx",
+      code: "function B({ scroll }: Readonly<{ scroll: boolean }>) { return <ul className={cn('mt-2', scroll ? 'max-h-56' : '')} />; }",
+      output: "function B({ scroll }: Readonly<{ scroll: boolean }>) { return <ul className={cn('mt-2', scroll && 'max-h-56')} />; }",
+      errors: [{ messageId: "redundantEmptyTernary" }],
+    },
+    {
+      filename: "src/badge.tsx",
       code: "const [busy, setBusy] = useState(false); const el = <button disabled={busy ? true : false} />;",
       output: "const [busy, setBusy] = useState(false); const el = <button disabled={busy} />;",
       errors: [{ messageId: "redundantBooleanProp" }],
