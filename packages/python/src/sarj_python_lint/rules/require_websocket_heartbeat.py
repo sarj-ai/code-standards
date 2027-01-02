@@ -21,7 +21,20 @@ if TYPE_CHECKING:
 
 _RECEIVES: Final = frozenset({"receive", "receive_str", "receive_bytes", "receive_json"})
 _TIME_LIMITS: Final = frozenset({"timeout", "timeout_at", "fail_after", "fail_at", "move_on_after", "move_on_at"})
+_SERVER_SOCKETS: Final = frozenset({"WebSocket", "WebSocketResponse"})
 _FUNCTIONS: Final = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
+_HANDS_OVER: Final = (
+    ast.Call,
+    ast.keyword,
+    ast.Return,
+    ast.Yield,
+    ast.Assign,
+    ast.AnnAssign,
+    ast.Tuple,
+    ast.List,
+    ast.Set,
+    ast.Dict,
+)
 _MESSAGE: Final = (
     "This WebSocket never notices that its peer is gone: without traffic the read waits forever, so no error is raised "
     "and nothing reconnects. Pass `heartbeat=<seconds>` to `ws_connect`."
@@ -61,15 +74,15 @@ class RequireWebsocketHeartbeat(Rule):
         limitations=(
             (
                 "Reports `ws_connect` on a receiver whose name ends in `session`, in a file that imports aiohttp and "
-                "also reads that connection without a time limit. When the connection is handed to other code, any such "
-                "read of a connection that was not made in the reading function counts."
+                "also reads that connection without a time limit. When the connection leaves the function that made it, an "
+                "unlimited read elsewhere in the file counts when its socket is named like one (`ws`, `websocket`)."
             ),
             (
                 "Silent for any given `heartbeat` except `None`, for `autoping=False`, where the caller handles pings "
                 "itself, for a receive timeout, for a `timeout` that is not built in the call, and for unpacked options."
             ),
             (
-                "A time limit that a caller puts around the whole function is not seen. A heartbeat made of application messages is not recognized. Connections read in another file, other "
+                "A read started as its own task is not followed, and a time limit that a caller puts around the whole function is not seen. A heartbeat made of application messages is not recognized. Connections read in another file, other "
                 "WebSocket libraries, servers, tests and generated files are not checked."
             ),
         ),
@@ -152,58 +165,83 @@ def _may_limit_reads(timeout: ast.expr | None) -> bool:
 
 
 def _is_read_without_limit(connection: ast.Call, context: PythonFileContext) -> bool:
-    reads = [*context.nodes(ast.AsyncFor), *context.nodes(ast.Call)]
-    sockets = {read: socket for read in reads if (socket := _socket_read_by(read)) is not None}
-    function = enclosing_scope(context.parents, connection, _FUNCTIONS)
-    name = _bound_name(connection, context)
-    own = [
-        read
-        for read, socket in sockets.items()
-        if isinstance(socket, ast.Name)
-        and socket.id == name
-        and enclosing_scope(context.parents, read, _FUNCTIONS) is function
-    ]
-    handed_over = [read for read, socket in sockets.items() if not _is_made_here(socket, read, context)]
-    return any(_waits_without_limit(read, context) for read in own or handed_over)
-
-
-def _socket_read_by(node: ast.AST) -> ast.expr | None:
-    match node:
-        case ast.AsyncFor(iter=socket) if _is_socket(socket):
-            return socket
-        case ast.Call(func=ast.Attribute(value=socket, attr=method)) if method in _RECEIVES and _is_socket(socket):
-            return socket
+    holder = enclosing_scope(context.parents, connection, (ast.withitem, ast.stmt))
+    match holder:
+        case ast.withitem(optional_vars=None) | ast.Expr():
+            return False
+        case (
+            ast.withitem(optional_vars=ast.Name(id=name))
+            | ast.Assign(targets=[ast.Name(id=name)])
+            | ast.AnnAssign(target=ast.Name(id=name))
+        ):
+            lifetime = (ast.AsyncWith, ast.With) if isinstance(holder, ast.withitem) else _FUNCTIONS
+            scope = enclosing_scope(context.parents, holder, lifetime) or context.tree
+            uses = [
+                use
+                for use in context.nodes(ast.Name)
+                if use.id == name and isinstance(use.ctx, ast.Load) and _is_inside(use, scope, context)
+            ]
+            return any(_reads_forever(use, context) for use in uses) or (
+                any(_is_handed_over(use, context) for use in uses) and _any_received_socket_waits(context)
+            )
+        case ast.Assign(targets=[ast.Attribute(attr=attribute)]) | ast.AnnAssign(target=ast.Attribute(attr=attribute)):
+            return any(use.attr == attribute and _reads_forever(use, context) for use in context.nodes(ast.Attribute))
         case _:
-            return None
+            return _any_received_socket_waits(context)
 
 
-def _waits_without_limit(read: ast.AST, context: PythonFileContext) -> bool:
-    if isinstance(read, ast.Call) and (
-        read.args or read.keywords or not isinstance(context.parents.get(read), ast.Await)
-    ):
+def _is_inside(node: ast.AST, scope: ast.AST | None, context: PythonFileContext) -> bool:
+    parent = context.parents.get(node)
+    while parent is not None and parent is not scope:
+        parent = context.parents.get(parent)
+    return parent is scope
+
+
+def _is_handed_over(use: ast.Name, context: PythonFileContext) -> bool:
+    return isinstance(context.parents.get(use), _HANDS_OVER)
+
+
+def _reads_forever(socket: ast.expr, context: PythonFileContext) -> bool:
+    parent = context.parents.get(socket)
+    match parent:
+        case ast.AsyncFor(iter=iterated) if iterated is socket:
+            return not _has_time_limit(parent, context)
+        case ast.Attribute(attr=method) if method in _RECEIVES:
+            read = context.parents.get(parent)
+            return (
+                isinstance(read, ast.Call)
+                and not read.args
+                and not read.keywords
+                and isinstance(context.parents.get(read), ast.Await)
+                and not _has_time_limit(read, context)
+            )
+        case _:
+            return False
+
+
+def _any_received_socket_waits(context: PythonFileContext) -> bool:
+    return any(
+        _is_socket(socket) and _reads_forever(socket, context) and not _is_another_connection(socket, context)
+        for socket in [*context.nodes(ast.Name), *context.nodes(ast.Attribute)]
+    )
+
+
+def _is_another_connection(socket: ast.expr, context: PythonFileContext) -> bool:
+    if not isinstance(socket, ast.Name):
         return False
-    return not _has_time_limit(read, context)
-
-
-def _is_made_here(socket: ast.expr, read: ast.AST, context: PythonFileContext) -> bool:
-    function = enclosing_scope(context.parents, read, _FUNCTIONS)
-    return isinstance(socket, ast.Name) and any(
+    function = enclosing_scope(context.parents, socket, _FUNCTIONS)
+    return any(
         name.id == socket.id
         and isinstance(name.ctx, ast.Store)
         and enclosing_scope(context.parents, name, _FUNCTIONS) is function
         for name in context.nodes(ast.Name)
+    ) or any(
+        parameter.arg == socket.id
+        and parameter.annotation is not None
+        and unqualified_name(parameter.annotation) in _SERVER_SOCKETS
+        and enclosing_scope(context.parents, parameter, _FUNCTIONS) is function
+        for parameter in context.nodes(ast.arg)
     )
-
-
-def _bound_name(connection: ast.Call, context: PythonFileContext) -> str | None:
-    node: ast.AST | None = connection
-    while isinstance(node, ast.Call | ast.Await):
-        node = context.parents.get(node)
-    match node:
-        case ast.withitem(optional_vars=ast.Name(id=name)) | ast.Assign(targets=[ast.Name(id=name)]):
-            return name
-        case _:
-            return None
 
 
 def _is_socket(node: ast.expr) -> bool:

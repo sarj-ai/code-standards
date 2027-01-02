@@ -138,6 +138,78 @@ def test_does_not_blame_a_bounded_client_for_another_connection(other_connection
     assert _lines(f"import aiohttp\nasync def other(session):\n    {other_connection}{client}") == []
 
 
+_HANDED_OVER = (
+    "        await ws.receive_json(timeout=5)\n        await pump(ws)\nasync def pump(ws):\n    async for m in ws: show(m)\n",
+    "        async def pump():\n            async for m in ws: show(m)\n        await pump()\n",
+    "        self._ws = ws\n    async def pump(self):\n        await self._ws.receive()\n",
+)
+
+
+def test_follows_a_connection_that_leaves_its_function(subtests: pytest.Subtests) -> None:
+    for reads in _HANDED_OVER:
+        with subtests.test(reads):
+            assert _lines(_connects("", reads=reads)) == [3]
+
+
+def test_reports_an_annotated_connection() -> None:
+    source = "import aiohttp\nasync def f(session):\n    up: Socket = await session.ws_connect(url)\n    async for m in up: show(m)\n"
+    assert _lines(source) == [3]
+
+
+_OTHER_READERS = (
+    "async def serve(websocket):\n    while True: await websocket.receive_json()\n",
+    "class Feed:\n    async def read(self): await self._ws.receive()\n",
+)
+
+
+def test_does_not_blame_a_connection_that_stays_in_its_function(subtests: pytest.Subtests) -> None:
+    for reader in _OTHER_READERS:
+        for use in ("await up.receive(timeout=5)", "await up.send_str('done')"):
+            with subtests.test(reader=reader, use=use):
+                client = f"async def ask(session):\n    async with session.ws_connect(url) as up:\n        {use}\n"
+                assert _lines(f"import aiohttp\n{client}{reader}") == []
+
+
+_SHORT_CLIENTS = (
+    """
+    up = None
+    try:
+        up = await session.ws_connect(url)
+        await up.receive(timeout=5)
+    finally:
+        if up is not None: await up.close()
+""",
+    """
+    async with session.ws_connect(url) as up: await up.receive(timeout=5)
+    async with session.ws_connect(url, heartbeat=5) as up:
+        async for m in up: show(m)
+""",
+    """
+    async with session.ws_connect(url): return True
+""",
+    """
+    await session.ws_connect(url)
+""",
+)
+
+
+def test_does_not_blame_a_client_that_only_waits_briefly(subtests: pytest.Subtests) -> None:
+    for client in _SHORT_CLIENTS:
+        with subtests.test(client):
+            assert _lines(f"import aiohttp\nasync def ask(session):{client}{_OTHER_READERS[1]}") == []
+
+
+def test_does_not_take_a_server_connection_for_the_client() -> None:
+    source = """
+import aiohttp
+async def serve(websocket: WebSocket, session):
+    async with session.ws_connect(url) as up:
+        await answer(up)
+    await websocket.receive_json()
+"""
+    assert _lines(source) == []
+
+
 def test_accepts_other_clients_and_tests() -> None:
     other_library = _connects("").replace("import aiohttp", "import curl_cffi  # unlike aiohttp")
     assert _lines(other_library) == []
