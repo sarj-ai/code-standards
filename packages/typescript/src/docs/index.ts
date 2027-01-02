@@ -278,6 +278,7 @@ import { NO_USE_CLIENT_IN_PAGE_OR_LAYOUT_DOCUMENTATION } from "./no-use-client-i
 import { NO_UTC_DATE_AS_TODAY_DOCUMENTATION } from "./no-utc-date-as-today.js";
 import { NO_VAGUE_SUPPRESSION_DESCRIPTION_DOCUMENTATION } from "./no-vague-suppression-description.js";
 import { NO_WIDE_INTERFACE_DOCUMENTATION } from "./no-wide-interface.js";
+import { NO_WORD_BOUNDARY_BESIDE_NON_ASCII_LETTER_DOCUMENTATION } from "./no-word-boundary-beside-non-ascii-letter.js";
 import { NO_ZOD_ANY_UNKNOWN_FIELD_DOCUMENTATION } from "./no-zod-any-unknown-field.js";
 import { NO_ZOD_EMPTY_STRING_DEFAULT_DOCUMENTATION } from "./no-zod-empty-string-default.js";
 import { NO_ZOD_NATIVE_ENUM_DOCUMENTATION } from "./no-zod-native-enum.js";
@@ -695,6 +696,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-utc-date-as-today": NO_UTC_DATE_AS_TODAY_DOCUMENTATION,
   "no-vague-suppression-description": NO_VAGUE_SUPPRESSION_DESCRIPTION_DOCUMENTATION,
   "no-wide-interface": NO_WIDE_INTERFACE_DOCUMENTATION,
+  "no-word-boundary-beside-non-ascii-letter": NO_WORD_BOUNDARY_BESIDE_NON_ASCII_LETTER_DOCUMENTATION,
   "no-zod-any-unknown-field": NO_ZOD_ANY_UNKNOWN_FIELD_DOCUMENTATION,
   "no-zod-empty-string-default": NO_ZOD_EMPTY_STRING_DEFAULT_DOCUMENTATION,
   "no-zod-native-enum": NO_ZOD_NATIVE_ENUM_DOCUMENTATION,

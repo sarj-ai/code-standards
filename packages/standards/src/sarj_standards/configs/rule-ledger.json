@@ -925,6 +925,7 @@
       "no-utc-date-as-today",
       "no-vague-suppression-description",
       "no-wide-interface",
+      "no-word-boundary-beside-non-ascii-letter",
       "no-zod-any-unknown-field",
       "no-zod-empty-string-default",
       "no-zod-native-enum",

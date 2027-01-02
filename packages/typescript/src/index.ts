@@ -279,6 +279,7 @@ import noUseClientInPageOrLayout from "./rules/no-use-client-in-page-or-layout.j
 import noUtcDateAsToday from "./rules/no-utc-date-as-today.js";
 import noVagueSuppressionDescription from "./rules/no-vague-suppression-description.js";
 import noWideInterface from "./rules/no-wide-interface.js";
+import noWordBoundaryBesideNonAsciiLetter from "./rules/no-word-boundary-beside-non-ascii-letter.js";
 import noZodAnyUnknownField from "./rules/no-zod-any-unknown-field.js";
 import noZodEmptyStringDefault from "./rules/no-zod-empty-string-default.js";
 import noZodNativeEnum from "./rules/no-zod-native-enum.js";
@@ -696,6 +697,7 @@ const RULES = {
   "no-utc-date-as-today": noUtcDateAsToday,
   "no-vague-suppression-description": noVagueSuppressionDescription,
   "no-wide-interface": noWideInterface,
+  "no-word-boundary-beside-non-ascii-letter": noWordBoundaryBesideNonAsciiLetter,
   "no-zod-any-unknown-field": noZodAnyUnknownField,
   "no-zod-empty-string-default": noZodEmptyStringDefault,
   "no-zod-native-enum": noZodNativeEnum,

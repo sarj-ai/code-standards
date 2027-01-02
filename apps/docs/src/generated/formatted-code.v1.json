@@ -20287,6 +20287,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-word-boundary-beside-non-ascii-letter": {
+      "sourceSha256": "1e5554d112325a3ba6e4ce2286dc6ac304a9a3d0e304fc3b712d25c62decb87d",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/is-yes.ts",
+              "source": "export function isYes(reply: string): boolean {\n  return /\\b(?:yes|نعم)\\b/iu.test(reply);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/is-yes.ts",
+          "id": "ascii-boundary",
+          "outcome": "reject",
+          "scenarioId": "arabic-answer",
+          "title": "The Arabic answer is never recognised"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/is-yes.ts",
+              "source": "export function isYes(reply: string): boolean {\n  return /(?<![\\p{L}\\p{N}_]\\p{M}*)(?:yes|نعم)(?!\\p{M}*[\\p{L}\\p{N}_])/iu.test(reply);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/is-yes.ts",
+          "id": "unicode-lookarounds",
+          "outcome": "accept",
+          "scenarioId": "arabic-answer",
+          "title": "Both answers are recognised"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-zod-any-unknown-field": {
       "sourceSha256": "527330573af019a936492d462e06a854e7c41218f8032a4d5533b2a1289ea5ed",
       "examples": [
