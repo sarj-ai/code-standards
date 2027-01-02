@@ -1,6 +1,8 @@
 import ast
+from collections import Counter
+from dataclasses import dataclass
 from itertools import pairwise
-from typing import TYPE_CHECKING, Final, final, override
+from typing import TYPE_CHECKING, Final, Literal, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
@@ -19,13 +21,47 @@ from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Iterator, Sequence
+    from collections.abc import Collection, Iterator, Mapping, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._imports import ImportIndex
 
 
 type _Loop = ast.For | ast.AsyncFor
+
+
+@dataclass(frozen=True, slots=True)
+class _LastInt:
+    value: int
+    kind: Literal["int"] = "int"
+
+
+@dataclass(frozen=True, slots=True)
+class _LastNone:
+    kind: Literal["none"] = "none"
+
+
+type _LastValue = _LastInt | _LastNone
+
+
+@dataclass(frozen=True, slots=True)
+class _ModuleConstants:
+    ints: Mapping[str, int]
+    range_shadowed: bool
+
+
+@dataclass(frozen=True, slots=True)
+class _LastIteration:
+    target: str
+    last: _LastValue
+    constants: Mapping[str, int]
+
+
+@dataclass(frozen=True, slots=True)
+class _Flow:
+    may_fallthrough: bool
+    may_continue: bool
+
 
 _SCOPES: Final = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
 _LOOPS: Final = (ast.For, ast.AsyncFor, ast.While)
@@ -88,9 +124,11 @@ class NoImpossibleRetryEnd(Rule):
                 "the loop."
             ),
             (
-                "After another `for` loop, only `raise AssertionError` and `assert False` are reported, and only if "
-                "the loop returns, raises, compares its own variable, and catches an exception or sleeps. The rule "
-                "trusts the assertion and does not prove that the last attempt always ends the function."
+                "After another `for` loop, `raise AssertionError` and `assert False` are reported when the loop "
+                "returns, raises, compares its own variable, and catches an exception or sleeps. Any following "
+                "statement is also reported when the loop runs over a provably non-empty constant `range(...)` or "
+                "`(..., None)` sequence whose final iteration always returns or raises without falling through or "
+                "continuing."
             ),
             "Loops with `break` or `else`, `while` loops, tests, test support code and generated files are excluded.",
         ),
@@ -146,20 +184,28 @@ class NoImpossibleRetryEnd(Rule):
             or is_test_support_path(context.path)
         ):
             return []
+        module_constants = _module_int_constants(context.tree)
         return [
             finding
             for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef)
             for block in statement_blocks(function.body)
-            for finding in self._impossible_ends(block, context)
+            for finding in self._impossible_ends(block, context, module_constants)
         ]
 
-    def _impossible_ends(self, block: Sequence[ast.stmt], context: PythonFileContext) -> Iterator[Diagnostic]:
+    def _impossible_ends(
+        self,
+        block: Sequence[ast.stmt],
+        context: PythonFileContext,
+        module_constants: _ModuleConstants,
+    ) -> Iterator[Diagnostic]:
         for position, (loop, after) in enumerate(pairwise(block)):
             if not isinstance(loop, (ast.For, ast.AsyncFor)) or loop.orelse or _has_own_break(loop):
                 continue
             if _ends_in_tenacity(loop, context.imports):
                 message = _AFTER_ASYNC_TENACITY if isinstance(loop, ast.AsyncFor) else _AFTER_TENACITY
-            elif _asserts_impossible(block[position + 1 : position + 3]) and _decides_last_attempt(loop):
+            elif (
+                _asserts_impossible(block[position + 1 : position + 3]) and _decides_last_attempt(loop)
+            ) or _provably_ends_on_last_attempt(loop, module_constants):
                 message = _AFTER_LAST_ATTEMPT
             else:
                 continue
@@ -231,6 +277,269 @@ def _has_own_break(loop: _Loop) -> bool:
     while pending:
         node = pending.pop()
         if isinstance(node, ast.Break):
+            return True
+        if isinstance(node, _LOOPS):
+            pending.extend(node.orelse)
+        elif not isinstance(node, _SCOPES):
+            pending.extend(children(node))
+    return False
+
+
+def _provably_ends_on_last_attempt(loop: _Loop, module_constants: _ModuleConstants) -> bool:
+    if not isinstance(loop, ast.For) or not isinstance(loop.target, ast.Name):
+        return False
+    last = _provable_last_value(loop.iter, module_constants)
+    if last is None or _rebinds_name(loop.body, loop.target.id) or not _decides_last_attempt(loop):
+        return False
+    flow = _block_flow(loop.body, _LastIteration(loop.target.id, last, module_constants.ints))
+    return not flow.may_fallthrough and not flow.may_continue
+
+
+def _module_int_constants(tree: ast.Module) -> _ModuleConstants:
+    bindings = _all_binding_counts(tree)
+    constants: dict[str, int] = {}
+    for statement in tree.body:
+        match statement:
+            case ast.Assign(targets=[ast.Name(id=name)], value=value) if bindings[name] == 1:
+                resolved = _const_int(value, constants)
+                if resolved is not None:
+                    constants[name] = resolved
+            case ast.AnnAssign(target=ast.Name(id=name), value=ast.expr() as value) if bindings[name] == 1:
+                resolved = _const_int(value, constants)
+                if resolved is not None:
+                    constants[name] = resolved
+            case _:
+                pass
+    return _ModuleConstants(constants, bindings["range"] > 0)
+
+
+def _all_binding_counts(tree: ast.Module) -> Counter[str]:
+    counts: Counter[str] = Counter()
+    for node in ast.walk(tree):
+        match node:
+            case ast.Name(id=name, ctx=ast.Store() | ast.Del()):
+                counts[name] += 1
+            case ast.arg(arg=name):
+                counts[name] += 1
+            case ast.FunctionDef(name=name) | ast.AsyncFunctionDef(name=name) | ast.ClassDef(name=name):
+                counts[name] += 1
+            case ast.ExceptHandler(name=str() as name):
+                counts[name] += 1
+            case ast.alias(name=raw, asname=alias):
+                counts[alias or raw.split(".", 1)[0]] += 1
+            case (
+                ast.MatchAs(name=str() as name)
+                | ast.MatchStar(name=str() as name)
+                | ast.MatchMapping(rest=str() as name)
+            ):
+                counts[name] += 1
+            case _:
+                pass
+    return counts
+
+
+def _provable_last_value(iterable: ast.expr, module_constants: _ModuleConstants) -> _LastValue | None:
+    match iterable:
+        case ast.Tuple(elts=[*_, ast.Constant(value=None)]) | ast.List(elts=[*_, ast.Constant(value=None)]):
+            return _LastNone()
+        case ast.Call(func=ast.Name(id="range"), args=args, keywords=[]) if not module_constants.range_shadowed:
+            return _range_last_value(args, module_constants.ints)
+        case _:
+            return None
+
+
+def _range_last_value(args: Sequence[ast.expr], constants: Mapping[str, int]) -> _LastInt | None:
+    values = [_const_int(arg, constants) for arg in args]
+    if any(value is None for value in values):
+        return None
+    ints = [value for value in values if value is not None]
+    match ints:
+        case [stop] if stop >= 1:
+            return _LastInt(stop - 1)
+        case [start, stop] if stop > start:
+            return _LastInt(stop - 1)
+        case [start, stop, step] if step != 0 and (stop - start) * step > 0:
+            adjustment = 1 if step > 0 else -1
+            return _LastInt(start + ((stop - start - adjustment) // step) * step)
+        case _:
+            return None
+
+
+def _const_int(node: ast.expr, env: Mapping[str, int]) -> int | None:
+    match node:
+        case ast.Constant(value=int() as value) if not isinstance(value, bool):
+            return value
+        case ast.Name(id=name):
+            return env.get(name)
+        case ast.UnaryOp(op=ast.UAdd(), operand=operand):
+            return _const_int(operand, env)
+        case ast.UnaryOp(op=ast.USub(), operand=operand):
+            inner = _const_int(operand, env)
+            return None if inner is None else -inner
+        case ast.BinOp(left=left, op=ast.Add() | ast.Sub() as op, right=right):
+            lhs = _const_int(left, env)
+            rhs = _const_int(right, env)
+            if lhs is None or rhs is None:
+                return None
+            return lhs + rhs if isinstance(op, ast.Add) else lhs - rhs
+        case _:
+            return None
+
+
+def _rebinds_name(statements: Sequence[ast.stmt], target: str) -> bool:
+    for node in _own_nodes(statements):
+        match node:
+            case ast.Name(id=name, ctx=ast.Store() | ast.Del()) if name == target:
+                return True
+            case ast.ExceptHandler(name=name) if name == target:
+                return True
+            case ast.alias(name=raw, asname=alias) if (alias or raw.split(".", 1)[0]) == target:
+                return True
+            case ast.MatchAs(name=name) | ast.MatchStar(name=name) | ast.MatchMapping(rest=name) if name == target:
+                return True
+            case _:
+                pass
+    return False
+
+
+def _block_flow(statements: Sequence[ast.stmt], iteration: _LastIteration) -> _Flow:
+    may_continue = False
+    for statement in statements:
+        step = _stmt_flow(statement, iteration)
+        may_continue = may_continue or step.may_continue
+        if not step.may_fallthrough:
+            return _Flow(may_fallthrough=False, may_continue=may_continue)
+    return _Flow(may_fallthrough=True, may_continue=may_continue)
+
+
+def _stmt_flow(statement: ast.stmt, iteration: _LastIteration) -> _Flow:
+    match statement:
+        case ast.Return() | ast.Raise():
+            return _Flow(may_fallthrough=False, may_continue=False)
+        case ast.Continue() | ast.Break():
+            return _Flow(may_fallthrough=False, may_continue=True)
+        case ast.If(test=test, body=body, orelse=orelse):
+            verdict = _eval_condition(test, iteration)
+            if verdict is True:
+                return _block_flow(body, iteration)
+            if verdict is False:
+                return _block_flow(orelse, iteration)
+            body_flow = _block_flow(body, iteration)
+            else_flow = _block_flow(orelse, iteration)
+            return _Flow(
+                may_fallthrough=body_flow.may_fallthrough or else_flow.may_fallthrough,
+                may_continue=body_flow.may_continue or else_flow.may_continue,
+            )
+        case ast.Try() | ast.TryStar():
+            return _try_flow(statement, iteration)
+        case ast.With(body=body) | ast.AsyncWith(body=body):
+            body_flow = _block_flow(body, iteration)
+            return _Flow(may_fallthrough=True, may_continue=body_flow.may_continue)
+        case ast.For() | ast.AsyncFor() | ast.While():
+            return _Flow(may_fallthrough=True, may_continue=False)
+        case ast.Match(cases=cases):
+            return _Flow(may_fallthrough=True, may_continue=any(_has_own_continue(case.body) for case in cases))
+        case _:
+            return _Flow(may_fallthrough=True, may_continue=False)
+
+
+def _try_flow(statement: ast.Try | ast.TryStar, iteration: _LastIteration) -> _Flow:
+    body_flow = _block_flow(statement.body, iteration)
+    if body_flow.may_fallthrough and statement.orelse:
+        else_flow = _block_flow(statement.orelse, iteration)
+        normal = _Flow(
+            may_fallthrough=else_flow.may_fallthrough,
+            may_continue=body_flow.may_continue or else_flow.may_continue,
+        )
+    else:
+        normal = body_flow
+    handler_flows = [_block_flow(handler.body, iteration) for handler in statement.handlers]
+    may_fallthrough = normal.may_fallthrough or any(flow.may_fallthrough for flow in handler_flows)
+    may_continue = normal.may_continue or any(flow.may_continue for flow in handler_flows)
+    if statement.finalbody:
+        final_flow = _block_flow(statement.finalbody, iteration)
+        may_continue = may_continue or final_flow.may_continue
+        if not final_flow.may_fallthrough:
+            return _Flow(may_fallthrough=False, may_continue=may_continue)
+    return _Flow(may_fallthrough=may_fallthrough, may_continue=may_continue)
+
+
+def _eval_condition(test: ast.expr, iteration: _LastIteration) -> bool | None:
+    match test:
+        case ast.UnaryOp(op=ast.Not(), operand=operand):
+            inner = _eval_condition(operand, iteration)
+            return None if inner is None else not inner
+        case ast.BoolOp(op=op, values=values):
+            return _eval_bool_op(op, values, iteration)
+        case ast.Compare(left=left, ops=[op], comparators=[right]):
+            return _eval_comparison(left, op, right, iteration)
+        case ast.Name(id=name) if name == iteration.target and isinstance(iteration.last, _LastNone):
+            return False
+        case _:
+            return None
+
+
+def _eval_bool_op(op: ast.boolop, values: Sequence[ast.expr], iteration: _LastIteration) -> bool | None:
+    parts = [_eval_condition(value, iteration) for value in values]
+    short_circuit = isinstance(op, ast.Or)
+    if any(part is short_circuit for part in parts):
+        return short_circuit
+    if all(part is (not short_circuit) for part in parts):
+        return not short_circuit
+    return None
+
+
+def _eval_comparison(left: ast.expr, op: ast.cmpop, right: ast.expr, iteration: _LastIteration) -> bool | None:
+    match iteration.last:
+        case _LastInt(value=last_int):
+            env = {**iteration.constants, iteration.target: last_int}
+            lhs = _const_int(left, env)
+            rhs = _const_int(right, env)
+            if lhs is None or rhs is None:
+                return None
+            return _apply_int_cmp(op, lhs, rhs)
+        case _LastNone():
+            return _eval_none_cmp(left, op, right, iteration.target)
+
+
+def _apply_int_cmp(op: ast.cmpop, lhs: int, rhs: int) -> bool | None:
+    match op:
+        case ast.Lt():
+            return lhs < rhs
+        case ast.LtE():
+            return lhs <= rhs
+        case ast.Gt():
+            return lhs > rhs
+        case ast.GtE():
+            return lhs >= rhs
+        case ast.Eq():
+            return lhs == rhs
+        case ast.NotEq():
+            return lhs != rhs
+        case _:
+            return None
+
+
+def _eval_none_cmp(left: ast.expr, op: ast.cmpop, right: ast.expr, target: str) -> bool | None:
+    matches_pair = (
+        isinstance(left, ast.Name) and left.id == target and isinstance(right, ast.Constant) and right.value is None
+    ) or (isinstance(right, ast.Name) and right.id == target and isinstance(left, ast.Constant) and left.value is None)
+    if not matches_pair:
+        return None
+    match op:
+        case ast.Is() | ast.Eq():
+            return True
+        case ast.IsNot() | ast.NotEq():
+            return False
+        case _:
+            return None
+
+
+def _has_own_continue(statements: Sequence[ast.stmt]) -> bool:
+    pending: list[ast.AST] = list(statements)
+    while pending:
+        node = pending.pop()
+        if isinstance(node, (ast.Continue, ast.Break)):
             return True
         if isinstance(node, _LOOPS):
             pending.extend(node.orelse)
