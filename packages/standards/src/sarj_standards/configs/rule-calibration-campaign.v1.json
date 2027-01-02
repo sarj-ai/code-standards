@@ -2924,8 +2924,8 @@
       "family": "python",
       "ruleId": "no-ungrouped-currency",
       "state": "pending",
-      "evidence": "Scanned the 7,458 Python files of four consumer repositories. The rule reports 28 amounts in two of them, and all 28 were read: 10 print a float without a format, 18 use a fixed-point format without separators. All are money shown to a person: on-screen confirmations, a text message, a cost dashboard and failure texts of a test suite.",
-      "outcome": "Introduce at WARNING without autofix, because a program may read the text back."
+      "evidence": "Scanned the Python files of four consumer repositories before and after widening to computed floats, str/format conversions, single-assigned locals and same-file ungrouped helpers. Original scan reported 28 amounts (10 raw floats, 18 ungrouped fixed-point); widened scan adds 5 transfer-SMS and card-refusal helper calls in one consumer repository (cleared to 0 in the paired consumer fix), keeps 12 existing warnings in a second repository, and stays at 0 in the other two repositories including compact-scale helpers guarded below 1,000.",
+      "outcome": "Keep at WARNING without autofix, because a program may read the text back."
     },
     {
       "task": "rule-audit/python/no-unguarded-min-max",
