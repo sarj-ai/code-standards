@@ -14,6 +14,7 @@ from sarj_python_lint.rules.no_copied_route_guard import NoCopiedRouteGuard
 from sarj_python_lint.rules.no_unused_private_default import NoUnusedPrivateDefault
 from sarj_python_lint.rules.prefer_existing_factory import PreferExistingFactory
 from sarj_python_lint.rules.prefer_named_union_alias import PreferNamedUnionAlias
+from sarj_python_lint.rules.prefer_read_only_container_attribute import PreferReadOnlyContainerAttribute
 from sarj_python_lint.rules.require_explicit_contract_implementation import RequireExplicitContractImplementation
 
 
@@ -135,6 +136,12 @@ def test_checking_one_module_does_not_parse_unrelated_modules(tmp_path: Path) ->
             "def orders(user: str = Depends(current_user)) -> str:\n    return user\n\n\n"
             'def missing() -> HTTPException:\n    return HTTPException(404, "No order")\n',
             id="route-without-a-check-to-share",
+        ),
+        pytest.param(
+            PreferReadOnlyContainerAttribute,
+            "class Shelf:\n    def __init__(self) -> None:\n        self._labels = ['a', 'b']\n\n"
+            "    def first(self) -> str:\n        return self._labels[0]\n",
+            id="class-that-no-other-module-names",
         ),
         pytest.param(
             PreferNamedUnionAlias,
