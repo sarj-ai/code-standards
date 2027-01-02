@@ -1244,6 +1244,7 @@ const RULES = {
   "@sarj/require-fastify-body-limit-unit": "warn",
   "@sarj/fastify-error-handler-keeps-status": "warn",
   "@sarj/require-fetch-timeout": ["error", {}],
+  "@sarj/require-dialog-accessible-name": "warn",
   "@sarj/require-dialog-role": "warn",
   "@sarj/require-jwt-lifetime": "error",
   "@sarj/require-maximum-fraction-digits": "warn",

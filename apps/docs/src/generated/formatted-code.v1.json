@@ -26144,6 +26144,72 @@
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"signedDurationFields\": {\n      \"description\": \"Exact duration field names whose wire contracts allow signed integers.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
+    "oxlint:require-dialog-accessible-name": {
+      "sourceSha256": "527b4ee396752e20bae5b91a0b1d61f4515cd6c31b0351a2d9921de910f6e57a",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/confirm-modal.tsx",
+              "source": "export function ConfirmModal() {\n  return (\n    <div aria-modal=\"true\" role=\"dialog\">\n      <h2>Confirm action</h2>\n    </div>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/confirm-modal.tsx",
+          "id": "dialog-missing-accessible-name",
+          "outcome": "reject",
+          "scenarioId": "modal-dialog",
+          "title": "Report a modal dialog without aria-label or aria-labelledby"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/confirm-modal.tsx",
+              "source": "export function ConfirmModal() {\n  return (\n    <div aria-labelledby=\"confirm-title\" aria-modal=\"true\" role=\"dialog\">\n      <h2 id=\"confirm-title\">Confirm action</h2>\n    </div>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/confirm-modal.tsx",
+          "id": "dialog-with-aria-labelledby",
+          "outcome": "accept",
+          "scenarioId": "modal-dialog",
+          "title": "Name a modal dialog via aria-labelledby"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/command-dialog.tsx",
+              "source": "export function CommandDialog() {\n  return (\n    <dialog>\n      <input type=\"search\" />\n    </dialog>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/command-dialog.tsx",
+          "id": "native-dialog-missing-name",
+          "outcome": "reject",
+          "scenarioId": "native-dialog",
+          "title": "Report a native <dialog> without an accessible name"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/command-dialog.tsx",
+              "source": "export function CommandDialog() {\n  return (\n    <dialog aria-label=\"Quick search\">\n      <input type=\"search\" />\n    </dialog>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/command-dialog.tsx",
+          "id": "native-dialog-with-aria-label",
+          "outcome": "accept",
+          "scenarioId": "native-dialog",
+          "title": "Name a native <dialog> with aria-label"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:require-dialog-role": {
       "sourceSha256": "e88604637eebfc286b2c7c6f4a7e7a2c34f52bcd8d594634f39cc236c18a1aaa",
       "examples": [
