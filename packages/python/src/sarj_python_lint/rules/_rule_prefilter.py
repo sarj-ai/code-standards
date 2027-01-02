@@ -208,7 +208,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-escaped-json-for-model": RulePrefilter("prod"),
         "no-exception-text-in-500-detail": RulePrefilter("prod", ((False, ("HTTPException",)),)),
         "no-excessive-cognitive-complexity": RulePrefilter(None, ((False, ("def", "async", "lambda")),)),
-        "no-fail-open-settings": RulePrefilter("prod", ((False, ("Settings",)),)),
+        "no-fail-open-settings": RulePrefilter("prod", ((False, ("except", "*")),)),
         "no-failure-conflated-with-absence": RulePrefilter("prod", ((False, ("except",)),)),
         "no-false-default-in-patch-model": RulePrefilter("prod", ((False, ("False",)),)),
         "no-fastapi-default-parameter-marker": RulePrefilter(
