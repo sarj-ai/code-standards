@@ -14,6 +14,7 @@ from sarj_standards.libs.linting.text_rules.credential_in_arguments import Crede
 from sarj_standards.libs.linting.text_rules.cronjob_deadline import CronjobDeadline
 from sarj_standards.libs.linting.text_rules.curl_without_fail import CurlWithoutFail
 from sarj_standards.libs.linting.text_rules.docker_uv_sync_cache import DockerUvSyncCache
+from sarj_standards.libs.linting.text_rules.docker_uvicorn_keep_alive_timeout import DockerUvicornKeepAliveTimeout
 from sarj_standards.libs.linting.text_rules.docker_uvicorn_shutdown_timeout import DockerUvicornShutdownTimeout
 from sarj_standards.libs.linting.text_rules.gcloud_secret_out_file import GcloudSecretOutFile
 from sarj_standards.libs.linting.text_rules.gh_list_filter_without_limit import GhListFilterWithoutLimit
@@ -64,6 +65,7 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         PipefailGrepQuiet.id: PipefailGrepQuiet,
         PytestStrictMode.id: PytestStrictMode,
         DockerUvSyncCache.id: DockerUvSyncCache,
+        DockerUvicornKeepAliveTimeout.id: DockerUvicornKeepAliveTimeout,
         DockerUvicornShutdownTimeout.id: DockerUvicornShutdownTimeout,
         ComposePortAddress.id: ComposePortAddress,
         CronjobDeadline.id: CronjobDeadline,

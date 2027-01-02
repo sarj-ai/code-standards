@@ -1096,6 +1096,7 @@
       "curl-without-fail",
       "declarative-deployment-boundary",
       "docker-uv-sync-cache",
+      "docker-uvicorn-keep-alive-timeout",
       "docker-uvicorn-shutdown-timeout",
       "ephemeral-execution-artifact",
       "exact-config-comment-restatement",
@@ -1831,7 +1832,8 @@
       "SARJ360",
       "SARJ361",
       "SARJ362",
-      "SARJ363"
+      "SARJ363",
+      "SARJ364"
     ]
   },
   "retired": [

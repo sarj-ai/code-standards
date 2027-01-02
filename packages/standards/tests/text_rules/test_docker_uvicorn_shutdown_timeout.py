@@ -45,6 +45,16 @@ def test_reports_unbounded_uvicorn_launch_shapes(
         ('CMD ["uv", "run", "--no-sync", "uvicorn", "app.main:app", "--host", "0.0.0.0"]', 2),
         ('ENTRYPOINT ["uvicorn", "app.main:app", "--host", "0.0.0.0"]', 2),
         ("CMD uvicorn \\\n  app.main:app \\\n  --host 0.0.0.0", 2),
+        ('CMD ["sh", "-c", "export FOO=1; exec uvicorn app.main:app --host 0.0.0.0"]', 2),
+        (
+            (
+                "ENV UVICORN_TIMEOUT_GRACEFUL_SHUTDOWN=8\n"
+                "ENV UVICORN_TIMEOUT_GRACEFUL_SHUTDOWN=\n"
+                'CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0"]'
+            ),
+            4,
+        ),
+        ('CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--timeout-graceful-shutdown", "--no-access-log"]', 2),
     )
     for body, expected_line in cases:
         with subtests.test(body=body):
@@ -63,6 +73,9 @@ def test_accepts_bounded_or_non_matching_dockerfiles(
         'ENTRYPOINT ["uvicorn", "app.main:app", "--host", "0.0.0.0"]\nCMD ["--timeout-graceful-shutdown", "10"]',
         'ENV UVICORN_TIMEOUT_GRACEFUL_SHUTDOWN=8\nCMD ["uvicorn", "app.main:app", "--host", "0.0.0.0"]',
         'ENV UVICORN_TIMEOUT_GRACEFUL_SHUTDOWN 8\nCMD ["uvicorn", "app.main:app", "--host", "0.0.0.0"]',
+        'CMD ["env", "UVICORN_TIMEOUT_GRACEFUL_SHUTDOWN=8", "uvicorn", "app.main:app", "--host", "0.0.0.0"]',
+        'ENV UVICORN_HOST=127.0.0.1\nCMD ["uvicorn", "app.main:app"]',
+        "CMD uvicorn \\\n\n  app.main:app \\\n  --host 0.0.0.0 \\\n  --timeout-graceful-shutdown 8",
         'CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--reload"]',
         'CMD ["uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8080"]',
         'CMD ["uvicorn", "app.main:app", "--host=localhost"]',
