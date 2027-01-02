@@ -62129,6 +62129,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "text:workflow-setup-node-cache": {
+      "sourceSha256": "e3c52a5bb5142c0c4cbfd87db315b21046c8ebdd46ccad4ac622f2f859340c4b",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": ".github/workflows/ci.yml",
+              "source": "on: push\njobs:\n  test:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-node@v4\n        with:\n          node-version: 24\n          cache: npm\n          cache-dependency-path: package-lock.json\n      - run: npm ci --ignore-scripts\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": ".github/workflows/ci.yml",
+          "id": "cached-setup-node",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "actions/setup-node configures with.cache before npm ci"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": ".github/workflows/ci.yml",
+              "source": "on: push\njobs:\n  test:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-node@v4\n        with:\n          node-version: 24\n      - run: npm ci --ignore-scripts\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": ".github/workflows/ci.yml",
+          "id": "uncached-setup-node",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "actions/setup-node omits cache before npm ci"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "text:workflow-setup-terraform-wrapper": {
       "sourceSha256": "a6c7ddeea23b993619267590f43169b4df0b4a8874b875f2fb97b55020f36e9d",
       "examples": [

@@ -5369,6 +5369,14 @@
       "outcome": "Ship SARJ354 at warning, without autofix, because the right version is the one the job runs on today. Promote to error after a warning release."
     },
     {
+      "task": "rule-audit/text/workflow-setup-node-cache",
+      "family": "text",
+      "ruleId": "workflow-setup-node-cache",
+      "state": "pending",
+      "evidence": "Scanned 224 workflow and composite action files across eight internal repositories (12 findings, 12 of 12 inspected true positives, 0 false positives, including uncached npm ci steps taking up to 20 s and yarn install taking 6 s per run) and 38 public GitHub Actions workflows invoking actions/setup-node with npm, yarn, or pnpm (18 findings, 18 of 18 inspected true positives, 0 false positives; explicit actions/cache steps for node_modules and pnpm stores stayed silent). Paired self-fix enables cache: npm with cache-dependency-path in repo-ci.yml.",
+      "outcome": "Ship SARJ361 at warning, without autofix, because cache-dependency-path and pnpm prerequisite ordering depend on repository layout. Promote to error after a warning release."
+    },
+    {
       "task": "rule-audit/text/workflow-setup-terraform-wrapper",
       "family": "text",
       "ruleId": "workflow-setup-terraform-wrapper",
