@@ -103,6 +103,45 @@ def test_a_card_of_one_word_ratings_is_dropped(card: str) -> None:
     assert _message(f"Reason.\n\n{card}\n") == "Reason.\n"
 
 
+_MORE_RATINGS = "**Merge risk:** Low\n**Collisions:** good ✅\n**Coverage:** good ✅\n**Operational risk:** good ✅"
+_RATING_TABLE = "| Category | Verdict |\n| --- | --- |\n| Impact | medium 👀 |\n| Rollback cost | low ✅ |"
+
+
+@pytest.mark.parametrize(
+    "card",
+    [
+        pytest.param(f"{_MORE_RATINGS}\n**Promotion prerequisites:** None.", id="more-categories"),
+        pytest.param("- Goal / scope: PASS\n- Correctness: PASS\n- Rollback: PASS", id="passes"),
+        pytest.param("- Overall: low\n- Alignment: good ✅\n- Impact: small ✅", id="overall-in-a-list"),
+        pytest.param(_RATING_TABLE, id="table-without-overall"),
+    ],
+)
+def test_the_risk_section_is_dropped_when_every_line_is_a_rating(card: str) -> None:
+    assert _message(f"Reason.\n\n## Merge Risk\n{card}\n\n## Test evidence\nRan it.") == (
+        "Reason.\n\nTest evidence:\nRan it.\n"
+    )
+    for said in (
+        "Scope: PASS pending Linux checks",
+        "Operational risk: partial ⚠️",
+        "Downtime: none",
+        "Confidence: low",
+    ):
+        assert _message(f"## Merge Risk\n{card}\n{said}") == f"Merge Risk:\n{card}\n{said}\n"
+
+
+def test_the_risk_title_stays_with_risk_and_not_with_a_table_of_results() -> None:
+    results = "| Findings | Before | After |\n|---|---:|---:|\n| Platform | 4 | 2 |"
+    card = "**Merge risk: low**\n\n**Alignment:** good ✅"
+    risks = "| Risk | Plan |\n|---|---|\n| Slow query | revert |"
+
+    message = _message(f"Reason.\n\n## Merge Risk\n{card}\n\n{results}")
+    assert message == f"Reason.\n\n{results}\n"
+    assert _message(message) == message
+    for text in (risks, f"Watch retries.\n\n{results}", f"{results}\n\nWatch retries."):
+        assert _message(f"## Merge Risk\n{text}") == f"Merge Risk:\n{text}\n"
+    assert _message(f"## Test evidence\n{results}") == f"Test evidence:\n{results}\n"
+
+
 @pytest.mark.parametrize("overall", ["**low**\n\n", ""])
 def test_only_a_complete_rating_table_in_the_risk_section_is_dropped(overall: str) -> None:
     header = "| Category | Verdict |\n| --- | --- |\n"
