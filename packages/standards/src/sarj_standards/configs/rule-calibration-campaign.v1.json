@@ -6454,6 +6454,14 @@
       "outcome": "Promoted to ERROR; deterministic React Query render-perf invariant."
     },
     {
+      "task": "rule-audit/typescript/no-missed-agent-departure",
+      "family": "typescript",
+      "ruleId": "no-missed-agent-departure",
+      "state": "pending",
+      "evidence": "65 findings in a repository of demo applications, 1 in three product repositories, 3 in 10 public repositories. A second reader found that in 42 of the 66 nothing ends the call or tells the user, and in 24 something else notices later or only a label changes. The 3 public pages follow the agent from another file. With livekit-client 2.26.3 and simulated server messages, a lost agent caused only ParticipantDisconnected, and a handler that hangs up at once also ended calls whose connection recovered.",
+      "outcome": "Introduce at WARNING without an autofix, because the wait and the end of the call depend on the page."
+    },
+    {
       "task": "rule-audit/typescript/no-missing-money-as-zero",
       "family": "typescript",
       "ruleId": "no-missing-money-as-zero",

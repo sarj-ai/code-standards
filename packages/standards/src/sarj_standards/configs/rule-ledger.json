@@ -792,6 +792,7 @@
       "no-map-has-then-get",
       "no-message-origin-string-matching",
       "no-mirroring-query-data-in-state",
+      "no-missed-agent-departure",
       "no-missing-money-as-zero",
       "no-month-shift-overflow",
       "no-mutating-container-transform",

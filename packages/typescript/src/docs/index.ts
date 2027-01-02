@@ -142,6 +142,7 @@ import { NO_MANUAL_CURRENCY_FORMAT_DOCUMENTATION } from "./no-manual-currency-fo
 import { NO_MAP_HAS_THEN_GET_DOCUMENTATION } from "./no-map-has-then-get.js";
 import { NO_MESSAGE_ORIGIN_STRING_MATCHING_DOCUMENTATION } from "./no-message-origin-string-matching.js";
 import { NO_MIRRORING_QUERY_DATA_IN_STATE_DOCUMENTATION } from "./no-mirroring-query-data-in-state.js";
+import { NO_MISSED_AGENT_DEPARTURE_DOCUMENTATION } from "./no-missed-agent-departure.js";
 import { NO_MISSING_MONEY_AS_ZERO_DOCUMENTATION } from "./no-missing-money-as-zero.js";
 import { NO_MONTH_SHIFT_OVERFLOW_DOCUMENTATION } from "./no-month-shift-overflow.js";
 import { NO_MUTATING_CONTAINER_TRANSFORM_DOCUMENTATION } from "./no-mutating-container-transform.js";
@@ -564,6 +565,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-map-has-then-get": NO_MAP_HAS_THEN_GET_DOCUMENTATION,
   "no-message-origin-string-matching": NO_MESSAGE_ORIGIN_STRING_MATCHING_DOCUMENTATION,
   "no-mirroring-query-data-in-state": NO_MIRRORING_QUERY_DATA_IN_STATE_DOCUMENTATION,
+  "no-missed-agent-departure": NO_MISSED_AGENT_DEPARTURE_DOCUMENTATION,
   "no-missing-money-as-zero": NO_MISSING_MONEY_AS_ZERO_DOCUMENTATION,
   "no-month-shift-overflow": NO_MONTH_SHIFT_OVERFLOW_DOCUMENTATION,
   "no-mutating-container-transform": NO_MUTATING_CONTAINER_TRANSFORM_DOCUMENTATION,
