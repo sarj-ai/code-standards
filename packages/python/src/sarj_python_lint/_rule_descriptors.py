@@ -127,7 +127,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         module="sarj_python_lint.rules.prefer_query_parameter_model",
         class_name="PreferQueryParameterModel",
         code="SARJ880",
-        description="Take a route's query parameters as one Pydantic model instead of copying them one by one.",
+        description="Take a route's query or form parameters as one Pydantic model instead of copying them one by one.",
         aliases=(),
         enabled_by_default=True,
     ),
