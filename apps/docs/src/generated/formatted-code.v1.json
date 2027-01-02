@@ -23066,6 +23066,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:prefer-literal-argument-domain": {
+      "sourceSha256": "f10477c41babd2385b2eb0948391d4f4c131c64bd18fdb104e94ca0e7866ec61",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/audit.ts",
+              "source": "const rows: { action: string; id: string }[] = [];\nfunction audit(action: string, id: string) {\n  rows.push({ action, id });\n}\nexport const create = (id: string) => audit(\"create\", id);\nexport const remove = (id: string) => audit(\"delete\", id);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/audit.ts",
+          "id": "string",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not hide them behind string"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/audit.ts",
+              "source": "const rows: { action: string; id: string }[] = [];\nfunction audit(action: \"create\" | \"delete\", id: string) {\n  rows.push({ action, id });\n}\nexport const create = (id: string) => audit(\"create\", id);\nexport const remove = (id: string) => audit(\"delete\", id);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/audit.ts",
+          "id": "union",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Name the words"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:prefer-logical-tailwind-utilities": {
       "sourceSha256": "acf4d3ccebe6e6851c0d6bc5a8eb76232aaba8e84122cf901c83fbeafd81f016",
       "examples": [

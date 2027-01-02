@@ -310,7 +310,7 @@ function typeAllowsUndefined(native: NativeTypes, type: Type, visiting: Set<Type
   }
 }
 
-function extractMethodCall(node: Node, method: string, source: SourceCode): HasCall | null {
+function extractMethodCall(node: Node, method: "get" | "has", source: SourceCode): HasCall | null {
   let expr = unwrapExpression(node);
   if (expr.type === "ChainExpression") expr = unwrapExpression(expr.expression);
   if (expr.type !== "CallExpression" || expr.optional) return null;

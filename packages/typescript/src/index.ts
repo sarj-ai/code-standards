@@ -321,6 +321,7 @@ import preferInjectedCollaborator from "./rules/prefer-injected-collaborator.js"
 import preferInputGroupSearch from "./rules/prefer-input-group-search.js";
 import preferIntlListFormat from "./rules/prefer-intl-list-format.js";
 import preferLinkForNavigation from "./rules/prefer-link-for-navigation.js";
+import preferLiteralArgumentDomain from "./rules/prefer-literal-argument-domain.js";
 import preferLogicalTailwindUtilities from "./rules/prefer-logical-tailwind-utilities.js";
 import preferMillisecondControlDurationSchema from "./rules/prefer-millisecond-control-duration-schema.js";
 import preferMinimalParameterContract from "./rules/prefer-minimal-parameter-contract.js";
@@ -756,6 +757,7 @@ const RULES = {
   "prefer-input-group-search": preferInputGroupSearch,
   "prefer-intl-list-format": preferIntlListFormat,
   "prefer-link-for-navigation": preferLinkForNavigation,
+  "prefer-literal-argument-domain": preferLiteralArgumentDomain,
   "prefer-logical-tailwind-utilities": preferLogicalTailwindUtilities,
   "prefer-millisecond-control-duration-schema": preferMillisecondControlDurationSchema,
   "prefer-minimal-parameter-contract": preferMinimalParameterContract,

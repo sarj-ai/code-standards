@@ -105,7 +105,7 @@ function definitelyAwaits(expression: Node): boolean {
 }
 
 /** A one-argument `URL.<method>(...)` or `window/globalThis/self.URL.<method>(...)` call on the unshadowed global `URL`. */
-function isUrlCall(source: SourceCode, node: ESTree.CallExpression, method: string): boolean {
+function isUrlCall(source: SourceCode, node: ESTree.CallExpression, method: "createObjectURL" | "revokeObjectURL"): boolean {
   if (node.optional || node.arguments.length !== 1) return false;
   const callee = unwrapExpression(node.callee);
   if (callee.type !== "MemberExpression" || callee.optional || staticPropertyName(callee, source) !== method) return false;

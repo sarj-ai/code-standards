@@ -130,6 +130,9 @@
     "@sarj/prefer-injected-collaborator": {
       "level": "error"
     },
+    "@sarj/prefer-literal-argument-domain": {
+      "level": "warn"
+    },
     "@sarj/prefer-monotonic-for-elapsed-time": {
       "level": "error"
     },

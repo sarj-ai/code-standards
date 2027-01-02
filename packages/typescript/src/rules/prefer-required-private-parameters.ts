@@ -2,7 +2,7 @@
  * @fileoverview prefer-required-private-parameters — Let a private function ask for no less than every call already passes.
  */
 
-import { defineRule, type ESTree, type Node, type SourceCode, type TsVariable, tsVariable } from "../types.js";
+import { defineRule, type ESTree, type Node, type SourceCode, tsVariable } from "../types.js";
 import { isWrittenOrDeleted, parentOf, unwrapExpression } from "../utils/ast.js";
 import { nativeTypes } from "../utils/checked-native-source.js";
 import { directCalls } from "../utils/direct-calls.js";
@@ -10,10 +10,10 @@ import { docsUrl } from "../utils/docs-url.js";
 import { isPresent } from "../utils/is-present.js";
 import { isGeneratedFile } from "../utils/paths.js";
 import { declaredBinding, type FunctionNode, privateFunctionBinding } from "../utils/private-function.js";
+import { annotationOf, findAttribute, jsxElements, propMembers, readsWholeCall } from "../utils/private-inputs.js";
 import { stableValueBinding } from "../utils/stable-value-binding.js";
 import { getPropertyName } from "../utils/static-string.js";
 import { type TsrsFile, type TsrsType, tsrsServices } from "../utils/tsrs-services.js";
-import { typeBinding } from "../utils/type-binding.js";
 
 const NAME = "prefer-required-private-parameters";
 /** Who is acting, and time limits, stay visible as deliberate choices. */
@@ -157,6 +157,13 @@ function propInputs(node: FunctionNode, elements: readonly ESTree.JSXOpeningElem
   });
 }
 
+/** What an element passes for a prop: an expression, true for a value that needs no proof, or null for nothing. */
+function attributeValue(element: ESTree.JSXOpeningElement, name: string): Node | true | null {
+  const attribute = findAttribute(element, name);
+  if (attribute === undefined) return null;
+  return attribute.value?.type === "JSXExpressionContainer" ? attribute.value.expression : true;
+}
+
 /** A component that clears a prop needs the prop to allow undefined. */
 function changesProps(node: FunctionNode, source: SourceCode): boolean {
   return source.getDeclaredVariables(node).map(tsVariable).some((variable) => !stableValueBinding(variable) ||
@@ -164,51 +171,6 @@ function changesProps(node: FunctionNode, source: SourceCode): boolean {
       const member = parentOf(identifier);
       return member?.type === "MemberExpression" && member.object === identifier && isWrittenOrDeleted(member);
     }));
-}
-
-function annotationOf(parameter: Node): ESTree.TSType | null {
-  return parameter.type === "ObjectPattern" || parameter.type === "Identifier" ? parameter.typeAnnotation?.typeAnnotation ?? null : null;
-}
-
-/** Members written in the signature, or in a private type that only this signature uses. */
-function propMembers(type: ESTree.TSType | null, source: SourceCode): readonly Node[] {
-  if (type?.type === "TSTypeLiteral") return type.members;
-  if (type?.type !== "TSTypeReference" || type.typeName.type !== "Identifier") return [];
-  const binding = typeBinding(source, type.typeName);
-  const [argument] = type.typeArguments?.params ?? [];
-  if (binding === null || binding.defs.length === 0) return type.typeName.name === "Readonly" ? propMembers(argument ?? null, source) : [];
-  const declaration = binding.defs[0]?.node;
-  if (binding.defs.length !== 1 || binding.references.length !== 1 || declaration === undefined ||
-    parentOf(declaration)?.type !== "Program") return [];
-  if (declaration.type === "TSInterfaceDeclaration") return declaration.body.body;
-  return declaration.type === "TSTypeAliasDeclaration" && declaration.typeAnnotation.type === "TSTypeLiteral" ? declaration.typeAnnotation.members : [];
-}
-
-/** The elements that render a component, or none when it is used any other way or a spread hides its props. */
-function jsxElements(binding: TsVariable): readonly ESTree.JSXOpeningElement[] {
-  const elements: ESTree.JSXOpeningElement[] = [];
-  for (const reference of binding.references) {
-    const element = reference.init === true ? null : parentOf(reference.identifier);
-    if (reference.init === true || element?.type === "JSXClosingElement") continue;
-    if (element?.type !== "JSXOpeningElement" || element.attributes.some(({ type }) => type === "JSXSpreadAttribute")) return [];
-    elements.push(element);
-  }
-  return elements;
-}
-
-function attributeValue(element: ESTree.JSXOpeningElement, name: string): Node | true | null {
-  for (const attribute of element.attributes) {
-    if (attribute.type !== "JSXAttribute" || attribute.name.type !== "JSXIdentifier" || attribute.name.name !== name) continue;
-    return attribute.value?.type === "JSXExpressionContainer" ? attribute.value.expression : true;
-  }
-  return null;
-}
-
-/** A `this` parameter shifts the positions, and `arguments` sees what was left out. */
-function readsWholeCall(node: FunctionNode, source: SourceCode): boolean {
-  if (node.type === "ArrowFunctionExpression") return false;
-  return node.params.some((parameter) => parameter.type === "Identifier" && parameter.name === "this") ||
-    (source.scopeManager.acquire(node)?.set.get("arguments")?.references.length ?? 0) > 0;
 }
 
 function unusedChoices(file: TsrsFile, candidates: readonly Candidate[]): readonly Finding[] {

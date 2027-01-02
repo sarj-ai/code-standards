@@ -21,7 +21,11 @@ interface MethodCall {
   readonly arguments: readonly Node[];
 }
 
-function methodCall(node: Node, method: string): MethodCall | null {
+type ConversionMethod =
+  | "encode" | "from" | "fromCharCode" | "fromCodePoint" | "getRandomValues" | "join" | "map"
+  | "padStart" | "replace" | "replaceAll" | "slice" | "stringify" | "subarray" | "toString";
+
+function methodCall(node: Node, method: ConversionMethod): MethodCall | null {
   const call = unwrapExpression(node);
   if (call.type !== "CallExpression") return null;
   const callee = unwrapExpression(call.callee);

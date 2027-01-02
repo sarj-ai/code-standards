@@ -77,7 +77,7 @@ type TypeArgument = {
 };
 
 /** `Object.<method>` on the unshadowed global `Object`. */
-function isObjectMethod(callee: Node, method: string, isUnshadowedGlobal: GlobalResolver): boolean {
+function isObjectMethod(callee: Node, method: "assign" | "freeze", isUnshadowedGlobal: GlobalResolver): boolean {
   return (
     callee.type === "MemberExpression" &&
     !callee.computed &&

@@ -7990,6 +7990,14 @@
       "outcome": "Introduce at WARNING without a fixer, because the replacement depends on the project's link component. A Button from a module named button that does not set the button role would be a false positive; none was seen. Routers passed as props, table rows that navigate and handlers with a condition remain known false negatives."
     },
     {
+      "task": "rule-audit/typescript/prefer-literal-argument-domain",
+      "family": "typescript",
+      "ruleId": "prefer-literal-argument-domain",
+      "state": "pending",
+      "evidence": "Three product repositories have 6 findings and the demo apps have 110, all read. In every one each call passes one of a few fixed words, such as an audit action or an error code. Dropped while calibrating: the name tone, whose values are class names, and error or code without an underscore in any word, which are sentences or locales.",
+      "outcome": "Introduce at WARNING with a suggestion, because the body of the function may compare the input with another word. The counterpart of SARJ627 in Python. Exported functions, names for open text and values that need types are not reported."
+    },
+    {
       "task": "rule-audit/typescript/prefer-logical-tailwind-utilities",
       "family": "typescript",
       "ruleId": "prefer-logical-tailwind-utilities",
