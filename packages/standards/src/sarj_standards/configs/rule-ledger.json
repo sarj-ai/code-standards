@@ -280,6 +280,7 @@
       "no-slash-collection-root-under-prefix",
       "no-splitlines-for-json-lines",
       "no-sql-absence-sentinel",
+      "no-sql-day-without-time-zone",
       "no-state-dependent-nullable",
       "no-statically-truthy-assertion",
       "no-string-concat-in-loop",
@@ -1589,7 +1590,8 @@
       "SARJ887",
       "SARJ888",
       "SARJ889",
-      "SARJ891"
+      "SARJ891",
+      "SARJ896"
     ],
     "sql": [
       "SARJ101",

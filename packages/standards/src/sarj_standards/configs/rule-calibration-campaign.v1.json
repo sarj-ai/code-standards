@@ -2784,6 +2784,14 @@
       "outcome": "Promoted SARJ735 (no-sql-absence-sentinel) from warning to error."
     },
     {
+      "task": "rule-audit/python/no-sql-day-without-time-zone",
+      "family": "python",
+      "ruleId": "no-sql-day-without-time-zone",
+      "state": "pending",
+      "evidence": "Run on the 7,329 Python files of three consumer repositories: 9 findings in one of them, all read, all daily or weekly report queries whose readers are in Riyadh. About 20 other day expressions in the same repositories name their zone and stay silent.",
+      "outcome": "Introduce at WARNING without autofix, because the day filter of the query has to change too. Hours, days built from a date parameter and SQL outside Python remain open."
+    },
+    {
       "task": "rule-audit/python/no-state-dependent-nullable",
       "family": "python",
       "ruleId": "no-state-dependent-nullable",
