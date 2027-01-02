@@ -24,6 +24,7 @@ from sarj_standards.libs.linting.text_rules.no_collapsed_secrets_baseline import
 from sarj_standards.libs.linting.text_rules.no_pull_request_voice_in_docs import NoPullRequestVoiceInDocs
 from sarj_standards.libs.linting.text_rules.no_shell_comments import NoShellComments
 from sarj_standards.libs.linting.text_rules.no_tsconfig_strictness_relaxation import NoTsconfigStrictnessRelaxation
+from sarj_standards.libs.linting.text_rules.openapi_generic_schema_name import OpenapiGenericSchemaName
 from sarj_standards.libs.linting.text_rules.openapi_operation_id_carries_url import OpenapiOperationIdCarriesUrl
 from sarj_standards.libs.linting.text_rules.openapi_private_schema_name import OpenapiPrivateSchemaName
 from sarj_standards.libs.linting.text_rules.openapi_schema_module_path import OpenapiSchemaModulePath
@@ -89,6 +90,7 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         CloudBuildExplicitLogging.id: CloudBuildExplicitLogging,
         NoBarePythonScriptLaunch.id: NoBarePythonScriptLaunch,
         NoCollapsedSecretsBaseline.id: NoCollapsedSecretsBaseline,
+        OpenapiGenericSchemaName.id: OpenapiGenericSchemaName,
         OpenapiSchemaModulePath.id: OpenapiSchemaModulePath,
         OpenapiPrivateSchemaName.id: OpenapiPrivateSchemaName,
         UncollectedTestFile.id: UncollectedTestFile,

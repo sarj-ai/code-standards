@@ -5233,6 +5233,14 @@
       "outcome": "Document argument and credential scope. Wrapper names do not establish input validation and this rule does not audit cloud IAM permissions. Preserve existing severity; no promotion or new autofix."
     },
     {
+      "task": "rule-audit/text/openapi-generic-schema-name",
+      "family": "text",
+      "ruleId": "openapi-generic-schema-name",
+      "state": "pending",
+      "evidence": "Five of eleven repositories hold 23 OpenAPI JSON files. The rule reported 14 generic classes with 45 variants in five of them and nothing in the other 18. Every name came from a Pydantic generic model or type alias. A `type` statement for the variant gave the schema its name in Pydantic 2.14, while `model_parametrized_name` changed only the title. The largest file, 2.2 MB, takes under a second on a busy host.",
+      "outcome": "Ship SARJ368 at warning with one report per generic class and file. The trailing underscore comes from the closing bracket of a Python annotation. FastAPI form schemas can end the same way, so names that start with Body_ are skipped. There is no automatic fix because the file does not show the Python code and a published client may use the name."
+    },
+    {
       "task": "rule-audit/text/openapi-operation-id-carries-url",
       "family": "text",
       "ruleId": "openapi-operation-id-carries-url",

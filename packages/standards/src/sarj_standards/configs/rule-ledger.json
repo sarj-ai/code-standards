@@ -1123,6 +1123,7 @@
       "no-tsconfig-strictness-relaxation",
       "no-unsafe-command-argument-interpolation",
       "no-wildcard-secret-read-permission",
+      "openapi-generic-schema-name",
       "openapi-operation-id-carries-url",
       "openapi-private-schema-name",
       "openapi-schema-module-path",
@@ -1847,7 +1848,8 @@
       "SARJ362",
       "SARJ363",
       "SARJ364",
-      "SARJ365"
+      "SARJ365",
+      "SARJ368"
     ]
   },
   "retired": [
