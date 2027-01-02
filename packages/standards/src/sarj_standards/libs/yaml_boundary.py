@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, NamedTuple
+import re
+from typing import TYPE_CHECKING, Final, NamedTuple
 
 import yaml
 from yaml.nodes import MappingNode, ScalarNode, SequenceNode
@@ -15,6 +16,9 @@ except ImportError:
 
 if TYPE_CHECKING:
     from yaml.nodes import Node
+
+
+YAML_DOCUMENT_START: Final = re.compile(r"^---(?:[ \t]+|$)", re.MULTILINE)
 
 
 def parse_yaml(text: str) -> object:
