@@ -183,20 +183,18 @@ def method_definition(
         model.declaration in seen
         or len(seen) >= MAX_DEPTH
         or model.declaration.type_params
-        or not class_identity_stable(model, contracts)
+        or _method_replaced(model.declaration, name)
     ):
-        return None
-    if _method_replaced(model.declaration, name):
         return None
     definitions = [
         member
         for member in model.declaration.body
         if isinstance(member, ast.FunctionDef | ast.AsyncFunctionDef) and member.name == name
     ]
-    if definitions:
-        return DeclaredMethod(definitions[0], model) if len(definitions) == 1 else None
-    if len(model.declaration.bases) != 1:
+    if len(definitions or model.declaration.bases) != 1 or not class_identity_stable(model, contracts):
         return None
+    if definitions:
+        return DeclaredMethod(definitions[0], model)
     inherited = [
         result
         for base in model.declaration.bases
