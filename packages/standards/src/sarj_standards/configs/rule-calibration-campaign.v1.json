@@ -5145,6 +5145,14 @@
       "outcome": "Ship SARJ351 at warning with one report per file. Most IDs in the file must end with their complete path and method in the spelling of the FastAPI default. There is no automatic fix because callers of a published client have to rename their calls."
     },
     {
+      "task": "rule-audit/text/openapi-private-schema-name",
+      "family": "text",
+      "ruleId": "openapi-private-schema-name",
+      "state": "pending",
+      "evidence": "Six of ten repositories hold 24 OpenAPI JSON files. The rule reported 206 names in four of them, each a Python class or type alias with a leading underscore that FastAPI published, and nothing in the other 20. In one file `_Verdict` and `Verdict` had different values. In the largest service such names grew from three to 185 in four weeks. The largest file, 2.2 MB, takes under four seconds on a busy host.",
+      "outcome": "Ship SARJ360 at warning with one report per name. Only the names of component schemas count, not properties or the private part of a longer generic name. There is no automatic fix because the file does not show the Python code and a published client may use the name."
+    },
+    {
       "task": "rule-audit/text/openapi-schema-module-path",
       "family": "text",
       "ruleId": "openapi-schema-module-path",

@@ -59998,6 +59998,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "text:openapi-private-schema-name": {
+      "sourceSha256": "c77a0d87c2d16b9e12b58da2e7669d52a94799bd020e53371e6fdd2dfd0cf307",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "openapi.json",
+              "source": "{\n  \"openapi\": \"3.1.0\",\n  \"components\": {\n    \"schemas\": {\n      \"_RefundRequest\": {\n        \"properties\": { \"reason\": { \"type\": \"string\" } },\n        \"type\": \"object\"\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "openapi.json",
+          "id": "private-model",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A private class name is part of the published API"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "openapi.json",
+              "source": "{\n  \"openapi\": \"3.1.0\",\n  \"components\": {\n    \"schemas\": {\n      \"RefundRequest\": {\n        \"properties\": { \"reason\": { \"type\": \"string\" } },\n        \"type\": \"object\"\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "openapi.json",
+          "id": "public-model",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The model has a public name"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "text:openapi-schema-module-path": {
       "sourceSha256": "fcd40fe504aa650d2975eaba902a6ee812830d23e58b9df5036c3451d37899ef",
       "examples": [
