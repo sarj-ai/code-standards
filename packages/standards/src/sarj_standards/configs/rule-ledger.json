@@ -881,6 +881,7 @@
       "no-storage-in-stateless-modules",
       "no-string-concat-in-loop",
       "no-stuck-busy-flag",
+      "no-success-status-for-invalid-request",
       "no-swap-prone-positional-parameters",
       "no-tailwind-important",
       "no-tautological-expect",
