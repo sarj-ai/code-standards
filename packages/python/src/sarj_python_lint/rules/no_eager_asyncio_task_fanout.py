@@ -14,6 +14,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._async_lifecycle import AsyncApiProof
+from sarj_python_lint.rules._eager_fanout import broad_fanout_dispatches
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 from sarj_python_lint.rules._resource_provenance import import_name_for_binding
 
@@ -103,19 +104,21 @@ class NoEagerAsyncioTaskFanout(Rule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             (
-                "Recognizes a straight-line async function that constructs a local asyncio.Semaphore or "
-                "BoundedSemaphore and defines one local coroutine that enters it. It then awaits asyncio.gather in an "
-                "expression, return or local assignment, or enters an import-proven asyncio.TaskGroup block. "
-                "The semaphore has its "
-                "default size or a positive integer size known from the source."
+                "Reports an error for a straight-line async function that constructs a local asyncio.Semaphore or "
+                "BoundedSemaphore and defines one local coroutine that enters it, then awaits asyncio.gather in an "
+                "expression, return or local assignment, or enters an import-proven asyncio.TaskGroup block over a "
+                "direct Iterable or Iterator parameter."
             ),
             (
-                "Matches one starred list or generator comprehension that calls the local coroutine directly or wraps it "
-                "in asyncio.create_task, or a TaskGroup loop or comprehension that calls group.create_task on the local coroutine, "
-                "for every item of a direct Iterable or Iterator parameter. The function has no local input cap. "
-                "Caller-side bounds are outside the analysis."
+                "Reports a warning for broader eager fan-outs in methods, safe-decorated functions, or functions with "
+                "setup statements before the semaphore, including class-owned self semaphores initialized in __init__, "
+                "semaphore parameters, multi-argument inner workers, filtered TaskGroup loops, and locally uncapped "
+                "Sequence, Mapping, collection, awaited-fetch, or comprehension sources."
             ),
-            "Literal batches, slices, chunk loops, guarded input, indirect scheduling, tests and generated files are excluded.",
+            (
+                "Literal batches, slices, length-checked or helper-validated inputs, chunk loops, calls with explicit "
+                "limit parameters, indirect scheduling, tests and generated files are excluded."
+            ),
         ),
         examples={
             "eager-semaphore-guarded-tasks": RuleExample(
@@ -189,16 +192,31 @@ class NoEagerAsyncioTaskFanout(Rule):
         diagnostics: list[Diagnostic] = []
         for function in context.nodes(ast.AsyncFunctionDef):
             found = _straight_line_fanout(function, proof)
-            if found is not None and not context.suppressions.is_suppressed(found[0].lineno, self.code):
+            if found is not None:
                 task, message = found
+                if not context.suppressions.is_suppressed(task.lineno, self.code):
+                    diagnostics.append(
+                        Diagnostic(
+                            path=context.path,
+                            line=task.lineno,
+                            col=task.col_offset + 1,
+                            code=self.code,
+                            message=message,
+                            severity=Severity.ERROR,
+                        )
+                    )
+                continue
+            for broad in broad_fanout_dispatches(function, proof):
+                if context.suppressions.is_suppressed(broad.task.lineno, self.code):
+                    continue
                 diagnostics.append(
                     Diagnostic(
                         path=context.path,
-                        line=task.lineno,
-                        col=task.col_offset + 1,
+                        line=broad.task.lineno,
+                        col=broad.task.col_offset + 1,
                         code=self.code,
-                        message=message,
-                        severity=Severity.ERROR,
+                        message=_TASK_GROUP_MESSAGE if broad.is_task_group else _MESSAGE,
+                        severity=Severity.WARNING,
                     )
                 )
         return diagnostics

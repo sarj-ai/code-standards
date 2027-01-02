@@ -33260,7 +33260,7 @@
       "optionsSchemaSource": null
     },
     "python:no-eager-asyncio-task-fanout": {
-      "sourceSha256": "5dea1710f899f99ad621d8c3e944e2bcd3edf51eae858009763c6814dae70d3a",
+      "sourceSha256": "b162986032031e90e291d9f1664f048ab4a17f101bfffc0ac735de0f9e82eb35",
       "examples": [
         {
           "expectedCount": 0,
