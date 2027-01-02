@@ -431,6 +431,7 @@ from sarj_python_lint.rules.no_repeated_call_arguments import NoRepeatedCallArgu
 from sarj_python_lint.rules.no_repeated_isinstance_unwrap import NoRepeatedIsinstanceUnwrap
 from sarj_python_lint.rules.no_repeated_route_dependency_annotation import NoRepeatedRouteDependencyAnnotation
 from sarj_python_lint.rules.no_retained_feature_flag import NoRetainedFeatureFlag
+from sarj_python_lint.rules.no_reused_iterable_parameter import NoReusedIterableParameter
 from sarj_python_lint.rules.no_session_advisory_lock_on_pooled_connection import NoSessionAdvisoryLockOnPooledConnection
 from sarj_python_lint.rules.no_shallow_record_type_guard import NoShallowRecordTypeGuard
 from sarj_python_lint.rules.no_shared_mutable_default import NoSharedMutableDefault
@@ -574,6 +575,7 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoPartialJsonGuard.id: NoPartialJsonGuard,
         NoJsonLogEnvelopeOverwrite.id: NoJsonLogEnvelopeOverwrite,
         NoSplitlinesForJsonLines.id: NoSplitlinesForJsonLines,
+        NoReusedIterableParameter.id: NoReusedIterableParameter,
         NoUnclosedForwardedAsyncGenerator.id: NoUnclosedForwardedAsyncGenerator,
         PreferQueryParameterModel.id: PreferQueryParameterModel,
         NoImpossibleRetryEnd.id: NoImpossibleRetryEnd,

@@ -267,6 +267,7 @@
       "no-restated-closed-domain-description",
       "no-restated-comment",
       "no-retained-feature-flag",
+      "no-reused-iterable-parameter",
       "no-secret-in-log",
       "no-select-star",
       "no-service-behavior-in-settings",
@@ -1625,7 +1626,8 @@
       "SARJ895",
       "SARJ896",
       "SARJ897",
-      "SARJ898"
+      "SARJ898",
+      "SARJ899"
     ],
     "sql": [
       "SARJ101",

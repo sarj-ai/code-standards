@@ -641,5 +641,6 @@
   "SARJ895": "no-uvicorn-default-log-config",
   "SARJ896": "no-sql-day-without-time-zone",
   "SARJ897": "require-server-keep-alive-timeout",
-  "SARJ898": "require-websocket-heartbeat"
+  "SARJ898": "require-websocket-heartbeat",
+  "SARJ899": "no-reused-iterable-parameter"
 }

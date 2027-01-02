@@ -41724,6 +41724,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-reused-iterable-parameter": {
+      "sourceSha256": "58112b83d032f0e922f148072cae0dcf25d3f1bb816decd564789ca0681cfacb",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/ids.py",
+              "source": "from collections.abc import Collection\n\n\ndef unknown_ids(ids: Collection[str], known: set[str]) -> list[str]:\n    if any(not id_ for id_ in ids):\n        raise ValueError(\"an id is empty\")\n    return [id_ for id_ in ids if id_ not in known]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/ids.py",
+          "id": "collection-read-twice",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The type checker rejects a generator for a Collection"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/ids.py",
+              "source": "from collections.abc import Iterable\n\n\ndef unknown_ids(ids: Iterable[str], known: set[str]) -> list[str]:\n    if any(not id_ for id_ in ids):\n        raise ValueError(\"an id is empty\")\n    return [id_ for id_ in ids if id_ not in known]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/ids.py",
+          "id": "iterable-read-twice",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A generator is empty after the first check, so no id is reported"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-secret-in-log": {
       "sourceSha256": "090452a538ebfc0ee2408d8359fc9ccccfb82a9744b7044b0cee697e414ec4a6",
       "examples": [

@@ -96,6 +96,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("no-reused-iterable-parameter"),
+        module="sarj_python_lint.rules.no_reused_iterable_parameter",
+        class_name="NoReusedIterableParameter",
+        code="SARJ899",
+        description="Do not read an Iterable parameter twice.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-unclosed-forwarded-async-generator"),
         module="sarj_python_lint.rules.no_unclosed_forwarded_async_generator",
         class_name="NoUnclosedForwardedAsyncGenerator",
