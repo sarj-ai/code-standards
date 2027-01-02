@@ -7183,6 +7183,14 @@
       "outcome": "Promoted no-unchecked-user-media-ref from warning to error."
     },
     {
+      "task": "rule-audit/typescript/no-unconsumed-fetch-body",
+      "family": "typescript",
+      "ruleId": "no-unconsumed-fetch-body",
+      "state": "pending",
+      "evidence": "Scanned private TypeScript files across demo applications (20,399 files: 91 findings including Worker service bindings and Durable Object stubs; 20/20 sampled true positives), three product repositories (5,635 files: 7 genuine server/Node leaks in one repository, 0 in the other two), and code-standards (974 files: 0 findings). Browser-only fetch options, browser globals and APIs, unproved web-app modules, and relative/base-path URLs stay silent.",
+      "outcome": "Introduce at WARNING without an autofix, because callers decide whether to read the error body, return the response, or cancel the stream."
+    },
+    {
       "task": "rule-audit/typescript/no-unformatted-currency",
       "family": "typescript",
       "ruleId": "no-unformatted-currency",
