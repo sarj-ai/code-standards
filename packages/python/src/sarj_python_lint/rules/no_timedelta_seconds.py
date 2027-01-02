@@ -68,9 +68,9 @@ class NoTimedeltaSeconds(ProjectRule):
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Reports `.seconds` on a `timedelta(...)` call, on a difference where one side is known to be a datetime or timedelta, and on a name that stands for one of these. The name must be assigned once or be a parameter or variable annotated as `timedelta` or `timedelta | None`. It may be a constant that the module imports by name from the project module that defines it.",
-            "A side of a difference is known when it is a call of `datetime`, `timedelta`, `datetime.now(...)` or `datetime.fromtimestamp(...)`, or a name annotated or assigned once as such.",
-            "Silent when the surrounding function also reads any `.days` or builds a `timedelta(days=...)`, because it then takes the value apart or checks its size. Outside functions, only the same statement counts.",
+            "Reports `.seconds` on a `timedelta(...)` call, on a difference where one side is known to be a datetime or timedelta, and on a name that stands for one of these. The name must be bound exactly once: assigned such a value, or annotated as `timedelta` or `timedelta | None`. It may be imported by name from the project module that assigns it a `timedelta(...)` or annotates it.",
+            "A side of a difference is known when it is a call of `datetime`, `timedelta`, `datetime.now(...)` or `datetime.fromtimestamp(...)`, or a name of this module that is bound once to such a call or annotated as one of the two types.",
+            "Silent when the surrounding function, or for a read outside functions the other code outside functions, also reads any `.days`, or divides the same value, compares its size or reads its `total_seconds`. The code then takes the value apart or knows its length.",
             "Attributes such as `self.timeout.seconds`, results of other calls, other arithmetic, re-exported constants and `.microseconds` are not checked.",
         ),
         examples={
@@ -232,20 +232,39 @@ def _names(annotation: ast.expr | None, imports: ImportIndex, types: frozenset[s
 
 
 def _handles_days(context: PythonFileContext, read: ast.Attribute) -> bool:
-    owner: ast.AST = read
-    statement: ast.AST | None = None
-    while (parent := context.parents.get(owner)) is not None:
-        if statement is None and isinstance(owner, ast.stmt):
-            statement = owner
-        if isinstance(owner, ast.FunctionDef | ast.AsyncFunctionDef):
-            statement = owner
-        owner = parent
-    return statement is not None and any(
-        (isinstance(node, ast.Attribute) and node.attr == "days")
-        or (
-            isinstance(node, ast.Call)
-            and any(keyword.arg == "days" for keyword in node.keywords)
-            and _calls(node, context.module_imports, _TIMEDELTA)
-        )
-        for node in walk_ast(statement)
+    value = ast.dump(read.value)
+    outermost = _outermost_function(context, read)
+    nodes = context.nodes(ast.AST) if outermost is None else walk_ast(outermost)
+    return any(
+        _shows_days(node, value) and (outermost is not None or _outermost_function(context, node) is None)
+        for node in nodes
     )
+
+
+def _outermost_function(context: PythonFileContext, node: ast.AST) -> ast.AST | None:
+    outermost = None
+    owner = context.parents.get(node)
+    while owner is not None:
+        if isinstance(owner, ast.FunctionDef | ast.AsyncFunctionDef):
+            outermost = owner
+        owner = context.parents.get(owner)
+    return outermost
+
+
+def _shows_days(node: ast.AST, value: str) -> bool:
+    match node:
+        case ast.Attribute(attr="days"):
+            return True
+        case ast.Attribute(value=measured, attr="total_seconds"):
+            operands = [measured]
+        case ast.BinOp(left=left, op=ast.FloorDiv() | ast.Mod() | ast.Div()):
+            operands = [left]
+        case ast.Call(func=ast.Name(id="divmod"), args=arguments):
+            operands = arguments[:1]
+        case ast.Compare(left=left, ops=operators, comparators=comparators) if any(
+            isinstance(operator, ast.Lt | ast.LtE | ast.Gt | ast.GtE) for operator in operators
+        ):
+            operands = [left, *comparators]
+        case _:
+            return False
+    return any(ast.dump(operand) == value for operand in operands)

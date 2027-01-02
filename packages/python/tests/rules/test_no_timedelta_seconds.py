@@ -1,4 +1,5 @@
 from datetime import timedelta
+from operator import attrgetter
 from pathlib import Path
 
 import pytest
@@ -11,6 +12,14 @@ from sarj_python_lint.rules.no_timedelta_seconds import NoTimedeltaSeconds
 
 _IMPORTS = "import datetime as dt\nfrom datetime import UTC, datetime, timedelta\n"
 _REPORTED = {
+    "constant-is-a-limit-in-a-function": "LIMIT = timedelta(hours=1)\ntext = LIMIT.seconds\ndef late(age):\n    return age > LIMIT\n",
+    "days-only-build-the-value": "def size():\n    return timedelta(days=30).seconds\n",
+    "days-build-another-value": "def size(seen: datetime):\n    return now - timedelta(days=7), (now - seen).seconds\n",
+    "another-value-is-divided": "def size(age: timedelta, other):\n    return other // DAY, age.seconds\n",
+    "checked-for-none-only": "def size(age: timedelta | None):\n    return None if age == None else age.seconds\n",
+    "difference-with-a-known-right-side": "def size(end, grace: timedelta):\n    return (end - grace).seconds\n",
+    "difference-from-a-timestamp": "def size(end):\n    return (end - datetime.fromtimestamp(3)).seconds\n",
+    "attribute-of-its-own-class-body": "class Read:\n    age = timedelta(hours=1)\n    size = age.seconds\n",
     "module-constant": "WINDOW = timedelta(hours=30)\nsize = WINDOW.seconds\n",
     "final-constant": "WINDOW: Final = timedelta(hours=30)\nsize = WINDOW.seconds\n",
     "annotated-constant": "WINDOW: dt.timedelta = load()\nsize = WINDOW.seconds\n",
@@ -24,10 +33,18 @@ _REPORTED = {
     "named-difference": "def size(start):\n    age = datetime.now(UTC) - start\n    return age.seconds\n",
     "chained-assignment": "first = second = timedelta(hours=30)\nsize = first.seconds\n",
     "days-in-another-function": "def size(age: timedelta):\n    return age.seconds\ndef days(age: timedelta):\n    return age.days\n",
-    "days-in-another-module-statement": "RETENTION = timedelta(days=30)\nsize = RETENTION.seconds\n",
+    "module-constant-of-days": "RETENTION = timedelta(days=30)\nsize = RETENTION.seconds\n",
     "days-in-another-method": "class Age:\n    def size(self, age: timedelta):\n        return age.seconds\n    def days(self, age: timedelta):\n        return age.days\n",
 }
 _SILENT = {
+    "days-in-another-module-statement": "WINDOW = timedelta(hours=30)\ndays = WINDOW.days\nrest = WINDOW.seconds\n",
+    "days-by-a-named-day": "DAY = timedelta(days=1)\ndef size(age: timedelta):\n    return age // DAY, age.seconds\n",
+    "days-by-divmod": "def size(age: timedelta):\n    return divmod(age, DAY), age.seconds\n",
+    "size-is-checked": "def size(age: timedelta):\n    if timedelta(0) <= age < DAY:\n        return age.seconds\n",
+    "length-is-read-too": "def size(age: timedelta):\n    return age.total_seconds() // 86400, age.seconds\n",
+    "days-in-the-outer-function": "async def size(age: timedelta):\n    days = age.days\n    def rest():\n        return age.seconds\n    return days, rest\n",
+    "packed-keywords": "def size(**age: timedelta):\n    return age.seconds\n",
+    "other-constructor": "def size(start):\n    return (timedelta.now() - start).seconds\n",
     "whole-length": "def size(age: timedelta):\n    return age.total_seconds()\n",
     "taken-apart": "def size(age: timedelta):\n    return age.days * 86400 + age.seconds\n",
     "days-by-division": "def size(age: timedelta):\n    return age // timedelta(days=1), age.seconds\n",
@@ -61,7 +78,7 @@ def test_warning_is_registered() -> None:
 
 
 def test_seconds_leave_out_the_days() -> None:
-    assert (timedelta(days=1).seconds, timedelta(seconds=-1).seconds) == (0, 86_399)
+    assert [attrgetter("seconds")(span) for span in (timedelta(days=1), timedelta(seconds=-1))] == [0, 86_399]
     assert timedelta(days=1) // timedelta(seconds=1) == 86_400
 
 
