@@ -749,7 +749,11 @@ class _FunctionScan:
         first, *rest = node.generators
         small = all(_small_iterable(generator.iter, self._constants) for generator in node.generators)
         inner = loops if small else (*loops, node)
-        elements = (node.key, node.value) if isinstance(node, ast.DictComp) else (node.elt,)
+        elements: tuple[ast.expr, ...] = (
+            tuple(part for part in (node.key, node.value) if part is not None)
+            if isinstance(node, ast.DictComp)
+            else (node.elt,)
+        )
         yield (first.iter, loops)
         yield from ((generator.iter, inner) for generator in rest)
         yield from ((condition, inner) for generator in node.generators for condition in generator.ifs)

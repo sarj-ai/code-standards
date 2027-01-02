@@ -1,4 +1,5 @@
 from pathlib import Path
+import sys
 from typing import TYPE_CHECKING
 
 import pytest
@@ -1510,6 +1511,13 @@ def test_sequence_param_dag_type_aliases_stay_linear() -> None:
     lines.append("def f(items, xs: Sequence[T24]):\n    return [item for item in items if item in xs]\n")
     [finding] = NoQuadraticLookupInLoop().check(_PATH, "\n".join(lines))
     assert finding.severity is Severity.WARNING
+
+
+@pytest.mark.skipif(sys.version_info < (3, 15), reason="Dictionary-unpacking comprehensions require Python 3.15")
+def test_dict_unpacking_comprehension_handles_none_value() -> None:
+    source = "def merge(items, allowed: list[str]):\n    return {**item for item in items if item['id'] in allowed}\n"
+    [finding] = NoQuadraticLookupInLoop().check(_PATH, source)
+    assert (finding.line, finding.code, finding.severity) == (2, "SARJ657", Severity.WARNING)
 
 
 def test_warns_on_membership_in_sequence_parameter_in_loop(subtests: pytest.Subtests) -> None:

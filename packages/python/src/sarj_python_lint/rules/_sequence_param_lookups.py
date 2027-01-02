@@ -656,7 +656,8 @@ def _repeated_roots(loop: ast.AST) -> tuple[ast.AST, ...]:
             return (*_nested_generators(first.iter), *first.ifs, *rest, elt)
         case ast.DictComp(key=key, value=value, generators=gens):
             first, *rest = gens
-            return (*_nested_generators(first.iter), *first.ifs, *rest, key, value)
+            tail: tuple[ast.AST, ...] = tuple(part for part in (key, value) if part is not None)
+            return (*_nested_generators(first.iter), *first.ifs, *rest, *tail)
         case _:
             return (loop,)
 
@@ -845,7 +846,11 @@ def _comprehension_children(
     ):
         yield _WalkFrame(node.elt, loops, bounded)
         return
-    elements = (node.key, node.value) if isinstance(node, ast.DictComp) else (node.elt,)
+    elements: tuple[ast.expr, ...] = (
+        tuple(part for part in (node.key, node.value) if part is not None)
+        if isinstance(node, ast.DictComp)
+        else (node.elt,)
+    )
     yield from (_WalkFrame(element, current_loops, bounded) for element in elements)
 
 
