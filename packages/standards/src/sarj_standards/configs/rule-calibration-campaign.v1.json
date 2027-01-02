@@ -8692,6 +8692,14 @@
       "outcome": "Enable as an error by explicit user policy. Meaningful inline SVGs need a name; decorative graphics need explicit semantics. Preserve conservative handling of forwarded props and runtime values."
     },
     {
+      "task": "rule-audit/typescript/require-tailwind-reduced-motion",
+      "family": "typescript",
+      "ruleId": "require-tailwind-reduced-motion",
+      "state": "pending",
+      "evidence": "Run across 9,091 TSX/JSX files of three consumer repositories in 1.9s (0 errors): 549 findings across 316 files (300 animate-spin, 211 animate-pulse, 3 group-hover:animate-pulse, 27 animate-ping, 8 animate-bounce; inspected representative samples plus all 9 files referencing useReducedMotion/prefers-reduced-motion with 0 false positives), 0 findings across two product web apps (already guarded with motion-reduce:animate-none or motion-safe:), and 0 findings across 1,106 code-standards files.",
+      "outcome": "Introduce at WARNING without autofix for Tailwind built-in infinite animation utilities (animate-spin, animate-ping, animate-pulse, animate-bounce) lacking a motion-safe:/motion-reduce: variant or an unconditional/same-scope motion-reduce:animate-none/hidden/invisible override."
+    },
+    {
       "task": "rule-audit/typescript/require-time-unit-in-name",
       "family": "typescript",
       "ruleId": "require-time-unit-in-name",

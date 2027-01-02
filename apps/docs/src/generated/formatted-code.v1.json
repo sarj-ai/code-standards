@@ -28377,6 +28377,102 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:require-tailwind-reduced-motion": {
+      "sourceSha256": "9f3f11a874d992a0c1169dacf27454af3502128a3cb518b37f1c833410fe5916",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/refresh-icon.tsx",
+              "source": "declare function cn(...inputs: unknown[]): string;\nexport function RefreshIcon({ loading }: { loading: boolean }) {\n  return <svg className={cn(\"size-4\", loading && \"animate-spin\")} />;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/refresh-icon.tsx",
+          "id": "cn-conditional-animation",
+          "outcome": "reject",
+          "scenarioId": "cn-compositor",
+          "title": "Report conditional animate-spin in cn() without reduced-motion guard"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/refresh-icon.tsx",
+              "source": "declare function cn(...inputs: unknown[]): string;\nexport function RefreshIcon({ loading }: { loading: boolean }) {\n  return (\n    <svg\n      className={cn(\"size-4 motion-reduce:animate-none\", loading && \"animate-spin\")}\n    />\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/refresh-icon.tsx",
+          "id": "cn-shared-guard",
+          "outcome": "accept",
+          "scenarioId": "cn-compositor",
+          "title": "Allow conditional animate-spin guarded by an unconditional motion-reduce:animate-none"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/status-dot.tsx",
+              "source": "export function StatusDot() {\n  return (\n    <span className=\"size-2 animate-pulse rounded-full bg-emerald-500 motion-reduce:animate-none\" />\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/status-dot.tsx",
+          "id": "motion-reduce-override",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Allow animate-pulse paired with motion-reduce:animate-none"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/spinner.tsx",
+              "source": "export function Spinner() {\n  return <span className=\"size-4 motion-safe:animate-spin\" />;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/spinner.tsx",
+          "id": "motion-safe-prefix",
+          "outcome": "accept",
+          "scenarioId": "motion-safe",
+          "title": "Allow motion-safe: prefixed animation utility"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/status-dot.tsx",
+              "source": "export function StatusDot() {\n  return <span className=\"size-2 animate-pulse rounded-full bg-emerald-500\" />;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/status-dot.tsx",
+          "id": "unguarded-pulse",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Report unguarded animate-pulse utility"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/spinner.tsx",
+              "source": "export function Spinner() {\n  return <span className=\"size-4 animate-spin\" />;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/spinner.tsx",
+          "id": "unguarded-spinner",
+          "outcome": "reject",
+          "scenarioId": "motion-safe",
+          "title": "Report unguarded animate-spin utility"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:require-time-unit-in-name": {
       "sourceSha256": "4ac28097eb6deb8a9a3d88d3188f2ac5e12a934603198bb83886197327415a69",
       "examples": [
