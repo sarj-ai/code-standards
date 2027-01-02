@@ -211,6 +211,10 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-fail-open-settings": RulePrefilter("prod", ((False, ("Settings",)),)),
         "no-failure-conflated-with-absence": RulePrefilter("prod", ((False, ("except",)),)),
         "no-false-default-in-patch-model": RulePrefilter("prod", ((False, ("False",)),)),
+        "no-fastapi-http-exception-handler": RulePrefilter(
+            None,
+            ((False, ("exception_handler",)), (False, ("HTTPException",)), (False, ("fastapi",))),
+        ),
         "no-fastapi-on-event": RulePrefilter(None, ((False, ("on_event",)),)),
         "no-field-by-field-model-copy": RulePrefilter("prod"),
         "no-field-write-after-construction": RulePrefilter("prod"),
@@ -281,7 +285,9 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-missing-money-as-zero": RulePrefilter("prod"),
         "no-mocked-pydantic-value-object": RulePrefilter("test"),
         "no-json-log-envelope-overwrite": RulePrefilter("prod", ((False, ("json",)), (False, ("severity",)))),
-        "no-non-finite-json-log-line": RulePrefilter("prod", ((False, ("json",)), (False, ("loguru", "logging")))),
+        "no-non-finite-json-log-line": RulePrefilter(
+            "prod", ((False, ("json",)), (False, ("loguru", "logging", "severity")))
+        ),
         "no-model-dump-json-default": RulePrefilter(None, ((False, ("model_dump",)),)),
         "no-model-dump-revalidate": RulePrefilter("prod", ((False, ("model_dump",)),)),
         "no-model-fields-set-merge": RulePrefilter(None, ((False, ("model_fields_set",)), (False, ("def", "async")))),
@@ -382,6 +388,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-sys-path-mutation": RulePrefilter(None, ((False, ("sys",)),)),
         "no-task-spawn-in-constructor": RulePrefilter("prod"),
         "no-test-method-grafting": RulePrefilter("test"),
+        "no-timedelta-seconds": RulePrefilter(None, ((False, (".seconds",)),)),
         "no-trailing-bare-return": RulePrefilter(None, ((False, ("return",)),)),
         "no-transport-error-text-in-log": RulePrefilter("prod"),
         "no-type-checking-only-model-annotation": RulePrefilter("prod", ((False, ("TYPE_CHECKING",)),)),

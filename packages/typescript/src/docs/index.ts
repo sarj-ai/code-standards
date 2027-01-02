@@ -40,6 +40,7 @@ import { NO_BOOLEAN_SELECTOR_PARAMETER_DOCUMENTATION } from "./no-boolean-select
 import { NO_BOOLEAN_STATE_SOUP_DOCUMENTATION } from "./no-boolean-state-soup.js";
 import { NO_BROAD_RETURN_TYPE_DOCUMENTATION } from "./no-broad-return-type.js";
 import { NO_BROWSER_BLOCKING_DIALOGS_DOCUMENTATION } from "./no-browser-blocking-dialogs.js";
+import { NO_BROWSER_READ_IN_STATE_INIT_DOCUMENTATION } from "./no-browser-read-in-state-init.js";
 import { NO_BUSY_LABEL_IN_CLOSING_ACTION_DOCUMENTATION } from "./no-busy-label-in-closing-action.js";
 import { NO_CHECK_THEN_UPDATE_DOCUMENTATION } from "./no-check-then-update.js";
 import { NO_CLIENT_SERVER_ACTION_ERROR_INSPECTION_DOCUMENTATION } from "./no-client-server-action-error-inspection.js";
@@ -86,6 +87,7 @@ import { NO_EXCEPTION_TEXT_IN_5XX_RESPONSE_DOCUMENTATION } from "./no-exception-
 import { NO_EXCESS_JSX_PROPS_DOCUMENTATION } from "./no-excess-jsx-props.js";
 import { NO_EXCESSIVE_COGNITIVE_COMPLEXITY_DOCUMENTATION } from "./no-excessive-cognitive-complexity.js";
 import { NO_EXPLICIT_TYPE_PREDICATE_DOCUMENTATION } from "./no-explicit-type-predicate.js";
+import { NO_FALLBACK_FONT_ON_PAIRED_SCRIPT_DOCUMENTATION } from "./no-fallback-font-on-paired-script.js";
 import { NO_FAT_TRY_BLOCKS_DOCUMENTATION } from "./no-fat-try-blocks.js";
 import { NO_FILLER_TOAST_DOCUMENTATION } from "./no-filler-toast.js";
 import { NO_FIRST_PARTY_MODULE_MOCK_DOCUMENTATION } from "./no-first-party-module-mock.js";
@@ -108,6 +110,7 @@ import { NO_IMPERATIVE_ENUM_SUBSET_REJECTION_DOCUMENTATION } from "./no-imperati
 import { NO_IMPOSSIBLE_ZOD_LITERAL_BOUNDS_DOCUMENTATION } from "./no-impossible-zod-literal-bounds.js";
 import { NO_IN_OPERATOR_ON_BUILT_IN_COLLECTIONS_DOCUMENTATION } from "./no-in-operator-on-built-in-collections.js";
 import { NO_INDEPENDENT_AWAIT_IN_LOOP_DOCUMENTATION } from "./no-independent-await-in-loop.js";
+import { NO_INHERITED_IN_CHECK_DOCUMENTATION } from "./no-inherited-in-check.js";
 import { NO_INHERITED_TABLE_HANDLER_DOCUMENTATION } from "./no-inherited-table-handler.js";
 import { NO_INLINE_ZOD_REFINEMENT_DOCUMENTATION } from "./no-inline-zod-refinement.js";
 import { NO_INSECURE_RANDOM_ID_DOCUMENTATION } from "./no-insecure-random-id.js";
@@ -223,6 +226,7 @@ import { NO_SPY_OUTLIVING_TEST_DOCUMENTATION } from "./no-spy-outliving-test.js"
 import { NO_STALE_EFFECT_ANSWER_DOCUMENTATION } from "./no-stale-effect-answer.js";
 import { NO_STALE_SEARCH_PARAMS_IN_TIMER_DOCUMENTATION } from "./no-stale-search-params-in-timer.js";
 import { NO_STALE_SELECTED_SNAPSHOT_DOCUMENTATION } from "./no-stale-selected-snapshot.js";
+import { NO_STATE_DEPENDENT_NULLABLE_DOCUMENTATION } from "./no-state-dependent-nullable.js";
 import { NO_STATE_UPDATE_BEFORE_TRANSITION_AWAIT_DOCUMENTATION } from "./no-state-update-before-transition-await.js";
 import { NO_STATIC_FILE_PARSER_IMPORT_DOCUMENTATION } from "./no-static-file-parser-import.js";
 import { NO_STATIC_HEAVY_CLIENT_IMPORT_DOCUMENTATION } from "./no-static-heavy-client-import.js";
@@ -253,6 +257,7 @@ import { NO_UNCONSUMED_FETCH_BODY_DOCUMENTATION } from "./no-unconsumed-fetch-bo
 import { NO_UNFORMATTED_CURRENCY_DOCUMENTATION } from "./no-unformatted-currency.js";
 import { NO_UNGUARDED_ASYNC_TRANSITION_DOCUMENTATION } from "./no-unguarded-async-transition.js";
 import { NO_UNGUARDED_BROWSER_STORAGE_DOCUMENTATION } from "./no-unguarded-browser-storage.js";
+import { NO_UNGUARDED_CLOSE_LISTENER_DOCUMENTATION } from "./no-unguarded-close-listener.js";
 import { NO_UNGUARDED_ORIGIN_URL_PARSE_DOCUMENTATION } from "./no-unguarded-origin-url-parse.js";
 import { NO_UNHANDLED_CLIPBOARD_WRITE_DOCUMENTATION } from "./no-unhandled-clipboard-write.js";
 import { NO_UNION_IN_COMMENT_DOCUMENTATION } from "./no-union-in-comment.js";
@@ -376,6 +381,7 @@ import { REQUIRE_BROWSER_NAVIGATION_BASE_PATH_DOCUMENTATION } from "./require-br
 import { REQUIRE_BUTTON_ACCESSIBLE_NAME_DOCUMENTATION } from "./require-button-accessible-name.js";
 import { REQUIRE_CAMELCASE_PROPERTIES_DOCUMENTATION } from "./require-camelcase-properties.js";
 import { REQUIRE_CONSTRAINED_SCHEMA_INTEGER_DOCUMENTATION } from "./require-constrained-schema-integer.js";
+import { REQUIRE_DIALOG_ACCESSIBLE_NAME_DOCUMENTATION } from "./require-dialog-accessible-name.js";
 import { REQUIRE_DIALOG_ROLE_DOCUMENTATION } from "./require-dialog-role.js";
 import { REQUIRE_DISCLOSURE_STATE_DOCUMENTATION } from "./require-disclosure-state.js";
 import { REQUIRE_DRAGGABLE_KEYBOARD_ALTERNATIVE_DOCUMENTATION } from "./require-draggable-keyboard-alternative.js";
@@ -449,6 +455,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-boolean-state-soup": NO_BOOLEAN_STATE_SOUP_DOCUMENTATION,
   "no-broad-return-type": NO_BROAD_RETURN_TYPE_DOCUMENTATION,
   "no-browser-blocking-dialogs": NO_BROWSER_BLOCKING_DIALOGS_DOCUMENTATION,
+  "no-browser-read-in-state-init": NO_BROWSER_READ_IN_STATE_INIT_DOCUMENTATION,
   "no-busy-label-in-closing-action": NO_BUSY_LABEL_IN_CLOSING_ACTION_DOCUMENTATION,
   "no-check-then-update": NO_CHECK_THEN_UPDATE_DOCUMENTATION,
   "no-client-server-action-error-inspection": NO_CLIENT_SERVER_ACTION_ERROR_INSPECTION_DOCUMENTATION,
@@ -495,6 +502,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-excess-jsx-props": NO_EXCESS_JSX_PROPS_DOCUMENTATION,
   "no-excessive-cognitive-complexity": NO_EXCESSIVE_COGNITIVE_COMPLEXITY_DOCUMENTATION,
   "no-explicit-type-predicate": NO_EXPLICIT_TYPE_PREDICATE_DOCUMENTATION,
+  "no-fallback-font-on-paired-script": NO_FALLBACK_FONT_ON_PAIRED_SCRIPT_DOCUMENTATION,
   "no-fat-try-blocks": NO_FAT_TRY_BLOCKS_DOCUMENTATION,
   "no-filler-toast": NO_FILLER_TOAST_DOCUMENTATION,
   "no-first-party-module-mock": NO_FIRST_PARTY_MODULE_MOCK_DOCUMENTATION,
@@ -517,6 +525,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-impossible-zod-literal-bounds": NO_IMPOSSIBLE_ZOD_LITERAL_BOUNDS_DOCUMENTATION,
   "no-in-operator-on-built-in-collections": NO_IN_OPERATOR_ON_BUILT_IN_COLLECTIONS_DOCUMENTATION,
   "no-independent-await-in-loop": NO_INDEPENDENT_AWAIT_IN_LOOP_DOCUMENTATION,
+  "no-inherited-in-check": NO_INHERITED_IN_CHECK_DOCUMENTATION,
   "no-inherited-table-handler": NO_INHERITED_TABLE_HANDLER_DOCUMENTATION,
   "no-inline-zod-refinement": NO_INLINE_ZOD_REFINEMENT_DOCUMENTATION,
   "no-insecure-random-id": NO_INSECURE_RANDOM_ID_DOCUMENTATION,
@@ -632,6 +641,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-stale-effect-answer": NO_STALE_EFFECT_ANSWER_DOCUMENTATION,
   "no-stale-search-params-in-timer": NO_STALE_SEARCH_PARAMS_IN_TIMER_DOCUMENTATION,
   "no-stale-selected-snapshot": NO_STALE_SELECTED_SNAPSHOT_DOCUMENTATION,
+  "no-state-dependent-nullable": NO_STATE_DEPENDENT_NULLABLE_DOCUMENTATION,
   "no-state-update-before-transition-await": NO_STATE_UPDATE_BEFORE_TRANSITION_AWAIT_DOCUMENTATION,
   "no-static-file-parser-import": NO_STATIC_FILE_PARSER_IMPORT_DOCUMENTATION,
   "no-static-heavy-client-import": NO_STATIC_HEAVY_CLIENT_IMPORT_DOCUMENTATION,
@@ -662,6 +672,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-unformatted-currency": NO_UNFORMATTED_CURRENCY_DOCUMENTATION,
   "no-unguarded-async-transition": NO_UNGUARDED_ASYNC_TRANSITION_DOCUMENTATION,
   "no-unguarded-browser-storage": NO_UNGUARDED_BROWSER_STORAGE_DOCUMENTATION,
+  "no-unguarded-close-listener": NO_UNGUARDED_CLOSE_LISTENER_DOCUMENTATION,
   "no-unguarded-origin-url-parse": NO_UNGUARDED_ORIGIN_URL_PARSE_DOCUMENTATION,
   "no-unhandled-clipboard-write": NO_UNHANDLED_CLIPBOARD_WRITE_DOCUMENTATION,
   "no-union-in-comment": NO_UNION_IN_COMMENT_DOCUMENTATION,
@@ -785,6 +796,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "require-button-accessible-name": REQUIRE_BUTTON_ACCESSIBLE_NAME_DOCUMENTATION,
   "require-camelcase-properties": REQUIRE_CAMELCASE_PROPERTIES_DOCUMENTATION,
   "require-constrained-schema-integer": REQUIRE_CONSTRAINED_SCHEMA_INTEGER_DOCUMENTATION,
+  "require-dialog-accessible-name": REQUIRE_DIALOG_ACCESSIBLE_NAME_DOCUMENTATION,
   "require-dialog-role": REQUIRE_DIALOG_ROLE_DOCUMENTATION,
   "require-disclosure-state": REQUIRE_DISCLOSURE_STATE_DOCUMENTATION,
   "require-draggable-keyboard-alternative": REQUIRE_DRAGGABLE_KEYBOARD_ALTERNATIVE_DOCUMENTATION,

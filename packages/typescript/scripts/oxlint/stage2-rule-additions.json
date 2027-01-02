@@ -97,6 +97,9 @@
     "@sarj/no-stale-selected-snapshot": {
       "level": "warn"
     },
+    "@sarj/no-unguarded-close-listener": {
+      "level": "warn"
+    },
     "@sarj/no-json-throw-before-safe-parse": {
       "level": "warn"
     },
@@ -1180,6 +1183,9 @@
     "@sarj/no-dialog-close-while-saving": {
       "level": "warn"
     },
+    "@sarj/require-dialog-accessible-name": {
+      "level": "warn"
+    },
     "@sarj/require-dialog-role": {
       "level": "warn"
     },
@@ -1267,6 +1273,9 @@
     "@sarj/no-prohibited-aria-label": {
       "level": "warn"
     },
+    "@sarj/no-state-dependent-nullable": {
+      "level": "warn"
+    },
     "@sarj/no-zod-state-dependent-nullable": {
       "level": "warn"
     },
@@ -1277,6 +1286,9 @@
       "level": "warn"
     },
     "@sarj/prefer-abort-signal-any": {
+      "level": "warn"
+    },
+    "@sarj/no-inherited-in-check": {
       "level": "warn"
     },
     "@sarj/no-inherited-table-handler": {
@@ -1303,7 +1315,13 @@
     "@sarj/no-stale-effect-answer": {
       "level": "warn"
     },
+    "@sarj/no-browser-read-in-state-init": {
+      "level": "warn"
+    },
     "@sarj/no-copied-before-clipboard-write": {
+      "level": "warn"
+    },
+    "@sarj/no-fallback-font-on-paired-script": {
       "level": "warn"
     },
     "@sarj/require-announced-action-error": {

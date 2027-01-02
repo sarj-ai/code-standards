@@ -10,9 +10,12 @@ import { binary, getPropertyName, shortCircuits, staticValue } from "../utils/st
 /** One SELECT in capitals, so that prose is no query. */
 const READ = /^\s*SELECT\b[^;]*\bFROM\b[^;]*;?\s*$/u;
 /** A function or a lock may write. A cache may be missing like its row, and so may a table before the first migration. */
-export const OTHER_SOURCE = /\bFROM\s+[\w."`[\]]*(?:cache|migration|pg_|schema|sqlite_|\s*\()|schema_?version|\bFOR\s+(?:NO\s+KEY\s+)?(?:SHARE|UPDATE)\b|\b(?:nextval|pg_\w+|setval)\s*\(/iu;
+export const OTHER_SOURCE = /\bFROM\s+[\w."`[\]]*(?:cache|migration|pg_|schema|sqlite_)|\bFROM\s+(?!(?:json_each|json_tree)\s*\()[\w."`[\]]+\s*\(|schema_?version|\bFOR\s+(?:NO\s+KEY\s+)?(?:SHARE|UPDATE)\b|\b(?:nextval|pg_\w+|setval)\s*\(/iu;
 /** Without groups these give a row even when nothing matches. */
-const AGGREGATE = /^\s*SELECT\b(?=.*?\b(?:avg|bool_\w+|count|exists|\w*group_\w+|max|min|sum|total|\w+_agg)\s*\(.*?\bFROM\b)/isu;
+const SELECT_START = /^\s*SELECT\b/u;
+const AGGREGATE_FN = /\b(?:avg|bool_\w+|count|exists|\w*group_\w+|max|min|sum|total|\w+_agg)\s*\(/iu;
+const OUTER_FROM = /\bFROM\b/iu;
+const SUBQUERY_OPEN = /\s*(?:SELECT|WITH)\b/iuy;
 const NESTED = /\(\s*SELECT\b/iu;
 const GROUPED = /\b(?:GROUP\s+BY|HAVING|OVER)\b/iu;
 /** The one column of such a row, which holds 0 or null when nothing matches. */
@@ -104,12 +107,38 @@ function emptyResult(work: Node, source: SourceCode): Reply {
   const sql = readOf(outer, source);
   if (sql === null) return unknown();
   const isOneRow = outer.type === "CallExpression" && calleeName(outer) === "first";
-  if (isAggregate(sql)) return isOneRow ? aggregateRow(sql) : unknown();
+  if (isAggregate(sql) || !OUTER_FROM.test(stripSubqueries(sql))) return isOneRow ? aggregateRow(sql) : unknown();
   return isOneRow ? null : outer.type === "TaggedTemplateExpression" ? [] : new Map([["results", []], ["rows", []]]);
 }
 
+export function stripSubqueries(sql: string): string {
+  const parts: string[] = [];
+  let skipDepth = 0;
+  for (let i = 0; i < sql.length; i++) {
+    const ch = sql[i] ?? "";
+    if (skipDepth > 0) {
+      if (ch === "(") skipDepth++;
+      else if (ch === ")") {
+        skipDepth--;
+        if (skipDepth === 0) parts.push(")");
+      }
+      continue;
+    }
+    parts.push(ch);
+    if (ch === "(") {
+      SUBQUERY_OPEN.lastIndex = i + 1;
+      if (SUBQUERY_OPEN.test(sql)) skipDepth = 1;
+    }
+  }
+  return parts.join("");
+}
+
 export function isAggregate(sql: string): boolean {
-  return AGGREGATE.test(sql) && (NESTED.test(sql) || !GROUPED.test(sql));
+  const outer = stripSubqueries(sql);
+  const fromAt = outer.search(OUTER_FROM);
+  if (fromAt === -1) return false;
+  const head = outer.slice(0, fromAt);
+  return SELECT_START.test(head) && AGGREGATE_FN.test(head) && !GROUPED.test(outer);
 }
 
 /** The SELECT that a call or a tag runs. */
@@ -134,6 +163,7 @@ export function selectIn(node: Node, source: SourceCode): string | null {
 
 /** The row of `SELECT MAX(seq) AS last FROM …` when nothing matches. */
 function aggregateRow(sql: string): Reply {
+  if (NESTED.test(sql)) return unknown();
   const { name, zero } = ONE_AGGREGATE.exec(sql)?.groups ?? {};
   return name === undefined ? unknown() : new Map([[name, zero === undefined ? null : 0]]);
 }

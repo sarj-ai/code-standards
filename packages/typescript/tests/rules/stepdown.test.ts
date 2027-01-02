@@ -6,7 +6,7 @@ import {
   ErasedPrivate,
   ReorderedPrivate,
 } from "../fixtures/private-member-reflection.js";
-import { RuleTester } from "./_tester.js";
+import { ruleTester, RuleTester } from "./_tester.js";
 
 const RULE_TESTER = new RuleTester({
   eslintCompat: true,
@@ -1166,6 +1166,95 @@ RULE_TESTER.run("stepdown", rule, {
         "function load() { return 1; }",
       ].join("\n"),
       errors: [{ messageId: "helperAboveOnlyCaller" }],
+    },
+  ],
+});
+
+ruleTester({ lang: "tsx" }).run("stepdown JSX components", rule, {
+  valid: [
+    {
+      name: "allows a JSX helper component below its sole caller",
+      code: "export function Page() { return <Helper />; }\nfunction Helper() { return <div />; }",
+    },
+    {
+      name: "allows a JSX helper component rendered by two callers",
+      code: "function Helper() { return <div />; }\nexport function First() { return <Helper />; }\nexport function Second() { return <Helper />; }",
+    },
+    {
+      name: "pins a JSX member-expression namespace component",
+      code: "function Helper() { return <div />; }\nexport function Page() { return <Helper.Sub />; }",
+    },
+    {
+      name: "pins a JSX member-expression component with children",
+      code: "function Helper() { return <div />; }\nexport function Page() { return <Helper.Sub><span /></Helper.Sub>; }",
+    },
+    {
+      name: "pins a component passed as a JSX prop value",
+      code: "function Helper() { return <div />; }\nexport function Page() { return <Comp component={Helper} />; }",
+    },
+    {
+      name: "pins a component wrapped with memo or forwardRef",
+      code: "function Helper() { return <div />; }\nexport function Page() { const Wrapped = memo(Helper); return <Wrapped />; }",
+    },
+    {
+      name: "pins a JSX helper component rendered inside a nested callback",
+      code: "function Helper() { return <div />; }\nexport function Page() { return <List render={() => <Helper />} />; }",
+    },
+    {
+      name: "does not move a const JSX helper across an eager module statement",
+      code: "const Helper = () => <div />;\ninit();\nexport function Page() { return <Helper />; }",
+    },
+    {
+      name: "ignores lowercase intrinsic JSX elements that share a helper name",
+      code: "function div() { return 1; }\nexport function Page() { return <div />; }",
+    },
+    {
+      name: "pins a JSX helper component with a top-level property assignment",
+      code: "function Helper() { return <div />; }\nHelper.displayName = 'Helper';\nexport function Page() { return <Helper />; }",
+    },
+  ],
+  invalid: [
+    {
+      name: "reports and autofixes a self-closing JSX helper component above its sole caller",
+      code: "function Helper() { return <div />; }\n\nexport function Page() { return <Helper />; }",
+      output: "export function Page() { return <Helper />; }\n\nfunction Helper() { return <div />; }",
+      errors: [helperAbove({ helper: "Helper", caller: "Page" })],
+    },
+    {
+      name: "reports and autofixes a JSX helper component with children (opening and closing tags)",
+      code: "function Helper({ children }: { children?: unknown }) { return <div>{children}</div>; }\nexport function Page() { return <Helper><span /></Helper>; }",
+      output: "export function Page() { return <Helper><span /></Helper>; }\nfunction Helper({ children }: { children?: unknown }) { return <div>{children}</div>; }",
+      errors: [helperAbove({ helper: "Helper", caller: "Page" })],
+    },
+    {
+      name: "reports a const arrow JSX helper component above its sole caller",
+      code: "const Helper = () => <div />;\nexport function Page() { return <Helper />; }",
+      output: null,
+      errors: [helperAbove({ helper: "Helper", caller: "Page" })],
+    },
+    {
+      name: "reports and autofixes a generic JSX helper component",
+      code: "function Helper<T>(_props: { value: T }) { return <div />; }\nexport function Page() { return <Helper<string> value=\"a\" />; }",
+      output: "export function Page() { return <Helper<string> value=\"a\" />; }\nfunction Helper<T>(_props: { value: T }) { return <div />; }",
+      errors: [helperAbove({ helper: "Helper", caller: "Page" })],
+    },
+    {
+      name: "follows a local const alias rendered as a JSX component with children",
+      code: "function Helper({ children }: { children?: unknown }) { return <div>{children}</div>; }\nexport function Page() { const Alias = Helper; return <Alias><span /></Alias>; }",
+      output: "export function Page() { const Alias = Helper; return <Alias><span /></Alias>; }\nfunction Helper({ children }: { children?: unknown }) { return <div>{children}</div>; }",
+      errors: [helperAbove({ helper: "Helper", caller: "Page" })],
+    },
+    {
+      name: "reports a self-recursive JSX helper above its sole external caller",
+      code: "function Tree({ depth }: { depth: number }) { return depth > 0 ? <Tree depth={depth - 1} /> : <span />; }\nexport function Page() { return <Tree depth={2} />; }",
+      output: "export function Page() { return <Tree depth={2} />; }\nfunction Tree({ depth }: { depth: number }) { return depth > 0 ? <Tree depth={depth - 1} /> : <span />; }",
+      errors: [helperAbove({ helper: "Tree", caller: "Page" })],
+    },
+    {
+      name: "reports a nested JSX helper component inside a component body",
+      code: "export function Page() {\n  function Badge() { return <span />; }\n  function Row() { return <Badge />; }\n  return <Row />;\n}",
+      output: "export function Page() {\n  function Row() { return <Badge />; }\n  function Badge() { return <span />; }\n  return <Row />;\n}",
+      errors: [helperAbove({ helper: "Badge", caller: "Row" })],
     },
   ],
 });

@@ -1,0 +1,584 @@
+import { expect, it } from "vitest";
+
+import { RULES } from "../../src/catalog.js";
+import rule from "../../src/rules/no-state-dependent-nullable.js";
+import { verifyRuleExamples } from "../../src/verify-rule-examples.js";
+import { ruleTester } from "./_tester.js";
+
+ruleTester().run("no-state-dependent-nullable", rule, {
+  valid: [
+    {
+      name: "already discriminated union narrows payload to non-nullish",
+      code: `
+        type Config =
+          | { authorizationSource: "policy" }
+          | { authorizationSource: "postgres"; database: { host: string } };
+        export function run(config: Config): string {
+          if (config.authorizationSource === "postgres") {
+            return config.database.host;
+          }
+          return "policy";
+        }
+      `,
+    },
+    {
+      name: "already discriminated union with legitimately optional per-variant fields abstains",
+      code: `
+        type Action =
+          | { type: "create"; name: string; description?: string }
+          | { type: "update"; id: string; reason?: string };
+        export function logDetail(action: Action): string {
+          switch (action.type) {
+            case "create":
+              if (action.description !== undefined) return action.description;
+              break;
+            case "update":
+              if (action.reason !== undefined) return action.reason;
+              break;
+          }
+          return "";
+        }
+      `,
+    },
+    {
+      name: "already discriminated union with optional field checked in throw guard abstains",
+      code: `
+        type Action =
+          | { type: "create"; description?: string }
+          | { type: "delete"; id: string };
+        export function requireDescription(action: Action): string {
+          if (action.type === "create" && action.description === undefined) {
+            throw new Error("description required for this caller");
+          }
+          return action.type === "create" ? (action.description ?? "") : "";
+        }
+      `,
+    },
+    {
+      name: "non-nullable string emptiness check after discriminated tag narrowing",
+      code: `
+        type Item =
+          | { sourceKind: "flag"; flagId: string }
+          | { sourceKind: "curated" };
+        export function readFlag(item: Item): string {
+          if (item.sourceKind !== "flag" || !item.flagId) {
+            throw new Error("Missing flag id");
+          }
+          return item.flagId;
+        }
+      `,
+    },
+    {
+      name: "open string tag is not a finite literal union",
+      code: `
+        interface Row {
+          kind: string;
+          payload: string | null;
+        }
+        export function read(row: Row): string {
+          if (row.kind === "ready" && row.payload === null) {
+            throw new Error("missing");
+          }
+          return row.payload ?? "";
+        }
+      `,
+    },
+    {
+      name: "plain boolean flag is not treated as a discriminated-union tag",
+      code: `
+        interface Opts {
+          strict: boolean;
+          token: string | null;
+        }
+        export function check(opts: Opts): void {
+          if (opts.strict === true && opts.token === null) {
+            throw new Error("missing token");
+          }
+        }
+      `,
+    },
+    {
+      name: "nullable boolean falsy check is not treated as an absence check",
+      code: `
+        interface Task {
+          status: "active" | "paused";
+          confirmed?: boolean;
+        }
+        export function check(task: Task): void {
+          if (task.status === "active" && !task.confirmed) {
+            throw new Error("unconfirmed");
+          }
+        }
+      `,
+    },
+    {
+      name: "nullable number zero check with bare negation is silent",
+      code: `
+        interface Batch {
+          mode: "fixed" | "range";
+          count?: number;
+        }
+        export function check(batch: Batch): void {
+          if (batch.mode === "fixed" && !batch.count) {
+            throw new Error("count must be non-zero");
+          }
+        }
+      `,
+    },
+    {
+      name: "same single optional field guarded across two tags is not a distinct-payload dispatch",
+      code: `
+        interface Run {
+          status: "ok" | "warn" | "fail";
+          note?: string;
+        }
+        export function summarize(run: Run): string {
+          if (run.status === "ok" && run.note !== undefined) return run.note;
+          if (run.status === "warn" && run.note !== undefined) return run.note;
+          return "";
+        }
+      `,
+    },
+    {
+      name: "same pair of optional fields guarded in opposite order across tags is not distinct-payload dispatch",
+      code: `
+        interface Packet {
+          type: "a" | "b";
+          first?: string;
+          second?: string;
+        }
+        export function read(ev: Packet): string {
+          if (ev.type === "a" && ev.first !== undefined && ev.second !== undefined) return ev.first;
+          if (ev.type === "b" && ev.second !== undefined && ev.first !== undefined) return ev.second;
+          return "";
+        }
+      `,
+    },
+    {
+      name: "single tag branch checking an optional field without throwing is silent",
+      code: `
+        interface Run {
+          status: "opened" | "closed";
+          prUrl: string | null;
+        }
+        export function link(run: Run): string {
+          if (run.status === "opened" && run.prUrl !== null) return run.prUrl;
+          return "";
+        }
+      `,
+    },
+    {
+      name: "extra unrelated conjunct in throw guard abstains",
+      code: `
+        interface Job {
+          status: "ready" | "pending";
+          url: string | null;
+        }
+        export function check(job: Job, strict: boolean): void {
+          if (job.status === "ready" && strict && job.url === null) {
+            throw new Error("missing url");
+          }
+        }
+      `,
+    },
+    {
+      name: "mutation between tag check and null throw stops scanning",
+      code: `
+        interface State {
+          status: "ready" | "idle";
+          token: string | null;
+        }
+        export function check(state: State): void {
+          if (state.status === "ready") {
+            state.token = null;
+            if (state.token === null) throw new Error("cleared");
+          }
+        }
+      `,
+    },
+    {
+      name: "first-branch reassignment separates sibling dispatch checks",
+      code: `
+        interface State {
+          status: "step1" | "step2";
+          a?: string;
+          b?: string;
+        }
+        export function run(s: State, next: () => State): string {
+          if (s.status === "step1" && s.a !== undefined) {
+            s = next();
+          }
+          if (s.status === "step2" && s.b !== undefined) {
+            return s.b;
+          }
+          return "";
+        }
+      `,
+    },
+    {
+      name: "destructuring reassignment stops scanning",
+      code: `
+        interface State {
+          status: "ready" | "idle";
+          token: string | null;
+        }
+        export function check(state: State, next: { state: State }): void {
+          if (state.status === "ready") {
+            ({ state } = next);
+            if (state.token === null) throw new Error("cleared");
+          }
+        }
+      `,
+    },
+    {
+      name: "shadowed local variable inside tag branch does not cross-match outer tag",
+      code: `
+        interface Outer { status: "ready" | "idle"; }
+        interface Inner { token: string | null; }
+        export function run(x: Outer, getInner: () => Inner): string {
+          if (x.status === "ready") {
+            const x = getInner();
+            if (x.token === null) throw new Error("missing");
+            return x.token;
+          }
+          return "";
+        }
+      `,
+    },
+    {
+      name: "try block with recovery return before throw is not an unconditional throw",
+      code: `
+        interface Job {
+          status: "ready" | "idle";
+          url: string | null;
+        }
+        export function load(job: Job, recover: () => string): string {
+          if (job.status === "ready" && job.url === null) {
+            try {
+              return recover();
+            } catch {
+              // fall through to throw
+            }
+            throw new Error("recovery failed");
+          }
+          return job.url ?? "";
+        }
+      `,
+    },
+    {
+      name: "switch stacked fallthrough cases abstain",
+      code: `
+        interface Job {
+          status: "queued" | "running" | "done";
+          result: string | null;
+        }
+        export function check(job: Job): void {
+          switch (job.status) {
+            case "queued":
+            case "running":
+              if (job.result === null) throw new Error("missing");
+              break;
+          }
+        }
+      `,
+    },
+    {
+      name: "inside Zod superRefine and refine is left to no-zod-state-dependent-nullable",
+      code: `
+        const schema = {
+          superRefine(fn: (v: { status: "ready" | "idle"; url: string | null }) => void) { return fn; },
+          refine(fn: (v: { status: "ready" | "idle"; url: string | null }) => boolean) { return fn; },
+        };
+        schema.superRefine((v) => {
+          if (v.status === "ready" && v.url === null) throw new Error("bad");
+        });
+        schema.refine((v) => {
+          if (v.status === "ready" && v.url === null) throw new Error("bad");
+          return true;
+        });
+      `,
+    },
+    {
+      name: "test files are ignored",
+      filename: "src/config.test.ts",
+      code: `
+        interface Config {
+          source: "policy" | "postgres";
+          db?: string;
+        }
+        export function run(config: Config): string {
+          if (config.source === "postgres" && !config.db) throw new Error("missing");
+          return config.db ?? "";
+        }
+      `,
+    },
+    {
+      name: "unknown payload type abstains",
+      code: `
+        interface Packet {
+          kind: "a" | "b";
+          data: unknown;
+        }
+        export function read(p: Packet): unknown {
+          if (p.kind === "a" && p.data === undefined) throw new Error("missing");
+          return p.data;
+        }
+      `,
+    },
+    {
+      name: "nullable tag union abstains",
+      code: `
+        interface Signal {
+          attribution: "partner" | "internal" | null;
+          corroboratedBy: string | null;
+        }
+        export function confirm(row: Signal): void {
+          if (row.attribution === "partner" && row.corroboratedBy === null) {
+            throw new Error("needs corroboration");
+          }
+        }
+      `,
+    },
+    {
+      name: "custom domain error class abstains consistently across direct and nested guards",
+      code: `
+        class DomainRuleError extends Error {}
+        interface Signal {
+          attribution: "partner" | "internal";
+          corroboratedBy: string | null;
+        }
+        export function confirm(row: Signal): void {
+          if (row.attribution === "partner" && row.corroboratedBy === null) {
+            throw new DomainRuleError("needs corroboration before confirmation");
+          }
+          if (row.attribution === "partner") {
+            if (row.corroboratedBy === null) {
+              throw new DomainRuleError("needs corroboration");
+            }
+          }
+        }
+      `,
+    },
+    {
+      name: "optional chaining on tag or field abstains",
+      code: `
+        interface Item {
+          kind: "a" | "b";
+          value?: string;
+        }
+        export function check(item?: Item): void {
+          if (item?.kind === "a" && item?.value === undefined) {
+            throw new Error("missing");
+          }
+        }
+      `,
+    },
+  ],
+  invalid: [
+    {
+      name: "nested null throw inside tag equality branch",
+      code: `
+        interface RuntimeConfig {
+          authorizationSource: "policy" | "postgres";
+          modelAccessDatabase?: { host: string };
+        }
+        export function connect(config: RuntimeConfig): string {
+          if (config.authorizationSource === "postgres") {
+            if (!config.modelAccessDatabase) throw new Error("Database is not configured");
+            return config.modelAccessDatabase.host;
+          }
+          return "policy";
+        }
+      `,
+      errors: [{ messageId: "tagGuardedNullThrow" }],
+    },
+    {
+      name: "direct conjunction throw with explicit null check",
+      code: `
+        interface ReviewInput {
+          action: "approve" | "correct" | "reject";
+          correctedValue: string | null;
+        }
+        export function save(input: ReviewInput): void {
+          if (input.action === "correct" && input.correctedValue === null) {
+            throw new Error("correctedValue required");
+          }
+        }
+      `,
+      errors: [{ messageId: "tagGuardedNullThrow" }],
+    },
+    {
+      name: "disjunction guard-clause throw on tag inequality or absent field",
+      code: `
+        interface SourceItem {
+          sourceKind: "curated" | "flag";
+          flagId: string | null;
+        }
+        export function loadFlag(item: SourceItem): string {
+          if (item.sourceKind !== "flag" || !item.flagId) {
+            throw new Error("Flag source unavailable");
+          }
+          return item.flagId;
+        }
+      `,
+      errors: [{ messageId: "tagGuardedNullThrow" }],
+    },
+    {
+      name: "disjunction guard-clause throw with compound null or undefined check",
+      code: `
+        interface Entry {
+          kind: "edit" | "delete";
+          before?: string | null;
+        }
+        export function check(entry: Entry): string {
+          if (entry.kind !== "edit" || entry.before === null || entry.before === undefined) {
+            throw new Error("missing before");
+          }
+          return entry.before;
+        }
+      `,
+      errors: [{ messageId: "tagGuardedNullThrow" }],
+    },
+    {
+      name: "early-return tag guard followed by absence throw",
+      code: `
+        interface SourceItem {
+          sourceKind: "curated" | "flag";
+          flagId: string | null;
+        }
+        export function loadFlag(item: SourceItem): string | null {
+          if (item.sourceKind !== "flag") return null;
+          if (item.flagId === null) throw new Error("Missing flag id");
+          return item.flagId;
+        }
+      `,
+      errors: [{ messageId: "tagGuardedNullThrow" }],
+    },
+    {
+      name: "switch case throwing on absent state-coupled field reports only throw diagnostics without double-reporting dispatch",
+      code: `
+        interface Job {
+          status: "queued" | "done" | "failed";
+          result: string | null;
+          error: string | null;
+        }
+        export function readOutcome(job: Job): string {
+          switch (job.status) {
+            case "done":
+              if (job.result === null) throw new Error("Done job has no result");
+              return job.result;
+            case "failed":
+              if (job.error === null) throw new Error("Failed job has no error");
+              return job.error;
+            default:
+              return "";
+          }
+        }
+      `,
+      errors: [{ messageId: "tagGuardedNullThrow" }, { messageId: "tagGuardedNullThrow" }],
+    },
+    {
+      name: "explicit nullish checks via == null, typeof undefined, and void 0 report",
+      code: `
+        interface Setting {
+          mode: "auto" | "manual";
+          override: boolean | null | undefined;
+        }
+        export function read(s: Setting): boolean {
+          if (s.mode === "manual" && s.override == null) {
+            throw new TypeError("manual mode needs override");
+          }
+          if (s.mode === "auto" && typeof s.override === "undefined") {
+            throw new RangeError("auto mode needs override");
+          }
+          return s.override ?? false;
+        }
+      `,
+      errors: [{ messageId: "tagGuardedNullThrow" }, { messageId: "tagGuardedNullThrow" }],
+    },
+    {
+      name: "if/else-if chain dispatching distinct literal tags to distinct optional payloads",
+      code: `
+        interface LiveEvent {
+          type: "navigate" | "fill" | "card";
+          navigate?: { path: string };
+          fill?: { value: string };
+          card?: { id: string };
+        }
+        export function apply(event: LiveEvent): string {
+          if (event.type === "navigate" && event.navigate !== undefined) {
+            return event.navigate.path;
+          } else if (event.type === "fill" && event.fill !== undefined) {
+            return event.fill.value;
+          } else if (event.type === "card" && event.card !== undefined) {
+            return event.card.id;
+          }
+          return "";
+        }
+      `,
+      errors: [{ messageId: "multiTagNullableDispatch" }],
+    },
+    {
+      name: "consecutive sibling if statements dispatching distinct tags to distinct payloads",
+      code: `
+        interface LiveEvent {
+          type: "navigate" | "sms";
+          navigate?: { path: string };
+          sms?: { body: string };
+        }
+        export function apply(event: LiveEvent): string {
+          if (event.type === "navigate" && event.navigate) return event.navigate.path;
+          if (event.type === "sms" && event.sms) return event.sms.body;
+          return "";
+        }
+      `,
+      errors: [{ messageId: "multiTagNullableDispatch" }],
+    },
+    {
+      name: "switch statement guarding distinct optional payloads per case",
+      code: `
+        interface LiveEvent {
+          type: "navigate" | "sms" | "status";
+          navigate?: { path: string };
+          sms?: { body: string };
+          labelAr?: string;
+        }
+        export function handle(ev: LiveEvent): string {
+          switch (ev.type) {
+            case "navigate":
+              if (ev.navigate) return ev.navigate.path;
+              break;
+            case "sms":
+              if (ev.sms) return ev.sms.body;
+              break;
+            case "status":
+              if (ev.labelAr) return ev.labelAr;
+              break;
+          }
+          return "";
+        }
+      `,
+      errors: [{ messageId: "multiTagNullableDispatch" }],
+    },
+    {
+      name: "compound null-or-undefined absence check in conjunction",
+      code: `
+        interface Entry {
+          kind: "edit" | "delete";
+          before?: string | null;
+        }
+        export function check(entry: Entry): string {
+          if (entry.kind === "edit" && (entry.before === null || entry.before === undefined)) {
+            throw new Error("missing before");
+          }
+          return entry.before ?? "";
+        }
+      `,
+      errors: [{ messageId: "tagGuardedNullThrow" }],
+    },
+  ],
+});
+
+it("executes the documented examples", async () => {
+  await expect(verifyRuleExamples(RULES["no-state-dependent-nullable"])).resolves.toBeGreaterThan(0);
+});

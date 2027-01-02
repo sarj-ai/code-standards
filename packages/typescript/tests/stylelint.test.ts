@@ -325,6 +325,7 @@ describe("managed CSS guidance", () => {
     const expected = { rule: "media-feature-range-notation", severity: "error" };
     expect(report.errored).toBe(true);
     expect(report.results.flatMap((result) => result.warnings)).toMatchObject([
+      { rule: "@sarj/prefer-media-query-range", severity: "warning", line: 1 },
       { ...expected, line: 1 },
       { ...expected, line: 1 },
       { ...expected, line: 2 },
@@ -334,7 +335,7 @@ describe("managed CSS guidance", () => {
     const fixed = await stylelint.lint({ ...options, fix: true });
     expect(fixed).toMatchObject({
       errored: false,
-      code: `@media (width >= 48rem) and (width <= 64rem) { .a { display: block; } }
+      code: `@media (48rem <= width <= 64rem) { .a { display: block; } }
 @media (width <= 25rem), (height <= 30rem) { .a { display: block; } }
 @media (width <= 48rem) and (prefers-reduced-motion: reduce) { .a { display: block; } }`,
     });
@@ -717,5 +718,83 @@ describe("concise hex colors and safe CSS quoting", () => {
       ':root { --paper: #fff; --scrim: #000c; }\n.card[data-theme="dark"] { background-image: url("/bg.svg"); }\n';
     expect(await fix(before)).toEqual({ code: after, rules: [] });
     expect(await fix(after)).toEqual({ code: after, rules: [] });
+  });
+});
+
+describe("@sarj/prefer-media-query-range", () => {
+  const RANGE = "@sarj/prefer-media-query-range";
+
+  async function fix(code: string) {
+    const report = await stylelint.lint({ code, fix: true, configFile: CONFIG, configBasedir: PACKAGE });
+    return { code: report.code, rules: report.results.flatMap((result) => result.warnings.map((w) => w.rule)) };
+  }
+
+  it.each([
+    [
+      "legacy min-width and max-width",
+      "@media (min-width: 768px) and (max-width: 1023px) { .a { display: block; } }\n",
+      "@media (768px <= width <= 1023px) { .a { display: block; } }\n",
+    ],
+    [
+      "range notation with strict upper bound",
+      "@media (width >= 40rem) and (width < 64rem) { .a { display: block; } }\n",
+      "@media (40rem <= width < 64rem) { .a { display: block; } }\n",
+    ],
+    [
+      "reversed upper-then-lower bounds",
+      "@media (width <= 64rem) and (width > 40rem) { .a { display: block; } }\n",
+      "@media (40rem < width <= 64rem) { .a { display: block; } }\n",
+    ],
+    [
+      "value-first bounds",
+      "@media (40rem <= width) and (64rem > width) { .a { display: block; } }\n",
+      "@media (40rem <= width < 64rem) { .a { display: block; } }\n",
+    ],
+    [
+      "media type and extra condition preserved",
+      "@media screen and (width >= 40rem) and (hover: hover) and (width <= 64rem) { .a { display: block; } }\n",
+      "@media screen and (40rem <= width <= 64rem) and (hover: hover) { .a { display: block; } }\n",
+    ],
+    [
+      "height bounds",
+      "@media (height >= 30rem) and (height < 50rem) { .a { display: block; } }\n",
+      "@media (30rem <= height < 50rem) { .a { display: block; } }\n",
+    ],
+    [
+      "calc() values",
+      "@media (width >= calc(40rem + 1px)) and (width <= 64rem) { .a { display: block; } }\n",
+      "@media (calc(40rem + 1px) <= width <= 64rem) { .a { display: block; } }\n",
+    ],
+    [
+      "comma-separated branches where only one collapses",
+      "@media (max-height: 727px), (min-width: 640px) and (max-width: 1024px) { .a { display: block; } }\n",
+      "@media (height <= 727px), (640px <= width <= 1024px) { .a { display: block; } }\n",
+    ],
+    [
+      "two independent feature ranges in one query",
+      "@media (width >= 40rem) and (width <= 64rem) and (height >= 20rem) and (height < 40rem) { .a { display: block; } }\n",
+      "@media (40rem <= width <= 64rem) and (20rem <= height < 40rem) { .a { display: block; } }\n",
+    ],
+  ])("combines %s in one pass and converges", async (_label, before, after) => {
+    expect(await warnings(before)).toContain(RANGE);
+    const fixed = await fix(before);
+    expect(fixed).toEqual({ code: after, rules: [] });
+    expect(await fix(after)).toEqual(fixed);
+  });
+
+  it.each([
+    ["already a two-sided range", "@media (40rem <= width < 64rem) { .a { display: block; } }"],
+    ["single bound", "@media (width >= 40rem) { .a { display: block; } }"],
+    ["different features", "@media (height <= 860px) and (width >= 1081px) { .a { display: block; } }"],
+    ["or conjunction", "@media (width < 40rem) or (width >= 64rem) { .a { display: block; } }"],
+    ["comma-separated bounds", "@media (width >= 40rem), (width <= 64rem) { .a { display: block; } }"],
+    ["negated parenthesized condition", "@media (not (width >= 40rem)) and (width <= 64rem) { .a { display: block; } }"],
+    ["two bounds in the same direction", "@media (width >= 40rem) and (width >= 50rem) { .a { display: block; } }"],
+    ["three bounds on one feature", "@media (width >= 40rem) and (width >= 50rem) and (width <= 64rem) { .a { display: block; } }"],
+    ["exact equality", "@media (width = 40rem) and (width <= 64rem) { .a { display: block; } }"],
+    ["comments inside prelude", "@media (width >= 40rem) /* tablet */ and (width <= 64rem) { .a { display: block; } }"],
+    ["non-range media features", "@media (prefers-reduced-motion: reduce) and (hover: hover) { .a { display: block; } }"],
+  ])("accepts %s", async (_label, css) => {
+    expect(await warnings(css)).not.toContain(RANGE);
   });
 });

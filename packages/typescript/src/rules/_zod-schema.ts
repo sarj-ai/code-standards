@@ -7,6 +7,8 @@ import { stableValueBinding } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName, staticPropertyName } from "../utils/static-string.js";
 import { isZodModule } from "../utils/zod.js";
 
+/** Exports the `z` of its installed Zod, next to names of its own. */
+const ZOD_REEXPORT = "@hono/zod-openapi";
 const OBJECT_FACTORIES: ReadonlySet<string> = new Set(["object", "strictObject", "looseObject"]);
 const EXTENSION_METHODS: ReadonlySet<string> = new Set(["extend", "safeExtend"]);
 const NAMESPACED_FACTORIES: ReadonlySet<string> = new Set(["coerce", "iso"]);
@@ -77,8 +79,12 @@ export function zodImportName(input: Node, source: Readonly<SourceCode>): string
   const definition = binding?.defs[0]?.node;
   if (binding?.defs.length !== 1 || definition === undefined || !stableValueBinding(binding)) return null;
   const declaration = parentOf(definition);
-  if (declaration?.type !== "ImportDeclaration" || declaration.importKind === "type" ||
-    !isZodModule(declaration.source.value)) return null;
+  if (declaration?.type !== "ImportDeclaration" || declaration.importKind === "type") return null;
+  if (declaration.source.value === ZOD_REEXPORT) {
+    const exported = definition.type === "ImportSpecifier" && definition.importKind !== "type" ? importSpecifierName(definition) : null;
+    return exported === "z" ? exported : null;
+  }
+  if (!isZodModule(declaration.source.value)) return null;
   if (definition.type === "ImportDefaultSpecifier" || definition.type === "ImportNamespaceSpecifier") return "z";
   return definition.type === "ImportSpecifier" && definition.importKind !== "type" ? importSpecifierName(definition) : null;
 }

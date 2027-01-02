@@ -632,7 +632,9 @@
   "SARJ887": "no-json-log-envelope-overwrite",
   "SARJ888": "no-response-middleware-after-cors",
   "SARJ889": "no-legacy-http-status-name",
+  "SARJ890": "no-timedelta-seconds",
   "SARJ891": "prefer-named-union-alias",
-  "SARJ896": "no-sql-day-without-time-zone",
-  "SARJ897": "no-stdlib-newer-than-target"
+  "SARJ892": "no-fastapi-http-exception-handler",
+  "SARJ895": "no-stdlib-newer-than-target",
+  "SARJ896": "no-sql-day-without-time-zone"
 }

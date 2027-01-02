@@ -124,7 +124,7 @@ class _Step:
 @final
 class NoStdlibNewerThanTarget(Rule):
     id = "no-stdlib-newer-than-target"
-    code = "SARJ897"
+    code = "SARJ895"
     documentation = RuleDocumentation(
         default_level=Severity.WARNING,
         summary="Do not use a standard library name that the oldest supported Python lacks.",

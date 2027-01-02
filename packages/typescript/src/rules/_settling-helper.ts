@@ -4,15 +4,16 @@ import { dirname } from "node:path";
 
 import type { ESTree, Identifier, Node, SourceCode } from "../types.js";
 import { forEachOwnAstChild, isFunction, unwrapExpression } from "../utils/ast.js";
+import { hasLocalValueBinding } from "../utils/has-local-value-binding.js";
 import { isConstDeclaration } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
 import { importBinding } from "./_import-binding.js";
-import { importedFunction } from "./_module-bindings.js";
+import { importedConstant, importedFunction, type ModuleBindings } from "./_module-bindings.js";
 import { findPackageRoot } from "./_shadcn-project.js";
 import { type FunctionNode, patternNames } from "./_syntax-shape.js";
 
-/** Finds the helper that a name stands for. */
-type Resolve = (name: Identifier) => Helper | null;
+/** Finds the helper that a name (or frozen object property) stands for. */
+type Resolve = (name: Identifier | ESTree.ThisExpression, property?: string) => Helper | null;
 
 interface Helper {
   readonly node: FunctionNode;
@@ -54,12 +55,23 @@ export function isTimerDelay(node: ESTree.NewExpression): boolean {
 /** Whether every helper behind an awaited call catches its own failures. */
 export function callSettles(call: ESTree.CallExpression, filename: string, sourceCode: SourceCode): boolean {
   const packageRoot = findPackageRoot(dirname(filename));
-  const resolve: Resolve = (name) => {
+  const resolve: Resolve = (name, property) => {
+    if (name.type === "ThisExpression") return null;
     const imported = importBinding(sourceCode, name);
-    if (imported !== null) return packageRoot === null ? null : moduleHelper(importedFunction({ path: filename, packageRoot }, imported));
+    if (imported !== null) {
+      if (packageRoot === null || imported.namespace) return null;
+      return property === undefined
+        ? moduleHelper(importedFunction({ path: filename, packageRoot }, imported))
+        : moduleMemberHelper(importedConstant({ path: filename, packageRoot }, imported), property);
+    }
     const definition = findVariable(sourceCode.getScope(name), name.name)?.defs[0];
-    const value = definition?.type === "Variable" && isConstDeclaration(definition.parent) ? (definition.node as ESTree.VariableDeclarator).init
+    const declarator = definition?.type === "Variable" && isConstDeclaration(definition.parent)
+      ? (definition.node as ESTree.VariableDeclarator) : null;
+    const value = declarator?.id.type === "Identifier" ? declarator.init
       : definition?.type === "FunctionName" ? definition.node : null;
+    if (property !== undefined) {
+      return value == null ? null : memberHelper(value, property, resolve, (object) => hasLocalValueBinding(sourceCode, object));
+    }
     const node = value?.type === "CallExpression" && /^(?:React\.)?useCallback$/u.test(sourceCode.getText(value.callee)) ? value.arguments[0] : value;
     return node != null && isFunction(node) ? { node, resolve } : null;
   };
@@ -67,11 +79,77 @@ export function callSettles(call: ESTree.CallExpression, filename: string, sourc
 }
 
 function moduleHelper(found: ReturnType<typeof importedFunction>): Helper | null {
-  return found === null ? null : { node: found.node, resolve: ({ name }) => {
-    const binding = found.module.byName.get(name);
-    return binding?.kind === "import" ? moduleHelper(importedFunction(found.module, binding))
-      : binding?.kind === "function" ? moduleHelper({ ...found, node: binding.node }) : null;
-  } };
+  return found === null ? null : { node: found.node, resolve: moduleResolve(found.module) };
+}
+
+function moduleMemberHelper(found: ReturnType<typeof importedConstant>, property: string): Helper | null {
+  return found === null
+    ? null
+    : memberHelper(found.node, property, moduleResolve(found.module), (object) => found.module.byName.has(object.name));
+}
+
+function moduleResolve(module: ModuleBindings): Resolve {
+  const resolve: Resolve = (target, property) => {
+    if (target.type === "ThisExpression") return null;
+    const binding = module.byName.get(target.name);
+    if (binding === undefined || binding.kind === "other") return null;
+    if (binding.kind === "import") {
+      if (binding.imported === "*") return null;
+      return property === undefined
+        ? moduleHelper(importedFunction(module, binding))
+        : moduleMemberHelper(importedConstant(module, binding), property);
+    }
+    if (property !== undefined) {
+      return binding.kind === "constant" ? moduleMemberHelper({ node: binding.node, module }, property) : null;
+    }
+    return binding.kind === "function" ? { node: binding.node, resolve } : null;
+  };
+  return resolve;
+}
+
+function memberHelper(
+  init: Node,
+  property: string,
+  resolve: Resolve,
+  isShadowed: (object: Identifier) => boolean,
+): Helper | null {
+  const member = frozenMember(init, property, isShadowed);
+  if (member === null) return null;
+  const helper = isFunction(member) ? { node: member, resolve }
+    : member.type === "Identifier" ? resolve(member) : null;
+  if (helper === null || helper.node.type === "ArrowFunctionExpression") return helper;
+  const selfResolve: Resolve = (name, memberProperty) => (name.type === "ThisExpression"
+    ? (memberProperty === undefined ? null : memberHelper(init, memberProperty, resolve, isShadowed))
+    : helper.resolve(name, memberProperty));
+  return { node: helper.node, resolve: selfResolve };
+}
+
+// Reads a static, non-accessor property from an unshadowed `Object.freeze({ ... })` literal, rejecting later spreads or dynamic keys.
+function frozenMember(init: Node, property: string, isShadowed: (object: Identifier) => boolean): Node | null {
+  const call = unwrapExpression(init);
+  if (call.type !== "CallExpression" || call.optional || call.arguments.length !== 1) return null;
+  const callee = unwrapExpression(call.callee);
+  if (callee.type !== "MemberExpression" || callee.optional || getPropertyName(callee) !== "freeze") return null;
+  const owner = unwrapExpression(callee.object);
+  if (owner.type !== "Identifier" || owner.name !== "Object" || isShadowed(owner)) return null;
+  const [first] = call.arguments;
+  if (first === undefined || first.type === "SpreadElement") return null;
+  const object = unwrapExpression(first);
+  if (object.type !== "ObjectExpression") return null;
+  let matched: Extract<Node, { type: "Property" }> | null = null;
+  for (const entry of object.properties) {
+    if (entry.type === "SpreadElement") {
+      matched = null;
+      continue;
+    }
+    const key = getPropertyName(entry);
+    if (key === null) {
+      matched = null;
+      continue;
+    }
+    if (key === property) matched = entry;
+  }
+  return matched !== null && matched.kind === "init" ? unwrapExpression(matched.value) : null;
 }
 
 /** Judges each helper once. One that is still being judged, as in a cycle, counts as able to reject. */
@@ -81,7 +159,11 @@ function verdict({ node, resolve }: Helper, verdicts: Position["verdicts"]) {
   verdicts.set(node, { canThrow: true, canReturnPromise: true });
   const { body } = node;
   const locals = localValues(node);
-  const position: Position = { resolve: (name) => locals.has(name.name) ? null : resolve(name), verdicts, locals };
+  const position: Position = {
+    resolve: (name, property) => (name.type === "Identifier" && locals.has(name.name) ? null : resolve(name, property)),
+    verdicts,
+    locals,
+  };
   const result = {
     canThrow: node.generator || body === null || [...node.params, body].some((part) => throws(part, position, false)),
     canReturnPromise: body?.type === "BlockStatement"
@@ -127,16 +209,24 @@ function throwsHere(node: Node, position: Position): boolean {
     return value.type === "NewExpression" ? !isTimerDelay(value) : value.type !== "CallExpression" || callRejects(value, position);
   }
   if (node.type !== "CallExpression") return false;
-  const helper = node.callee.type === "Identifier" ? position.resolve(node.callee) : null;
+  const helper = resolveCallee(unwrapExpression(node.callee), position.resolve);
   return getPropertyName(node.callee) === "parse" || (helper !== null && !helper.node.async && verdict(helper, position.verdicts).canThrow);
 }
 
 function callRejects(call: ESTree.CallExpression, { resolve, verdicts }: Position): boolean {
   const callee = unwrapExpression(call.callee);
   const [handler] = call.arguments;
-  const helper = callee.type === "Identifier" ? resolve(callee)
-    : getPropertyName(callee) === "catch" && handler !== undefined && isFunction(handler) ? { node: handler, resolve } : null;
+  const helper = resolveCallee(callee, resolve) ??
+    (getPropertyName(callee) === "catch" && handler !== undefined && isFunction(handler) ? { node: handler, resolve } : null);
   return helper === null || verdict(helper, verdicts).canThrow || verdict(helper, verdicts).canReturnPromise;
+}
+
+function resolveCallee(callee: Node, resolve: Resolve): Helper | null {
+  if (callee.type === "Identifier") return resolve(callee);
+  if (callee.type !== "MemberExpression" || callee.optional || callee.computed || callee.property.type !== "Identifier") return null;
+  const object = unwrapExpression(callee.object);
+  return object.type === "Identifier" || object.type === "ThisExpression"
+    ? resolve(object, callee.property.name) : null;
 }
 
 /** Whether a returned value is no promise that rejects outside the `try` around it. `parse` throws at once, inside it. */

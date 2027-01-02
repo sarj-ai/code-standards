@@ -1705,6 +1705,14 @@
       "result": "Promoted SARJ670 (no-false-default-in-patch-model) from warning to error. Verified 0 false positives across 23,931 third-party files and first-party Python codebases."
     },
     {
+      "task": "rule-audit/python/no-fastapi-http-exception-handler",
+      "family": "python",
+      "ruleId": "no-fastapi-http-exception-handler",
+      "state": "pending",
+      "evidence": "Calibrated across 9,682 Python files in four repositories (three consumer repositories plus code-standards dogfood): 3 findings total (2 missing StarletteHTTPException registrations that miss 400/404/405 errors, 1 redundant stacked fastapi.HTTPException registration over StarletteHTTPException on the same handler), 3/3 inspected true positives, 0 false positives. Verified runtime behavior on FastAPI 0.165 and 21 focused unit tests covering aliases, subpackage imports, curried and imperative registrations, exception_handlers dicts, redundant stacked handlers, intentional split handlers, suppressions, and generated files.",
+      "outcome": "Introduce SARJ892 (no-fastapi-http-exception-handler) at WARNING without autofix because widening an exception handler from fastapi.HTTPException to starlette.exceptions.HTTPException changes 400/404/405 response bodies and headers. Promote only after warning rollout settles."
+    },
+    {
       "task": "rule-audit/python/no-fastapi-on-event",
       "family": "python",
       "ruleId": "no-fastapi-on-event",
@@ -2813,7 +2821,7 @@
       "ruleId": "no-stdlib-newer-than-target",
       "state": "pending",
       "evidence": "Calibrated on 9,841 Python files of five repositories. 567 of them belong to projects whose requires-python allows a version before 3.14, and 5 findings in 4 files were reported, all read and correct: a client package that declares >=3.10 fails to import on a real Python 3.10 interpreter. The table of 109 names was compared with the interpreters 3.10, 3.11, 3.12, 3.13 and 3.14 and matched on each.",
-      "outcome": "Introduce SARJ897 at WARNING without autofix, because raising requires-python and using a backport are both valid."
+      "outcome": "Introduce SARJ895 at WARNING without autofix, because raising requires-python and using a backport are both valid."
     },
     {
       "task": "rule-audit/python/no-string-concat-in-loop",
@@ -2894,6 +2902,14 @@
       "state": "complete",
       "evidence": "Five review passes covered pytest setup, collaborator fidelity, rule ownership, imported provenance, false-positive boundaries, and developer experience. The combined rule and CLI integration suite passes 132 cases. The pinned isolated calibration selected 668 tracked pytest files and 7,884,226 bytes across two private local Git corpora in four fresh-process batches capped at 250 files. All three preliminary method findings were inspected as legitimate captured-original spies or saved-original restorations; precise exemptions remove them without suppressing unrelated replacements. The retained corpus has zero method-graft findings. Exact-head validation of the motivating change reproduces both resolved dispatcher grafts. Source and corpus identities remain private. Unknown external type aliases intentionally remain unreported. Final contract regressions distinguish boolean create_autospec spec_set policy from unittest Mock spec_set contract overrides, including keyword order and explicit None; custom class creation is left unreported. Standardized EvaluationCase evaluation covers 65 labeled inputs (26 true positives, 39 true negatives), with zero false positives, false negatives, or duplicate locations; multi-file import cases are covered separately by pytest. Three-run fresh-process medians over the same pinned corpus were 36.143 seconds for the unchanged 108-rule baseline, 38.778 seconds for the 110-rule combined runner, and 11.843 seconds for the candidate pair alone; combined slowdown was 1.073x, within the default 1.25x budget. Median batch peak RSS was 461.31 MiB baseline and 468.64 MiB combined. Filesystem caches were not flushed; timings are local and load-sensitive. Captured pins and raw reports remain in the private evaluation boundary. Reproduce focused checks with packages/python/.venv/bin/pytest -q packages/python/tests/rules/test_no_test_method_grafting.py packages/python/tests/rules/test_no_mocked_pydantic_value_object.py packages/python/tests/test_test_quality_rule_integration.py; verify the repository with make verify. Use maintain rules evaluate --scope corpus with the verified corpus manifest and owner-readable private overlay to reproduce live calibration. These authoring measurements used the earlier 108-rule baseline; current-main integration is checked separately after assigning unclaimed diagnostic codes. Current-main port passes 140 focused and CLI checks, including eight exception/pattern capture regressions. The helper uses the existing unit_or_source API rather than modifying the project-index prefilter; all 131 current Python rules report zero helper/test diagnostics, and Ruff and BasedPyright pass. A current-main candidate-only pass reverified the unchanged private pins and retained the same five reviewed model-data locations and zero graft findings across all 668 files and four fresh-process batches. Additional strict-policy campaign (2026-10-13): pass 4 of 30 is error. Require a scoped patch or declared callback seam for source-resolved methods in tests; preserve intentional interception with an exact exception. Reproducible final calibration, judge and performance evidence is recorded in packages/python/benchmarks/error-promotion-third-30-passes.json. 2026-12-06: `store.upsert = AsyncMock(wraps=store.upsert)` was treated as preserving the original and passed every rule; a mock that wraps the method it replaces is now a graft. Platform findings are unchanged at 2.",
       "outcome": "Promote the default to ERROR under the explicitly requested strict policy. Require a scoped patch or declared callback seam for source-resolved methods in tests; preserve intentional interception with an exact exception. Preserve reasoned exact exceptions; no autofix."
+    },
+    {
+      "task": "rule-audit/python/no-timedelta-seconds",
+      "family": "python",
+      "ruleId": "no-timedelta-seconds",
+      "state": "complete",
+      "evidence": "2027-01-01 scan of the three internal consumer repositories at their development heads (38 Python files read a `.seconds` attribute): 9 findings in 4 files of one repository, all read, no false positive. Each constant is under a day today, so none gives a wrong answer yet. 41 files of installed third-party packages that read `.seconds` gave none. At least two of them have the defect unreported, because the rule cannot resolve the value: google-api-core subtracts the current time from a deadline, so a passed deadline can read as 86399 seconds, and pyasn1 reads the seconds of a negative UTC offset.",
+      "outcome": "Ship SARJ890 at WARNING without autofix. Promote after the consumers have no finding left and a warning release shows no false positive."
     },
     {
       "task": "rule-audit/python/no-trailing-bare-return",
@@ -5289,6 +5305,14 @@
       "outcome": "Promoted SARJ340 to ERROR. Omitting the wrapper setting or using an invalid literal now fails the text check. Both explicit choices pass. There is no autofix because later steps may consume wrapper outputs."
     },
     {
+      "task": "rule-audit/text/workflow-stale-pull-request-base",
+      "family": "text",
+      "ruleId": "workflow-stale-pull-request-base",
+      "state": "pending",
+      "evidence": "Six fixed bugs in three repositories compared the merge that checkout makes with the older base commit in the event; a check then failed on lines that other people had merged. Replayed on the commit before each fix, the rule reports four, and is silent about those steps after the fix. The two it misses kept the base in a shell helper, or named the head commit beside it without using the merge's parent. Read over 203 workflows of this repository and seven others: 22 findings, 21 true; one step sets the variable for a command that may not read it. One true finding hides a missing version bump, because someone else's bump counts. This repository's generated Standards workflow had the same base in every adopter and is fixed with the rule. In 130 public workflows that name the event base, 31 findings were read, 30 true; one passes both the branch and the commit to a resolver. Two reviews with samples found a crash on recursive aliases, a slow pattern and false alarms for fetch-only steps, a head commit in job values, jobs that leave the merge or skip pull requests, and actions that look a commit up; all are fixed and tested. Neither actionlint nor zizmor reports this.",
+      "outcome": "Ship SARJ356 at warning, without autofix, because the replacement depends on the checkout depth and the other triggers. Promote to error after a warning release."
+    },
+    {
       "task": "rule-audit/text/workflow-terraform-plugin-cache",
       "family": "text",
       "ruleId": "workflow-terraform-plugin-cache",
@@ -5456,7 +5480,7 @@
       "family": "typescript",
       "ruleId": "no-ambient-locale-format",
       "state": "pending",
-      "evidence": "Under an Arabic runtime locale, toLocaleDateString(), toLocaleTimeString([]) and toLocaleString(\"default\") all print Arabic digits, so a missing locale, an empty list and \"default\" are the same defect. Linting 4,215 files from three isolated consumer checkouts yields 79 findings, each read in context: 77 put a date, number or download in the viewer's locale inside an English interface, 2 write the same text to a data attribute that no user sees, and none formats with a named locale. A separate syntax scan listed 73 sites; the rule finds all of them and 6 more. Time zone reads through resolvedOptions(), tests and calls with a named locale stay silent. The second message covers ar-SA dates without a calendar: Node.js 22.9 (CLDR 45) prints them in Hijri, Node.js 22.12 (CLDR 46) in Gregorian. Scanning 921 candidate files across four consumer repositories finds 48 ar-SA date findings (44 direct plus 4 through constant locale tables, unnarrowed literal-union parameters, and optional-parameter option spreads), all inspected and showing a day, month or year; numbers, clock times, weekdays, narrowed parameters, mutated tables and explicit calendars stay silent. The third message covers toLocaleLowerCase() and toLocaleUpperCase() without a locale, where Turkish and Azerbaijani locales fold I/i to dotless ı and dotted İ and break English matching: the same four-repository scan finds 8 ambient case calls (3 in the main web application and 5 in a demo repository), all case-insensitive search or deduplication sites, while 10 calls with an explicit locale stay silent.",
+      "evidence": "Under an Arabic runtime locale, toLocaleDateString(), toLocaleTimeString([]) and toLocaleString(\"default\") all print Arabic digits, so a missing locale, an empty list and \"default\" are the same defect. Linting 4,215 files from three isolated consumer checkouts yields 79 findings, each read in context: 77 put a date, number or download in the viewer's locale inside an English interface, 2 write the same text to a data attribute that no user sees, and none formats with a named locale. A separate syntax scan listed 73 sites; the rule finds all of them and 6 more. Time zone reads through resolvedOptions(), tests and calls with a named locale stay silent. The second message covers ar-SA dates without a calendar: Node.js 22.9 (CLDR 45) prints them in Hijri, Node.js 22.12 (CLDR 46) in Gregorian. Scanning 921 candidate files across four consumer repositories finds 48 ar-SA date findings (44 direct plus 4 through constant locale tables, unnarrowed literal-union parameters, and optional-parameter option spreads), all inspected and showing a day, month or year; numbers, clock times, weekdays, narrowed parameters, mutated tables and explicit calendars stay silent. The third message covers toLocaleLowerCase() and toLocaleUpperCase() without a locale, where Turkish and Azerbaijani locales fold I/i to dotless \u0131 and dotted \u0130 and break English matching: the same four-repository scan finds 8 ambient case calls (3 in the main web application and 5 in a demo repository), all case-insensitive search or deduplication sites, while 10 calls with an explicit locale stay silent.",
       "outcome": "Keep at WARNING without autofix, because naming a locale, calendar or case mapping changes the text some viewers see. Promotion waits for the remaining sites to be fixed and a warning release."
     },
     {
@@ -5562,6 +5586,14 @@
       "state": "complete",
       "evidence": "Internal consumer repository calibration (2026-12-18): 0 findings on main web application and 0 findings in code-standards dogfood. Focused unit tests and executable documentation examples pass with zero inspected false positives.",
       "outcome": "Promoted no-browser-blocking-dialogs from warning to error."
+    },
+    {
+      "task": "rule-audit/typescript/no-browser-read-in-state-init",
+      "family": "typescript",
+      "ruleId": "no-browser-read-in-state-init",
+      "state": "pending",
+      "evidence": "52 focused unit and executable documentation tests pass (24 of 30 mutation probes killed). Snapshot scans across demo applications produced 53 findings in 36 applications and 2 findings in one product web application, with an independent 32-finding audit verified at 32/32 true positives, zero findings across two other product repositories, and 0/15 false alarms on adversarial valid snippets.",
+      "outcome": "Introduce at warning severity without autofix so SSR-breaking and hydration-mismatching browser reads in client state initializers are moved to useSyncExternalStore or synced in useEffect."
     },
     {
       "task": "rule-audit/typescript/no-busy-label-in-closing-action",
@@ -5925,6 +5957,14 @@
       "outcome": "Promoted no-explicit-type-predicate from warning to error."
     },
     {
+      "task": "rule-audit/typescript/no-fallback-font-on-paired-script",
+      "family": "typescript",
+      "ruleId": "no-fallback-font-on-paired-script",
+      "state": "pending",
+      "evidence": "51 focused unit and executable documentation tests pass (21 of 30 mutation probes killed). Snapshot scans across demo applications produced 15 findings in 14 applications, with all 15 findings independently audited (14 true positives and 1 documented single-file CSS-order edge case), zero findings across three product repositories, and 0/15 false alarms on adversarial valid snippets.",
+      "outcome": "Introduce at warning severity without autofix so Latin-only font loaders paired with a non-Latin script font explicitly set adjustFontFallback: false."
+    },
+    {
       "task": "rule-audit/typescript/no-fat-try-blocks",
       "family": "typescript",
       "ruleId": "no-fat-try-blocks",
@@ -6097,6 +6137,12 @@
       "state": "pending",
       "evidence": "Replaces the native no-await-in-loop and reports a part of it. The three product repositories hold one finding outside tests, whose disable comment states a reason. About 70 findings outside tests in four open source projects were read with an earlier draft; ordered hooks and steps were wrong and are now excluded, and three or four stay open to argument because the order matters only to the other side. Later review removed calls that share one database transaction and lists of chunks, then lists that grow while they are walked, ordered writes and gates in nested loops, generators, and state that ends the loop by throwing. Three further consumer repositories hold 317 findings outside tests. Of 24 read at random, about half are deliberately one at a time, such as bounded provider reads, ordered tool effects and seeds, and many already carry a written reason, so an error would mostly buy suppressions.",
       "outcome": "Keep as a warning without a fixer until 30 fresh findings outside tests hold at most one wrong one. Consumers delete the old disable comments, or rename them where a loop is still reported. Clients hidden behind a method or a store remain known false positives, and aliases of an object that keeps state are not followed."
+    },
+    {
+      "task": "rule-audit/typescript/no-inherited-in-check",
+      "family": "typescript",
+      "ruleId": "no-inherited-in-check",
+      "state": "pending"
     },
     {
       "task": "rule-audit/typescript/no-inherited-table-handler",
@@ -7010,6 +7056,14 @@
       "outcome": "Introduce at WARNING without an autofix, because choosing between storing an ID, deriving a live fallback for server-paged views, or fetching the detail by ID depends on the view."
     },
     {
+      "task": "rule-audit/typescript/no-state-dependent-nullable",
+      "family": "typescript",
+      "ruleId": "no-state-dependent-nullable",
+      "state": "pending",
+      "evidence": "Measured across three product repositories and demo applications without tests (~26,500 TypeScript files, ~12.3 s warm with SARJ_TYPE_AWARE=1): 24 findings on current heads (2 -> 1 after paired cleanup across product repositories, 22 across demo applications), all 24 inspected and confirmed true positives (3 tag-gated built-in error throws + 21 multi-tag nullable payload dispatches); 0 false positives. Thirty-six focused rule tests and four executable documentation examples cover tag-gated throws, multi-tag dispatches, already-discriminated unions with optional variant fields, nullable tag unions, plain boolean tags, custom domain errors, scalar falsiness, shadowed locals, and subject mutations.",
+      "outcome": "Publish as a warning without autofix, because replacing a flat object with a discriminated union changes consumer and producer types."
+    },
+    {
       "task": "rule-audit/typescript/no-state-update-before-transition-await",
       "family": "typescript",
       "ruleId": "no-state-update-before-transition-await",
@@ -7245,6 +7299,14 @@
       "state": "pending",
       "evidence": "Four past fixes that guarded browser storage were replayed. Three of the four places are reported before their fix; the fourth is in an async function, which the rule skips. Two files are silent after the fix, and the other two still have another unguarded read. A second reader went through 83 findings in three repositories, including all 14 in the two product web apps, and called none of them harmless. It also wrote 117 samples; the likely false alarms and misses it found are fixed or listed as limitations.",
       "outcome": "Introduce at WARNING without a fixer, because the fallback belongs to the feature. Promote after consumers upgrade."
+    },
+    {
+      "task": "rule-audit/typescript/no-unguarded-close-listener",
+      "family": "typescript",
+      "ruleId": "no-unguarded-close-listener",
+      "state": "pending",
+      "evidence": "Scanned across demo apps and three product repositories (26,112 files): 27 findings in demo apps (27/27 verified true positives across 12 independent origins covering LiveKit Room Disconnected and WebSocket close listeners) and 0 findings across all three product repositories.",
+      "outcome": "Introduce at WARNING without autofix; promote after consumer rollout and calibration."
     },
     {
       "task": "rule-audit/typescript/no-unguarded-origin-url-parse",
@@ -8210,6 +8272,14 @@
       "state": "pending",
       "evidence": "Executable examples and focused controls are maintained in packages/typescript/tests/rules/require-constrained-schema-integer.test.ts. Pinned multi-repository field precision/recall and comparative performance calibration remain pending; focused passing tests do not establish those results. 2026-11-15 separate severity review: see packages/standards/benchmarks/warning-severity-review-20261115.json. Recognition and autofix boundaries are preserved; native corpus findings match after severity normalization. Field-calibration completion is not claimed.",
       "outcome": "Promote to ERROR under the reviewed source policy. Enforce the existing finite native props contract, stable single-use alias convention or explicit limit/version field-domain policy. Preserve partial type-information abstentions, valid sentinels and existing safe-fix boundaries. Broader field calibration retains its existing state."
+    },
+    {
+      "task": "rule-audit/typescript/require-dialog-accessible-name",
+      "family": "typescript",
+      "ruleId": "require-dialog-accessible-name",
+      "state": "pending",
+      "evidence": "Run across 9,090 TSX/JSX files of three consumer repositories in 1.7s (0 errors): 22 findings across 20 files in 19 demo applications (18 role=\"dialog\", 3 role=\"alertdialog\", 1 native <dialog>; all 22 inspected with 0 false positives), 0 findings across two product repositories, and 0 findings in code-standards dogfood. Closes the enforcement gap left by require-dialog-role (which stops once a dialog role or <dialog> tag is present) and omitted jsx-a11y/role-has-required-aria-props.",
+      "outcome": "Introduce at WARNING without autofix for intrinsic HTML and Framer Motion dialog/alertdialog containers that lack aria-label, aria-labelledby, or title and have no prop spread."
     },
     {
       "task": "rule-audit/typescript/require-dialog-role",

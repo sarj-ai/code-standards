@@ -363,6 +363,7 @@ from sarj_python_lint.rules.no_exception_text_in_500_detail import NoExceptionTe
 from sarj_python_lint.rules.no_expired_entry_point import NoExpiredEntryPoint
 from sarj_python_lint.rules.no_failure_conflated_with_absence import NoFailureConflatedWithAbsence
 from sarj_python_lint.rules.no_false_default_in_patch_model import NoFalseDefaultInPatchModel
+from sarj_python_lint.rules.no_fastapi_http_exception_handler import NoFastapiHttpExceptionHandler
 from sarj_python_lint.rules.no_field_by_field_model_copy import NoFieldByFieldModelCopy
 from sarj_python_lint.rules.no_fixed_message_property_on_model import NoFixedMessagePropertyOnModel
 from sarj_python_lint.rules.no_folded_bad_request_not_found import NoFoldedBadRequestNotFound
@@ -440,6 +441,7 @@ from sarj_python_lint.rules.no_state_dependent_nullable import NoStateDependentN
 from sarj_python_lint.rules.no_stdlib_newer_than_target import NoStdlibNewerThanTarget
 from sarj_python_lint.rules.no_swallowed_exception import NoSwallowedException
 from sarj_python_lint.rules.no_sys_path_mutation import NoSysPathMutation
+from sarj_python_lint.rules.no_timedelta_seconds import NoTimedeltaSeconds
 from sarj_python_lint.rules.no_type_checking_only_model_annotation import NoTypeCheckingOnlyModelAnnotation
 from sarj_python_lint.rules.no_unclosed_forwarded_async_generator import NoUnclosedForwardedAsyncGenerator
 from sarj_python_lint.rules.no_ungrouped_currency import NoUngroupedCurrency
@@ -558,7 +560,9 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
         NoStdlibNewerThanTarget.id: NoStdlibNewerThanTarget,
+        NoFastapiHttpExceptionHandler.id: NoFastapiHttpExceptionHandler,
         NoLegacyHttpStatusName.id: NoLegacyHttpStatusName,
+        NoTimedeltaSeconds.id: NoTimedeltaSeconds,
         RequireMaskedMcpErrors.id: RequireMaskedMcpErrors,
         NoPartialJsonGuard.id: NoPartialJsonGuard,
         NoJsonLogEnvelopeOverwrite.id: NoJsonLogEnvelopeOverwrite,
