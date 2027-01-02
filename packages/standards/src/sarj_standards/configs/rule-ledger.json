@@ -144,6 +144,7 @@
       "no-fail-open-settings",
       "no-failure-conflated-with-absence",
       "no-false-default-in-patch-model",
+      "no-fastapi-http-exception-handler",
       "no-fastapi-on-event",
       "no-field-by-field-model-copy",
       "no-field-write-after-construction",
@@ -1593,6 +1594,7 @@
       "SARJ889",
       "SARJ890",
       "SARJ891",
+      "SARJ892",
       "SARJ896"
     ],
     "sql": [

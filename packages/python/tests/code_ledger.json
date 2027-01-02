@@ -634,5 +634,6 @@
   "SARJ889": "no-legacy-http-status-name",
   "SARJ890": "no-timedelta-seconds",
   "SARJ891": "prefer-named-union-alias",
+  "SARJ892": "no-fastapi-http-exception-handler",
   "SARJ896": "no-sql-day-without-time-zone"
 }

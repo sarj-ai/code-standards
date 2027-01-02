@@ -1705,6 +1705,14 @@
       "result": "Promoted SARJ670 (no-false-default-in-patch-model) from warning to error. Verified 0 false positives across 23,931 third-party files and first-party Python codebases."
     },
     {
+      "task": "rule-audit/python/no-fastapi-http-exception-handler",
+      "family": "python",
+      "ruleId": "no-fastapi-http-exception-handler",
+      "state": "pending",
+      "evidence": "Calibrated across 9,682 Python files in four repositories (three consumer repositories plus code-standards dogfood): 3 findings total (2 missing StarletteHTTPException registrations that miss 400/404/405 errors, 1 redundant stacked fastapi.HTTPException registration over StarletteHTTPException on the same handler), 3/3 inspected true positives, 0 false positives. Verified runtime behavior on FastAPI 0.165 and 21 focused unit tests covering aliases, subpackage imports, curried and imperative registrations, exception_handlers dicts, redundant stacked handlers, intentional split handlers, suppressions, and generated files.",
+      "outcome": "Introduce SARJ892 (no-fastapi-http-exception-handler) at WARNING without autofix because widening an exception handler from fastapi.HTTPException to starlette.exceptions.HTTPException changes 400/404/405 response bodies and headers. Promote only after warning rollout settles."
+    },
+    {
       "task": "rule-audit/python/no-fastapi-on-event",
       "family": "python",
       "ruleId": "no-fastapi-on-event",
