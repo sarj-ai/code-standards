@@ -17093,6 +17093,72 @@
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"debounceFunctions\": {\n      \"description\": \"Names of debounce or throttle helpers whose first argument runs later.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
+    "oxlint:no-stale-selected-snapshot": {
+      "sourceSha256": "341926a2ef059eae9e64466cd07e236a49e502e31b1537fcc2f8ce1a1443f577",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/orders-view.tsx",
+              "source": "import { useEffect, useState } from \"react\";\n\ninterface Order {\n  readonly id: string;\n  readonly customer: string;\n  readonly status: \"pending\" | \"confirmed\" | \"cancelled\";\n}\n\nexport function OrdersView() {\n  const [orders, setOrders] = useState<readonly Order[]>([]);\n  const [selectedId, setSelectedId] = useState<string | null>(null);\n\n  useEffect(() => {\n    async function load() {\n      const response = await fetch(\"/api/orders\");\n      const data = (await response.json()) as Order[];\n      setOrders(data);\n    }\n    void load();\n    const id = setInterval(() => {\n      void load();\n    }, 5000);\n    return () => {\n      clearInterval(id);\n    };\n  }, []);\n\n  const selected = orders.find((order) => order.id === selectedId) ?? null;\n\n  return (\n    <div>\n      <ul>\n        {orders.map((order) => (\n          <li key={order.id}>\n            <button\n              onClick={() => {\n                setSelectedId(order.id);\n              }}\n              type=\"button\"\n            >\n              {order.customer}\n            </button>\n          </li>\n        ))}\n      </ul>\n      {selected !== null ? (\n        <section>\n          <h3>{selected.customer}</h3>\n          <p>{selected.status}</p>\n        </section>\n      ) : null}\n    </div>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/orders-view.tsx",
+          "id": "derive-selected-by-id",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Store the selected item ID and derive the live item"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/paged-orders-view.tsx",
+              "source": "import { useEffect, useState } from \"react\";\n\ninterface Order {\n  readonly id: string;\n  readonly customer: string;\n  readonly status: \"pending\" | \"confirmed\" | \"cancelled\";\n}\n\nexport function PagedOrdersView({ page }: { readonly page: number }) {\n  const [orders, setOrders] = useState<readonly Order[]>([]);\n  const [selected, setSelected] = useState<Order | null>(null);\n\n  useEffect(() => {\n    async function load() {\n      const response = await fetch(`/api/orders?page=${page}`);\n      const data = (await response.json()) as Order[];\n      setOrders(data);\n    }\n    void load();\n    const id = setInterval(() => {\n      void load();\n    }, 5000);\n    return () => {\n      clearInterval(id);\n    };\n  }, [page]);\n\n  const current =\n    selected === null\n      ? null\n      : (orders.find((order) => order.id === selected.id) ?? selected);\n\n  return (\n    <div>\n      <ul>\n        {orders.map((order) => (\n          <li key={order.id}>\n            <button\n              onClick={() => {\n                setSelected(order);\n              }}\n              type=\"button\"\n            >\n              {order.customer}\n            </button>\n          </li>\n        ))}\n      </ul>\n      {current !== null ? (\n        <section>\n          <h3>{current.customer}</h3>\n          <p>{current.status}</p>\n        </section>\n      ) : null}\n    </div>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/paged-orders-view.tsx",
+          "id": "fallback-behind-live-lookup",
+          "outcome": "accept",
+          "scenarioId": "server-paged",
+          "title": "Fall back to the snapshot behind a live lookup for server-paged lists"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/orders-view.tsx",
+              "source": "import { useEffect, useState } from \"react\";\n\ninterface Order {\n  readonly id: string;\n  readonly customer: string;\n  readonly status: \"pending\" | \"confirmed\" | \"cancelled\";\n}\n\nexport function OrdersView() {\n  const [orders, setOrders] = useState<readonly Order[]>([]);\n  const [selected, setSelected] = useState<Order | null>(null);\n\n  useEffect(() => {\n    async function load() {\n      const response = await fetch(\"/api/orders\");\n      const data = (await response.json()) as Order[];\n      setOrders(data);\n    }\n    void load();\n    const id = setInterval(() => {\n      void load();\n    }, 5000);\n    return () => {\n      clearInterval(id);\n    };\n  }, []);\n\n  return (\n    <div>\n      <ul>\n        {orders.map((order) => (\n          <li key={order.id}>\n            <button\n              onClick={() => {\n                setSelected(order);\n              }}\n              type=\"button\"\n            >\n              {order.customer}\n            </button>\n          </li>\n        ))}\n      </ul>\n      {selected !== null ? (\n        <section>\n          <h3>{selected.customer}</h3>\n          <p>{selected.status}</p>\n        </section>\n      ) : null}\n    </div>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/orders-view.tsx",
+          "id": "stale-selected-snapshot",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not render an unsynced snapshot from a polled list"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/paged-orders-view.tsx",
+              "source": "import { useEffect, useState } from \"react\";\n\ninterface Order {\n  readonly id: string;\n  readonly customer: string;\n  readonly status: \"pending\" | \"confirmed\" | \"cancelled\";\n}\n\nexport function PagedOrdersView({ page }: { readonly page: number }) {\n  const [orders, setOrders] = useState<readonly Order[]>([]);\n  const [selected, setSelected] = useState<Order | null>(null);\n\n  useEffect(() => {\n    async function load() {\n      const response = await fetch(`/api/orders?page=${page}`);\n      const data = (await response.json()) as Order[];\n      setOrders(data);\n    }\n    void load();\n    const id = setInterval(() => {\n      void load();\n    }, 5000);\n    return () => {\n      clearInterval(id);\n    };\n  }, [page]);\n\n  return (\n    <div>\n      <ul>\n        {orders.map((order) => (\n          <li key={order.id}>\n            <button\n              onClick={() => {\n                setSelected(order);\n              }}\n              type=\"button\"\n            >\n              {order.customer}\n            </button>\n          </li>\n        ))}\n      </ul>\n      {selected !== null ? (\n        <section>\n          <h3>{selected.customer}</h3>\n          <p>{selected.status}</p>\n        </section>\n      ) : null}\n    </div>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/paged-orders-view.tsx",
+          "id": "stale-server-paged-snapshot",
+          "outcome": "reject",
+          "scenarioId": "server-paged",
+          "title": "Do not render an unsynced snapshot from a server-paged list"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-state-update-before-transition-await": {
       "sourceSha256": "990a735b94a654d860c42b5236120a2068397cf2753be181607bb597ec3c7d1c",
       "examples": [

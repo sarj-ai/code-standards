@@ -6898,6 +6898,14 @@
       "outcome": "Promoted to ERROR; deterministic Next.js App Router searchParams timer invariant."
     },
     {
+      "task": "rule-audit/typescript/no-stale-selected-snapshot",
+      "family": "typescript",
+      "ruleId": "no-stale-selected-snapshot",
+      "state": "pending",
+      "evidence": "8 findings across 5 distinct views (3 independent origins) in 20,400 TypeScript files of demo applications, and 0 findings across 5,709 TypeScript files in three product repositories. All 8 findings were read in full and each keeps a stale copy of a row from a polled collection in useState while rendering status and actions in a detail panel. Static lists, unrelated timers, separate detail fetches, edit/wizard seeds, confirmation dialogs, controlled table/picker props, render-time or effect-synced snapshots, and live lookup fallbacks stay silent.",
+      "outcome": "Introduce at WARNING without an autofix, because choosing between storing an ID, deriving a live fallback for server-paged views, or fetching the detail by ID depends on the view."
+    },
+    {
       "task": "rule-audit/typescript/no-state-update-before-transition-await",
       "family": "typescript",
       "ruleId": "no-state-update-before-transition-await",

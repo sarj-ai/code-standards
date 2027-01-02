@@ -218,6 +218,7 @@ import noSplitSqlWrites from "./rules/no-split-sql-writes.js";
 import noSpyOutlivingTest from "./rules/no-spy-outliving-test.js";
 import noStaleEffectAnswer from "./rules/no-stale-effect-answer.js";
 import noStaleSearchParamsInTimer from "./rules/no-stale-search-params-in-timer.js";
+import noStaleSelectedSnapshot from "./rules/no-stale-selected-snapshot.js";
 import noStateUpdateBeforeTransitionAwait from "./rules/no-state-update-before-transition-await.js";
 import noStaticFileParserImport from "./rules/no-static-file-parser-import.js";
 import noStaticHeavyClientImport from "./rules/no-static-heavy-client-import.js";
@@ -616,6 +617,7 @@ const RULES = {
   "no-spy-outliving-test": noSpyOutlivingTest,
   "no-stale-effect-answer": noStaleEffectAnswer,
   "no-stale-search-params-in-timer": noStaleSearchParamsInTimer,
+  "no-stale-selected-snapshot": noStaleSelectedSnapshot,
   "no-state-update-before-transition-await": noStateUpdateBeforeTransitionAwait,
   "no-static-file-parser-import": noStaticFileParserImport,
   "no-static-heavy-client-import": noStaticHeavyClientImport,
