@@ -256,6 +256,7 @@ import { NO_UNCONSUMED_FETCH_BODY_DOCUMENTATION } from "./no-unconsumed-fetch-bo
 import { NO_UNFORMATTED_CURRENCY_DOCUMENTATION } from "./no-unformatted-currency.js";
 import { NO_UNGUARDED_ASYNC_TRANSITION_DOCUMENTATION } from "./no-unguarded-async-transition.js";
 import { NO_UNGUARDED_BROWSER_STORAGE_DOCUMENTATION } from "./no-unguarded-browser-storage.js";
+import { NO_UNGUARDED_CLOSE_LISTENER_DOCUMENTATION } from "./no-unguarded-close-listener.js";
 import { NO_UNGUARDED_ORIGIN_URL_PARSE_DOCUMENTATION } from "./no-unguarded-origin-url-parse.js";
 import { NO_UNHANDLED_CLIPBOARD_WRITE_DOCUMENTATION } from "./no-unhandled-clipboard-write.js";
 import { NO_UNION_IN_COMMENT_DOCUMENTATION } from "./no-union-in-comment.js";
@@ -669,6 +670,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-unformatted-currency": NO_UNFORMATTED_CURRENCY_DOCUMENTATION,
   "no-unguarded-async-transition": NO_UNGUARDED_ASYNC_TRANSITION_DOCUMENTATION,
   "no-unguarded-browser-storage": NO_UNGUARDED_BROWSER_STORAGE_DOCUMENTATION,
+  "no-unguarded-close-listener": NO_UNGUARDED_CLOSE_LISTENER_DOCUMENTATION,
   "no-unguarded-origin-url-parse": NO_UNGUARDED_ORIGIN_URL_PARSE_DOCUMENTATION,
   "no-unhandled-clipboard-write": NO_UNHANDLED_CLIPBOARD_WRITE_DOCUMENTATION,
   "no-union-in-comment": NO_UNION_IN_COMMENT_DOCUMENTATION,

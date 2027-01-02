@@ -97,6 +97,9 @@
     "@sarj/no-stale-selected-snapshot": {
       "level": "warn"
     },
+    "@sarj/no-unguarded-close-listener": {
+      "level": "warn"
+    },
     "@sarj/no-json-throw-before-safe-parse": {
       "level": "warn"
     },

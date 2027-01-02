@@ -19226,6 +19226,72 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-unguarded-close-listener": {
+      "sourceSha256": "f884f2c2b9e734113fb9598f9818acd4dfd77d8d258876880a8c04e623d93b58",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/use-voice-call.ts",
+              "source": "import { Room, RoomEvent } from \"livekit-client\";\nimport { useCallback, useRef, useState } from \"react\";\n\ntype Phase = \"idle\" | \"connecting\" | \"connected\" | \"ended\" | \"failed\";\n\nexport function useVoiceCall() {\n  const [phase, setPhase] = useState<Phase>(\"idle\");\n  const roomRef = useRef<Room | null>(null);\n\n  const teardown = useCallback(() => {\n    const room = roomRef.current;\n    roomRef.current = null;\n    void room?.disconnect();\n  }, []);\n\n  const start = useCallback(\n    async (url: string, token: string) => {\n      teardown();\n      setPhase(\"connecting\");\n      const room = new Room();\n      roomRef.current = room;\n      room.on(RoomEvent.Disconnected, () => {\n        if (roomRef.current !== room) return;\n        roomRef.current = null;\n        setPhase(\"ended\");\n      });\n      try {\n        await room.connect(url, token);\n        setPhase(\"connected\");\n      } catch {\n        teardown();\n        setPhase(\"failed\");\n      }\n    },\n    [teardown],\n  );\n\n  return { phase, start, teardown };\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/use-voice-call.ts",
+          "id": "guarded-room-disconnected",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Verify the active room reference before mutating state on Disconnected"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/socket-controller.ts",
+              "source": "const STATE: { open: boolean; socket: WebSocket | null } = {\n  open: false,\n  socket: null,\n};\n\nexport function connectSocket(url: string): void {\n  closeSocket();\n  const socket = new WebSocket(url);\n  STATE.socket = socket;\n  socket.addEventListener(\"close\", () => {\n    if (STATE.socket !== socket) return;\n    STATE.open = false;\n    STATE.socket = null;\n  });\n}\n\nexport function closeSocket(): void {\n  const socket = STATE.socket;\n  STATE.socket = null;\n  STATE.open = false;\n  socket?.close();\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/socket-controller.ts",
+          "id": "guarded-websocket-close",
+          "outcome": "accept",
+          "scenarioId": "websocket",
+          "title": "Check instance identity before clearing shared WebSocket state"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/use-voice-call.ts",
+              "source": "import { Room, RoomEvent } from \"livekit-client\";\nimport { useCallback, useRef, useState } from \"react\";\n\ntype Phase = \"idle\" | \"connecting\" | \"connected\" | \"ended\" | \"failed\";\n\nexport function useVoiceCall() {\n  const [phase, setPhase] = useState<Phase>(\"idle\");\n  const roomRef = useRef<Room | null>(null);\n\n  const teardown = useCallback(() => {\n    const room = roomRef.current;\n    roomRef.current = null;\n    void room?.disconnect();\n  }, []);\n\n  const start = useCallback(\n    async (url: string, token: string) => {\n      teardown();\n      setPhase(\"connecting\");\n      const room = new Room();\n      roomRef.current = room;\n      room.on(RoomEvent.Disconnected, () => {\n        setPhase((current) =>\n          current === \"connecting\" || current === \"connected\" ? \"ended\" : current,\n        );\n      });\n      try {\n        await room.connect(url, token);\n        setPhase(\"connected\");\n      } catch {\n        teardown();\n        setPhase(\"failed\");\n      }\n    },\n    [teardown],\n  );\n\n  return { phase, start, teardown };\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/use-voice-call.ts",
+          "id": "unguarded-room-disconnected",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not mutate shared call phase in an unguarded Room Disconnected listener"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/socket-controller.ts",
+              "source": "const STATE: { open: boolean; socket: WebSocket | null } = {\n  open: false,\n  socket: null,\n};\n\nexport function connectSocket(url: string): void {\n  closeSocket();\n  const socket = new WebSocket(url);\n  STATE.socket = socket;\n  socket.addEventListener(\"close\", () => {\n    STATE.open = false;\n    STATE.socket = null;\n  });\n}\n\nexport function closeSocket(): void {\n  const socket = STATE.socket;\n  STATE.socket = null;\n  STATE.open = false;\n  socket?.close();\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/socket-controller.ts",
+          "id": "unguarded-websocket-close",
+          "outcome": "reject",
+          "scenarioId": "websocket",
+          "title": "Do not clear shared socket state from an unguarded WebSocket close listener"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-unguarded-origin-url-parse": {
       "sourceSha256": "35952216c99764b492912a439d270d4759d52ae2fbc5d12c74fc228b64635468",
       "examples": [
