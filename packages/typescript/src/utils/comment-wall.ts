@@ -78,7 +78,7 @@ const TAG_TOKEN_RE = /@\w+/g;
 const BANNER_RE = /[=\-─-╿*#~_.]{3,}/;
 
 // Prose the tokenizer cannot read, so "adds no new word" is unmeasurable.
-const NON_ASCII_LETTER_RE = /[^\p{ASCII}\p{N}\p{P}\p{Z}]/u;
+export const NON_ASCII_LETTER_RE = /[^\p{ASCII}\p{N}\p{P}\p{Z}]/u;
 
 const WALL_STOPWORDS: ReadonlySet<string> = new Set(
   `the a an of to for in on with and or as at by is are was be been being

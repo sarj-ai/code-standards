@@ -9,6 +9,7 @@ import type { ESTree, Node, SourceCode } from "../types.js";
 import { isErasedExpression, outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
 import { importSpecifierName } from "../utils/import-specifier-name.js";
 import { findVariable, scopedStaticString, staticString } from "../utils/static-string.js";
+import { TEST_OPERATOR } from "../utils/syntax-kinds.js";
 import { classTokens } from "../utils/tailwind.js";
 import { booleanProof, formatWithParens, isEmptyClassAlternate, NEEDS_LOGICAL_PARENS, negateConditionText } from "./_cn-ternary.js";
 import { hasDirective, hasServerBoundary } from "./_import-binding.js";
@@ -26,7 +27,6 @@ const STYLESHEET_RE = /\.(?:css|less|sass|scss)$/u;
 // `cn` reads the text before the first dash as a Tailwind utility, and these utilities accept any value after it.
 const CSS_MODULE_RE =
   /(?:^|\/)(?!(?:accent|bg|border|caret|decoration|divide|fill|font|from|index|outline|placeholder|ring|shadow|stroke|text|to|via)\.)\w+\.module\.(?:css|less|sass|scss)$/u;
-const COMPARISON_RE = /^(?:[!=]==?|[<>]=?|in|instanceof)$/u;
 const NON_HTML_WHITESPACE = /[^\S\t\n\f\r ]/u;
 const HTML_WHITESPACE_RE = /[\t\n\f\r ]+/u;
 const SAFE_TAILWIND_MERGE_V3_RE = /^(?:[~^]|>=)?\s*(?:[3-9]|\d{2,})(?:\.\d+){0,2}(?:-[\w.-]+)?$/u;
@@ -553,7 +553,7 @@ function moduleClassCount(node: Node, sourceCode: Readonly<SourceCode>, filtered
 // Whether the value is a boolean: `cn` may not accept the type of any other `&&` operand.
 function isBoolean(node: Node): boolean {
   return (node.type === "UnaryExpression" && node.operator === "!") ||
-    (node.type === "BinaryExpression" && COMPARISON_RE.test(node.operator));
+    (node.type === "BinaryExpression" && TEST_OPERATOR.test(node.operator));
 }
 
 function sum(left: number | null, right: number | null): number | null {

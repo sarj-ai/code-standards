@@ -6,6 +6,9 @@ import { reactHook } from "./react-prop-bindings.js";
 import { stableValueBinding } from "./stable-value-binding.js";
 import { findVariable } from "./static-string.js";
 
+// Every starter that the rules resolve is spelled `startTransition` or destructured from `useTransition`.
+export const TRANSITION_TEXT = /\b(?:start|use)Transition\b/u;
+
 /** Which React Transition starter a callee is: imported directly, or returned second by a `useTransition()` call. */
 export function transitionStarter(source: SourceCode, callee: Node): "hook" | "standalone" | null {
   if (reactHook(source, callee, "startTransition")) return "standalone";

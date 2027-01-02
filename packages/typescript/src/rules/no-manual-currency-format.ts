@@ -7,6 +7,7 @@
 
 import { defineRule, type ESTree, type Identifier, type Node, type SourceCode, type TsVariable } from "../types.js";
 import { outerExpression, parentOf, unwrapChain, unwrapExpression } from "../utils/ast.js";
+import { ROUNDING_METHODS } from "../utils/built-in-names.js";
 import { currencyPosition, isCurrencyFrontendFile, MENTIONS_CURRENCY, shownExpression, surroundings } from "../utils/currency-context.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGlobalName, isIntl } from "../utils/intl.js";
@@ -22,7 +23,6 @@ const PARSE_INT_GLOBAL: ReadonlySet<string> = new Set(["parseInt"]);
 const BIGINT_GLOBAL: ReadonlySet<string> = new Set(["BigInt"]);
 const DATE_CONSTRUCTORS: ReadonlySet<string> = new Set(["Date", "TZDate"]);
 const NON_NUMERIC_TYPE_NAMES: ReadonlySet<string> = new Set(["Date", "TZDate", "Array", "ReadonlyArray", "Set", "Map"]);
-const ROUNDING_METHODS: ReadonlySet<string> = new Set(["round", "floor", "ceil", "trunc"]);
 const MIN_MAX_METHODS: ReadonlySet<string> = new Set(["min", "max"]);
 const INTEGER_PROPERTIES: ReadonlySet<string> = new Set(["length"]);
 const BITWISE_OPERATORS: ReadonlySet<string> = new Set(["|", "&", "^", "<<", ">>", ">>>"]);

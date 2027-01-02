@@ -13,6 +13,7 @@ import { docsUrl } from "../utils/docs-url.js";
 import { importSpecifierName } from "../utils/import-specifier-name.js";
 import { isConstDeclaration, stableValueBinding, writtenMember } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName, staticPropertyName, staticString } from "../utils/static-string.js";
+import { FUNCTION_TYPES } from "../utils/syntax-kinds.js";
 import { isFastifyReceiver } from "./_fastify.js";
 
 const NAME = "no-cors-wildcard-with-credentials";
@@ -29,7 +30,6 @@ const CONTROL_STATEMENTS: ReadonlySet<string> = new Set([
   "BlockStatement", "IfStatement", "SwitchStatement", "TryStatement", "ForStatement",
   "ForInStatement", "ForOfStatement", "WhileStatement", "DoWhileStatement", "WithStatement", "LabeledStatement",
 ]);
-const FUNCTION_TYPES: ReadonlySet<string> = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"]);
 const ALIAS_INITIALIZER_TYPES: ReadonlySet<string> = new Set([
   "Identifier", "MemberExpression", "AssignmentExpression", "ConditionalExpression", "LogicalExpression", "SequenceExpression",
 ]);

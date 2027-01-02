@@ -21,7 +21,7 @@ import { isGeneratedFile, isScriptFile, isStoryFile, isTestFile } from "../utils
 import { enclosingFunction, localValue, stableFunction, stableValueBinding } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName, staticString } from "../utils/static-string.js";
 import { tsrsServices } from "../utils/tsrs-services.js";
-import { hasPrototypeMutation, isNullPrototypeTable, isUnshadowedGlobalMember } from "./_inherited-table.js";
+import { hasPrototypeMutation, isNullPrototypeTable, isUnshadowedGlobalMember, NULL_PROTO_WRAPPER, PRESERVING_KEY_METHOD } from "./_inherited-table.js";
 
 const NAME = "no-inherited-in-check";
 
@@ -44,8 +44,6 @@ const OBJECT_PROTOTYPE_KEY_SET: ReadonlySet<string> = new Set(OBJECT_PROTOTYPE_K
 const ENTRY_METHOD = /^(?:every|filter|find|findLast|flatMap|forEach|map|some)$/u;
 const REDUCE_METHOD = /^(?:reduce|reduceRight)$/u;
 const OWN_KEYS_METHOD = /^(?:getOwnPropertyNames|keys)$/u;
-const PRESERVING_KEY_METHOD = /^(?:filter|reverse|slice|sort|toReversed|toSorted)$/u;
-const NULL_PROTO_WRAPPER = /^(?:assign|defineProperties|defineProperty|freeze|preventExtensions|seal)$/u;
 const WRAPPED_DEFAULT_LIB_ALIASES: ReadonlySet<string> = new Set([
   "Omit",
   "Partial",

@@ -12,12 +12,12 @@ import { isFetchRequestType } from "../utils/is-fetch-request-type.js";
 import { isTestFile } from "../utils/paths.js";
 import { FLAG_PREFIXES, isAuthSecretName, leadingWord, SECRET_WORDS, tokenize } from "../utils/secret-names.js";
 import { findVariable, getPropertyName, staticString } from "../utils/static-string.js";
+import { EQUALITY_OPERATORS } from "../utils/syntax-kinds.js";
 
 const NAME = "prefer-constant-time-secret-compare";
 
 type Identifier = Extract<Node, { type: "Identifier" }>;
 
-const EQUALITY_OPERATORS: ReadonlySet<string> = new Set(["===", "!==", "==", "!="]);
 const AUTH_TOKEN_QUALIFIERS: ReadonlySet<string> = new Set(["access", "refresh", "session", "admin", "csrf", "xsrf", "auth", "authentication", "signing", "api"]);
 
 const SENTINEL_IDENTIFIERS: ReadonlySet<string> = new Set(["undefined", "NaN"]);
@@ -242,7 +242,6 @@ export default defineRule({
     };
   },
 });
-
 
 /** The plain type name that annotates a binding, as in `headers: Headers`. */
 function annotatedName(definition: TsDefinition | null): Identifier | null {

@@ -13,6 +13,7 @@ import { docsUrl } from "../utils/docs-url.js";
 import { createLogMatcher, LOGGING_OPTION_PROPERTIES, type LoggingOptions, type LogMatcher } from "../utils/logging.js";
 import { isTestFile } from "../utils/paths.js";
 import { findVariable } from "../utils/static-string.js";
+import { FUNCTION_TYPES } from "../utils/syntax-kinds.js";
 
 const NAME = "no-log-only-catch";
 
@@ -31,12 +32,6 @@ const SINGLE_STATEMENT_HOSTS: ReadonlySet<string> = new Set([
 
 const COERCIONS: ReadonlySet<string> = new Set(["String", "Number", "Boolean", "BigInt"]);
 const LOOSE_OR_STRICT_EQUALITY: ReadonlySet<string> = new Set(["==", "==="]);
-
-const FUNCTION_TYPES: ReadonlySet<string> = new Set([
-  "ArrowFunctionExpression",
-  "FunctionDeclaration",
-  "FunctionExpression",
-]);
 
 interface StatementSlot {
   readonly list: readonly Node[];

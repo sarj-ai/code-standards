@@ -6,6 +6,7 @@ import { twMerge } from "tailwind-merge";
 
 import { defineRule, type ESTree, type Node, type Scope, type SourceCode, type TsReference, tsVariable } from "../types.js";
 import { outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
+import { TRIM_METHODS } from "../utils/built-in-names.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { importSpecifierName } from "../utils/import-specifier-name.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
@@ -27,7 +28,6 @@ const MIN_SHARED_CLASSES = 5;
 const MERGE_CALLEES: ReadonlySet<string> = new Set(["cn", "cx", "twMerge"]);
 const CLASS_MERGE_CALLEES: ReadonlySet<string> = new Set([...MERGE_CALLEES, "clsx", "classnames", "classNames"]);
 const DEFAULT_CLASS_HELPER_SOURCES: ReadonlySet<string> = new Set(["clsx", "classnames"]);
-const TRIM_METHODS: ReadonlySet<string> = new Set(["trim", "trimStart", "trimEnd"]);
 const NON_CLASS_HELPER_SOURCE_RE = /(?:\/bind|\.(?:css|less|sass|scss))$/u;
 const SUPPRESSING_DIRECTIVE_TARGETS: ReadonlySet<string> = new Set([NAME, `@sarj/${NAME}`, "@sarj"]);
 

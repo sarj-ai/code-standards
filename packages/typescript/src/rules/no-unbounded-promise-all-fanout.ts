@@ -4,6 +4,7 @@
 
 import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
 import { forEachAstChild, parentOf, unwrapExpression } from "../utils/ast.js";
+import { OBJECT_COLLECTION_METHODS } from "../utils/built-in-names.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { enclosingFunction, stableConstInitializer } from "../utils/stable-value-binding.js";
@@ -13,7 +14,6 @@ const NAME = "no-unbounded-promise-all-fanout";
 const SUMMARY = "Bound concurrency on Promise.all(items.map(...)) fanout instead of launching unbounded parallel work.";
 const SMALL_LITERAL_LIMIT = 10;
 const PROMISE_FANOUT_METHODS: ReadonlySet<string> = new Set(["all", "allSettled"]);
-const OBJECT_COLLECTION_METHODS: ReadonlySet<string> = new Set(["keys", "values", "entries"]);
 const NON_EXPANDING_ARRAY_METHODS: ReadonlySet<string> = new Set([
   "filter",
   "map",

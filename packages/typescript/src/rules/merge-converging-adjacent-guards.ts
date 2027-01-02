@@ -6,6 +6,7 @@ import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js
 import { forEachAstChild, parentOf } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile } from "../utils/paths.js";
+import { LINE_TERMINATOR } from "../utils/syntax-kinds.js";
 
 const NAME = "merge-converging-adjacent-guards";
 const EXITS: ReadonlySet<string> = new Set([
@@ -30,7 +31,6 @@ const FUNCTIONS: ReadonlySet<string> = new Set([
   "ArrowFunctionExpression", "FunctionDeclaration", "FunctionExpression",
 ]);
 const AST_METADATA: ReadonlySet<string> = new Set(["parent", "loc", "range", "start", "end"]);
-const LINE_TERMINATOR = /[\r\n\u2028\u2029]/u;
 
 type Transfer = ESTree.BreakStatement | ESTree.ContinueStatement | ESTree.ReturnStatement;
 

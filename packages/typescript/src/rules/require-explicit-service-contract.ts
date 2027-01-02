@@ -11,11 +11,10 @@
 import { defineRule } from "../types.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { existingFactoryContractFix } from "../utils/existing-factory-contract-fix.js";
-import { isGeneratedFile, isScriptFile, isStoryFile, isTestFile } from "../utils/paths.js";
+import { isGeneratedFile, isScriptFile, isStoryFile, isTestFile, JAVASCRIPT_FILE_RE } from "../utils/paths.js";
 import { hasDeclaredServiceContract, isExportedServiceClass, serviceFile, serviceOperations } from "./_service-class.js";
 
 const NAME = "require-explicit-service-contract";
-const JAVASCRIPT_FILE_RE = /\.(?:js|jsx|mjs|cjs)$/iu;
 
 const BOUNDARY_SUFFIX =
   /(?:Service|ServiceImpl|Store|Repository|Provider|Executor|Enqueuer|Runner|Platform|Manager|ManagerImpl|Detector|Control|Refresher|Reader|Settlement|Retry|Stop|Catalog|DAO)$/u;

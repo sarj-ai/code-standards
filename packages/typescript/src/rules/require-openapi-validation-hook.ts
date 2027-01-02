@@ -7,6 +7,7 @@ import { dirname } from "node:path";
 import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
 import { directArgumentCall, isFunction, outerExpression, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
+import { HONO_ZOD_OPENAPI } from "../utils/module-names.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { stableConstInitializer, stableValueBinding } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName, scopedStaticString, staticString } from "../utils/static-string.js";
@@ -17,7 +18,6 @@ import { openApiRoute, propertyObject, propertyValue } from "./_openapi-route.js
 import { findPackageRoot } from "./_shadcn-project.js";
 
 const NAME = "require-openapi-validation-hook";
-const MODULE = "@hono/zod-openapi";
 const DEFAULT_HOOK = "defaultHook";
 /** The parts that count without a look at their schema: a repeated query key or a body of the wrong shape fails almost any. */
 const FALLIBLE_TARGETS: ReadonlySet<string> = new Set(["form", "json", "query"]);
@@ -134,7 +134,7 @@ export default defineRule({
         optionsUnknown = false;
         const { ast, text } = context.sourceCode;
         const file = { filename: context.filename, cwd: context.cwd };
-        return ast.body.some((node) => node.type === "ImportDeclaration" && node.source.value === MODULE) &&
+        return ast.body.some((node) => node.type === "ImportDeclaration" && node.source.value === HONO_ZOD_OPENAPI) &&
           !text.includes(DEFAULT_HOOK) && !DOCUMENTS_LIBRARY_ERROR.test(text) && !isTestFile(file) && !isGeneratedFile(file, text);
       },
       NewExpression(node) {

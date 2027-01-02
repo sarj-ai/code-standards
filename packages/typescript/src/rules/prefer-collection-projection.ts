@@ -4,6 +4,7 @@ import type { Comment, Fixer } from "@oxlint/plugins";
 
 import { defineRule, type ESTree, type Identifier, type Node, type ObjectPropertyNode, type Scope, type SourceCode, tsReference } from "../types.js";
 import { forEachAstChild, forEachOwnAstChild, outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
+import { GLOBAL_OBJECTS } from "../utils/built-in-names.js";
 import { nativeTypes } from "../utils/checked-native-source.js";
 import { hasCommentInSpan } from "../utils/comment-edits.js";
 import { docsUrl } from "../utils/docs-url.js";
@@ -11,14 +12,13 @@ import { isTypeOnlyNamespace } from "../utils/has-local-value-binding.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { enclosingFunction, stableConstInitializer, typeOnlyReference } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName, staticPropertyName } from "../utils/static-string.js";
+import { ASI_HAZARD_STARTS } from "../utils/syntax-kinds.js";
 import { type TsrsFile, tsrsServices, type TsrsServices } from "../utils/tsrs-services.js";
 import { hasIdentifierNamed } from "../utils/unused-private-binding.js";
 
 const NAME = "prefer-collection-projection";
 const SUMMARY = "Build returned collections and simple searches with direct functional operations.";
 const ITERATOR_METHODS: ReadonlySet<string> = new Set(["entries", "keys", "matchAll", "values"]);
-const ASI_HAZARD_STARTS: ReadonlySet<string> = new Set(["(", "[", "`", "/", "+", "-"]);
-const GLOBAL_OBJECTS: ReadonlySet<string> = new Set(["globalThis", "global", "window", "self"]);
 const SAFE_ARRAY_METHODS: ReadonlySet<string> = new Set(["from", "isArray", "of"]);
 const FILE_HAS_WITH = new WeakMap<Node, boolean>();
 const FILE_ARRAY_MUTATED = new WeakMap<ESTree.Program, boolean>();

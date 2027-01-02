@@ -4,14 +4,12 @@ import type { Node as TsNode, VariableDeclaration } from "tsrs/ast";
 import type { TypeReference } from "tsrs/sync";
 
 import type { Node } from "../types.js";
+import { NON_EXPANDING_ARRAY_METHODS } from "../utils/built-in-names.js";
 import { declarationNode, type NativeTypes, unionMembers } from "../utils/checked-native-source.js";
+import { HONO_ZOD_OPENAPI } from "../utils/module-names.js";
 import { unassertedValue } from "../utils/native-const-value.js";
 import { isZodModule } from "../utils/zod.js";
 
-const NON_EXPANDING_ARRAY_METHODS: ReadonlySet<string> = new Set([
-  "filter", "map", "slice", "toSorted", "toReversed", "sort", "reverse", "with",
-]);
-const ZOD_REEXPORT = "@hono/zod-openapi";
 const ZOD_ENUM_TYPE_NAMES: ReadonlySet<string> = new Set(["ZodEnum", "ZodMiniEnum", "$ZodEnum"]);
 const DECLARATION_FILE = /\.d\.[cm]?ts$/u;
 const MAX_DERIVATION_DEPTH = 6;
@@ -130,7 +128,7 @@ function zodImportName(identifier: TsNode, native: NativeTypes): string | null {
     return null;
   }
   const source = importDecl.moduleSpecifier.text;
-  if (source === ZOD_REEXPORT) return exportedName === "z" ? "z" : null;
+  if (source === HONO_ZOD_OPENAPI) return exportedName === "z" ? "z" : null;
   return isZodModule(source) ? exportedName : null;
 }
 

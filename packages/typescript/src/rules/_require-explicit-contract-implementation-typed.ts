@@ -19,7 +19,7 @@
  *   original.
  */
 
-import { isGeneratedFile, scopedFilename } from "../utils/paths.js";
+import { isGeneratedFile, scopedFilename, DECLARATION_FILE_RE } from "../utils/paths.js";
 import { nullTolerantAst, type TsrsFile, type TsrsNode, type TsrsNodeHandle, type TsrsRequest, type TsrsType } from "../utils/tsrs-services.js";
 
 /** A tsrs remote node: TypeScript's node shape, every child optional. */
@@ -113,7 +113,6 @@ const PROTOTYPE_MUTATIONS = new WeakMap<object, Map<string, boolean>>();
 const ESCAPED_CLASSES = new WeakMap<object, Map<string, ReadonlySet<number>>>();
 
 const OWNED_PATH_RE = /(?:^|[/\\])(?:node_modules|vendor|vendored|generated|dist)(?:[/\\])/u;
-const DECLARATION_FILE_RE = /\.d\.(?:[cm]?ts|[^/.]+\.ts)$/;
 
 export interface MissingImplementation {
   readonly implementation: RemoteNode;

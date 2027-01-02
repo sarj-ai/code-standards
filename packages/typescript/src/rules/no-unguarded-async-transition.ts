@@ -12,13 +12,11 @@ import { forEachOwnAstChild, isFunction, parentOf, unwrapExpression } from "../u
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { importsReactValue, reactHook } from "../utils/react-prop-bindings.js";
-import { transitionStarter } from "../utils/react-transition.js";
+import { transitionStarter, TRANSITION_TEXT } from "../utils/react-transition.js";
 import { localValue, stableValueBinding } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
 
 const NAME = "no-unguarded-async-transition";
-// Every starter this rule resolves is spelled `startTransition` or destructured from `useTransition`.
-const TRANSITION_TEXT = /\b(?:start|use)Transition\b/u;
 // TanStack Query settles these without rejecting unless `throwOnError` is set.
 const SETTLED_QUERY_METHODS: ReadonlySet<string> = new Set([
   "cancelQueries", "invalidateQueries", "prefetchInfiniteQuery", "prefetchQuery", "refetch", "refetchQueries", "resetQueries",

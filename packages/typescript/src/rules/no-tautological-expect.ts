@@ -13,11 +13,9 @@ import { docsUrl } from "../utils/docs-url.js";
 import { isTestFile } from "../utils/paths.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
 import { acceptedTestFrameworkName, EXPECT_ASSERTION } from "../utils/test-mock-provenance.js";
+import { EQUALITY_MATCHERS } from "../utils/test-vocabulary.js";
 
 const NAME = "no-tautological-expect";
-
-/** Matchers that take the expected value as their single argument. */
-const EQUALITY_MATCHERS: ReadonlySet<string> = new Set(["toBe", "toEqual", "toStrictEqual"]);
 
 /** Matchers that take no argument, so the receiver alone fixes the outcome. */
 const ZERO_ARG_MATCHERS: ReadonlyMap<string, (value: unknown) => boolean> = new Map([

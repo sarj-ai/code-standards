@@ -9,6 +9,7 @@
 
 import { defineRule, type ESTree, type Node, type ObjectPropertyNode, type SourceCode, type TsVariable } from "../types.js";
 import { outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
+import { GLOBAL_RECEIVERS } from "../utils/built-in-names.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { importsReactValue, reactHook } from "../utils/react-prop-bindings.js";
@@ -17,7 +18,6 @@ import { findVariable, staticPropertyName } from "../utils/static-string.js";
 
 const NAME = "no-unreleased-object-url-state";
 const EFFECT_HOOKS = ["useEffect", "useLayoutEffect"] as const;
-const GLOBAL_RECEIVERS: ReadonlySet<string> = new Set(["window", "globalThis", "self"]);
 
 /** The `useState` value that holds the URL, and the object property it sits under, if any. */
 interface StoredUrl {

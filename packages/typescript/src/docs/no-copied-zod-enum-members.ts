@@ -1,8 +1,7 @@
 /** @fileoverview no-copied-zod-enum-members — the documentation and executable examples of `@sarj/no-copied-zod-enum-members`. */
 
 import type { RuleDocumentation } from "../documentation.js";
-
-const MANIFEST = '{ "name": "shop" }\n';
+import { SHOP_MANIFEST } from "./_shop-manifest.js";
 
 export const NO_COPIED_ZOD_ENUM_MEMBERS_DOCUMENTATION = {
   defaultLevel: "warning",
@@ -28,7 +27,7 @@ export const NO_COPIED_ZOD_ENUM_MEMBERS_DOCUMENTATION = {
       title: "The type and the schema read one list",
       outcome: "no-match",
       files: [
-        { path: "package.json", source: MANIFEST },
+        { path: "package.json", source: SHOP_MANIFEST },
         { path: "src/job.ts", source: 'export const JOB_STATUSES = ["queued", "running", "done"] as const;\nexport type JobStatus = (typeof JOB_STATUSES)[number];\n' },
         { path: "src/stored-job.ts", source: 'import { z } from "zod";\n\nimport { JOB_STATUSES } from "./job";\n\nexport const StoredJobSchema = z.object({ id: z.string(), status: z.enum(JOB_STATUSES) });\n' },
       ],
@@ -41,7 +40,7 @@ export const NO_COPIED_ZOD_ENUM_MEMBERS_DOCUMENTATION = {
       title: "The schema writes the members of the type again",
       outcome: "match",
       files: [
-        { path: "package.json", source: MANIFEST },
+        { path: "package.json", source: SHOP_MANIFEST },
         { path: "src/job.ts", source: 'export type JobStatus = "queued" | "running" | "done";\n' },
         { path: "src/stored-job.ts", source: 'import { z } from "zod";\n\nexport const StoredJobSchema = z.object({ id: z.string(), status: z.enum(["queued", "running", "done"]) });\n' },
       ],
@@ -55,7 +54,7 @@ export const NO_COPIED_ZOD_ENUM_MEMBERS_DOCUMENTATION = {
       title: "The type and schema in one file read one list",
       outcome: "no-match",
       files: [
-        { path: "package.json", source: MANIFEST },
+        { path: "package.json", source: SHOP_MANIFEST },
         {
           path: "src/stored-job.ts",
           source: 'import { z } from "zod";\n\nexport const JOB_STATUSES = ["queued", "running", "done"] as const;\nexport type JobStatus = (typeof JOB_STATUSES)[number];\n\nexport const StoredJobSchema = z.object({ id: z.string(), status: z.enum(JOB_STATUSES) });\n',
@@ -71,7 +70,7 @@ export const NO_COPIED_ZOD_ENUM_MEMBERS_DOCUMENTATION = {
       title: "The schema writes the members of a type in the same file again",
       outcome: "match",
       files: [
-        { path: "package.json", source: MANIFEST },
+        { path: "package.json", source: SHOP_MANIFEST },
         {
           path: "src/stored-job.ts",
           source: 'import { z } from "zod";\n\nexport type JobStatus = "queued" | "running" | "done";\n\nexport const StoredJobSchema = z.object({ id: z.string(), status: z.enum(["queued", "running", "done"]) });\n',
@@ -87,7 +86,7 @@ export const NO_COPIED_ZOD_ENUM_MEMBERS_DOCUMENTATION = {
       title: "The field and the schema read one list",
       outcome: "no-match",
       files: [
-        { path: "package.json", source: MANIFEST },
+        { path: "package.json", source: SHOP_MANIFEST },
         { path: "src/job.ts", source: 'export const JOB_STATUSES = ["queued", "running", "done"] as const;\n\nexport interface Job {\n  id: string;\n  status: (typeof JOB_STATUSES)[number];\n}\n' },
         { path: "src/stored-job.ts", source: 'import { z } from "zod";\n\nimport { JOB_STATUSES } from "./job";\n\nexport const StoredJobSchema = z.object({ id: z.string(), status: z.enum(JOB_STATUSES) });\n' },
       ],
@@ -101,7 +100,7 @@ export const NO_COPIED_ZOD_ENUM_MEMBERS_DOCUMENTATION = {
       title: "The schema writes the members of a field again",
       outcome: "match",
       files: [
-        { path: "package.json", source: MANIFEST },
+        { path: "package.json", source: SHOP_MANIFEST },
         { path: "src/job.ts", source: 'export interface Job {\n  id: string;\n  status: "queued" | "running" | "done";\n}\n' },
         { path: "src/stored-job.ts", source: 'import { z } from "zod";\n\nexport const StoredJobSchema = z.object({ id: z.string(), status: z.enum(["queued", "running", "done"]) });\n' },
       ],

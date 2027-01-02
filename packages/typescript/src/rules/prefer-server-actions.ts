@@ -9,6 +9,7 @@
 
 import { defineRule, type Context, type ESTree, type Node, type Scope, type TsDefinition, type TsVariable } from "../types.js";
 import { unwrapExpression } from "../utils/ast.js";
+import { GLOBAL_RECEIVERS } from "../utils/built-in-names.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { importSpecifierName } from "../utils/import-specifier-name.js";
 import { findVariable, getPropertyName, staticPropertyName } from "../utils/static-string.js";
@@ -27,7 +28,6 @@ const SKIP_FILE_REGEX =
   /(?:\.test\.[jt]sx?$|\.spec\.[jt]sx?$|-(?:test|spec)\.[jt]sx?$|\/tests?\/|\/__tests__\/|\/__testfixtures__\/|\/scripts?\/|(?:^|\/)app(?:\/.*)?\/route\.[jt]sx?$|(?:^|\/)middleware\.[jt]sx?$|\/pages\/api\/)/;
 
 const LOCAL_AXIOS_FORBIDDEN_OPTIONS: ReadonlySet<string> = new Set(["baseURL", "adapter"]);
-const GLOBAL_FETCH_RECEIVERS: ReadonlySet<string> = new Set(["globalThis", "self", "window"]);
 
 type Ctx = Readonly<Context>;
 
@@ -42,7 +42,7 @@ function isDirectGlobalFetch(callee: Node, context: Ctx): boolean {
   }
   if (callee.type !== "MemberExpression" || staticPropertyName(callee, context.sourceCode) !== "fetch") return false;
   const receiver = unwrapExpression(callee.object);
-  return receiver.type === "Identifier" && GLOBAL_FETCH_RECEIVERS.has(receiver.name) && resolvesToGlobal(context, receiver);
+  return receiver.type === "Identifier" && GLOBAL_RECEIVERS.has(receiver.name) && resolvesToGlobal(context, receiver);
 }
 
 function resolvesToGlobal(

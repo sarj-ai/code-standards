@@ -4,6 +4,7 @@
 
 import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
 import { unwrapExpression } from "../utils/ast.js";
+import { GLOBAL_RECEIVERS } from "../utils/built-in-names.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { declaresPackage } from "../utils/is-frontend-source.js";
 import { isGeneratedFile, isScriptFile, isTestFile } from "../utils/paths.js";
@@ -11,7 +12,6 @@ import { getPropertyName, isUnshadowedGlobal } from "../utils/static-string.js";
 
 const NAME = "no-raw-history-search-manipulation";
 const HISTORY_METHODS: ReadonlySet<string> = new Set(["pushState", "replaceState"]);
-const GLOBAL_ROOTS: ReadonlySet<string> = new Set(["window", "globalThis", "self"]);
 const UNOBSERVING_ROUTERS: ReadonlySet<string> = new Set(["react-router", "react-router-dom"]);
 
 function importsPagesRouter(program: ESTree.Program): boolean {
@@ -28,7 +28,7 @@ function isGlobalHistoryReceiver(node: Node, sourceCode: SourceCode): boolean {
     getPropertyName(receiver) === "history"
   ) {
     const root = unwrapExpression(receiver.object);
-    return root.type === "Identifier" && GLOBAL_ROOTS.has(root.name) && isUnshadowedGlobal(sourceCode, root);
+    return root.type === "Identifier" && GLOBAL_RECEIVERS.has(root.name) && isUnshadowedGlobal(sourceCode, root);
   }
   return false;
 }

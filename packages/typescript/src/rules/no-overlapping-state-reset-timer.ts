@@ -2,6 +2,7 @@
 
 import { defineRule, tsVariable, type ESTree, type Identifier, type Node, type Scope, type SourceCode, type TsVariable } from "../types.js";
 import { contains, directArgumentCall, forEachAstChild, isErasedExpression, isFunction, isWrittenOrDeleted, outerExpression, parentOf, unconditionallyTerminates, unwrapChain, unwrapExpression, variablesIn } from "../utils/ast.js";
+import { GLOBAL_RECEIVERS } from "../utils/built-in-names.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { importsReactValue, reactHook } from "../utils/react-prop-bindings.js";
@@ -10,7 +11,6 @@ import { enclosingFunction, isConstDeclaration, stableConstInitializer, stableFu
 import { findVariable, getPropertyName, staticValue } from "../utils/static-string.js";
 
 const NAME = "no-overlapping-state-reset-timer";
-const GLOBAL_RECEIVERS: ReadonlySet<string> = new Set(["window", "globalThis", "self"]);
 const EFFECT_HOOKS = ["useEffect", "useLayoutEffect", "useInsertionEffect"] as const;
 
 function isGlobal(source: SourceCode, identifier: Identifier): boolean {

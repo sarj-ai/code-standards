@@ -74,6 +74,7 @@ import noDiscardedTaggedOutcome from "./rules/no-discarded-tagged-outcome.js";
 import noDiscardedValidationResult from "./rules/no-discarded-validation-result.js";
 import noDroppedLoadFailure from "./rules/no-dropped-load-failure.js";
 import noDuplicateLifecycleRefreshListeners from "./rules/no-duplicate-lifecycle-refresh-listeners.js";
+import noDuplicateModuleConstant from "./rules/no-duplicate-module-constant.js";
 import noDuplicateModuleFunction from "./rules/no-duplicate-module-function.js";
 import noDuplicateTestCase from "./rules/no-duplicate-test-case.js";
 import noDuplicateTypeDeclaration from "./rules/no-duplicate-type-declaration.js";
@@ -492,6 +493,7 @@ const RULES = {
   "no-discarded-validation-result": noDiscardedValidationResult,
   "no-dropped-load-failure": noDroppedLoadFailure,
   "no-duplicate-lifecycle-refresh-listeners": noDuplicateLifecycleRefreshListeners,
+  "no-duplicate-module-constant": noDuplicateModuleConstant,
   "no-duplicate-module-function": noDuplicateModuleFunction,
   "no-duplicate-test-case": noDuplicateTestCase,
   "no-duplicate-type-declaration": noDuplicateTypeDeclaration,

@@ -11,11 +11,11 @@ import { forEachOwnAstChild, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { findVariable, getPropertyName, staticString } from "../utils/static-string.js";
+import { EQUALITY_OPERATORS } from "../utils/syntax-kinds.js";
 
 const NAME = "no-hardcoded-model-render-condition";
 const DEFAULT_NAMES = String.raw`^(?:(?:selected|current|active|chosen|picked|default|effective)Model|model)(?:Id|Name|Slug)?$|^model_(?:id|name|slug)$`;
 const DEFAULT_ATTRIBUTES = ["disabled", "hidden", "readOnly"] as const;
-const EQUALITY: ReadonlySet<string> = new Set(["===", "!==", "==", "!="]);
 /** `model.id` and `model.name` carry the model's identity. */
 const IDENTITY_PROPERTIES: ReadonlySet<string> = new Set(["id", "name", "slug", "value", "key"]);
 const STRING_TESTS: ReadonlySet<string> = new Set(["startsWith", "endsWith", "includes"]);
@@ -106,7 +106,7 @@ export default defineRule({
         const init = depth < MAX_DEPTH ? constInit(node) : null;
         return init !== null && comparesModel(init, depth + 1) !== null ? node : null;
       }
-      const direct = (node.type === "BinaryExpression" && EQUALITY.has(node.operator) && equalsModelLiteral(node)) ||
+      const direct = (node.type === "BinaryExpression" && EQUALITY_OPERATORS.has(node.operator) && equalsModelLiteral(node)) ||
         (node.type === "CallExpression" && callTestsModel(node));
       if (direct) return node;
       let found: ESTree.Node | null = null;

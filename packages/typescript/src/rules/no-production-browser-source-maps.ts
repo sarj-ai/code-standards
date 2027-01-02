@@ -10,9 +10,9 @@
 import { defineRule } from "../types.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { canAutofixNextConfigLiteral, exportedNextConfigProperty } from "../utils/exported-next-config-property.js";
+import { NEXT_CONFIG_RE } from "../utils/paths.js";
 
 const NAME = "no-production-browser-source-maps";
-const NEXT_CONFIG_RE = /(?:^|\/)next\.config\.[cm]?[jt]s$/;
 
 export default defineRule({
   meta: {

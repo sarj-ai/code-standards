@@ -1049,6 +1049,7 @@ const RULES = {
   "@sarj/no-discarded-tagged-outcome": "error",
   "@sarj/no-discarded-validation-result": "error",
   "@sarj/no-duplicate-lifecycle-refresh-listeners": "error",
+  "@sarj/no-duplicate-module-constant": "warn",
   "@sarj/no-duplicate-module-function": "warn",
   "@sarj/no-duplicate-test-case": "error",
   "@sarj/no-duplicate-type-declaration": "error",

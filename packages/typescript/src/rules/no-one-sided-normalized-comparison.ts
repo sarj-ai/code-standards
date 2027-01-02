@@ -12,10 +12,10 @@ import { docsUrl } from "../utils/docs-url.js";
 import { calleeName } from "../utils/logging.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { findVariable, getPropertyName, staticValue } from "../utils/static-string.js";
+import { EQUALITY_OPERATORS } from "../utils/syntax-kinds.js";
 
 const NAME = "no-one-sided-normalized-comparison";
 const DEFAULT_NORMALIZERS = String.raw`^(?:normali[sz]e|serializ)\w*$`;
-const EQUALITY: ReadonlySet<string> = new Set(["===", "!==", "==", "!="]);
 const MAX_DEPTH = 4;
 const MARKED_NORMALIZED = /^(?:normali[sz]ed|canonical|serialized)/iu;
 
@@ -73,7 +73,7 @@ export default defineRule({
         return !(isTestFile(file) || isGeneratedFile(file, sourceCode.text));
       },
       BinaryExpression(node: ESTree.BinaryExpression) {
-        if (EQUALITY.has(node.operator)) compare(node, node.left, node.right);
+        if (EQUALITY_OPERATORS.has(node.operator)) compare(node, node.left, node.right);
       },
       CallExpression(node: ESTree.CallExpression) {
         const name = calleeName(node.callee);

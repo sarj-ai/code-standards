@@ -19,7 +19,7 @@ import { getPropertyName } from "../utils/static-string.js";
 import { isZodModule } from "../utils/zod.js";
 import { parseModuleSource } from "./_shadcn-project.js";
 import { packageGeneratedFiles } from "./no-copied-generated-enum.js";
-import { unwrapZodFieldWrappers, zodExtensionShape, zodMethodName, zodObjectFields, zodObjectShape, zodSchemaChain } from "./_zod-schema.js";
+import { unwrapZodFieldWrappers, zodExtensionShape, zodMethodName, zodObjectFields, zodObjectShape, zodSchemaChain, OBJECT_FACTORIES, INTEGER_FACTORIES } from "./_zod-schema.js";
 
 const NAME = "no-erased-zod-number-domain";
 const ZOD_IMPORT = /\bfrom\s*["']zod(?:\/[\w-]+)?["']/u;
@@ -27,9 +27,7 @@ const OBJECT_FACTORY_CALL = /\.(?:\s|\/\*(?:[^*]|\*(?!\/))*\*\/|\/\/[^\r\n]*(?![
 const EXPORT_CONST_SPLIT = /\/\*[\s\S]*?\*\/|\/\/[^\r\n]*|'(?:\\[\s\S]|[^'\\\r\n])*'|"(?:\\[\s\S]|[^"\\\r\n])*"|`(?:\\[\s\S]|[^`\\])*`|(\r?\n)(?=export const )/gu;
 const MAX_FILE_BYTES = 8_388_608;
 const MIN_KEYS = 3;
-const OBJECT_FACTORIES: ReadonlySet<string> = new Set(["object", "strictObject", "looseObject"]);
 const NUMBER_FACTORIES: ReadonlySet<string> = new Set(["number", "int", "int32", "uint32", "float32", "float64", "coerce.number"]);
-const INTEGER_FACTORIES: ReadonlySet<string> = new Set(["int", "int32", "uint32"]);
 const LOWER: ReadonlySet<string> = new Set(["gte", "gt", "min", "positive", "nonnegative"]);
 const UPPER: ReadonlySet<string> = new Set(["lte", "lt", "max", "negative", "nonpositive"]);
 const PASS_THROUGH: ReadonlySet<string> = new Set([

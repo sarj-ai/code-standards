@@ -12,12 +12,10 @@ import { forEachOwnAstChild, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { importsReactValue } from "../utils/react-prop-bindings.js";
-import { hookTupleElement, transitionStarter } from "../utils/react-transition.js";
+import { hookTupleElement, transitionStarter, TRANSITION_TEXT } from "../utils/react-transition.js";
 import { findVariable } from "../utils/static-string.js";
 
 const NAME = "no-state-update-before-transition-await";
-// Every starter this rule resolves is spelled `startTransition` or destructured from `useTransition`.
-const TRANSITION_TEXT = /\b(?:start|use)Transition\b/u;
 
 export default defineRule({
   meta: {

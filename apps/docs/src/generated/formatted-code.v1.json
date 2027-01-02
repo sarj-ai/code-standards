@@ -8839,6 +8839,58 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-duplicate-module-constant": {
+      "sourceSha256": "e213a29e0aed9ec567f1a7401caef27b1589c26fe7d64136b4efda36aea3ae2c",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{ \"name\": \"shop\" }\n"
+            },
+            {
+              "path": "src/requests/actions.ts",
+              "source": "import { CLOSED_STATUSES } from \"../statuses\";\nexport const isClosed = (status: string) => CLOSED_STATUSES.includes(status);\n"
+            },
+            {
+              "path": "src/statuses.ts",
+              "source": "export const CLOSED_STATUSES = [\"approved\", \"rejected\", \"withdrawn\"];\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/requests/actions.ts",
+          "id": "imported-constant",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Import the list"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{ \"name\": \"shop\" }\n"
+            },
+            {
+              "path": "src/requests/actions.ts",
+              "source": "const CLOSED_STATUSES = [\"approved\", \"rejected\", \"withdrawn\"];\nexport const isClosed = (status: string) => CLOSED_STATUSES.includes(status);\n"
+            },
+            {
+              "path": "src/statuses.ts",
+              "source": "export const CLOSED_STATUSES = [\"approved\", \"rejected\", \"withdrawn\"];\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/requests/actions.ts",
+          "id": "repeated-constant",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not repeat the list in another module"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-duplicate-module-function": {
       "sourceSha256": "4623f51f3a5d657f09b06e7a09147aa910e7300ddf0815b7bd06e8368280074b",
       "examples": [

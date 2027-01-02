@@ -7,6 +7,7 @@
 
 import { defineRule, type ESTree, type Identifier, type Node, type SourceCode } from "../types.js";
 import { outerExpression, parentOf, unwrapChain, unwrapExpression } from "../utils/ast.js";
+import { ROUNDING_METHODS } from "../utils/built-in-names.js";
 import { isCurrencyFrontendFile, MENTIONS_CURRENCY, showsMoney, type Surroundings, surroundings } from "../utils/currency-context.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGlobalName } from "../utils/intl.js";
@@ -20,7 +21,6 @@ const NUMBER_OBJECT: ReadonlySet<string> = new Set(["Number"]);
 const NUMBER_PARSE_METHODS: ReadonlySet<string> = new Set(["parseFloat", "parseInt"]);
 const MATH_GLOBAL: ReadonlySet<string> = new Set(["Math"]);
 const MATH_METHODS: ReadonlySet<string> = new Set(["round", "floor", "ceil", "trunc", "abs", "max", "min", "pow"]);
-const ROUNDING_METHODS: ReadonlySet<string> = new Set(["round", "floor", "ceil", "trunc"]);
 const MAX_METHOD: ReadonlySet<string> = new Set(["max"]);
 const NUMERIC_OPERATORS: ReadonlySet<string> = new Set(["-", "*", "/", "%", "**"]);
 const FORMATTED_METHODS: ReadonlySet<string> = new Set(["toFixed", "toLocaleString", "format"]);

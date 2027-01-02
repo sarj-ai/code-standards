@@ -4,10 +4,9 @@ import type { Node, SourceCode } from "../types.js";
 import { unwrapExpression } from "../utils/ast.js";
 import { stableConstInitializer, stableFunction } from "../utils/stable-value-binding.js";
 import { staticValue } from "../utils/static-string.js";
-import { zodObjectFields, zodObjectShape, zodSchemaChain, type ZodMethod } from "./_zod-schema.js";
+import { zodObjectFields, zodObjectShape, zodSchemaChain, type ZodMethod, ABSENCE_METHODS } from "./_zod-schema.js";
 
 const OBJECT_METHODS: ReadonlySet<string> = new Set(["brand", "describe", "loose", "meta", "openapi", "passthrough", "readonly", "strict", "strip"]);
-const ABSENCE_METHODS: ReadonlySet<string> = new Set(["default", "nullish", "optional", "prefault"]);
 const HARMLESS_METHODS: ReadonlySet<string> = new Set([
   ...ABSENCE_METHODS, "brand", "describe", "meta", "normalize", "nullable", "openapi", "readonly", "toLowerCase", "toUpperCase", "trim",
 ]);

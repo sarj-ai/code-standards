@@ -1003,6 +1003,9 @@
     "@sarj/no-erased-zod-literal-union": {
       "level": "error"
     },
+    "@sarj/no-duplicate-module-constant": {
+      "level": "warn"
+    },
     "@sarj/no-duplicate-module-function": {
       "level": "warn"
     },

@@ -16,13 +16,13 @@ import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isStoryFile, isTestFile } from "../utils/paths.js";
 import { localValue, stableValueBinding, typeOnlyReference, writtenMember } from "../utils/stable-value-binding.js";
 import { findVariable, isUnshadowedGlobal } from "../utils/static-string.js";
+import { ARITHMETIC_OPERATORS } from "../utils/syntax-kinds.js";
 import { staticPropertyKey } from "../utils/tailwind.js";
 
 const NAME = "no-static-inline-style";
 
 const STYLE_TYPE_RE = /^(?:const|(?:React\.)?CSSProperties)$/u;
 const STYLE_VALUE_PATH_RE = /^(?:ConditionalExpression|LogicalExpression|TS(?:As|Satisfies|NonNull)Expression|JSXExpressionContainer)$/u;
-const ARITHMETIC_OPS: ReadonlySet<string> = new Set(["+", "-", "*", "/", "%", "**"]);
 const OBJECT_KEY_READERS: ReadonlySet<string> = new Set([
   "keys",
   "getOwnPropertyNames",
@@ -126,7 +126,7 @@ function isStaticBinaryStyleValue(
   sourceCode: SourceCode,
   seen: ReadonlySet<Node>,
 ): boolean {
-  if (!ARITHMETIC_OPS.has(expr.operator)) return false;
+  if (!ARITHMETIC_OPERATORS.has(expr.operator)) return false;
   if (expr.operator === "+") {
     return isStaticStyleValue(expr.left, sourceCode, seen) && isStaticStyleValue(expr.right, sourceCode, seen);
   }
@@ -150,7 +150,7 @@ function isStaticNumericValue(node: Node, sourceCode: SourceCode, seen: Readonly
   if (expr.type === "UnaryExpression") {
     return (expr.operator === "-" || expr.operator === "+") && isStaticNumericValue(expr.argument, sourceCode, seen);
   }
-  return expr.type === "BinaryExpression" && ARITHMETIC_OPS.has(expr.operator) &&
+  return expr.type === "BinaryExpression" && ARITHMETIC_OPERATORS.has(expr.operator) &&
     isStaticNumericValue(expr.left, sourceCode, seen) && isStaticNumericValue(expr.right, sourceCode, seen);
 }
 

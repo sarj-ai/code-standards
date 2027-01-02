@@ -2,11 +2,13 @@
 
 import { defineRule, type ESTree, type Identifier, type Node, type SourceCode, tsVariable, type TsVariable } from "../types.js";
 import { contains, forEachAstChild, isFunction, isWrittenOrDeleted, outerExpression, parentOf, rootIdentifier, unwrapChain, unwrapExpression } from "../utils/ast.js";
+import { ARRAY_MUTATORS } from "../utils/built-in-names.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { sameTokens } from "../utils/same-tokens.js";
 import { enclosingFunction, localValue, stableFunction, stableValueBinding } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName, isUnshadowedGlobal, scopedStaticString, staticValue } from "../utils/static-string.js";
+import { LOOP_TYPES } from "../utils/syntax-kinds.js";
 
 const NAME = "prefer-intl-list-format";
 const MAX_ALIASES = 4;
@@ -59,16 +61,8 @@ const CONNECTORS: ReadonlyMap<string, Connector> = new Map([
   [", or ", { locale: "en-US", type: "disjunction" }],
 ]);
 
-const ARRAY_MUTATORS: ReadonlySet<string> = new Set([
-  "copyWithin", "fill", "pop", "push", "reverse", "shift", "sort", "splice", "unshift",
-]);
-
 const PURE_WINDOW_METHODS: ReadonlySet<string> = new Set([
   "at", "join", "map", "slice", "toSpliced",
-]);
-
-const LOOP_TYPES: ReadonlySet<string> = new Set([
-  "DoWhileStatement", "ForInStatement", "ForOfStatement", "ForStatement", "WhileStatement",
 ]);
 
 const HELPER_CACHE = new WeakMap<Node, HelperSignature | null>();

@@ -17,13 +17,13 @@ import { hasLocalValueBinding } from "../utils/has-local-value-binding.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { readonlyCollectionFix } from "../utils/readonly-collection-fix.js";
 import { findVariable } from "../utils/static-string.js";
+import { CONSTANT_NAME } from "../utils/syntax-kinds.js";
 import { isUnusedPrivateBinding } from "../utils/unused-private-binding.js";
 
 const NAME = "prefer-immutable-module-constant";
 
 type Identifier = ESTree.IdentifierReference | ESTree.BindingIdentifier | ESTree.IdentifierName;
 
-const CONSTANT_NAME = /^_?[A-Z][A-Z0-9_]*$/;
 const JAVASCRIPT_FILE_RE = /\.[cm]?jsx?$/i;
 export const MUTATING_METHODS: ReadonlySet<string> = new Set([
   "add",
@@ -411,7 +411,6 @@ export default defineRule({
     };
   },
 });
-
 
 function unwrapTransparentExport(node: Node): Node {
   if (node.type === "TSSatisfiesExpression" || node.type === "TSNonNullExpression") {

@@ -14,6 +14,7 @@ import { parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile } from "../utils/paths.js";
 import { findVariable } from "../utils/static-string.js";
+import { TEST_OPERATOR } from "../utils/syntax-kinds.js";
 
 const NAME = "no-conditional-empty-object-spread";
 
@@ -100,7 +101,6 @@ function annotationText(pattern: Node, sourceCode: Readonly<SourceCode>): string
   return sourceCode.getText(declaration ?? type);
 }
 
-const COMPARISON_RE = /^(?:[!=]==?|[<>]=?|in|instanceof)$/u;
 const SIMPLE_TYPES: ReadonlySet<string> = new Set(["CallExpression", "ChainExpression", "Identifier", "MemberExpression"]);
 
 function conditionText(test: Node, negated: boolean, sourceCode: Readonly<SourceCode>): string {
@@ -121,7 +121,7 @@ function conditionText(test: Node, negated: boolean, sourceCode: Readonly<Source
 
 function isBoolean(input: Node): boolean {
   const value = unwrapExpression(input);
-  return value.type === "BinaryExpression" && COMPARISON_RE.test(value.operator) ||
+  return value.type === "BinaryExpression" && TEST_OPERATOR.test(value.operator) ||
     value.type === "UnaryExpression" && value.operator === "!" ||
     value.type === "LogicalExpression" && isBoolean(value.left) && isBoolean(value.right);
 }
