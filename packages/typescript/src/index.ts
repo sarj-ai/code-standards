@@ -88,6 +88,7 @@ import noExceptionTextIn5xxResponse from "./rules/no-exception-text-in-5xx-respo
 import noExcessJsxProps from "./rules/no-excess-jsx-props.js";
 import noExcessiveCognitiveComplexity from "./rules/no-excessive-cognitive-complexity.js";
 import noExplicitTypePredicate from "./rules/no-explicit-type-predicate.js";
+import noFallbackFontOnPairedScript from "./rules/no-fallback-font-on-paired-script.js";
 import noFatTryBlocks from "./rules/no-fat-try-blocks.js";
 import noFillerToast from "./rules/no-filler-toast.js";
 import noFirstPartyModuleMock from "./rules/no-first-party-module-mock.js";
@@ -502,6 +503,7 @@ const RULES = {
   "no-excess-jsx-props": noExcessJsxProps,
   "no-excessive-cognitive-complexity": noExcessiveCognitiveComplexity,
   "no-explicit-type-predicate": noExplicitTypePredicate,
+  "no-fallback-font-on-paired-script": noFallbackFontOnPairedScript,
   "no-fat-try-blocks": noFatTryBlocks,
   "no-filler-toast": noFillerToast,
   "no-first-party-module-mock": noFirstPartyModuleMock,

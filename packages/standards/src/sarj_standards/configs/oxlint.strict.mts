@@ -1297,6 +1297,7 @@ const RULES = {
   "@sarj/no-stale-effect-answer": "warn",
   "@sarj/no-browser-read-in-state-init": "warn",
   "@sarj/no-copied-before-clipboard-write": "warn",
+  "@sarj/no-fallback-font-on-paired-script": "warn",
   "@sarj/require-announced-action-error": "warn",
   "@sarj/require-field-accessible-name": "warn",
   "@sarj/no-server-data-in-handler": "warn",
