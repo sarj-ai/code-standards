@@ -10,13 +10,13 @@ import { hasBodyOnlyCaller, isContext, isFailureSentAsSuccess } from "./_success
 
 const NAME = "no-success-status-for-missing-configuration";
 /** A function without arguments with such a name reads the server's setup: `hasDB()`, `platformApiKey()`, `isGeminiConfigured()`. */
-const SETUP_READER = /^(?:credentials|(?!can|exists|may|should|verify)\w*(?:api_?key|bindings?|config(?:ured|uration)?|d1|database|db|env|secrets?))$/iu;
+const SETUP_READER = /^(?:credentials|(?!can|check|exists|hasvalid|may|require|should|validate|verify)\w*(?:api_?key|bindings?|config(?:ured|uration)?|d1|database|db|env|secrets?))$/iu;
 /** A function that reads one variable by its name: `env("API_KEY")` or `getEnvVar(name)`. */
 const VARIABLE_READER = /^(?:get|load|read)?env(?:ironment)?(?:value|var|variable)?$/iu;
 const READER_OBJECT = /env$/iu;
 const READ_METHODS: ReadonlySet<string | null> = new Set(["get", "read"]);
 /** A switch that is off on purpose, not a setting that is missing. */
-const SWITCH = /^(?:allow|disable|enable|feature)_|_(?:allowed|disabled|enabled|flag)$/iu;
+const SWITCH = /^(?:allow|disable|enable|feature)_|_(?:allowed|disabled|enabled|flag)$|^(?:is_)?dev$/iu;
 /** Constants that repeat each other, such as `a || a`, double the work at each step. */
 const MAX_DEPTH = 10;
 const EQUALITY: ReadonlySet<string> = new Set(["==", "==="]);
@@ -63,6 +63,8 @@ function isEnvironment(input: Node, source: SourceCode): boolean {
 
 function isSetupRead(call: ESTree.CallExpression): boolean {
   const callee = unwrapChain(call.callee);
+  const name = staticValue(call.arguments[0])?.value;
+  if (typeof name === "string" && SWITCH.test(name)) return false;
   if (callee.type === "Identifier") return (call.arguments.length === 0 ? SETUP_READER : VARIABLE_READER).test(callee.name);
   // `serverEnv.read("API_KEY")`, but not `env.SESSIONS.get(id)`, which looks up a record.
   if (callee.type !== "MemberExpression" || !READ_METHODS.has(getPropertyName(callee))) return false;
