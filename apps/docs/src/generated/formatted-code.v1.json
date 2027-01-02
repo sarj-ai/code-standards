@@ -18353,7 +18353,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-throwing-parse-in-hono-handler": {
-      "sourceSha256": "20011a2652ff06c9cd3be3eda4a1169330e430fb0116ffefead4651de211487a",
+      "sourceSha256": "04d7dcd4a8cb7077a1e4ebc4a0b515dfd0775076ce2e3475c3e2f3b8b24ef34c",
       "examples": [
         {
           "expectedCount": 0,
@@ -26709,7 +26709,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:require-openapi-validation-hook": {
-      "sourceSha256": "c38330b8a2e5a34f454d34580a05d4d00255a5a3b9d271edd621849397b666fa",
+      "sourceSha256": "78170d3afae7629fbf0392fedc6e512ab3decc6b94396714b7e28b28318a920b",
       "examples": [
         {
           "expectedCount": 0,
