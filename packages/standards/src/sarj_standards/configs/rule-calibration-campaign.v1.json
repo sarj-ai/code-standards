@@ -8740,6 +8740,14 @@
       "outcome": "Keep the existing severity. Resolve identifier, literal and static-computed matcher keys while leaving matcher syntax validity to Next.js; abstain on dynamic keys and unknown exported configuration."
     },
     {
+      "task": "rule-audit/typescript/require-stream-encoding",
+      "family": "typescript",
+      "ruleId": "require-stream-encoding",
+      "state": "pending",
+      "evidence": "11 findings in a repository of demo applications, 1 in an automation repository, none in three product repositories, 53 in 10 public repositories. Every finding was read: each joins chunks as text without an encoding, and a few of those streams carry only ASCII. A child process that printed 200 KB of Arabic JSON left 6 replacement characters and the JSON still parsed; with setEncoding there were none.",
+      "outcome": "Introduce at WARNING without an autofix, because code that counts chunk bytes counts characters afterwards."
+    },
+    {
       "task": "rule-audit/typescript/require-svg-accessible-name",
       "family": "typescript",
       "ruleId": "require-svg-accessible-name",

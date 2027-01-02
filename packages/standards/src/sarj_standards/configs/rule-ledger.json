@@ -1077,6 +1077,7 @@
       "require-schema-for-server-action-input",
       "require-sql-access-class",
       "require-static-next-matcher",
+      "require-stream-encoding",
       "require-svg-accessible-name",
       "require-tailwind-reduced-motion",
       "require-time-unit-in-name",

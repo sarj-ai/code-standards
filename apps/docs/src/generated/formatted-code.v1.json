@@ -28503,6 +28503,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:require-stream-encoding": {
+      "sourceSha256": "ce5a9b1f6726eb88552f782dfabd68749eea2c0f409d42c8861308301fb12e30",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "run.ts",
+              "source": "import { spawn } from \"node:child_process\";\nimport { once } from \"node:events\";\n\nexport async function run(command: string): Promise<string> {\n  const child = spawn(command, { stdio: [\"ignore\", \"pipe\", \"inherit\"] });\n  let output = \"\";\n  child.stdout.setEncoding(\"utf8\");\n  child.stdout.on(\"data\", (chunk) => {\n    output += chunk;\n  });\n  await once(child, \"close\");\n  return output;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "run.ts",
+          "id": "accepts-encoding",
+          "outcome": "accept",
+          "scenarioId": "child-output",
+          "title": "Node keeps split letters together"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "run.ts",
+              "source": "import { spawn } from \"node:child_process\";\nimport { once } from \"node:events\";\n\nexport async function run(command: string): Promise<string> {\n  const child = spawn(command, { stdio: [\"ignore\", \"pipe\", \"inherit\"] });\n  let output = \"\";\n  child.stdout.on(\"data\", (chunk) => {\n    output += chunk;\n  });\n  await once(child, \"close\");\n  return output;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "run.ts",
+          "id": "rejects-chunk-as-text",
+          "outcome": "reject",
+          "scenarioId": "child-output",
+          "title": "Each chunk is decoded alone"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:require-svg-accessible-name": {
       "sourceSha256": "c743055acb1080be0e2da524c3a265cf8efdb7a217d2bf19c055261f359a2a0a",
       "examples": [
