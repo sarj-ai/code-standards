@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Annotated, ClassVar, Literal, NamedTuple, NewT
 from urllib.parse import quote
 
 from packaging.version import InvalidVersion, Version
+from pathspec import PathSpec
 from pydantic import AliasPath, BaseModel, Field, StringConstraints, ValidationError
 from repo_standards.core.pull_request_body import missing_required_body_sections
 from repo_standards.repository import (
@@ -64,8 +65,18 @@ from sarj_standards.libs.adoption.configs import (
     OXLINT_SUPPRESSIONS,
 )
 from sarj_standards.libs.diagnostics import baseline as diagnostic_baseline
+from sarj_standards.libs.filesystem import is_link_like
 from sarj_standards.libs.json_boundary import parse_json, parse_json_documents, parse_unique_json
-from sarj_standards.libs.linting import directive_formatter, native_byte_bridge, oxlint, oxlint_directives
+from sarj_standards.libs.linting import (
+    directive_formatter,
+    external as linting_external,
+    native_byte_bridge,
+    oxlint,
+    oxlint_directives,
+    process as linting_process,
+    runner as linting_runner,
+)
+from sarj_standards.libs.linting.policy import Policy
 from sarj_standards.libs.release import base_movement, metadata_verification, pull_approval, retirement
 from sarj_standards.libs.release.verification_process import BaseWatch
 from sarj_standards.libs.repository import ledger as rule_ledger, rule_catalog_artifact
@@ -89,6 +100,7 @@ _BINARY_PROBE_BYTES = 8_192
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Generator, Sequence
 
+    from pathspec.pattern import Pattern
     from pydantic import JsonValue
 
 
@@ -2292,7 +2304,12 @@ def run_consumer_bootstrap(
     )
     javascript_roots = (
         *_uninstalled_primary_javascript(primary_typescript_root),
-        *secondary_javascript_roots(repo, primary_typescript_root),
+        *secondary_javascript_roots(
+            repo,
+            primary_typescript_root,
+            excluded_paths=adopted.excluded_paths,
+            doctor_excluded_paths=adopted.doctor_excluded_paths,
+        ),
     )
     if javascript_roots:
         installs.append(partial(_install_secondary_javascript, javascript_roots, tool_prefix, runner, environment))
@@ -2340,22 +2357,88 @@ def _install_secondary_javascript(
     return None
 
 
-def secondary_javascript_roots(repo: Path, primary: Path) -> tuple[Path, ...]:
+def secondary_javascript_roots(
+    repo: Path,
+    primary: Path,
+    *,
+    excluded_paths: Sequence[str] = (),
+    doctor_excluded_paths: Sequence[str] = (),
+) -> tuple[Path, ...]:
     repository = repo.resolve()
     primary_root = primary.resolve()
+    specs = tuple(
+        PathSpec.from_lines("gitignore", patterns) for patterns in (excluded_paths, doctor_excluded_paths) if patterns
+    )
     roots: list[Path] = []
     for current, directories, files in os.walk(repository):
-        directories[:] = sorted(
-            directory for directory in directories if directory not in SECONDARY_JAVASCRIPT_ROOT_EXCLUSIONS
-        )
         root = Path(current)
+        directories[:] = _searchable_javascript_directories(repository, root, directories, specs=specs)
         if root == primary_root:
             if _declares_javascript_workspace(root):
                 directories.clear()
             continue
-        if any(name in files for name, _manager in adoption_packagemanager.LOCKFILES):
-            roots.append(root)
+        lockfiles = tuple(name for name, _manager in adoption_packagemanager.LOCKFILES if name in files)
+        if not lockfiles or _javascript_root_excluded(repository, root, lockfiles, specs=specs):
+            continue
+        roots.append(root)
+        if _declares_explicit_javascript_workspace(root):
+            directories.clear()
     return tuple(sorted(roots, key=lambda path: path.relative_to(repository).as_posix()))
+
+
+def _searchable_javascript_directories(
+    repository: Path,
+    root: Path,
+    directories: Sequence[str],
+    *,
+    specs: Sequence[PathSpec[Pattern]],
+) -> list[str]:
+    kept: list[str] = []
+    for directory in sorted(directories):
+        if directory in SECONDARY_JAVASCRIPT_ROOT_EXCLUSIONS:
+            continue
+        if specs:
+            relative = (root / directory).relative_to(repository).as_posix()
+            if any(_spec_excludes_tree(spec, relative) for spec in specs):
+                continue
+        kept.append(directory)
+    return kept
+
+
+def _javascript_root_excluded(
+    repository: Path,
+    root: Path,
+    lockfiles: Sequence[str],
+    *,
+    specs: Sequence[PathSpec[Pattern]],
+) -> bool:
+    if not specs:
+        return False
+    relative = root.relative_to(repository).as_posix()
+    directory = "" if relative == "." else relative
+    return all(any(_spec_excludes_file(spec, directory, name) for spec in specs) for name in lockfiles)
+
+
+def _spec_excludes_tree(spec: PathSpec[Pattern], relative_directory: str) -> bool:
+    matched = spec.check_file(f"{relative_directory}/")
+    if matched.include is not True or matched.index is None:
+        return False
+    return not any(pattern.include is False for pattern in spec.patterns[matched.index + 1 :])
+
+
+def _spec_excludes_file(spec: PathSpec[Pattern], relative_directory: str, filename: str) -> bool:
+    candidates = [f"{relative_directory}/{filename}" if relative_directory else filename]
+    if relative_directory:
+        parts = relative_directory.split("/")
+        candidates.extend("/".join(parts[:depth]) + "/" for depth in range(1, len(parts) + 1))
+    best_index = -1
+    excluded = False
+    for candidate in candidates:
+        matched = spec.check_file(candidate)
+        if matched.include is not None and matched.index is not None and matched.index > best_index:
+            best_index = matched.index
+            excluded = matched.include
+    return excluded
 
 
 def _declares_javascript_workspace(root: Path) -> bool:
@@ -2366,6 +2449,16 @@ def _declares_javascript_workspace(root: Path) -> bool:
     except OSError, ValueError:
         return True
     return not is_object(package) or "workspaces" in package
+
+
+def _declares_explicit_javascript_workspace(root: Path) -> bool:
+    if (root / "pnpm-workspace.yaml").is_file():
+        return True
+    try:
+        package: object = parse_json((root / "package.json").read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        return False
+    return is_object(package) and "workspaces" in package
 
 
 def repository_files(repo: Path, names: frozenset[str]) -> tuple[Path, ...]:
@@ -2706,6 +2799,17 @@ def _apply_one(  # ruff: ignore[too-many-locals] - one transaction binds verific
                     )
                 else:
                     report("leaving Oxlint directives unchanged: canonical rewrites require POSIX privacy checks")
+                report("pruning Oxlint suppressions the new release makes stale")
+                prune_stale_oxlint_suppressions(
+                    repo,
+                    candidate_runner,
+                    tool_prefix,
+                    environment=unauthenticated,
+                    version=version,
+                    allowed_paths=allowed_paths,
+                    preserved=preserved,
+                    report=report,
+                )
                 report("removing Python suppressions the new release makes stale")
                 retired_rewrites |= remove_stale_suppressions(
                     repo,
@@ -4213,6 +4317,111 @@ def _expected_retirement_rewrites(
         return Success(retirement.expected_rewrites(repo, allowed_paths, target_version=version))
     except ValueError as exc:
         return Failure(str(exc))
+
+
+@dataclass(frozen=True, slots=True)
+class _OxlintPruneTarget:
+    relative: str
+    command: adoption_lifecycle.Command
+
+
+def prune_stale_oxlint_suppressions(
+    repo: Path,
+    runner: CommandRunner,
+    tool_prefix: tuple[str, ...],
+    *,
+    environment: Mapping[str, str],
+    version: str,
+    allowed_paths: frozenset[str],
+    preserved: Mapping[Path, adoption_transaction.FileSnapshot],
+    report: Callable[[str], None],
+) -> dict[str, int]:
+    if version != _controller_version:
+        report(
+            f"leaving stale Oxlint suppressions: pruning requires controller {version}; running {_controller_version}"
+        )
+        return {}
+    repository = repo.resolve()
+    try:
+        adopted = adoption_manifest.load(repository)
+        if adopted is None or adoption_lifecycle.TYPESCRIPT_CAPABILITY not in adopted.enabled_capabilities:
+            return {}
+        targets = _eligible_oxlint_prune_targets(
+            repository,
+            adopted,
+            allowed_paths=allowed_paths,
+            preserved_paths=frozenset(path.resolve() for path in preserved),
+        )
+    except (OSError, TypeError, ValueError) as exc:
+        report(f"leaving stale Oxlint suppressions: {exc}")
+        return {}
+    if not targets:
+        return {}
+    executor = _rollout_process_executor(runner, tool_prefix)
+    pruned: dict[str, int] = {}
+    for target in targets:
+        argv = linting_external.local_node_binary_argv(
+            "oxlint", target.command.argv, target.command.cwd, repository
+        ) or tuple(target.command.argv)
+        try:
+            result = oxlint.prune_suppressions(
+                replace(target.command, argv=argv),
+                root=repository,
+                runner=executor,
+                environment=environment,
+            )
+        except ConsumerBaseMovedError:
+            raise
+        except (OSError, TypeError, ValueError, subprocess.SubprocessError) as exc:
+            report(f"leaving stale Oxlint suppressions in {target.relative}: {exc}")
+            continue
+        if result.changed:
+            pruned[target.relative] = pruned.get(target.relative, 0) + result.removed
+    return pruned
+
+
+def _eligible_oxlint_prune_targets(
+    repository: Path,
+    adopted: adoption_manifest.Manifest,
+    *,
+    allowed_paths: frozenset[str],
+    preserved_paths: frozenset[Path],
+) -> tuple[_OxlintPruneTarget, ...]:
+    policy = Policy.from_manifest(repository, adopted)
+    routed = linting_runner.group_paths(policy.filter_paths((str(repository),)), policy=policy)
+    if not routed.typescript:
+        return ()
+    selection = oxlint.select_oxlint_commands(repository, routed.typescript, label="prune")
+    eligible: list[_OxlintPruneTarget] = []
+    for command in selection.commands:
+        ledger = command.cwd / OXLINT_SUPPRESSIONS
+        if is_link_like(ledger) or not ledger.is_file():
+            continue
+        resolved = ledger.resolve()
+        if not resolved.is_relative_to(repository) or resolved in preserved_paths:
+            continue
+        relative = resolved.relative_to(repository).as_posix()
+        if (
+            relative not in allowed_paths
+            or relative.startswith(".github/")
+            or any(word in relative.lower() for word in _PROTECTED_PATH_WORDS)
+        ):
+            continue
+        eligible.append(_OxlintPruneTarget(relative, command))
+    return tuple(eligible)
+
+
+def _rollout_process_executor(runner: CommandRunner, tool_prefix: tuple[str, ...]) -> linting_process.ProcessExecutor:
+    def execute(request: linting_process.ProcessRequest) -> linting_process.ProcessOutput:
+        completed = runner.run(
+            (*tool_prefix, *request.argv),
+            cwd=request.cwd,
+            env=request.environment,
+            check=False,
+        )
+        return linting_process.ProcessOutput(completed.returncode, completed.stdout, completed.stderr)
+
+    return linting_process.RequestExecutor(execute, linting_process.ProcessCapabilities())
 
 
 def remove_stale_suppressions(

@@ -113,7 +113,7 @@ class NoLoguruExcInfo(Rule):
             if receiver is None:
                 continue
             if provenance is None:
-                provenance = context.static_resource_provenance
+                provenance = context.resource_provenance
                 if not logger_imports_untouched(context, provenance):
                     return []
             if not provenance.imported(receiver, "loguru.logger"):

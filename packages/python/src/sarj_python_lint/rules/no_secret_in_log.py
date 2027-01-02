@@ -143,7 +143,7 @@ class NoSecretInLog(Rule):
             candidate = _opt_binding_candidate(node)
             if candidate is not None:
                 if provenance is None:
-                    provenance = context.static_resource_provenance
+                    provenance = context.resource_provenance
                     untouched = logger_imports_untouched(context, provenance)
                 if untouched and provenance.imported(candidate.root, "loguru.logger"):
                     bound_values = candidate.values

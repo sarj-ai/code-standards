@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 
 import { RULES } from "../../src/catalog.js";
-import rule from "../../src/rules/no-letter-spacing-on-arabic.js";
+import rule from "../../src/rules/no-letter-spacing-on-joined-script.js";
 import { verifyRuleExamples } from "../../src/verify-rule-examples.js";
 import { ruleTester } from "./_tester.js";
 
@@ -27,7 +27,7 @@ function reported(name: string, codes: readonly string[]) {
   return separately(name, codes).map((test) => ({ ...test, errors: ERRORS }));
 }
 
-ruleTester({ lang: "tsx" }).run("no-letter-spacing-on-arabic", rule, {
+ruleTester({ lang: "tsx" }).run("no-letter-spacing-on-joined-script", rule, {
   valid: [
     ...separately("no positive spacing", ["text-xs", "tracking-normal", "tracking-tight", "-tracking-[1px]", "tracking-[0]", "tracking-[0em]", "tracking-[0.0px]", "tracking-[-0.02em]", "tracking-[normal]", "tracking-[var(--label)]", "tracking-label", "[letter-spacing:0]"].map(classed)),
     ...separately("not for Arabic or not for the own text", ["ltr:tracking-wider", "sm:ltr:tracking-wider", "before:tracking-wide", "placeholder:tracking-wide", "[&_th]:tracking-wide"].map(classed)),
@@ -140,5 +140,5 @@ ruleTester({ lang: "tsx" }).run("no-letter-spacing-on-arabic", rule, {
 });
 
 it("executes the public examples", async () => {
-  await expect(verifyRuleExamples(RULES["no-letter-spacing-on-arabic"])).resolves.toBe(2);
+  await expect(verifyRuleExamples(RULES["no-letter-spacing-on-joined-script"])).resolves.toBe(2);
 });

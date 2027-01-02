@@ -472,7 +472,7 @@ class NoCopiedRouteGuard(ProjectRule):
         if project is None or _MARKER.search(context.source) is None or (unit := project.unit(context.path)) is None:
             return []
         findings: list[Diagnostic] = []
-        for guard, copies in _project_copies(project).guards.get(unit.path, ()):
+        for guard, copies in _copies_if_any_in(unit, context.tree, project).guards.get(unit.path, ()):
             line = guard.function.lineno
             original = next(
                 (
@@ -502,7 +502,7 @@ class NoCopiedRouteGuard(ProjectRule):
         project = self.project_indexes
         if project is None or _MARKER.search(context.source) is None or (unit := project.unit(context.path)) is None:
             return
-        for refusal, copies in _project_copies(project).refusals.get(unit.path, ()):
+        for refusal, copies in _copies_if_any_in(unit, context.tree, project).refusals.get(unit.path, ()):
             others = [
                 other
                 for other in copies
@@ -605,9 +605,18 @@ def _linked(context: PythonFileContext, project: ProjectIndexSet, path: Path, ot
     return not session.nominal_project.proves_unlinked(path, other, session.first_party, project)
 
 
-def _project_copies(project: ProjectIndexSet) -> _ProjectCopies:
+def _copies_if_any_in(unit: SourceUnit, tree: ast.Module | None, project: ProjectIndexSet) -> _ProjectCopies:
     if (cached := _PROJECT_COPIES.get(project)) is not None:
         return cached
+    if tree is None:
+        return _ProjectCopies({}, {})
+    module = _ModuleReader(unit, tree)
+    if not any(module.read()) and not any(refusal.in_route for refusal in module.refusals()):
+        return _ProjectCopies({}, {})
+    return _project_copies(project)
+
+
+def _project_copies(project: ProjectIndexSet) -> _ProjectCopies:
     guards: list[_Guard] = []
     refusals: list[_Refusal] = []
     for unit in project.source_units:

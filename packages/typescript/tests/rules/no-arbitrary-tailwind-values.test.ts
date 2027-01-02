@@ -26,6 +26,7 @@ ruleTester({ lang: "tsx" }).run("no-arbitrary-tailwind-values", rule, {
     { name: "leaves raw colors to prefer-semantic-colors", code: '<div className="bg-[#075e54] hover:text-[rgb(60_60_67/0.6)] border-[#075e54]/30" />', filename: COMPONENT },
     { name: "allows percentages without a named fraction", code: '<div className="max-w-[85%] w-[42%] min-h-[33%] top-[38%] -left-[7%] left-[-7%] inset-x-[10%] ms-[16%] mt-[7%] px-[17%] gap-[2%] space-x-[2%] basis-[30%] top-[120%] [width:85%] [padding-top:17%] [margin-left:16%]" />', filename: COMPONENT },
     { name: "allows math functions of a percentage or viewport unit", code: '<div className="w-[calc(100%-14px)] mx-[calc(50%-50vw)] start-[calc(50%+128px)] pt-[calc(15vh+1rem)] left-[clamp(187px,_50%,_calc(100%_-_187px))]" />', filename: COMPONENT },
+    { name: "allows fluid viewport typography and Tailwind v3 background-size syntax", code: '<div className="text-[clamp(10px,2.4vw,14px)] [font-size:clamp(12px,2vw,16px)] bg-[length:10px_15px]" />', filename: COMPONENT },
     { name: "allows sizes, gaps, and padding relative to the font", code: '<div className="h-[1em] w-[0.7em] max-w-[68ch] min-h-[2lh] size-[2ex] gap-[0.18em] gap-x-[1em] pb-[0.3em] [width:1em] [column-gap:1em] [padding:0.2em_0.4em]" />', filename: COMPONENT },
     { name: "allows utilities whose property has no scale", code: `<div className="transform-[matrix(0,1,-1,0,0,0)] origin-[15px_9px] content-['•'] align-[-0.08em] object-[50%_60%] aspect-[1.586/1] aspect-[1.6] col-[2/-1] col-[1/3] row-[2/-1] bg-size-[10px_10px] bg-position-[10px_20px]" />`, filename: COMPONENT },
     { name: "allows image references", code: '<div className="bg-[url(/hero.png)] bg-[image:image-set(hero.png)]" />', filename: COMPONENT },
@@ -140,6 +141,16 @@ ruleTester({ lang: "tsx" }).run("no-arbitrary-tailwind-values", rule, {
       code: '<span className="text-[11px]" />',
       filename: COMPONENT,
       errors: [{ messageId: "arbitraryValue", data: { utility: "text-[11px]" } }],
+    },
+    {
+      name: "flags non-viewport clamp font size and named bg-[length:*] keywords",
+      code: '<span className="text-[clamp(10px,1rem,14px)] bg-[length:auto] bg-[length:cover]" />',
+      filename: COMPONENT,
+      errors: [
+        { messageId: "arbitraryValue", data: { utility: "text-[clamp(10px,1rem,14px)]" } },
+        { messageId: "arbitraryValue", data: { utility: "bg-[length:auto]" } },
+        { messageId: "arbitraryValue", data: { utility: "bg-[length:cover]" } },
+      ],
     },
     {
       name: "flags arbitrary padding, radius, and inset",

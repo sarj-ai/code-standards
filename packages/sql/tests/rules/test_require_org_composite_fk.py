@@ -106,9 +106,15 @@ def test_parent_key_added_by_unique_index(tmp_path: Path) -> None:
             id="composite",
         ),
         pytest.param(
+            _PARENT + "CREATE TABLE child (organization_id UUID NOT NULL, t UUID, "
+            "FOREIGN KEY (organization_id, t) REFERENCES template (organization_id, id) ON DELETE SET NULL (t));\n",
+            id="composite-targeted-set-null",
+        ),
+        pytest.param(
             _PARENT
-            + "CREATE TABLE child (organization_id UUID NOT NULL, t UUID REFERENCES template (id) ON DELETE SET NULL);\n",
-            id="set-null-would-null-the-organization",
+            + "CREATE TABLE child (organization_id UUID NOT NULL, t UUID DEFAULT '00000000-0000-0000-0000-000000000000', "
+            "FOREIGN KEY (organization_id, t) REFERENCES template (organization_id, id) ON DELETE SET DEFAULT (t));\n",
+            id="composite-targeted-set-default",
         ),
         pytest.param(
             "CREATE TABLE template (id UUID PRIMARY KEY, organization_id UUID NOT NULL);\n"
@@ -318,3 +324,246 @@ def test_same_file_rename_and_quoted_do_language_preserve_sarj135(tmp_path: Path
         "ALTER TABLE child RENAME TO child_v2;\n"
     )
     assert [code for code, _ in _check(tmp_path, parent + child)] == ["SARJ135"]
+
+
+def test_warns_on_composite_org_fk_unsafe_set_actions(tmp_path: Path, subtests: pytest.Subtests) -> None:
+    cases = [
+        (
+            "bare-on-delete-set-null",
+            (
+                "CREATE TABLE child (organization_id UUID NOT NULL, t UUID,\n"
+                "  FOREIGN KEY (organization_id, t) REFERENCES template (organization_id, id) ON DELETE SET NULL);\n"
+            ),
+            "omits a column list",
+        ),
+        (
+            "bare-on-delete-set-default",
+            (
+                "CREATE TABLE child (organization_id UUID NOT NULL, t UUID,\n"
+                "  FOREIGN KEY (organization_id, t) REFERENCES template (organization_id, id) ON DELETE SET DEFAULT);\n"
+            ),
+            "omits a column list",
+        ),
+        (
+            "on-delete-set-null-lists-org",
+            (
+                "CREATE TABLE child (organization_id UUID NOT NULL, t UUID,\n"
+                "  FOREIGN KEY (organization_id, t) REFERENCES template (organization_id, id) "
+                "ON DELETE SET NULL (organization_id, t));\n"
+            ),
+            "lists `organization_id`",
+        ),
+        (
+            "on-delete-set-default-lists-quoted-org",
+            (
+                'CREATE TABLE child ("organization_id" UUID NOT NULL, t UUID,\n'
+                '  FOREIGN KEY ("organization_id", t) REFERENCES template ("organization_id", id) '
+                'ON DELETE SET DEFAULT ("organization_id"));\n'
+            ),
+            "lists `organization_id`",
+        ),
+        (
+            "alter-table-not-valid-bare-set-null",
+            (
+                "ALTER TABLE child ADD CONSTRAINT child_fk FOREIGN KEY (organization_id, t) "
+                "REFERENCES external_parent (organization_id, slug) ON DELETE SET NULL NOT VALID;\n"
+            ),
+            "ON DELETE SET NULL (t)",
+        ),
+        (
+            "three-column-bare-set-null",
+            (
+                "CREATE TABLE child (organization_id UUID NOT NULL, a UUID, b UUID,\n"
+                "  FOREIGN KEY (organization_id, a, b) REFERENCES p (organization_id, a, b) ON DELETE SET NULL);\n"
+            ),
+            "ON DELETE SET NULL (a, b)",
+        ),
+        (
+            "on-update-set-null",
+            (
+                "CREATE TABLE child (organization_id UUID NOT NULL, t UUID,\n"
+                "  FOREIGN KEY (organization_id, t) REFERENCES template (organization_id, id) ON UPDATE SET NULL);\n"
+            ),
+            "does not support a column list on `ON UPDATE`",
+        ),
+        (
+            "three-column-lists-org-and-subset",
+            (
+                "CREATE TABLE child (organization_id UUID NOT NULL, a UUID NOT NULL, b UUID,\n"
+                "  FOREIGN KEY (organization_id, a, b) REFERENCES p (organization_id, a, b) "
+                "ON DELETE SET NULL (organization_id, b));\n"
+            ),
+            "ON DELETE SET NULL (b)",
+        ),
+        (
+            "on-update-set-null-with-column-list",
+            (
+                "CREATE TABLE child (organization_id UUID NOT NULL, t UUID,\n"
+                "  FOREIGN KEY (organization_id, t) REFERENCES template (organization_id, id) "
+                "ON UPDATE SET NULL (t));\n"
+            ),
+            "does not support a column list on `ON UPDATE`",
+        ),
+        (
+            "on-update-set-default",
+            (
+                "CREATE TABLE child (organization_id UUID NOT NULL, t UUID,\n"
+                "  FOREIGN KEY (organization_id, t) REFERENCES template (organization_id, id) ON UPDATE SET DEFAULT);\n"
+            ),
+            "ON UPDATE SET DEFAULT",
+        ),
+    ]
+    for case_id, source, expected_fragment in cases:
+        with subtests.test(case_id):
+            root = tmp_path / case_id / "migrations"
+            root.mkdir(parents=True)
+            path = root / "001_child.sql"
+            text = f"-- migrate:up\n{source}"
+            path.write_text(text, encoding="utf-8")
+            hits = _RULE.check(path, text)
+            assert [(h.code, h.severity) for h in hits] == [("SARJ135", DefaultLevel.WARNING)]
+            assert expected_fragment in hits[0].message
+
+
+def test_accepts_safe_composite_set_actions_and_non_org_composites(tmp_path: Path, subtests: pytest.Subtests) -> None:
+    cases = [
+        (
+            "on-delete-set-null-non-org-col",
+            (
+                "CREATE TABLE child (organization_id UUID NOT NULL, t UUID,\n"
+                "  FOREIGN KEY (organization_id, t) REFERENCES template (organization_id, id) "
+                "ON UPDATE CASCADE ON DELETE SET NULL (t) NOT VALID);\n"
+            ),
+        ),
+        (
+            "on-delete-set-default-non-org-col",
+            (
+                "CREATE TABLE child (organization_id UUID NOT NULL, t UUID,\n"
+                "  FOREIGN KEY (organization_id, t) REFERENCES template (organization_id, id) "
+                "ON DELETE SET DEFAULT (t));\n"
+            ),
+        ),
+        (
+            "three-column-targeted-subset",
+            (
+                "CREATE TABLE child (organization_id UUID NOT NULL, a UUID, b UUID,\n"
+                "  FOREIGN KEY (organization_id, a, b) REFERENCES p (organization_id, a, b) "
+                "ON DELETE SET NULL (b));\n"
+            ),
+        ),
+        (
+            "non-org-composite-set-null",
+            (
+                "CREATE TABLE child (scenario_id UUID NOT NULL, version_id UUID,\n"
+                "  FOREIGN KEY (scenario_id, version_id) REFERENCES scenario_version (scenario_id, id) "
+                "ON DELETE SET NULL);\n"
+            ),
+        ),
+        (
+            "temp-table-composite-set-null",
+            (
+                "CREATE TEMP TABLE scratch (organization_id UUID, t UUID,\n"
+                "  FOREIGN KEY (organization_id, t) REFERENCES template (organization_id, id) ON DELETE SET NULL);\n"
+            ),
+        ),
+        (
+            "temp-table-alter-composite-set-null",
+            (
+                "CREATE TEMP TABLE scratch (organization_id UUID, t UUID);\n"
+                "ALTER TABLE scratch ADD FOREIGN KEY (organization_id, t) "
+                "REFERENCES template (organization_id, id) ON DELETE SET NULL;\n"
+            ),
+        ),
+        (
+            "malformed-set-null-column-list",
+            (
+                "CREATE TABLE child (organization_id UUID NOT NULL, t UUID,\n"
+                "  FOREIGN KEY (organization_id, t) REFERENCES template (organization_id, id) ON DELETE SET NULL (t,));\n"
+            ),
+        ),
+    ]
+    for case_id, source in cases:
+        with subtests.test(case_id):
+            assert _check(tmp_path / case_id, _PARENT + source) == []
+
+
+def test_single_column_on_delete_set_null_warns_with_pg15_guidance(tmp_path: Path, subtests: pytest.Subtests) -> None:
+    cases = [
+        (
+            "inline-set-null",
+            "CREATE TABLE child (organization_id UUID NOT NULL, t UUID REFERENCES template (id) ON DELETE SET NULL);\n",
+        ),
+        (
+            "table-level-set-null",
+            (
+                "CREATE TABLE child (organization_id UUID NOT NULL, t UUID, "
+                "FOREIGN KEY (t) REFERENCES template (id) ON DELETE SET NULL);\n"
+            ),
+        ),
+        (
+            "alter-add-column-set-null",
+            (
+                "CREATE TABLE child (organization_id UUID NOT NULL);\n"
+                "ALTER TABLE child ADD COLUMN t UUID REFERENCES template (id) ON DELETE SET NULL;\n"
+            ),
+        ),
+        (
+            "single-column-explicit-list-set-null",
+            (
+                "CREATE TABLE child (organization_id UUID NOT NULL, t UUID, "
+                "FOREIGN KEY (t) REFERENCES template (id) ON DELETE SET NULL (t));\n"
+            ),
+        ),
+    ]
+    for case_id, child in cases:
+        with subtests.test(case_id):
+            root = tmp_path / case_id / "migrations"
+            root.mkdir(parents=True)
+            path = root / "001_child.sql"
+            text = f"-- migrate:up\n{_PARENT}{child}"
+            path.write_text(text, encoding="utf-8")
+            hits = _RULE.check(path, text)
+            assert [(h.code, h.severity) for h in hits] == [("SARJ135", DefaultLevel.WARNING)]
+            assert "ON DELETE SET NULL (t)" in hits[0].message
+
+
+def test_second_inline_references_does_not_bleed_set_null(tmp_path: Path) -> None:
+    root = tmp_path / "migrations"
+    root.mkdir(parents=True)
+    path = root / "001_child.sql"
+    text = (
+        f"-- migrate:up\n{_PARENT}"
+        "CREATE TABLE child (organization_id UUID NOT NULL, "
+        "t UUID REFERENCES template (id) ON DELETE CASCADE REFERENCES other (id) ON DELETE SET NULL);\n"
+    )
+    path.write_text(text, encoding="utf-8")
+    hits = _RULE.check(path, text)
+    assert [(h.code, h.severity) for h in hits] == [("SARJ135", DefaultLevel.ERROR)]
+
+
+def test_composite_fk_reports_both_unsafe_on_update_and_on_delete(tmp_path: Path) -> None:
+    root = tmp_path / "migrations"
+    root.mkdir(parents=True)
+    path = root / "001_child.sql"
+    text = (
+        "-- migrate:up\n"
+        "CREATE TABLE template (id UUID PRIMARY KEY, organization_id UUID NOT NULL, UNIQUE (organization_id, id));\n"
+        "CREATE TABLE child (organization_id UUID NOT NULL, t UUID,\n"
+        "  FOREIGN KEY (organization_id, t) REFERENCES template (organization_id, id) "
+        "ON UPDATE SET NULL ON DELETE SET NULL);\n"
+    )
+    path.write_text(text, encoding="utf-8")
+    hits = _RULE.check(path, text)
+    assert [(h.code, h.severity) for h in hits] == [
+        ("SARJ135", DefaultLevel.WARNING),
+        ("SARJ135", DefaultLevel.WARNING),
+    ]
+
+
+def test_single_column_on_delete_set_null_covered_by_sibling_composite(tmp_path: Path) -> None:
+    source = (
+        _PARENT
+        + "CREATE TABLE child (organization_id UUID NOT NULL, t UUID REFERENCES template (id) ON DELETE SET NULL,\n"
+        + "  FOREIGN KEY (organization_id, t) REFERENCES template (organization_id, id) ON DELETE SET NULL (t));\n"
+    )
+    assert _check(tmp_path, source) == []

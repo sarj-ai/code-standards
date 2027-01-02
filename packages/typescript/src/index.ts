@@ -50,12 +50,14 @@ import noConditionalEmptyObjectSpread from "./rules/no-conditional-empty-object-
 import noContentLengthOnlyBodyLimit from "./rules/no-content-length-only-body-limit.js";
 import noContradictoryOverloadReturn from "./rules/no-contradictory-overload-return.js";
 import noContradictoryTypePredicate from "./rules/no-contradictory-type-predicate.js";
+import noCopiedBeforeClipboardWrite from "./rules/no-copied-before-clipboard-write.js";
 import noCopiedGeneratedEnum from "./rules/no-copied-generated-enum.js";
 import noCopiedZodEnumMembers from "./rules/no-copied-zod-enum-members.js";
 import noCorsWildcardWithCredentials from "./rules/no-cors-wildcard-with-credentials.js";
 import noCredentialInBrowserStorage from "./rules/no-credential-in-browser-storage.js";
 import noCrossRequestPromise from "./rules/no-cross-request-promise.js";
 import noDangerouslyAllowSvg from "./rules/no-dangerously-allow-svg.js";
+import noDeadButton from "./rules/no-dead-button.js";
 import noDeclarationCommentWall from "./rules/no-declaration-comment-wall.js";
 import noDefaultBeforeComparison from "./rules/no-default-before-comparison.js";
 import noDefaultInSqlCoalesce from "./rules/no-default-in-sql-coalesce.js";
@@ -66,6 +68,7 @@ import noDeprecatedTailwindClasses from "./rules/no-deprecated-tailwind-classes.
 import noDeprecatedZodV3Api from "./rules/no-deprecated-zod-v3-api.js";
 import noDetachedGlobalFetch from "./rules/no-detached-global-fetch.js";
 import noDialogCloseWhileSaving from "./rules/no-dialog-close-while-saving.js";
+import noDisabledReactStrictMode from "./rules/no-disabled-react-strict-mode.js";
 import noDiscardedTaggedOutcome from "./rules/no-discarded-tagged-outcome.js";
 import noDiscardedValidationResult from "./rules/no-discarded-validation-result.js";
 import noDroppedLoadFailure from "./rules/no-dropped-load-failure.js";
@@ -124,7 +127,7 @@ import noLeakedCallRoom from "./rules/no-leaked-call-room.js";
 import noLeakedMediaTrack from "./rules/no-leaked-media-track.js";
 import noLegacyViewportHeightClass from "./rules/no-legacy-viewport-height-class.js";
 import noLengthGuardIndexZero from "./rules/no-length-guard-index-zero.js";
-import noLetterSpacingOnArabic from "./rules/no-letter-spacing-on-arabic.js";
+import noLetterSpacingOnJoinedScript from "./rules/no-letter-spacing-on-joined-script.js";
 import noLogOnlyCatch from "./rules/no-log-only-catch.js";
 import noLogicalOrFallback from "./rules/no-logical-or-fallback.js";
 import noLongComment from "./rules/no-long-comment.js";
@@ -147,6 +150,7 @@ import noNonePassthroughParameter from "./rules/no-none-passthrough-parameter.js
 import noNullAndUndefinedComparison from "./rules/no-null-and-undefined-comparison.js";
 import noNullableDependencyFallback from "./rules/no-nullable-dependency-fallback.js";
 import noNumericSearchParamCoercion from "./rules/no-numeric-search-param-coercion.js";
+import noObsoleteSvgFocusable from "./rules/no-obsolete-svg-focusable.js";
 import noOffsetPagination from "./rules/no-offset-pagination.js";
 import noOneSidedNormalizedComparison from "./rules/no-one-sided-normalized-comparison.js";
 import noOpenRecordFixedKeyRead from "./rules/no-open-record-fixed-key-read.js";
@@ -165,6 +169,7 @@ import noPositionalBooleanOption from "./rules/no-positional-boolean-option.js";
 import noPositionalRegexCapture from "./rules/no-positional-regex-capture.js";
 import noPositionalTupleReturn from "./rules/no-positional-tuple-return.js";
 import noProductionBrowserSourceMaps from "./rules/no-production-browser-source-maps.js";
+import noProhibitedAriaLabel from "./rules/no-prohibited-aria-label.js";
 import noQuadraticLookupInLoop from "./rules/no-quadratic-lookup-in-loop.js";
 import noQueryErrorBeforeData from "./rules/no-query-error-before-data.js";
 import noRawEnv from "./rules/no-raw-env.js";
@@ -218,6 +223,7 @@ import noSplitSqlWrites from "./rules/no-split-sql-writes.js";
 import noSpyOutlivingTest from "./rules/no-spy-outliving-test.js";
 import noStaleEffectAnswer from "./rules/no-stale-effect-answer.js";
 import noStaleSearchParamsInTimer from "./rules/no-stale-search-params-in-timer.js";
+import noStaleSelectedSnapshot from "./rules/no-stale-selected-snapshot.js";
 import noStateUpdateBeforeTransitionAwait from "./rules/no-state-update-before-transition-await.js";
 import noStaticFileParserImport from "./rules/no-static-file-parser-import.js";
 import noStaticHeavyClientImport from "./rules/no-static-heavy-client-import.js";
@@ -244,8 +250,10 @@ import noUnboundedPromiseAllFanout from "./rules/no-unbounded-promise-all-fanout
 import noUncheckedErrorStatusInResponse from "./rules/no-unchecked-error-status-in-response.js";
 import noUncheckedNumericParse from "./rules/no-unchecked-numeric-parse.js";
 import noUncheckedUserMediaRef from "./rules/no-unchecked-user-media-ref.js";
+import noUnconsumedFetchBody from "./rules/no-unconsumed-fetch-body.js";
 import noUnformattedCurrency from "./rules/no-unformatted-currency.js";
 import noUnguardedAsyncTransition from "./rules/no-unguarded-async-transition.js";
+import noUnguardedBrowserStorage from "./rules/no-unguarded-browser-storage.js";
 import noUnguardedOriginUrlParse from "./rules/no-unguarded-origin-url-parse.js";
 import noUnhandledClipboardWrite from "./rules/no-unhandled-clipboard-write.js";
 import noUnionInComment from "./rules/no-union-in-comment.js";
@@ -290,6 +298,7 @@ import preferGroupBy from "./rules/prefer-group-by.js";
 import preferImmutableModuleConstant from "./rules/prefer-immutable-module-constant.js";
 import preferInjectedCollaborator from "./rules/prefer-injected-collaborator.js";
 import preferInputGroupSearch from "./rules/prefer-input-group-search.js";
+import preferIntlListFormat from "./rules/prefer-intl-list-format.js";
 import preferLinkForNavigation from "./rules/prefer-link-for-navigation.js";
 import preferLogicalTailwindUtilities from "./rules/prefer-logical-tailwind-utilities.js";
 import preferMillisecondControlDurationSchema from "./rules/prefer-millisecond-control-duration-schema.js";
@@ -305,6 +314,7 @@ import preferNamedComplexReturnType from "./rules/prefer-named-complex-return-ty
 import preferNamedLiteralUnion from "./rules/prefer-named-literal-union.js";
 import preferNativeFetchInServerActions from "./rules/prefer-native-fetch-in-server-actions.js";
 import preferNativeRandomUuid from "./rules/prefer-native-random-uuid.js";
+import preferNextRequestNextUrl from "./rules/prefer-next-request-next-url.js";
 import preferNodeCryptoHash from "./rules/prefer-node-crypto-hash.js";
 import preferNodeFsPromises from "./rules/prefer-node-fs-promises.js";
 import preferNominalIdMembers from "./rules/prefer-nominal-id-members.js";
@@ -334,6 +344,7 @@ import preferStrictRequestSchema from "./rules/prefer-strict-request-schema.js";
 import preferStubEnvInTests from "./rules/prefer-stub-env-in-tests.js";
 import preferSwitchForRepeatedEquality from "./rules/prefer-switch-for-repeated-equality.js";
 import preferTailwindShorthand from "./rules/prefer-tailwind-shorthand.js";
+import preferTailwindVarSyntax from "./rules/prefer-tailwind-var-syntax.js";
 import preferTestFixtureReuse from "./rules/prefer-test-fixture-reuse.js";
 import preferTotalUnionRecord from "./rules/prefer-total-union-record.js";
 import preferTypedCli from "./rules/prefer-typed-cli.js";
@@ -448,12 +459,14 @@ const RULES = {
   "no-content-length-only-body-limit": noContentLengthOnlyBodyLimit,
   "no-contradictory-overload-return": noContradictoryOverloadReturn,
   "no-contradictory-type-predicate": noContradictoryTypePredicate,
+  "no-copied-before-clipboard-write": noCopiedBeforeClipboardWrite,
   "no-copied-generated-enum": noCopiedGeneratedEnum,
   "no-copied-zod-enum-members": noCopiedZodEnumMembers,
   "no-cors-wildcard-with-credentials": noCorsWildcardWithCredentials,
   "no-credential-in-browser-storage": noCredentialInBrowserStorage,
   "no-cross-request-promise": noCrossRequestPromise,
   "no-dangerously-allow-svg": noDangerouslyAllowSvg,
+  "no-dead-button": noDeadButton,
   "no-declaration-comment-wall": noDeclarationCommentWall,
   "no-default-before-comparison": noDefaultBeforeComparison,
   "no-default-in-sql-coalesce": noDefaultInSqlCoalesce,
@@ -464,6 +477,7 @@ const RULES = {
   "no-deprecated-zod-v3-api": noDeprecatedZodV3Api,
   "no-detached-global-fetch": noDetachedGlobalFetch,
   "no-dialog-close-while-saving": noDialogCloseWhileSaving,
+  "no-disabled-react-strict-mode": noDisabledReactStrictMode,
   "no-discarded-tagged-outcome": noDiscardedTaggedOutcome,
   "no-discarded-validation-result": noDiscardedValidationResult,
   "no-dropped-load-failure": noDroppedLoadFailure,
@@ -522,7 +536,7 @@ const RULES = {
   "no-leaked-media-track": noLeakedMediaTrack,
   "no-legacy-viewport-height-class": noLegacyViewportHeightClass,
   "no-length-guard-index-zero": noLengthGuardIndexZero,
-  "no-letter-spacing-on-arabic": noLetterSpacingOnArabic,
+  "no-letter-spacing-on-joined-script": noLetterSpacingOnJoinedScript,
   "no-log-only-catch": noLogOnlyCatch,
   "no-logical-or-fallback": noLogicalOrFallback,
   "no-long-comment": noLongComment,
@@ -545,6 +559,7 @@ const RULES = {
   "no-null-and-undefined-comparison": noNullAndUndefinedComparison,
   "no-nullable-dependency-fallback": noNullableDependencyFallback,
   "no-numeric-search-param-coercion": noNumericSearchParamCoercion,
+  "no-obsolete-svg-focusable": noObsoleteSvgFocusable,
   "no-offset-pagination": noOffsetPagination,
   "no-one-sided-normalized-comparison": noOneSidedNormalizedComparison,
   "no-open-record-fixed-key-read": noOpenRecordFixedKeyRead,
@@ -563,6 +578,7 @@ const RULES = {
   "no-positional-regex-capture": noPositionalRegexCapture,
   "no-positional-tuple-return": noPositionalTupleReturn,
   "no-production-browser-source-maps": noProductionBrowserSourceMaps,
+  "no-prohibited-aria-label": noProhibitedAriaLabel,
   "no-quadratic-lookup-in-loop": noQuadraticLookupInLoop,
   "no-query-error-before-data": noQueryErrorBeforeData,
   "no-raw-env": noRawEnv,
@@ -616,6 +632,7 @@ const RULES = {
   "no-spy-outliving-test": noSpyOutlivingTest,
   "no-stale-effect-answer": noStaleEffectAnswer,
   "no-stale-search-params-in-timer": noStaleSearchParamsInTimer,
+  "no-stale-selected-snapshot": noStaleSelectedSnapshot,
   "no-state-update-before-transition-await": noStateUpdateBeforeTransitionAwait,
   "no-static-file-parser-import": noStaticFileParserImport,
   "no-static-heavy-client-import": noStaticHeavyClientImport,
@@ -642,8 +659,10 @@ const RULES = {
   "no-unchecked-error-status-in-response": noUncheckedErrorStatusInResponse,
   "no-unchecked-numeric-parse": noUncheckedNumericParse,
   "no-unchecked-user-media-ref": noUncheckedUserMediaRef,
+  "no-unconsumed-fetch-body": noUnconsumedFetchBody,
   "no-unformatted-currency": noUnformattedCurrency,
   "no-unguarded-async-transition": noUnguardedAsyncTransition,
+  "no-unguarded-browser-storage": noUnguardedBrowserStorage,
   "no-unguarded-origin-url-parse": noUnguardedOriginUrlParse,
   "no-unhandled-clipboard-write": noUnhandledClipboardWrite,
   "no-union-in-comment": noUnionInComment,
@@ -688,6 +707,7 @@ const RULES = {
   "prefer-immutable-module-constant": preferImmutableModuleConstant,
   "prefer-injected-collaborator": preferInjectedCollaborator,
   "prefer-input-group-search": preferInputGroupSearch,
+  "prefer-intl-list-format": preferIntlListFormat,
   "prefer-link-for-navigation": preferLinkForNavigation,
   "prefer-logical-tailwind-utilities": preferLogicalTailwindUtilities,
   "prefer-millisecond-control-duration-schema": preferMillisecondControlDurationSchema,
@@ -703,6 +723,7 @@ const RULES = {
   "prefer-named-literal-union": preferNamedLiteralUnion,
   "prefer-native-fetch-in-server-actions": preferNativeFetchInServerActions,
   "prefer-native-random-uuid": preferNativeRandomUuid,
+  "prefer-next-request-next-url": preferNextRequestNextUrl,
   "prefer-node-crypto-hash": preferNodeCryptoHash,
   "prefer-node-fs-promises": preferNodeFsPromises,
   "prefer-nominal-id-members": preferNominalIdMembers,
@@ -732,6 +753,7 @@ const RULES = {
   "prefer-stub-env-in-tests": preferStubEnvInTests,
   "prefer-switch-for-repeated-equality": preferSwitchForRepeatedEquality,
   "prefer-tailwind-shorthand": preferTailwindShorthand,
+  "prefer-tailwind-var-syntax": preferTailwindVarSyntax,
   "prefer-test-fixture-reuse": preferTestFixtureReuse,
   "prefer-total-union-record": preferTotalUnionRecord,
   "prefer-typed-cli": preferTypedCli,

@@ -45,6 +45,19 @@ files["src/decoded-owner.ts"] = "export type Decoded = '\\u00e9' | 'end';";
 files["src/alias-owner.ts"] = "type Alias = 'a' | 'b'; type Other = number; export type { Other as Alias };";
 files["src/commented-owner.ts"] = "export interface /* name */ Commented { id: string; count: number; }";
 files["src/literal-owner.ts"] = "export type CopiedLiteral = 'é /*data*/ x' | 'end';";
+files["src/reordered-string-owner.ts"] = 'export type ReorderedString = "a" | "b" | "\\u00e9";';
+files["src/dedup-owner.ts"] = 'export type DedupUnion = "a" | "b";';
+files["src/numeric-owner.ts"] = "export type NumericUnion = 1 | -1 | 0x10;";
+files["src/bool-owner.ts"] = "export type BoolUnion = true | false;";
+files["src/bigint-owner.ts"] = "export type BigIntUnion = 1n | -2n;";
+files["src/template-union-owner.ts"] = "export type TemplateUnion = `alpha` | `beta`;";
+files["src/mixed-literal-owner.ts"] = 'export type MixedLiteral = "1" | 1 | true | 1n;';
+files["src/generic-union-owner.ts"] = 'export type GenericUnion<T = "x"> = "a" | "b";';
+files["src/ambient-union-owner.ts"] = 'export declare type AmbientUnion = "a" | "b";';
+files["src/enum-order-owner.ts"] = schema('export const EnumOrderSchema = z.enum(["a", "b"]);');
+files["src/obj-order-owner.ts"] = "export type ObjOrder = { a: string; b: number };";
+files["src/iface-order-owner.ts"] = "export interface IfaceOrder { a: string; b: number }";
+files["src/nullable-literal-owner.ts"] = 'export type NullableLiteral = "a" | null;';
 files["src/reexport-owner.ts"] = "type Reexported = 'a' | 'b';\nexport type { Reexported } from './external';";
 const manyComments = "/** note */\n".repeat(200);
 files["src/comment-runs.ts"] = `const z = 1;\nexport const lowercaseCount = z ${manyComments}+ 1;\nexport const type = z;\nexport { type ${manyComments}};\n`;
@@ -62,6 +75,17 @@ Object.assign(files, {
   "pnpm/pnpm-workspace.yaml": "packages: ['*']",
   "pnpm/one/package.json": app("pnpm-one"), "pnpm/one/src/plan.ts": PLAN.replace("Plan", "PnpmPlan"),
   "pnpm/two/package.json": app("pnpm-two"), "pnpm/two/src/keep.ts": "export const keep = 1;",
+  "ws-apps/package.json": app("ws-apps", { private: true, workspaces: ["apps/*", "packages/*"] }),
+  "ws-apps/apps/a/package.json": app("ws-app-a", { private: true }),
+  "ws-apps/apps/a/src/auth.ts": PLAN.replace("Plan", "AppAuth"),
+  "ws-apps/apps/b/package.json": app("ws-app-b", { private: true }),
+  "ws-apps/apps/b/src/keep.ts": "export const keep = 1;",
+  "ws-apps/apps/c/package.json": app("ws-app-c", { private: true, dependencies: { "ws-app-a": "workspace:*" } }),
+  "ws-apps/apps/c/src/keep.ts": "export const keep = 1;",
+  "ws-apps/packages/lib/package.json": app("ws-lib", { private: true, exports: "./dist/index.js" }),
+  "ws-apps/packages/lib/src/model.ts": PLAN.replace("Plan", "LibModel"),
+  "ws-apps/packages/typings-lib/package.json": app("ws-typings-lib", { private: true, typings: "./dist/index.d.ts" }),
+  "ws-apps/packages/typings-lib/src/types.ts": PLAN.replace("Plan", "TypingsModel"),
   "needs/package.json": "{ not json",
   "needs/src/plan.ts": PLAN.replace("Plan", "BrokenPlan"),
 });
@@ -93,6 +117,7 @@ it("compares a deeply chained schema with its same-name peer", () => {
 ruleTester({ cwd: root }).run("no-duplicate-type-declaration", rule, {
   valid: [
     { name: "a copy in a separate application", filename: at("apps/two/src/copy.ts"), code: PLAN },
+    { name: "a copy in a sibling private workspace app without entry points or dependency edge", filename: at("ws-apps/apps/b/src/copy.ts"), code: PLAN.replace("Plan", "AppAuth") },
     { name: "a copy beside a manifest that is not JSON", filename: at("apps/two/src/copy.ts"), code: PLAN.replace("Plan", "BrokenPlan") },
     { name: "a copy in a workspace of a type outside it", filename: at("linked/two/src/copy.ts"), code: PLAN },
     { name: "a copy of a workspace package outside the workspace", filename: at("apps/two/src/copy.ts"), code: PLAN.replace("Plan", "LinkedPlan") },
@@ -112,6 +137,16 @@ ruleTester({ cwd: root }).run("no-duplicate-type-declaration", rule, {
     { filename: at("src/probe.ts"), code: "export function probe() {\n  interface Slot {\n    id: string;\n    kind: string;\n  }\n  return {} as Slot;\n}\n" },
     { filename: at("src/runs/card.tsx"), code: "export interface RunsPage {\n  nextCursor: null | string;\n  runs: readonly number[];\n}\n" },
     { filename: at("src/editor/direction.ts"), code: "export type Direction = 'ltr' | 'rtl';\n" },
+    { filename: at("src/numeric-mismatch.ts"), code: "type NumericUnion = 0x10 | 1 | 2;" },
+    { filename: at("src/numeric-missing.ts"), code: "type NumericUnion = 0x10 | 1 | 1;" },
+    { filename: at("src/template-union-mismatch.ts"), code: "type TemplateUnion = `bet a` | `alpha`;" },
+    { filename: at("src/generic-union-none.ts"), code: 'type GenericUnion = "b" | "a";' },
+    { filename: at("src/generic-union-other-param.ts"), code: 'type GenericUnion<U = "x"> = "b" | "a";' },
+    { filename: at("src/ambient-union-copy.ts"), code: 'type AmbientUnion = "b" | "a";' },
+    { filename: at("src/enum-order-copy.ts"), code: schema('const EnumOrderSchema = z.enum(["b", "a"]);') },
+    { filename: at("src/obj-order-copy.ts"), code: "type ObjOrder = { b: number; a: string };" },
+    { filename: at("src/iface-order-copy.ts"), code: "interface IfaceOrder { b: number; a: string }" },
+    { filename: at("src/nullable-literal-copy.ts"), code: 'type NullableLiteral = null | "a";' },
   ],
   invalid: [
     { name: "a copy inside one package", filename: at("apps/one/src/copy.ts"), code: PLAN, errors: [{ messageId: "duplicateType" }] },
@@ -119,6 +154,9 @@ ruleTester({ cwd: root }).run("no-duplicate-type-declaration", rule, {
     { name: "a copy in a dependency of the package that exports the type", filename: at("apps/one/src/copy.ts"), code: PLAN.replace("Plan", "Fee"), errors: [{ messageId: "duplicateType" }] },
     { name: "a copy in another package of the npm workspace", filename: at("linked/two/src/copy.ts"), code: PLAN.replace("Plan", "LinkedPlan"), errors: [{ messageId: "duplicateType" }] },
     { name: "a copy in another package of the pnpm workspace", filename: at("pnpm/two/src/copy.ts"), code: PLAN.replace("Plan", "PnpmPlan"), errors: [{ messageId: "duplicateType" }] },
+    { name: "a copy in a private workspace app of a private workspace library exposing exports", filename: at("ws-apps/apps/b/src/copy.ts"), code: PLAN.replace("Plan", "LibModel"), errors: [{ messageId: "duplicateType" }] },
+    { name: "a copy in a private workspace app of a private workspace library exposing typings", filename: at("ws-apps/apps/b/src/copy.ts"), code: PLAN.replace("Plan", "TypingsModel"), errors: [{ messageId: "duplicateType" }] },
+    { name: "a copy in a private workspace app that explicitly depends on a sibling private app", filename: at("ws-apps/apps/c/src/copy.ts"), code: PLAN.replace("Plan", "AppAuth"), errors: [{ messageId: "duplicateType" }] },
     { filename: at("src/branded-copy.ts"), code: schema('const InviteIdSchema = z\n  .uuid()\n  .brand<"InviteId">();'), errors: [{ messageId: "duplicateType" }] },
     { filename: at("src/listed-copy.ts"), code: "type Listed = { id: string; count: number };", errors: [{ messageId: "duplicateType" }] },
     { filename: at("src/semicolon-copy.ts"), code: "type Terminated = 'a' | 'b'", errors: [{ messageId: "duplicateType" }] },
@@ -130,5 +168,14 @@ ruleTester({ cwd: root }).run("no-duplicate-type-declaration", rule, {
     { filename: at("src/record/recorder.tsx"), code: "import { z } from 'zod';\nconst TapMessageSchema = z.discriminatedUnion(\"type\", [\n  z.object({ type: z.literal(\"frames\"), frames: z.instanceof(Float32Array) }),\n  z.object({ type: z.literal(\"done\") })\n]);\n", errors: [{ messageId: "duplicateType" }] },
     { filename: at("src/runs/card.tsx"), code: "export interface RunsPage {\n  // the next page\n  nextCursor: null | string;\n  runs: readonly string[];\n}\n", errors: [{ messageId: "duplicateType" }] },
     { filename: at("src/editor/rich-text.tsx"), code: "type Direction = 'ltr' | 'rtl';\n", errors: [{ messageId: "duplicateType" }] },
+    { filename: at("src/reordered-string-copy.ts"), code: "type ReorderedString =\n  | 'é' // unicode\n  | 'b'\n  | 'a'", errors: [{ messageId: "duplicateType" }] },
+    { filename: at("src/dedup-copy.ts"), code: 'type DedupUnion = "b" | "a" | "a";', errors: [{ messageId: "duplicateType" }] },
+    { filename: at("src/numeric-copy.ts"), code: "type NumericUnion = 0x10 | - 1 | 1;", errors: [{ messageId: "duplicateType" }] },
+    { filename: at("src/bool-copy.ts"), code: "type BoolUnion = false | true;", errors: [{ messageId: "duplicateType" }] },
+    { filename: at("src/bigint-copy.ts"), code: "type BigIntUnion = -2n | 1n;", errors: [{ messageId: "duplicateType" }] },
+    { filename: at("src/template-union-copy.ts"), code: "type TemplateUnion = `beta` | `alpha`;", errors: [{ messageId: "duplicateType" }] },
+    { filename: at("src/mixed-literal-copy.ts"), code: "type MixedLiteral = 1n | true | 1 | '1';", errors: [{ messageId: "duplicateType" }] },
+    { filename: at("src/generic-union-copy.ts"), code: "type GenericUnion<T = 'x'> = 'b' | 'a';", errors: [{ messageId: "duplicateType" }] },
+    { filename: at("src/ambient-union-dup.ts"), code: 'declare type AmbientUnion = "b" | "a";', errors: [{ messageId: "duplicateType" }] },
   ],
 });

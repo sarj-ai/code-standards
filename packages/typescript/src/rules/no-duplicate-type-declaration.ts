@@ -133,6 +133,24 @@ function hasMembers(argument: ESTree.Node): boolean {
 
 /** Preserve literal boundaries and values while normalizing formatting in the gaps between them. */
 function normalize(body: ESTree.Node, source: string) {
+  if (body.type === "TSTypeAliasDeclaration" && body.typeAnnotation.type === "TSUnionType") {
+    return normalizeLiteralUnion(body, body.typeAnnotation, source);
+  }
+  return normalizeSource(body, source);
+}
+
+// Canonicalize literal union aliases independently of member order and duplicates while keeping header identity.
+function normalizeLiteralUnion(
+  declaration: ESTree.TSTypeAliasDeclaration,
+  union: ESTree.TSUnionType,
+  source: string,
+) {
+  const parameters = declaration.typeParameters === null ? null : normalizeSource(declaration.typeParameters, source);
+  const members = [...new Set(union.types.map((member) => JSON.stringify(normalizeSource(member, source))))].sort();
+  return [declaration.declare, parameters, members];
+}
+
+function normalizeSource(body: ESTree.Node, source: string) {
   const literals: { start: number; end: number; value: readonly (string | boolean)[] }[] = [];
   const pending: ESTree.Node[] = [body];
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {

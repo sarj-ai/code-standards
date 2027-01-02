@@ -39,6 +39,7 @@ _FASTAPI_WORD: Final = "fastapi"
 _SURFACE_WORDS: Final = ("Annotated", "dependencies")
 _MARKER_WORDS: Final = ("Depends", "Security")
 _ANNOTATED: Final = frozenset(f"{source}.Annotated" for source in TYPING_SOURCES)
+_FINAL: Final = frozenset(f"{source}.final" for source in TYPING_SOURCES)
 _DEPENDENCIES: Final = frozenset(
     f"{module}.{marker}"
     for module in ("fastapi", "fastapi.param_functions", "fastapi.params")
@@ -46,9 +47,13 @@ _DEPENDENCIES: Final = frozenset(
 )
 _MARKERS: Final = frozenset({"Body", "Cookie", "Depends", "File", "Form", "Header", "Path", "Query", "Security"})
 _MIN_HANDLERS: Final = 3
+_MAX_ALIAS_HOPS: Final = 4
 _MESSAGE: Final = "This dependency annotation repeats across routes. Define and import one shared annotation."
 _DEPENDENCY_MESSAGE: Final = (
     "This route dependency repeats across routes. Define and import one shared dependency, or set it on the router."
+)
+_LOCAL_DEPENDENCY_MESSAGE: Final = (
+    "This route dependency repeats across routes in this scope. Define it once, or set it on the router."
 )
 _BASE: Final[Mapping[str, str]] = {
     "pyproject.toml": '[project]\nname = "example"\n',
@@ -109,10 +114,17 @@ class _Provider(NamedTuple):
     factory_arguments: tuple[_Argument, ...] | None
 
 
+class _ScopeKey(NamedTuple):
+    path: Path
+    line: int
+    column: int
+
+
 class _Contract(NamedTuple):
     marker: str
     value_type: str | None
     provider: _Provider
+    local_scope: _ScopeKey | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,6 +143,8 @@ class _SymbolDefinition:
 class _RouteAnnotation:
     contract: _Contract
     expression: ast.expr
+    handler: ast.AST
+    fallback: _Contract | None = None
 
 
 class _Location(NamedTuple):
@@ -158,7 +172,7 @@ class NoRepeatedRouteDependencyAnnotation(ProjectRule):
             "Compares three or more distinct handlers within a Python distribution. Recognizes FastAPI decorators on directly constructed routers and direct add_api_route registrations of methods on the same instance.",
             "For parameter annotations, requires static paths and router constructor prefixes with every placeholder declared as a direct handler parameter. Moving an annotation that supplies a path parameter itself can hide the parameter from source-based checks.",
             "Compares a called provider factory only when it is undecorated and its body only defines and returns one function without nonlocal variables or calls in its defaults, and with only FastAPI markers called in its annotations. Routes that share another factory result could start to share its state.",
-            "Only compares inline parameter annotations and route dependencies=[...] items with one Depends or Security call whose sole positional argument is a module-level function defined in the source tree, or a call to one whose arguments are constants, module-level names, or attributes of a class defined in the source tree, such as an enum member. Parameter annotations also require the annotated type to be defined in the source tree. Named aliases, parameter defaults, other metadata and dependency options, such as security scopes, are left alone. Depends and Security declarations, and parameter annotations versus route dependencies=[...] items, are compared separately.",
+            "Only compares inline parameter annotations and route dependencies=[...] items with one Depends or Security call whose sole positional argument is a module-level function defined in the source tree, a single-assigned local or module alias of one, or a call to one whose arguments are constants, module-level names, or attributes of a class defined in the source tree, such as an enum member. Within one function scope, route dependencies=[...] items whose sole argument is an unmutated single-assigned local variable or parameter, or an unrebound attribute of a plain router class set in __init__ or defined as an undecorated method, are also grouped within that scope. Parameter annotations also require the annotated type to be defined in the source tree. Named aliases, parameter defaults, other metadata and dependency options, such as security scopes, are left alone. Depends and Security declarations, and parameter annotations versus route dependencies=[...] items, are compared separately.",
         ),
         examples={
             "repeated-annotation": RuleExample(
@@ -231,8 +245,8 @@ def _occurrences(project: ProjectIndexSet, facts: FirstPartyFacts) -> Mapping[Pa
     groups = _grouped_occurrences(project, facts)
     by_path: dict[Path, list[_Location]] = defaultdict(list)
     for contracts in groups.values():
-        for contract, items in contracts.items():
-            if len(items) >= _MIN_HANDLERS and _declared_in_project(project, contract):
+        for items in contracts.values():
+            if len(items) >= _MIN_HANDLERS:
                 for item in sorted(items)[1:]:
                     by_path[item.path].append(item)
     result = {path: tuple(sorted(items)) for path, items in by_path.items()}
@@ -250,13 +264,30 @@ def _grouped_occurrences(
             and (root := distribution_root(unit.path, facts=facts)) is not None
             and (tree := unit.tree_without_keeping_it()) is not None
         ):
-            for annotation in _RouteAnnotations(tree, unit.module).read():
+            seen_per_handler: dict[ast.AST, set[_Contract]] = defaultdict(set)
+            for annotation in _RouteAnnotations(tree, unit.module, unit.path).read():
+                contract = _effective_contract(project, annotation)
+                if contract is None or contract in seen_per_handler[annotation.handler]:
+                    continue
+                seen_per_handler[annotation.handler].add(contract)
                 expression = annotation.expression
-                message = _DEPENDENCY_MESSAGE if annotation.contract.value_type is None else _MESSAGE
-                groups[root][annotation.contract].append(
+                message = _message_for_contract(contract)
+                groups[root][contract].append(
                     _Location(unit.path, expression.lineno, expression.col_offset + 1, message)
                 )
     return groups
+
+
+def _effective_contract(project: ProjectIndexSet, annotation: _RouteAnnotation) -> _Contract | None:
+    if annotation.contract.local_scope is not None or _declared_in_project(project, annotation.contract):
+        return annotation.contract
+    return annotation.fallback
+
+
+def _message_for_contract(contract: _Contract) -> str:
+    if contract.local_scope is not None:
+        return _LOCAL_DEPENDENCY_MESSAGE
+    return _DEPENDENCY_MESSAGE if contract.value_type is None else _MESSAGE
 
 
 def _candidate_unit(project: ProjectIndexSet, unit: SourceUnit) -> bool:
@@ -350,9 +381,10 @@ def _only_calls_markers(annotation: ast.expr) -> bool:
 
 
 class _RouteAnnotations:
-    def __init__(self, tree: ast.Module, module: str | None) -> None:
+    def __init__(self, tree: ast.Module, module: str | None, path: Path) -> None:
         self.tree = tree
         self.module = module
+        self.path = path
         self.fastapi = FastapiIndex(tree)
         self.bindings = BindingInventory.from_tree(tree)
 
@@ -367,13 +399,16 @@ class _RouteAnnotations:
             if not routes:
                 continue
             scope = self.bindings.scope(function)
-            yield from self._route_dependencies(decorator_routes, explicit_routes, scope)
+            yield from self._route_dependencies(function, decorator_routes, explicit_routes, scope)
             yield from self._parameter_annotations(function, routes, scope)
 
     def _route_dependencies(
-        self, decorator_routes: Sequence[ast.Call], explicit_routes: Sequence[ast.Call], scope: ast.AST | None
+        self,
+        handler: Function,
+        decorator_routes: Sequence[ast.Call],
+        explicit_routes: Sequence[ast.Call],
+        scope: ast.AST | None,
     ) -> Iterator[_RouteAnnotation]:
-        seen: set[_Contract] = set()
         scoped_routes = [
             *((route, scope) for route in decorator_routes),
             *((route, self.bindings.scope(route)) for route in explicit_routes),
@@ -382,9 +417,8 @@ class _RouteAnnotations:
             if not isinstance(route.func, ast.Attribute) or self._router_constructor(route.func.value) is None:
                 continue
             for item in _route_dependency_items(route):
-                if (contract := self._dependency_contract(item, route_scope)) is not None and contract not in seen:
-                    seen.add(contract)
-                    yield _RouteAnnotation(contract, item)
+                if (annotation := self._dependency_annotation(handler, item, route_scope)) is not None:
+                    yield annotation
 
     def _parameter_annotations(
         self, function: Function, routes: Sequence[ast.Call], scope: ast.AST | None
@@ -395,17 +429,14 @@ class _RouteAnnotations:
         direct_names = {parameter.arg for parameter, _ in parameters}
         if not all(self._exposes_route_path(route, direct_names) for route in routes):
             return
-        seen: set[_Contract] = set()
         for parameter, default in parameters:
             annotation = parameter.annotation
             if (
                 default is None
                 and annotation is not None
                 and (contract := self._contract(annotation, scope)) is not None
-                and contract not in seen
             ):
-                seen.add(contract)
-                yield _RouteAnnotation(contract, annotation)
+                yield _RouteAnnotation(contract, annotation, function)
 
     def _binding(self, name: str, scope: ast.AST | None) -> _Binding | None:
         if name in self.bindings.mutated or name in self.bindings.external_bindings:
@@ -467,19 +498,99 @@ class _RouteAnnotations:
             return None
         return _Contract(dependency.rpartition(".")[2], value_type, provider)
 
-    def _dependency_contract(self, item: ast.expr, scope: ast.AST | None) -> _Contract | None:
+    def _dependency_annotation(
+        self, handler: Function, item: ast.expr, scope: ast.AST | None
+    ) -> _RouteAnnotation | None:
         marker = self.fastapi.marker(item)
         if (
             marker is None
             or (dependency := self._imported_name(marker.call.func, scope)) not in _DEPENDENCIES
             or marker.call.keywords
             or len(marker.call.args) != 1
-            or (provider := self._provider(marker.call.args[0], scope)) is None
         ):
             return None
-        return _Contract(dependency.rpartition(".")[2], None, provider)
+        marker_name = dependency.rpartition(".")[2]
+        argument = marker.call.args[0]
+        local_contract = self._local_dependency_contract(marker_name, argument, scope)
+        if (provider := self._provider(argument, scope)) is not None:
+            return _RouteAnnotation(_Contract(marker_name, None, provider), item, handler, fallback=local_contract)
+        return _RouteAnnotation(local_contract, item, handler) if local_contract is not None else None
 
-    def _provider(self, expression: ast.expr, scope: ast.AST | None) -> _Provider | None:
+    def _local_dependency_contract(
+        self, marker_name: str, argument: ast.expr, scope: ast.AST | None
+    ) -> _Contract | None:
+        if not isinstance(scope, _FUNCTIONS):
+            return None
+        scope_key = _ScopeKey(self.path, scope.lineno, scope.col_offset)
+        match argument:
+            case ast.Name(id=name):
+                binding = self._binding(name, scope)
+                if binding is not None and binding.scope is scope and self._is_unconditional_local(binding, argument):
+                    return _Contract(marker_name, None, _Provider(f"local:{name}", None), scope_key)
+            case ast.Attribute(value=ast.Name(id=owner_name), attr=attr):
+                if self._is_stable_instance_provider(scope, owner_name, attr):
+                    return _Contract(marker_name, None, _Provider(f"self.{attr}", None), scope_key)
+            case _:
+                pass
+        return None
+
+    def _is_unconditional_local(self, binding: _Binding, use: ast.expr) -> bool:
+        if isinstance(binding.node, ast.arg):
+            return True
+        if isinstance(binding.node, _FUNCTIONS):
+            return self.bindings.parents.get(binding.node) is binding.scope and (
+                binding.node.lineno,
+                binding.node.col_offset,
+            ) < (use.lineno, use.col_offset)
+        return self._assigned_value_in_scope(binding, use) is not None
+
+    def _assigned_value_in_scope(self, binding: _Binding, use: ast.expr) -> ast.expr | None:
+        assignment = self.bindings.parents.get(binding.node)
+        match assignment:
+            case (
+                ast.Assign(targets=[target], value=value) | ast.AnnAssign(target=target, value=ast.expr() as value)
+            ) if (
+                target is binding.node
+                and self.bindings.parents.get(assignment) is binding.scope
+                and (assignment.lineno, assignment.col_offset) < (use.lineno, use.col_offset)
+            ):
+                return value
+            case _:
+                return None
+
+    def _is_stable_instance_provider(self, method: Function, owner_name: str, attr: str) -> bool:
+        owner = self.bindings.parents.get(method)
+        if not isinstance(owner, ast.ClassDef) or method.name == "__init__" or method.decorator_list:
+            return False
+        owner_scope = self.bindings.scope(owner)
+        if (
+            owner.bases
+            or owner.keywords
+            or not all(self._imported_name(decorator, owner_scope) in _FINAL for decorator in owner.decorator_list)
+        ):
+            return False
+        positional = (*method.args.posonlyargs, *method.args.args)
+        if (
+            not positional
+            or positional[0].arg != owner_name
+            or owner_name in self.bindings.external_bindings
+            or len(self.bindings.bindings.get(method, {}).get(owner_name, ())) != 1
+        ):
+            return False
+        return _stable_class_attribute(owner, attr, self.bindings)
+
+    def _provider(
+        self, expression: ast.expr, scope: ast.AST | None, seen: frozenset[ast.AST] = frozenset()
+    ) -> _Provider | None:
+        if isinstance(expression, ast.Name) and len(seen) < _MAX_ALIAS_HOPS:
+            binding = self._binding(expression.id, scope)
+            if (
+                binding is not None
+                and binding.node not in seen
+                and isinstance(binding.scope, (ast.Module, *_FUNCTIONS))
+                and (assigned := self._assigned_value_in_scope(binding, expression)) is not None
+            ):
+                return self._provider(assigned, binding.scope, seen | {binding.node})
         if not isinstance(expression, ast.Call):
             name = self._qualified_name(expression, scope)
             return _Provider(name, None) if name is not None else None
@@ -606,3 +717,60 @@ def _stable_method(owner: ast.ClassDef, endpoint: Function) -> bool:
         and isinstance(node.ctx, (ast.Store, ast.Del))
         for node in nodes(owner, ast.Attribute)
     )
+
+
+def _attribute_writes(root: ast.AST, attr: str) -> list[ast.Attribute]:
+    return [
+        node for node in nodes(root, ast.Attribute) if node.attr == attr and isinstance(node.ctx, (ast.Store, ast.Del))
+    ]
+
+
+def _stable_class_attribute(owner: ast.ClassDef, attr: str, bindings: BindingInventory) -> bool:
+    if _has_dynamic_attribute_access(owner, attr):
+        return False
+    class_defs = [stmt for stmt in owner.body if attr in scope_bound_names([stmt])]
+    if class_defs:
+        return (
+            len(class_defs) == 1
+            and isinstance(class_defs[0], _FUNCTIONS)
+            and not class_defs[0].decorator_list
+            and not _attribute_writes(owner, attr)
+        )
+    return _assigned_only_in_init(owner, attr, bindings)
+
+
+def _has_dynamic_attribute_access(owner: ast.ClassDef, attr: str) -> bool:
+    if {"__getattr__", "__getattribute__"} & scope_bound_names(owner.body) or any(
+        terminal_name(call.func) in {"setattr", "delattr", "__setattr__", "__delattr__"}
+        for call in nodes(owner, ast.Call)
+    ):
+        return True
+    return any(node.attr == "__dict__" or _mutates_nested_attribute(node, attr) for node in nodes(owner, ast.Attribute))
+
+
+def _assigned_only_in_init(owner: ast.ClassDef, attr: str, bindings: BindingInventory) -> bool:
+    init = next((stmt for stmt in owner.body if isinstance(stmt, _FUNCTIONS) and stmt.name == "__init__"), None)
+    if init is None or init.decorator_list:
+        return False
+    init_pos = (*init.args.posonlyargs, *init.args.args)
+    if not init_pos:
+        return False
+    init_self = init_pos[0].arg
+    init_writes = [node for node in _attribute_writes(init, attr) if bindings.scope(node) is init]
+    if not init_writes or not all(
+        isinstance(node.ctx, ast.Store) and isinstance(node.value, ast.Name) and node.value.id == init_self
+        for node in init_writes
+    ):
+        return False
+    return len(_attribute_writes(owner, attr)) == len(init_writes)
+
+
+def _mutates_nested_attribute(node: ast.Attribute, attr: str) -> bool:
+    if not isinstance(node.ctx, (ast.Store, ast.Del)):
+        return False
+    current = node.value
+    while isinstance(current, ast.Attribute):
+        if current.attr == attr:
+            return True
+        current = current.value
+    return False

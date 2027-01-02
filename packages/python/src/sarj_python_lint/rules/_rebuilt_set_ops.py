@@ -11,9 +11,6 @@ if TYPE_CHECKING:
     from sarj_python_lint.rules._runtime_names import RuntimeNames
 
 
-type _Function = ast.FunctionDef | ast.AsyncFunctionDef
-type _Loop = ast.For | ast.AsyncFor | ast.While
-
 _NESTED_SCOPES: Final = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
 _EXITS: Final = (ast.Return, ast.Raise, ast.Break)
 _SET_BUILTINS: Final = frozenset({"frozenset", "set"})
@@ -48,7 +45,7 @@ class _WalkFrame(NamedTuple):
     loops: tuple[ast.AST, ...]
 
 
-def iterator_parameters(function: _Function, names: RuntimeNames) -> frozenset[str]:
+def iterator_parameters(function: ast.FunctionDef | ast.AsyncFunctionDef, names: RuntimeNames) -> frozenset[str]:
     arguments = (*function.args.posonlyargs, *function.args.args, *function.args.kwonlyargs)
     return frozenset(
         argument.arg
@@ -58,10 +55,10 @@ def iterator_parameters(function: _Function, names: RuntimeNames) -> frozenset[s
 
 
 def rebuilt_set_operations(
-    function: _Function,
+    function: ast.FunctionDef | ast.AsyncFunctionDef,
     names: RuntimeNames,
     eligible: frozenset[str],
-    is_small_loop: Callable[[_Loop], bool],
+    is_small_loop: Callable[[ast.For | ast.AsyncFor | ast.While], bool],
     is_small_iterable: Callable[[ast.expr], bool],
 ) -> Iterator[RebuiltSetOp]:
     if not eligible:
@@ -130,7 +127,7 @@ def _is_iterator_annotation(annotation: ast.expr, names: RuntimeNames) -> bool:
             return names.imported_qualified(annotation) in _ITERATOR_TYPES
 
 
-def _aliased_or_captured(function: _Function) -> frozenset[str]:
+def _aliased_or_captured(function: ast.FunctionDef | ast.AsyncFunctionDef) -> frozenset[str]:
     excluded: set[str] = set()
     pending: list[ast.AST] = list(function.body)
     while pending:
@@ -247,7 +244,7 @@ def _scoped_children(
     *,
     parents: Mapping[ast.AST, ast.AST],
     names: RuntimeNames,
-    is_small_loop: Callable[[_Loop], bool],
+    is_small_loop: Callable[[ast.For | ast.AsyncFor | ast.While], bool],
     is_small_iterable: Callable[[ast.expr], bool],
 ) -> Iterator[_WalkFrame]:
     node, loops = frame
@@ -266,7 +263,9 @@ def _scoped_children(
 
 
 def _loop_children(
-    node: _Loop, loops: tuple[ast.AST, ...], is_small_loop: Callable[[_Loop], bool]
+    node: ast.For | ast.AsyncFor | ast.While,
+    loops: tuple[ast.AST, ...],
+    is_small_loop: Callable[[ast.For | ast.AsyncFor | ast.While], bool],
 ) -> Iterator[_WalkFrame]:
     inner = loops if is_small_loop(node) else (*loops, node)
     if isinstance(node, (ast.For, ast.AsyncFor)):

@@ -13,160 +13,222 @@ import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js
 import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
-import { stableConstInitializer } from "../utils/stable-value-binding.js";
 import { getPropertyName, staticString } from "../utils/static-string.js";
-import { isAbsentLiteral, isDiscriminatedOption, onlyAddsIssues } from "./_zod-refinement.js";
-import { zodExtensionShape, zodFactory, zodObjectFields, zodObjectShape } from "./_zod-schema.js";
+import {
+  ABSENT_MARKERS,
+  type AbsenceState,
+  fieldReader,
+  isAbsentLiteral,
+  isAllowedFieldWrapper,
+  isDiscriminatedOption,
+  isReadOnlyArrayUsage,
+  itemPresenceCheck,
+  mayReturnEarly,
+  onlyAddsIssues,
+  PRESENT_MARKERS,
+  resolveSchemaFields,
+  returnedValue,
+  type SchemaFieldAdapter,
+  soleReturn,
+  unwrapSchemaAlias,
+  updateAbsenceState,
+} from "./_zod-refinement.js";
+import { zodFactory } from "./_zod-schema.js";
 
 const NAME = "no-zod-presence-refinement";
 const REFINEMENTS: ReadonlySet<string> = new Set(["refine", "superRefine"]);
-const SHAPE_KEEPING: ReadonlySet<string> = new Set([
-  "strict", "strip", "passthrough", "loose", "refine", "superRefine", "check", "describe", "meta", "readonly",
-]);
-const ABSENT_MARKERS: ReadonlySet<string> = new Set(["optional", "nullable", "nullish"]);
-const PRESENT_MARKERS: ReadonlySet<string> = new Set(["default", "prefault", "catch", "nonoptional"]);
 const EQUALITY: ReadonlySet<string> = new Set(["===", "!==", "==", "!="]);
 const MAX_DEPTH = 4;
 const MAX_FIELDS = 8;
 
 type FieldOf = (node: Node) => string | null;
 
-/** The fields of the object schema `receiver` refines that may be absent after parsing. */
-function absentableFields(receiver: Node, source: SourceCode, depth: number): ReadonlySet<string> | null {
-  if (depth > MAX_DEPTH) return null;
-  const node = unwrapExpression(receiver);
-  if (node.type === "Identifier") {
-    const initializer = stableConstInitializer(source, node)?.value;
-    return initializer === undefined ? null : absentableFields(initializer, source, depth + 1);
-  }
-  if (node.type !== "CallExpression" || node.optional) return null;
-  const callee = unwrapExpression(node.callee);
-  if (callee.type === "MemberExpression" && !callee.optional) {
-    const method = getPropertyName(callee);
-    if (method !== null && SHAPE_KEEPING.has(method)) return absentableFields(callee.object, source, depth + 1);
-    const extensionShape = zodExtensionShape(node);
-    if (extensionShape !== null) {
-      const base = absentableFields(callee.object, source, depth + 1);
-      return base === null ? null : applyShapeAbsence(base, extensionShape, source);
-    }
-  }
-  const shape = zodObjectShape(node, source);
-  return shape === null ? null : applyShapeAbsence(new Set(), shape, source);
+interface FieldAbsence {
+  readonly nullable: boolean;
+  readonly optional: boolean;
 }
 
-function applyShapeAbsence(base: ReadonlySet<string>, shape: ESTree.ObjectExpression, source: SourceCode): ReadonlySet<string> | null {
-  if (shape.properties.some((property) => property.type !== "Property" || property.computed)) return null;
-  const fields = new Set(base);
-  for (const field of zodObjectFields(shape)) {
-    if (mayBeAbsent(field.property.value, source)) fields.add(field.name);
-    else fields.delete(field.name);
+interface Env {
+  readonly fieldOf: FieldOf;
+  readonly localFormulas: ReadonlyMap<string, Formula>;
+  readonly localFieldArrays: ReadonlyMap<string, readonly string[]>;
+}
+
+const FIELD_ABSENCE_ADAPTER: SchemaFieldAdapter<FieldAbsence> = {
+  classify: fieldAbsence,
+  setOptional: (state, optional) => ({ ...state, optional }),
+};
+
+/** The fields of the object schema `receiver` refines that may be absent after parsing. */
+function absentableFields(receiver: Node, source: SourceCode): ReadonlySet<string> | null {
+  const map = resolveSchemaFields(receiver, source, FIELD_ABSENCE_ADAPTER);
+  if (map === null) return null;
+  const absentables = new Set<string>();
+  for (const [name, state] of map) {
+    if (state.nullable || state.optional) absentables.add(name);
   }
-  return fields;
+  return absentables;
 }
 
 /** Whether the outermost absence-relevant wrapper of a field schema leaves the parsed value possibly absent. */
-function mayBeAbsent(value: Node, source: SourceCode): boolean {
-  let node = unwrapExpression(value);
+function fieldAbsence(value: Node, source: SourceCode): FieldAbsence {
+  let node = unwrapSchemaAlias(value, source, MAX_DEPTH);
+  let state: AbsenceState = { nullable: null, optional: null };
   while (node.type === "CallExpression" && !node.optional) {
     const step = absenceWrapperStep(node, source);
-    if (step === null) return false;
-    if (step.name !== null) {
-      if (ABSENT_MARKERS.has(step.name)) return true;
-      if (PRESENT_MARKERS.has(step.name)) return false;
-    }
-    if (step.next === null) return false;
-    node = unwrapExpression(step.next);
+    if (step === null || (!step.isFactory && !isAllowedFieldWrapper(step.name))) break;
+    state = updateAbsenceState(state, step.name, node, step.isFactory);
+    if (step.next === null) break;
+    node = unwrapSchemaAlias(step.next, source, MAX_DEPTH);
   }
-  return false;
+  return { nullable: state.nullable === true, optional: state.optional === true };
 }
 
 function absenceWrapperStep(
   node: ESTree.CallExpression,
   source: SourceCode,
-): { readonly name: string | null; readonly next: Node | null } | null {
+): { readonly name: string; readonly next: Node | null; readonly isFactory: boolean } | null {
   const factory = zodFactory(node.callee, source);
   if (factory !== null) {
     const inner = node.arguments[0];
-    const next = factory === "readonly" && inner !== undefined && inner.type !== "SpreadElement" ? inner : null;
-    return { name: factory, next };
+    const unwraps = factory === "readonly" || ABSENT_MARKERS.has(factory) || PRESENT_MARKERS.has(factory);
+    const next = unwraps && inner !== undefined && inner.type !== "SpreadElement" ? inner : null;
+    return { name: factory, next, isFactory: true };
   }
   const callee = unwrapExpression(node.callee);
-  return callee.type === "MemberExpression" ? { name: getPropertyName(callee), next: callee.object } : null;
+  if (callee.type !== "MemberExpression" || callee.optional) return null;
+  const name = getPropertyName(callee);
+  return name === null ? null : { name, next: callee.object, isFactory: false };
 }
 
 /** A Boolean function of which fields are present. */
 interface Formula {
   readonly fields: ReadonlySet<string>;
+  readonly booleanValued: boolean;
   readonly holds: (present: ReadonlySet<string>) => boolean;
 }
 
-const constant = (value: boolean): Formula => ({ fields: new Set(), holds: () => value });
+const constant = (value: boolean): Formula => ({ fields: new Set(), booleanValued: true, holds: () => value });
 
-function combine(parts: readonly Formula[], holds: (present: ReadonlySet<string>) => boolean): Formula {
-  return { fields: new Set(parts.flatMap((part) => [...part.fields])), holds };
+function combine(parts: readonly Formula[], holds: (present: ReadonlySet<string>) => boolean, booleanValued = true): Formula {
+  return { fields: new Set(parts.flatMap((part) => [...part.fields])), booleanValued, holds };
 }
 
 function fieldPresence(field: string, present: boolean): Formula {
-  return { fields: new Set([field]), holds: (fields) => fields.has(field) === present };
+  return { fields: new Set([field]), booleanValued: true, holds: (fields) => fields.has(field) === present };
 }
 
 /** `node` as a presence formula, when it is built only from presence tests and Boolean connectives. */
-function presence(node: Node, fieldOf: FieldOf): Formula | null {
+function presence(node: Node, env: Env): Formula | null {
   const value = unwrapExpression(node);
-  const field = fieldOf(value);
-  if (field !== null) return fieldPresence(field, true);
+  if (value.type === "Identifier") {
+    const alias = env.localFormulas.get(value.name);
+    if (alias !== undefined) return alias;
+  }
+  const field = env.fieldOf(value);
+  if (field !== null) return { ...fieldPresence(field, true), booleanValued: false };
   switch (value.type) {
     case "Literal":
       return typeof value.value === "boolean" ? constant(value.value) : null;
     case "UnaryExpression":
-      return value.operator === "!" ? negated(value.argument, fieldOf) : null;
+      return value.operator === "!" ? negated(value.argument, env) : null;
     case "LogicalExpression":
-      return value.operator === "??" ? null : connected(value.operator, presence(value.left, fieldOf), presence(value.right, fieldOf));
+      return value.operator === "??" ? null : connected(value.operator, presence(value.left, env), presence(value.right, env));
     case "ConditionalExpression":
-      return chosen(presence(value.test, fieldOf), presence(value.consequent, fieldOf), presence(value.alternate, fieldOf));
+      return chosen(presence(value.test, env), presence(value.consequent, env), presence(value.alternate, env));
     case "CallExpression":
-      return booleanCall(value, fieldOf);
+      return presenceCall(value, env);
     case "BinaryExpression":
-      return EQUALITY.has(value.operator) ? comparison(value, fieldOf) : null;
+      return EQUALITY.has(value.operator) ? comparison(value, env) : null;
     default:
       return null;
   }
 }
 
-function negated(argument: Node, fieldOf: FieldOf): Formula | null {
-  const inner = presence(argument, fieldOf);
-  return inner === null ? null : combine([inner], (p) => !inner.holds(p));
+function negated(argument: Node, env: Env): Formula | null {
+  const inner = presence(argument, env);
+  return inner === null ? null : combine([inner], (p) => !inner.holds(p), true);
 }
 
 function connected(operator: "&&" | "||", left: Formula | null, right: Formula | null): Formula | null {
   if (left === null || right === null) return null;
-  return combine([left, right], operator === "&&" ? (p) => left.holds(p) && right.holds(p) : (p) => left.holds(p) || right.holds(p));
+  return combine(
+    [left, right],
+    operator === "&&" ? (p) => left.holds(p) && right.holds(p) : (p) => left.holds(p) || right.holds(p),
+    left.booleanValued && right.booleanValued,
+  );
 }
 
 function chosen(test: Formula | null, yes: Formula | null, no: Formula | null): Formula | null {
   if (test === null || yes === null || no === null) return null;
-  return combine([test, yes, no], (p) => (test.holds(p) ? yes.holds(p) : no.holds(p)));
+  return combine([test, yes, no], (p) => (test.holds(p) ? yes.holds(p) : no.holds(p)), yes.booleanValued && no.booleanValued);
 }
 
-function booleanCall(value: ESTree.CallExpression, fieldOf: FieldOf): Formula | null {
+function presenceCall(value: ESTree.CallExpression, env: Env): Formula | null {
+  if (value.optional) return null;
   const callee = unwrapExpression(value.callee);
   const [argument] = value.arguments;
-  const isBoolean = callee.type === "Identifier" && callee.name === "Boolean" && value.arguments.length === 1;
-  return isBoolean && argument !== undefined && argument.type !== "SpreadElement" ? presence(argument, fieldOf) : null;
+  if (callee.type === "Identifier" && callee.name === "Boolean" && value.arguments.length === 1 && argument !== undefined && argument.type !== "SpreadElement") {
+    const inner = presence(argument, env);
+    return inner === null ? null : { ...inner, booleanValued: true };
+  }
+  if (callee.type !== "MemberExpression" || callee.optional || value.arguments.length !== 1 || argument === undefined || argument.type === "SpreadElement") {
+    return null;
+  }
+  const method = getPropertyName(callee);
+  if (method !== "some" && method !== "every") return null;
+  return arrayPresence(callee.object, method, argument, env);
 }
 
-function comparison(value: Extract<Node, { type: "BinaryExpression" }>, fieldOf: FieldOf): Formula | null {
+function arrayPresence(receiver: Node, method: "some" | "every", callback: Node, env: Env): Formula | null {
+  const target = unwrapExpression(receiver);
+  const fields = target.type === "Identifier" ? (env.localFieldArrays.get(target.name) ?? null) : extractFieldArray(target, env.fieldOf);
+  if (fields === null || fields.length === 0) return null;
+  const fn = unwrapExpression(callback);
+  if ((fn.type !== "ArrowFunctionExpression" && fn.type !== "FunctionExpression") || fn.params.length !== 1 || fn.body === null) return null;
+  const [param] = fn.params;
+  if (param?.type !== "Identifier") return null;
+  const body = fn.body.type === "BlockStatement" ? soleReturn(fn.body) : fn.body;
+  if (body === undefined) return null;
+  const check = itemPresenceCheck(body, param.name);
+  if (check === null) return null;
+  const atoms = fields.map((field) => fieldPresence(field, check.present));
+  const [first, ...rest] = atoms;
+  if (first === undefined) return null;
+  return combine(
+    atoms,
+    method === "some"
+      ? (p) => first.holds(p) || rest.some((atom) => atom.holds(p))
+      : (p) => first.holds(p) && rest.every((atom) => atom.holds(p)),
+  );
+}
+
+function extractFieldArray(node: Node, fieldOf: FieldOf): readonly string[] | null {
+  const value = unwrapExpression(node);
+  if (value.type !== "ArrayExpression" || value.elements.length === 0) return null;
+  const names: string[] = [];
+  for (const element of value.elements) {
+    if (element === null || element.type === "SpreadElement") return null;
+    const field = fieldOf(unwrapExpression(element));
+    if (field === null) return null;
+    names.push(field);
+  }
+  return names;
+}
+
+function comparison(value: Extract<Node, { type: "BinaryExpression" }>, env: Env): Formula | null {
   const equal = value.operator === "===" || value.operator === "==";
   const left = unwrapExpression(value.left);
   const right = unwrapExpression(value.right);
   for (const [side, other] of [[left, right], [right, left]] as const) {
-    const tested = absenceTested(side, other, fieldOf);
+    const tested = absenceTested(side, other, env.fieldOf);
     if (tested !== undefined) return tested === null ? null : fieldPresence(tested, !equal);
   }
-  if (fieldOf(left) !== null || fieldOf(right) !== null) return null;
-  const a = presence(left, fieldOf);
-  const b = presence(right, fieldOf);
-  return a === null || b === null ? null : combine([a, b], (p) => (a.holds(p) === b.holds(p)) === equal);
+  if (env.fieldOf(left) !== null || env.fieldOf(right) !== null) return null;
+  const a = presence(left, env);
+  const b = presence(right, env);
+  if (a === null || b === null || !a.booleanValued || !b.booleanValued) return null;
+  return combine([a, b], (p) => (a.holds(p) === b.holds(p)) === equal);
 }
 
 /** The field `side` reads when `other` makes the comparison an absence test; undefined when it is not one. */
@@ -176,37 +238,38 @@ function absenceTested(side: Node, other: Node, fieldOf: FieldOf): string | null
   return undefined;
 }
 
-/** Field reads through the callback's value parameter, or its destructured names. */
-function fieldReader(parameter: Node | undefined, fields: ReadonlySet<string>): FieldOf | null {
-  if (parameter?.type === "Identifier") {
-    const name = parameter.name;
-    return (node) => {
-      if (node.type !== "MemberExpression") return null;
-      const object = unwrapExpression(node.object);
-      const key = getPropertyName(node);
-      return object.type === "Identifier" && object.name === name && key !== null && fields.has(key) ? key : null;
-    };
+function collectLocals(body: ESTree.BlockStatement, baseEnv: Env): Env {
+  const localFormulas = new Map(baseEnv.localFormulas);
+  const localFieldArrays = new Map(baseEnv.localFieldArrays);
+  const env: Env = { ...baseEnv, localFormulas, localFieldArrays };
+  for (const statement of body.body) {
+    if (statement.type !== "VariableDeclaration" || statement.kind !== "const") continue;
+    for (const decl of statement.declarations) {
+      if (decl.id.type !== "Identifier" || decl.init === null) continue;
+      const arr = extractFieldArray(decl.init, env.fieldOf);
+      if (arr !== null && isReadOnlyArrayUsage(body, decl.id)) {
+        localFieldArrays.set(decl.id.name, arr);
+        continue;
+      }
+      const formula = presence(decl.init, env);
+      if (formula !== null) localFormulas.set(decl.id.name, formula);
+    }
   }
-  if (parameter?.type !== "ObjectPattern") return null;
-  const locals = new Map<string, string>();
-  for (const property of parameter.properties) {
-    if (property.type !== "Property" || property.computed || property.value.type !== "Identifier") continue;
-    const key = getPropertyName(property);
-    if (key !== null && fields.has(key)) locals.set(property.value.name, key);
-  }
-  return (node) => (node.type === "Identifier" ? (locals.get(node.name) ?? null) : null);
+  return env;
 }
 
 /** `if (a) return b; … return c;` with presence-only conditions and results; falling off the end rejects. */
-function predicate(body: Node, fieldOf: FieldOf): Formula | null {
-  if (body.type !== "BlockStatement") return presence(body, fieldOf);
+function predicate(body: Node, baseEnv: Env): Formula | null {
+  if (body.type !== "BlockStatement") return presence(body, baseEnv);
+  const env = collectLocals(body, baseEnv);
   const branches: (readonly [Formula, Formula])[] = [];
   for (const statement of body.body) {
+    if (statement.type === "VariableDeclaration" && statement.kind === "const") continue;
     const returned = returnedValue(statement);
     const isGuard = returned === undefined && statement.type === "IfStatement" && statement.alternate === null;
     const result = isGuard ? returnedValue(statement.consequent) : returned;
-    const test = isGuard ? presence(statement.test, fieldOf) : constant(true);
-    const outcome = result === undefined ? null : presence(result, fieldOf);
+    const test = isGuard ? presence(statement.test, env) : constant(true);
+    const outcome = result === undefined ? null : presence(result, env);
     if (test === null || outcome === null) return null;
     branches.push([test, outcome]);
   }
@@ -228,19 +291,17 @@ function rejectsVariant(rejects: Formula): boolean {
   return rejected > 0 && rejected < 1 << fields.length && !onlyEmpty;
 }
 
-function returnedValue(statement: Node): Node | undefined {
-  const sole = statement.type === "BlockStatement" && statement.body.length === 1 ? statement.body[0] : statement;
-  return sole?.type === "ReturnStatement" && sole.argument !== null ? sole.argument : undefined;
-}
-
 /** Top-level `if` conditions of a `superRefine` body that only add issues and reject a variant. */
-function issueBranches(body: Node, context: string, fieldOf: FieldOf): (readonly [Node, Formula])[] {
+function issueBranches(body: Node, context: string, baseEnv: Env): (readonly [Node, Formula])[] {
   if (body.type !== "BlockStatement") return [];
+  const env = collectLocals(body, baseEnv);
   const branches: (readonly [Node, Formula])[] = [];
   for (const statement of body.body) {
-    if (statement.type !== "IfStatement" || !onlyAddsIssues(statement.consequent, context)) continue;
-    const rejects = presence(statement.test, fieldOf);
-    if (rejects !== null && rejectsVariant(rejects)) branches.push([statement.test, rejects]);
+    if (statement.type === "IfStatement" && onlyAddsIssues(statement.consequent, context)) {
+      const rejects = presence(statement.test, env);
+      if (rejects !== null && rejectsVariant(rejects)) branches.push([statement.test, rejects]);
+    }
+    if (mayReturnEarly(statement)) break;
   }
   return branches;
 }
@@ -273,18 +334,19 @@ export default defineRule({
         if (method === null || !REFINEMENTS.has(method) || callback === undefined) return;
         const fn = unwrapExpression(callback);
         if ((fn.type !== "ArrowFunctionExpression" && fn.type !== "FunctionExpression") || fn.body === null) return;
-        const fields = absentableFields(callee.object, context.sourceCode, 0);
+        const fields = absentableFields(callee.object, context.sourceCode);
         if (fields === null || fields.size < 2) return;
         const [value, issues] = fn.params;
         const fieldOf = fieldReader(value, fields);
         if (fieldOf === null) return;
+        const baseEnv: Env = { fieldOf, localFormulas: new Map(), localFieldArrays: new Map() };
         if (method === "refine") {
-          const allowed = predicate(fn.body, fieldOf);
+          const allowed = predicate(fn.body, baseEnv);
           if (allowed !== null && rejectsVariant(combine([allowed], (p) => !allowed.holds(p))) && !isDiscriminatedOption(node, context.sourceCode)) {
             report(callee.property, allowed.fields);
           }
         } else if (issues?.type === "Identifier") {
-          const branches = issueBranches(fn.body, issues.name, fieldOf);
+          const branches = issueBranches(fn.body, issues.name, baseEnv);
           if (branches.length === 0 || isDiscriminatedOption(node, context.sourceCode)) return;
           for (const [test, rejects] of branches) report(test, rejects.fields);
         }

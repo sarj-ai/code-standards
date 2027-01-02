@@ -274,3 +274,21 @@ def test_protocol_implementations_remain_structural(protocol_import: str, tmp_pa
     rule = RequireExplicitContractImplementation()
     rule.prepare(ProjectIndexSet.build(list(sources), sources))
     assert rule.check(caller, sources[caller]) == []
+
+
+def test_suppression_on_a_protocol_argument_is_still_unused(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "example"\nversion = "1"\n', encoding="utf-8")
+    target = tmp_path / "usage.py"
+    target.write_text(
+        "from typing import Protocol\n\n\n"
+        "class Clock(Protocol):\n    def now(self) -> int: ...\n\n\n"
+        "class FixedClock:\n    def now(self) -> int:\n        return 0\n\n\n"
+        "class Report:\n    def __init__(self, clock: Clock) -> None:\n        self.clock = clock\n\n\n"
+        "def daily() -> Report:\n"
+        "    return Report(clock=FixedClock())  # sarj-noqa: SARJ467 -- Kept from an older contract.\n",
+        encoding="utf-8",
+    )
+
+    found = analyze(["require-explicit-contract-implementation", "no-unused-suppression"], [target])
+
+    assert [finding.code for finding in found] == ["SARJ709"]

@@ -52,7 +52,7 @@ function primitivePart(member: Member): Member | undefined {
 /** The original's check on the left-hand type, given its union members (or the type itself). */
 function fallbackType(members: readonly Member[]): boolean {
   const parts = members.map(primitivePart);
-  if (parts.some((part) => part === undefined) || !parts.some((part) => part !== undefined && (part.bits & FALLBACK) !== 0)) return false;
+  if (parts.some((part) => part === undefined) || !parts.some((part) => part !== undefined && (part.bits & FALLBACK) !== 0 && part.truth !== true)) return false;
   const truthiness = parts.map((part) => part?.truth);
   return !(truthiness.every((value) => value === true) || truthiness.every((value) => value === false));
 }
@@ -95,7 +95,7 @@ function divides(node: Node): boolean {
     DIVISION.has(parent.operator) && parent.right === value;
 }
 
-/** The result of an inline `sort` callback, where 0 means "equal, use the next key". */
+/** The result of an inline `sort` callback or a named binary `compare*`/`cmp*` comparator, where 0 means "equal, use the next key". */
 function isSortResult(node: Node): boolean {
   let current = outerExpression(node);
   let parent = parentOf(current);
@@ -106,15 +106,32 @@ function isSortResult(node: Node): boolean {
   if (parent?.type === "ReturnStatement") {
     while (parent !== null && !isFunction(parent)) parent = parentOf(parent);
   }
-  const call = parent !== null && isFunction(parent) ? parentOf(parent) : null;
+  if (parent === null || !isFunction(parent)) return false;
+  const call = parentOf(parent);
   const name = call?.type === "CallExpression" && call.arguments[0] === parent ? getPropertyName(call.callee) : null;
-  return name === "sort" || name === "toSorted";
+  if (name === "sort" || name === "toSorted") return true;
+  return isNamedComparator(parent);
 }
 
-/** `LABELS[key]` can be missing although its type says otherwise, so `??` is the fix. */
+function isNamedComparator(fn: ESTree.Function | ESTree.ArrowFunctionExpression): boolean {
+  if (fn.async || fn.generator || fn.params.length !== 2 || fn.params.some((param) => param.type === "RestElement")) {
+    return false;
+  }
+  const name = fn.type !== "ArrowFunctionExpression" && fn.id !== null
+    ? fn.id.name
+    : (() => {
+        const decl = parentOf(fn);
+        return decl?.type === "VariableDeclarator" && decl.init === fn && decl.id.type === "Identifier" ? decl.id.name : null;
+      })();
+  return name !== null && COMPARATOR.test(name);
+}
+
+/** `LABELS[key]` or `items[0]` can be missing although its type says otherwise, so `??` is the fix; static quoted properties like `row["role_id"]` behave like dot access. */
 function isLookup(node: Node): boolean {
   const value = unwrapExpression(node);
-  return value.type === "LogicalExpression" ? isLookup(value.right) : value.type === "MemberExpression" && value.computed;
+  return value.type === "LogicalExpression"
+    ? isLookup(value.right)
+    : value.type === "MemberExpression" && value.computed && staticString(value.property) === null;
 }
 
 /** The type whose only falsy value is this literal. */
