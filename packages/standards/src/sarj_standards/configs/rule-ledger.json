@@ -1130,6 +1130,7 @@
       "workflow-job-wide-secret",
       "workflow-pull-request-concurrency",
       "workflow-runner-image-version",
+      "workflow-setup-node-cache",
       "workflow-setup-terraform-wrapper",
       "workflow-stale-pull-request-base",
       "workflow-terraform-plugin-cache",
@@ -1826,6 +1827,7 @@
       "SARJ358",
       "SARJ359",
       "SARJ360",
+      "SARJ361",
       "SARJ362",
       "SARJ363"
     ]

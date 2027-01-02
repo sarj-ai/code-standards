@@ -42,6 +42,7 @@ from sarj_standards.libs.linting.text_rules.workflow_job_timeout import Workflow
 from sarj_standards.libs.linting.text_rules.workflow_job_wide_secret import WorkflowJobWideSecret
 from sarj_standards.libs.linting.text_rules.workflow_pull_request_concurrency import WorkflowPullRequestConcurrency
 from sarj_standards.libs.linting.text_rules.workflow_runner_image_version import WorkflowRunnerImageVersion
+from sarj_standards.libs.linting.text_rules.workflow_setup_node_cache import WorkflowSetupNodeCache
 from sarj_standards.libs.linting.text_rules.workflow_setup_terraform_wrapper import WorkflowSetupTerraformWrapper
 from sarj_standards.libs.linting.text_rules.workflow_stale_pull_request_base import WorkflowStalePullRequestBase
 from sarj_standards.libs.linting.text_rules.workflow_terraform_plugin_cache import WorkflowTerraformPluginCache
@@ -72,6 +73,7 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         WorkflowJobOutlivesCancel.id: WorkflowJobOutlivesCancel,
         ContainerHealthStartInterval.id: ContainerHealthStartInterval,
         WorkflowRunnerImageVersion.id: WorkflowRunnerImageVersion,
+        WorkflowSetupNodeCache.id: WorkflowSetupNodeCache,
         WorkflowSetupTerraformWrapper.id: WorkflowSetupTerraformWrapper,
         WorkflowStalePullRequestBase.id: WorkflowStalePullRequestBase,
         WorkflowTerraformPluginCache.id: WorkflowTerraformPluginCache,

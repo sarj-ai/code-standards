@@ -1740,6 +1740,7 @@ def test_registry_exposes_complete_neutral_rule_metadata() -> None:
         "workflow-job-wide-secret",
         "workflow-pull-request-concurrency",
         "workflow-runner-image-version",
+        "workflow-setup-node-cache",
         "workflow-setup-terraform-wrapper",
         "workflow-stale-pull-request-base",
         "workflow-terraform-plugin-cache",
