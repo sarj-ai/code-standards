@@ -15,6 +15,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("no-timedelta-seconds"),
+        module="sarj_python_lint.rules.no_timedelta_seconds",
+        class_name="NoTimedeltaSeconds",
+        code="SARJ890",
+        description="Read the whole length of a timedelta, not `.seconds`, which leaves out its days.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("require-masked-mcp-errors"),
         module="sarj_python_lint.rules.require_masked_mcp_errors",
         class_name="RequireMaskedMcpErrors",
