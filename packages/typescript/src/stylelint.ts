@@ -12,6 +12,8 @@ import {
   type Value,
 } from "@eslint/css-tree";
 
+import { createMediaQueryRangeRule, MEDIA_RANGE_NAME } from "./stylelint-media-range.js";
+
 const SHORTHAND_RESET_NAME = "@sarj/no-modern-shorthand-reset";
 const UNSAFE_OUTLINE_NAME = "@sarj/no-unsafe-outline-none";
 const REDUCED_MOTION_NAME = "@sarj/require-reduced-motion-guard";
@@ -881,6 +883,8 @@ axisShorthandRule.ruleName = AXIS_SHORTHAND_NAME;
 axisShorthandRule.messages = { pair: "One shorthand replaces these two declarations." };
 axisShorthandRule.meta = { url: DOCS_URL, fixable: true };
 
+const mediaQueryRangeRule = createMediaQueryRangeRule(DOCS_URL);
+
 export default [
   stylelint.createPlugin(SHORTHAND_RESET_NAME, shorthandResetRule),
   stylelint.createPlugin(UNSAFE_OUTLINE_NAME, unsafeOutlineRule),
@@ -888,4 +892,5 @@ export default [
   stylelint.createPlugin(LITERAL_COLOR_NAME, literalColorRule),
   stylelint.createPlugin(DEAD_VENDOR_NAME, deadVendorRule),
   stylelint.createPlugin(AXIS_SHORTHAND_NAME, axisShorthandRule),
+  stylelint.createPlugin(MEDIA_RANGE_NAME, mediaQueryRangeRule),
 ];

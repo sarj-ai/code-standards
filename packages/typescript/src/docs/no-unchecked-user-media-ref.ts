@@ -11,11 +11,11 @@ export const NO_UNCHECKED_USER_MEDIA_REF_DOCUMENTATION = {
     "Advance a session or attempt token in `start`, in the stop path and in unmount cleanup. After the last `await`, compare the token before creating or storing the resource. If it is stale, stop the late tracks or disconnect the room, and return.",
   category: "correctness",
   limitations: [
-    "Three kinds of resource are inspected: `await navigator.mediaDevices.getUserMedia(...)` or `getDisplayMedia(...)` on the global `navigator`; `await createLocalAudioTrack(...)`, `createLocalVideoTrack(...)` or `createLocalTracks(...)`; and `new Room(...)` stored after an `await`. The last two must come from `livekit-client`, also through `await import(\"livekit-client\")`.",
-    "The resource must be stored in the function that acquires it, directly or through the variable that receives it, in `ref.current` of a React `useRef`, a class field, or a property of a module-level const object. Resources that are destructured, returned by a helper, received as a `.then` parameter, stored only by another function, or put in state are not followed.",
+    "Four kinds of resource are inspected: `await navigator.mediaDevices.getUserMedia(...)` or `getDisplayMedia(...)` on the global `navigator`; `await createLocalAudioTrack(...)`, `createLocalVideoTrack(...)` or `createLocalTracks(...)`; `new Room(...)` stored after an `await`; and a connection that any other awaited function returns, such as `await connectToRoom(...)`. Tracks and rooms must come from `livekit-client`, also through `await import(\"livekit-client\")`. A connection counts when its slot is a React `useRef`, when the file calls `disconnect()`, or a function such as `disconnectRoom(...)`, on what the slot holds, and when the returned value or a property of it is stored without a wrapper.",
+    "The resource must be stored in the function that acquires it, directly or through the variable that receives it, in `ref.current` of a React `useRef`, a class field, or a property of a module-level const object. Connections are followed only in a `useRef`, because a class or module often keeps one, such as a database client, for the whole process. Resources that are destructured, received as a `.then` parameter, stored only by another function, or put in state are not followed.",
     "A ref is reported only when a `useEffect` or `useLayoutEffect` in the file returns a cleanup that reads it and calls `getTracks()`, `stop()` or `disconnect()`, itself or through local functions. A class field or module property is reported only when another function in the file releases it that way and can run during the `await`, not queued behind the same lock.",
     "Only a condition that can observe a cancellation counts as a check, or a call that throws after one, such as `signal.throwIfAborted()`. It reads, for example, a ref, `signal.aborted`, or a variable or field that another function changes. A test of the awaited value, such as `if (!response.ok)`, doesn't count, and neither does React state, because the function sees the value from its own render. When the rule can't tell, as with an imported helper that isn't given the awaited value, it stays silent.",
-    "A room is not reported when any `await` before the store is a `race` or is given an abort signal, its controller, or a local function that observes a cancellation. For a stream or track, only the `await` that yields it or a later one counts. Signals are recognized by name, and what aborts them isn't verified.",
+    "A room is not reported when any `await` before the store is a `race` or is given an abort signal, its controller, or a local function that observes a cancellation. For a connection, that function must also return a value or throw: a listener that returns nothing can't stop the start. For a stream or track, only the `await` that yields it or a later one counts. Signals are recognized by name, and what aborts them isn't verified.",
     "A check after the store, there or in a local caller, counts when it releases the resource or passes it to an imported function. In the storing function, a check that returns or throws also counts if it mentions the resource or, for a room, comes before the next `await`. A `finally` counts when it always releases the resource, not inside an `if`.",
     "Whether a check before the store returns, or the stop path advances the token, isn't verified.",
     "Some safe code is still reported: an unmount cleanup that awaits the pending start, a track stopped by a timer, and a cancellation asked of an awaited object, as in `call.isEnded()`, or looked up with an awaited value, as in `left.has(call.id)`. Compare a token held in a ref or field instead.",
@@ -151,6 +151,68 @@ export function useCall(requestCall: () => Promise<{ ok: boolean; token: string;
       }],
       focusPath: "use-call.ts",
       expectedCount: 2,
+      public: true,
+    },
+    {
+      id: "rejects-late-room-from-helper",
+      scenarioId: "room-from-helper",
+      title: "The visitor leaves while a helper connects, and the call stays open",
+      outcome: "match",
+      files: [{
+        path: "use-support-call.ts",
+        source: `import { useEffect, useRef } from "react";
+import { connectToRoom, type CallRoom } from "./call-room";
+
+export function useSupportCall() {
+  const roomRef = useRef<CallRoom | null>(null);
+  const attempt = useRef(0);
+  useEffect(() => () => {
+    attempt.current += 1;
+    void roomRef.current?.disconnect();
+  }, []);
+  return async function start(token: string) {
+    const room = await connectToRoom(token);
+    roomRef.current = room;
+  };
+}
+`,
+      }],
+      focusPath: "use-support-call.ts",
+      expectedCount: 1,
+      public: true,
+    },
+    {
+      id: "accepts-checked-room-from-helper",
+      scenarioId: "room-from-helper",
+      title: "Close a room that the helper returns too late",
+      outcome: "no-match",
+      files: [{
+        path: "use-support-call.ts",
+        source: `import { useEffect, useRef } from "react";
+import { connectToRoom, type CallRoom } from "./call-room";
+
+export function useSupportCall() {
+  const roomRef = useRef<CallRoom | null>(null);
+  const attempt = useRef(0);
+  useEffect(() => () => {
+    attempt.current += 1;
+    void roomRef.current?.disconnect();
+  }, []);
+  return async function start(token: string) {
+    attempt.current += 1;
+    const mine = attempt.current;
+    const room = await connectToRoom(token);
+    if (attempt.current !== mine) {
+      void room.disconnect();
+      return;
+    }
+    roomRef.current = room;
+  };
+}
+`,
+      }],
+      focusPath: "use-support-call.ts",
+      expectedCount: 0,
       public: true,
     },
   ],

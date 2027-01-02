@@ -224,6 +224,7 @@ import noSpyOutlivingTest from "./rules/no-spy-outliving-test.js";
 import noStaleEffectAnswer from "./rules/no-stale-effect-answer.js";
 import noStaleSearchParamsInTimer from "./rules/no-stale-search-params-in-timer.js";
 import noStaleSelectedSnapshot from "./rules/no-stale-selected-snapshot.js";
+import noStateDependentNullable from "./rules/no-state-dependent-nullable.js";
 import noStateUpdateBeforeTransitionAwait from "./rules/no-state-update-before-transition-await.js";
 import noStaticFileParserImport from "./rules/no-static-file-parser-import.js";
 import noStaticHeavyClientImport from "./rules/no-static-heavy-client-import.js";
@@ -377,6 +378,7 @@ import requireBrowserNavigationBasePath from "./rules/require-browser-navigation
 import requireButtonAccessibleName from "./rules/require-button-accessible-name.js";
 import requireCamelcaseProperties from "./rules/require-camelcase-properties.js";
 import requireConstrainedSchemaInteger from "./rules/require-constrained-schema-integer.js";
+import requireDialogAccessibleName from "./rules/require-dialog-accessible-name.js";
 import requireDialogRole from "./rules/require-dialog-role.js";
 import requireDisclosureState from "./rules/require-disclosure-state.js";
 import requireDraggableKeyboardAlternative from "./rules/require-draggable-keyboard-alternative.js";
@@ -633,6 +635,7 @@ const RULES = {
   "no-stale-effect-answer": noStaleEffectAnswer,
   "no-stale-search-params-in-timer": noStaleSearchParamsInTimer,
   "no-stale-selected-snapshot": noStaleSelectedSnapshot,
+  "no-state-dependent-nullable": noStateDependentNullable,
   "no-state-update-before-transition-await": noStateUpdateBeforeTransitionAwait,
   "no-static-file-parser-import": noStaticFileParserImport,
   "no-static-heavy-client-import": noStaticHeavyClientImport,
@@ -786,6 +789,7 @@ const RULES = {
   "require-button-accessible-name": requireButtonAccessibleName,
   "require-camelcase-properties": requireCamelcaseProperties,
   "require-constrained-schema-integer": requireConstrainedSchemaInteger,
+  "require-dialog-accessible-name": requireDialogAccessibleName,
   "require-dialog-role": requireDialogRole,
   "require-disclosure-state": requireDisclosureState,
   "require-draggable-keyboard-alternative": requireDraggableKeyboardAlternative,

@@ -19,6 +19,7 @@ _SHORT_OR_DEFAULT = (
     'import uvicorn\nuvicorn.run(app, host="0.0.0.0")\n',
     "import uvicorn\nuvicorn.run(app, host=settings.host, reload=settings.reload)\n",
     'import uvicorn\nuvicorn.run(app, host="0.0.0.0", timeout_keep_alive=5)\n',
+    'import uvicorn\nuvicorn.run(app, host="0.0.0.0", timeout_keep_alive=+5)\n',
     'import uvicorn\nuvicorn.run(app, host="0.0.0.0", timeout_keep_alive=0)\n',
     'import uvicorn\nuvicorn.run(app, host="0.0.0.0", timeout_keep_alive=3.5)\n',
     'import uvicorn\nuvicorn.run(app, host="0.0.0.0", timeout_keep_alive=-1)\n',
@@ -45,9 +46,29 @@ def test_reports_a_call_through_a_defaulted_parameter(parameters: str) -> None:
     assert _lines(f'import uvicorn\ndef main({parameters}):\n    serve(app, host="0.0.0.0")\n') == [3]
 
 
-def test_reports_a_module_constant_at_or_below_default() -> None:
-    source = 'import uvicorn\nKEEP_ALIVE = 5\nuvicorn.run(app, host="0.0.0.0", timeout_keep_alive=KEEP_ALIVE)\n'
+@pytest.mark.parametrize(
+    "declaration",
+    [
+        "KEEP_ALIVE = 5",
+        "KEEP_ALIVE: int = 5",
+        "KEEP_ALIVE = None",
+    ],
+)
+def test_reports_a_module_constant_at_or_below_default(declaration: str) -> None:
+    source = f'import uvicorn\n{declaration}\nuvicorn.run(app, host="0.0.0.0", timeout_keep_alive=KEEP_ALIVE)\n'
     assert _lines(source) == [3]
+
+
+def test_reports_module_constant_inside_class_method_ignoring_class_attribute() -> None:
+    source = (
+        "import uvicorn\n"
+        "KEEP_ALIVE = 5\n"
+        "class Runner:\n"
+        "    KEEP_ALIVE = 60\n"
+        "    def start(self):\n"
+        '        uvicorn.run(app, host="0.0.0.0", timeout_keep_alive=KEEP_ALIVE)\n'
+    )
+    assert _lines(source) == [6]
 
 
 def test_reports_a_host_constant_that_may_be_public() -> None:
@@ -56,14 +77,23 @@ def test_reports_a_host_constant_that_may_be_public() -> None:
 
 
 _ACCEPTED = (
-    'import uvicorn\nuvicorn.run(app, host="0.0.0.0", timeout_keep_alive=60)\n',
+    'import uvicorn\nuvicorn.run(app, host="0.0.0.0", timeout_keep_alive=65)\n',
     'import uvicorn\nuvicorn.run(app, host="0.0.0.0", timeout_keep_alive=6)\n',
+    'import uvicorn\nuvicorn.run(app, host="0.0.0.0", timeout_keep_alive=True)\n',
     'import uvicorn\nuvicorn.run(app, host="0.0.0.0", timeout_keep_alive=settings.keep_alive)\n',
     'import uvicorn\nKEEP_ALIVE = 60\nuvicorn.run(app, host="0.0.0.0", timeout_keep_alive=KEEP_ALIVE)\n',
     'import uvicorn\nKEEP_ALIVE = 5\nKEEP_ALIVE = 60\nuvicorn.run(app, host="0.0.0.0", timeout_keep_alive=KEEP_ALIVE)\n',
+    'import uvicorn\nKEEP_ALIVE = 5\nif prod:\n    KEEP_ALIVE = 60\nuvicorn.run(app, host="0.0.0.0", timeout_keep_alive=KEEP_ALIVE)\n',
+    'import uvicorn\nKEEP_ALIVE = 5\nKEEP_ALIVE += 60\nuvicorn.run(app, host="0.0.0.0", timeout_keep_alive=KEEP_ALIVE)\n',
+    'import uvicorn\nKEEP_ALIVE = 5\nKEEP_ALIVE, PORT = 60, 8080\nuvicorn.run(app, host="0.0.0.0", timeout_keep_alive=KEEP_ALIVE)\n',
+    'import uvicorn\nKEEP_ALIVE = 5\nfrom config import KEEP_ALIVE\nuvicorn.run(app, host="0.0.0.0", timeout_keep_alive=KEEP_ALIVE)\n',
+    'import uvicorn\nKEEP_ALIVE = 5\ndef bump():\n    global KEEP_ALIVE\n    KEEP_ALIVE = 60\nuvicorn.run(app, host="0.0.0.0", timeout_keep_alive=KEEP_ALIVE)\n',
     'import uvicorn\nKEEP_ALIVE = 5\ndef main(KEEP_ALIVE: int = 60):\n    uvicorn.run(app, host="0.0.0.0", timeout_keep_alive=KEEP_ALIVE)\n',
     'import uvicorn\nKEEP_ALIVE = 5\ndef main():\n    KEEP_ALIVE = 60\n    uvicorn.run(app, host="0.0.0.0", timeout_keep_alive=KEEP_ALIVE)\n',
+    'import uvicorn\nKEEP_ALIVE = 5\ndef main():\n    from config import KEEP_ALIVE\n    uvicorn.run(app, host="0.0.0.0", timeout_keep_alive=KEEP_ALIVE)\n',
     'import uvicorn\nKEEP_ALIVE = 5\ndef outer():\n    KEEP_ALIVE = 60\n    def inner():\n        uvicorn.run(app, host="0.0.0.0", timeout_keep_alive=KEEP_ALIVE)\n',
+    'import uvicorn\nKEEP_ALIVE = 5\nclass ProdServer:\n    KEEP_ALIVE = 60\n    config = uvicorn.Config(app, host="0.0.0.0", timeout_keep_alive=KEEP_ALIVE)\n',
+    'import uvicorn\nKEEP_ALIVE = 5\nconfigs = [uvicorn.Config(app, host="0.0.0.0", timeout_keep_alive=KEEP_ALIVE) for KEEP_ALIVE in (60, 65)]\n',
     "import uvicorn\nuvicorn.run(app)\n",
     'def main():\n    import uvicorn\n    uvicorn.run(app, host="0.0.0.0")\n',
     'import uvicorn\nuvicorn.run(app, host="127.0.0.1")\n',

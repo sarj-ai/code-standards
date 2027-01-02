@@ -1180,6 +1180,9 @@
     "@sarj/no-dialog-close-while-saving": {
       "level": "warn"
     },
+    "@sarj/require-dialog-accessible-name": {
+      "level": "warn"
+    },
     "@sarj/require-dialog-role": {
       "level": "warn"
     },
@@ -1265,6 +1268,9 @@
       "level": "warn"
     },
     "@sarj/no-prohibited-aria-label": {
+      "level": "warn"
+    },
+    "@sarj/no-state-dependent-nullable": {
       "level": "warn"
     },
     "@sarj/no-zod-state-dependent-nullable": {
