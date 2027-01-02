@@ -63005,6 +63005,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "text:workflow-token-opens-pull-request": {
+      "sourceSha256": "5ffe809c5cffdce005299c373381904cf64fbd87a1f2dd690cbae94a99ca8de4",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": ".github/workflows/update.yml",
+              "source": "on: workflow_dispatch\njobs:\n  update:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 10\n    steps:\n      - uses: actions/create-github-app-token@v3\n        id: bot\n        with:\n          client-id: ${{ vars.BOT_CLIENT_ID }}\n          private-key: ${{ secrets.BOT_PRIVATE_KEY }}\n          permission-contents: write\n          permission-pull-requests: write\n      - run: gh pr create --head update-prices --fill\n        env:\n          GH_TOKEN: ${{ steps.bot.outputs.token }}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": ".github/workflows/update.yml",
+          "id": "bot-token",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A GitHub App opens it, so the checks start"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": ".github/workflows/update.yml",
+              "source": "on: workflow_dispatch\njobs:\n  update:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 10\n    steps:\n      - run: gh pr create --head update-prices --fill\n        env:\n          GH_TOKEN: ${{ github.token }}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": ".github/workflows/update.yml",
+          "id": "workflow-token",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The pull request waits for a person before any check runs"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "text:workflow-tool-version-matches-mise": {
       "sourceSha256": "8215f908046c13448a2415d1cf5ad94a5e383f4fcfb311543c86349e0a07ca26",
       "examples": [
