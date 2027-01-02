@@ -41790,6 +41790,50 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-stdlib-newer-than-target": {
+      "sourceSha256": "d8b3d7ae30df7c89db3306ae361197c24ed348982d11280da35688c9164c5f50",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "client.py",
+              "source": "from typing import Never\n\n\ndef refuse(reason: str) -> Never:\n    raise ValueError(reason)\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"client\"\nversion = \"1.0\"\nrequires-python = \">=3.10\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "client.py",
+          "id": "import-missing-on-oldest",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Python 3.10 may install this package but cannot import it"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "client.py",
+              "source": "from typing import Never\n\n\ndef refuse(reason: str) -> Never:\n    raise ValueError(reason)\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"client\"\nversion = \"1.0\"\nrequires-python = \">=3.11\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "client.py",
+          "id": "oldest-version-has-the-name",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The package asks for the version that added the name"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-string-concat-in-loop": {
       "sourceSha256": "e3472d6873c800617fa0535327932cd62c6fb8ea208a53e9921f9ac944c019ce",
       "examples": [

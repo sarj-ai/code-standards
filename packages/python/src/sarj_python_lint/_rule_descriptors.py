@@ -6,6 +6,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-stdlib-newer-than-target"),
+        module="sarj_python_lint.rules.no_stdlib_newer_than_target",
+        class_name="NoStdlibNewerThanTarget",
+        code="SARJ897",
+        description="Do not use a standard library name that the oldest supported Python lacks.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-legacy-http-status-name"),
         module="sarj_python_lint.rules.no_legacy_http_status_name",
         class_name="NoLegacyHttpStatusName",

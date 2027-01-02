@@ -437,6 +437,7 @@ from sarj_python_lint.rules.no_singleton_store_call_in_loop import NoSingletonSt
 from sarj_python_lint.rules.no_skip_for_missing_repository_file import NoSkipForMissingRepositoryFile
 from sarj_python_lint.rules.no_slash_collection_root_under_prefix import NoSlashCollectionRootUnderPrefix
 from sarj_python_lint.rules.no_state_dependent_nullable import NoStateDependentNullable
+from sarj_python_lint.rules.no_stdlib_newer_than_target import NoStdlibNewerThanTarget
 from sarj_python_lint.rules.no_swallowed_exception import NoSwallowedException
 from sarj_python_lint.rules.no_sys_path_mutation import NoSysPathMutation
 from sarj_python_lint.rules.no_type_checking_only_model_annotation import NoTypeCheckingOnlyModelAnnotation
@@ -556,6 +557,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoStdlibNewerThanTarget.id: NoStdlibNewerThanTarget,
         NoLegacyHttpStatusName.id: NoLegacyHttpStatusName,
         RequireMaskedMcpErrors.id: RequireMaskedMcpErrors,
         NoPartialJsonGuard.id: NoPartialJsonGuard,
