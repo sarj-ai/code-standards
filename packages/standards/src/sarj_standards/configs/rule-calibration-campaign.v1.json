@@ -2932,8 +2932,8 @@
       "family": "python",
       "ruleId": "no-ungrouped-currency",
       "state": "pending",
-      "evidence": "Scanned the 7,458 Python files of four consumer repositories. The rule reports 28 amounts in two of them, and all 28 were read: 10 print a float without a format, 18 use a fixed-point format without separators. All are money shown to a person: on-screen confirmations, a text message, a cost dashboard and failure texts of a test suite.",
-      "outcome": "Introduce at WARNING without autofix, because a program may read the text back."
+      "evidence": "Scanned the Python files of four consumer repositories before and after widening to computed floats, str/format conversions, single-assigned locals and same-file ungrouped helpers. Original scan reported 28 amounts (10 raw floats, 18 ungrouped fixed-point); widened scan adds 5 transfer-SMS and card-refusal helper calls in one consumer repository (cleared to 0 in the paired consumer fix), keeps 12 existing warnings in a second repository, and stays at 0 in the other two repositories including compact-scale helpers guarded below 1,000.",
+      "outcome": "Keep at WARNING without autofix, because a program may read the text back."
     },
     {
       "task": "rule-audit/python/no-unguarded-min-max",
@@ -3618,6 +3618,14 @@
       "state": "complete",
       "evidence": "Campaign lane labels on internal consumer repositories: 2/2 at introduction, 1/1 switched-transition widening, 1/1 callee-chosen-transition widening (4/4 true); 0/5 lane negatives for each; code-standards dogfood re-run 2026-12-15 on main over every tracked Python file: 0 findings.",
       "outcome": "Promoted SARJ602 (prefer-named-state-transition) from warning to error."
+    },
+    {
+      "task": "rule-audit/python/prefer-named-union-alias",
+      "family": "python",
+      "ruleId": "prefer-named-union-alias",
+      "state": "pending",
+      "evidence": "Calibrated across three production Python repositories (130 findings total, all inspected true positives, 0 false positives across repeated three-or-more-member domain unions). Adversarial review verified 18 edge cases (typing.Self, typing/typing_extensions fallbacks, imported TypeVars, class-body method-signature shadowing, match capture patterns, comprehension scope isolation, types.NoneType, builtin-only container unions, multiline prefiltering, and alias-name shadowing); all fixed with 21 passing tests.",
+      "outcome": "Introduce SARJ891 (prefer-named-union-alias) at WARNING without autofix because choosing a domain-meaningful alias name and placement is semantic. Promote only after warning rollout settles."
     },
     {
       "task": "rule-audit/python/prefer-native-string-check",
@@ -5757,6 +5765,14 @@
       "outcome": "Introduce at WARNING without a fixer, because closing may be meant to stop the save. Translated labels, footers in their own component and guards in a parent component stay known limits. Promote after consumers upgrade."
     },
     {
+      "task": "rule-audit/typescript/no-disabled-react-strict-mode",
+      "family": "typescript",
+      "ruleId": "no-disabled-react-strict-mode",
+      "state": "pending",
+      "evidence": "Calibrated across 31,438 files in six repositories: 8 findings across 8 Next.js 16 applications in one demo repository and 0 findings in five other repositories. All 8 findings were read and confirmed as explicit `reactStrictMode: false` settings without justification (8 TP, 0 FP), matching an independent text search. Focused unit tests (29 cases) and executable examples pass.",
+      "outcome": "Introduce at WARNING without autofix, because re-enabling React Strict Mode can surface latent development-only double-invocation bugs that should be fixed alongside removing the override."
+    },
+    {
       "task": "rule-audit/typescript/no-discarded-tagged-outcome",
       "family": "typescript",
       "ruleId": "no-discarded-tagged-outcome",
@@ -6316,8 +6332,8 @@
       "family": "typescript",
       "ruleId": "no-month-shift-overflow",
       "state": "pending",
-      "evidence": "A scan of four consumer repositories covered every TypeScript file, without tests. Eight places outside a fixed day count a month from getMonth() and keep the day. The rule reported seven, all read: the start of an account statement, a case history or a price chart is set some months before today or before the last entry, and falls on the wrong day at the end of a long month. Six can go wrong today. The seventh is a shared function whose only caller outside tests asks for whole years. The eighth starts from text that ends in the first of the month and is rightly not reported. Calendar views that pass day 1 or day 0 are not reported either.",
-      "outcome": "Publish as a warning without autofix, because only the author knows whether the day or only the month matters. Trust a date whose day is chosen with a setter in time, that visibly starts on a day every month has, or that is named after a month. Whole years stay outside the matcher."
+      "evidence": "A scan of four consumer repositories covered every TypeScript file without tests before and after widening to year shifts (setFullYear/setUTCFullYear, Date/Date.UTC year shifts and whole-year setMonth moves) and month shifts passed to setFullYear. Original month-shift findings remained 7; widening added 13 leap-day overflow findings (1 in a web client RFC 850 50-year cutoff, cleared in the paired fix; 12 across renewal, warranty, retention and date-parsing code in a second repository; 0 in the other two repositories). Non-February literal dates, inclusive one-year ends subtracting a day, and pre-shift clamps stay silent.",
+      "outcome": "Keep as a warning without autofix, because only the author knows whether the day or only the month/year matters."
     },
     {
       "task": "rule-audit/typescript/no-mutating-container-transform",

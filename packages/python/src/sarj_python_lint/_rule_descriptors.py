@@ -2238,6 +2238,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("prefer-named-union-alias"),
+        module="sarj_python_lint.rules.prefer_named_union_alias",
+        class_name="PreferNamedUnionAlias",
+        code="SARJ891",
+        description="Give a repeated multi-member type union one named type alias instead of writing it inline.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("prefer-exception-propagation"),
         module="sarj_python_lint.rules.prefer_exception_propagation",
         class_name="PreferExceptionPropagation",

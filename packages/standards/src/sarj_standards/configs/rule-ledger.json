@@ -386,6 +386,7 @@
       "prefer-named-literal-alias",
       "prefer-named-sql-parameters",
       "prefer-named-state-transition",
+      "prefer-named-union-alias",
       "prefer-native-string-check",
       "prefer-next-over-search-loop",
       "prefer-no-key-update-lock",
@@ -707,6 +708,7 @@
       "no-deprecated-zod-v3-api",
       "no-detached-global-fetch",
       "no-dialog-close-while-saving",
+      "no-disabled-react-strict-mode",
       "no-discarded-tagged-outcome",
       "no-discarded-validation-result",
       "no-dropped-load-failure",
@@ -1588,6 +1590,7 @@
       "SARJ887",
       "SARJ888",
       "SARJ889",
+      "SARJ891",
       "SARJ896"
     ],
     "sql": [

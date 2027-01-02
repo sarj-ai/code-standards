@@ -8414,6 +8414,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-disabled-react-strict-mode": {
+      "sourceSha256": "dbe461ee3ac4cdea5a3bc017ee431918f62a0e401358ea196beb2be27f64f2bd",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "next.config.ts",
+              "source": "import type { NextConfig } from \"next\";\n\nconst nextConfig: NextConfig = {\n  reactStrictMode: true,\n};\n\nexport default nextConfig;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "next.config.ts",
+          "id": "strict-mode-default",
+          "outcome": "accept",
+          "scenarioId": "next-config-strict-mode",
+          "title": "Keep React Strict Mode enabled (the App Router default)"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "next.config.ts",
+              "source": "import type { NextConfig } from \"next\";\n\nconst nextConfig: NextConfig = {\n  reactStrictMode: false,\n};\n\nexport default nextConfig;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "next.config.ts",
+          "id": "strict-mode-disabled",
+          "outcome": "reject",
+          "scenarioId": "next-config-strict-mode",
+          "title": "Explicitly disabling React Strict Mode hides development checks"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-discarded-tagged-outcome": {
       "sourceSha256": "b0452ce63628cfcde2decb9104bfc2af0ae2206da9b68170911a8326736a9ae3",
       "examples": [
@@ -12572,7 +12608,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-month-shift-overflow": {
-      "sourceSha256": "6316f9a3c177f1c86ef144991983b32f6dff89167cf3f2dc82f9d4ef04aa327b",
+      "sourceSha256": "b4741073b151bd28652261c069ff9425076c139f3434ffa83a195b5e4253b0c4",
       "examples": [
         {
           "expectedCount": 1,
@@ -12603,6 +12639,36 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "On 31 March the statement starts on the last day of February"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/renewal.ts",
+              "source": "export function nextRenewal(start: Date): Date {\n  const end = new Date(start);\n  end.setUTCFullYear(end.getUTCFullYear() + 1);\n  return end;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/renewal.ts",
+          "id": "year-renewal",
+          "outcome": "reject",
+          "scenarioId": "year-shift",
+          "title": "Adding one year to 29 February overflows to 1 March"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/renewal.ts",
+              "source": "export function nextRenewal(start: Date): Date {\n  const end = new Date(start);\n  const day = end.getUTCDate();\n  end.setUTCFullYear(end.getUTCFullYear() + 1);\n  if (end.getUTCDate() !== day) end.setUTCDate(0);\n  return end;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/renewal.ts",
+          "id": "year-renewal-clamped",
+          "outcome": "accept",
+          "scenarioId": "year-shift",
+          "title": "Clamping after setUTCFullYear keeps 29 February inside February"
         }
       ],
       "optionsSchemaSource": null
@@ -41959,7 +42025,7 @@
       "optionsSchemaSource": null
     },
     "python:no-swallowed-asyncio-cancellation": {
-      "sourceSha256": "4bdd0ada3f5a80afef9a454b63dca514efa4ec767cf5a6e9459105b32e51d51a",
+      "sourceSha256": "140724f550309d56c1d4ce94629717b5c0dee07b7280bd0b6f249a096ab5f2dc",
       "examples": [
         {
           "expectedCount": 0,
@@ -42430,7 +42496,7 @@
       "optionsSchemaSource": null
     },
     "python:no-ungrouped-currency": {
-      "sourceSha256": "e404156ae130508356cb60281a9e6289423be0dd8276a776b7e1f13813cafa85",
+      "sourceSha256": "316a86ce82c30ab2b4c8676b5443aab94e42cf3769ae72adde4c800c614a7471",
       "examples": [
         {
           "expectedCount": 0,
@@ -42446,6 +42512,36 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "The format sets the decimals and the separators"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/receipts.py",
+              "source": "def _plain(amount: float) -> str:\n    return str(int(amount)) if float(amount).is_integer() else str(amount)\n\n\ndef receipt(amount: float) -> str:\n    return f\"Paid SAR {amount:,.2f}\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/receipts.py",
+          "id": "grouped-helper",
+          "outcome": "accept",
+          "scenarioId": "helper",
+          "title": "Grouping the amount directly keeps separators and halalas"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/receipts.py",
+              "source": "def _plain(amount: float) -> str:\n    return str(int(amount)) if float(amount).is_integer() else str(amount)\n\n\ndef receipt(amount: float) -> str:\n    return f\"Paid SAR {_plain(amount)}\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/receipts.py",
+          "id": "plain-helper",
+          "outcome": "reject",
+          "scenarioId": "helper",
+          "title": "A local helper returning str(amount) drops separators and trailing zeros"
         },
         {
           "expectedCount": 1,
@@ -47869,6 +47965,104 @@
           "outcome": "reject",
           "scenarioId": "switched-transition-call",
           "title": "A call picks the status and its nullable payload from one condition"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:prefer-named-union-alias": {
+      "sourceSha256": "b079881d85a92676136f9556da996aaf37c55bdc8be1595cf285e2486f81881f",
+      "examples": [
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "app/outcomes.py",
+              "source": "class Done: ...\n\n\nclass Refused: ...\n\n\nclass NeedsInput: ...\n"
+            },
+            {
+              "path": "app/payments.py",
+              "source": "from app.outcomes import Done, NeedsInput, Refused\n\n\ndef prepare_payment() -> Done | Refused | NeedsInput: ...\n\n\ndef prepare_refund() -> Done | Refused | NeedsInput: ...\n"
+            },
+            {
+              "path": "app/transfers.py",
+              "source": "from app.outcomes import Done, NeedsInput, Refused\n\n\ndef prepare_transfer() -> Done | Refused | NeedsInput: ...\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/payments.py",
+          "id": "cross-module-repeated-union",
+          "outcome": "reject",
+          "scenarioId": "cross-module",
+          "title": "Two modules in a distribution repeat the same union"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/outcomes.py",
+              "source": "class Done: ...\n\n\nclass Refused: ...\n\n\nclass NeedsInput: ...\n\n\ntype PrepareOutcome = Done | Refused | NeedsInput\n"
+            },
+            {
+              "path": "app/payments.py",
+              "source": "from app.outcomes import PrepareOutcome\n\n\ndef prepare_payment() -> PrepareOutcome: ...\n\n\ndef prepare_refund() -> PrepareOutcome: ...\n"
+            },
+            {
+              "path": "app/transfers.py",
+              "source": "from app.outcomes import PrepareOutcome\n\n\ndef prepare_transfer() -> PrepareOutcome: ...\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/payments.py",
+          "id": "cross-module-shared-union",
+          "outcome": "accept",
+          "scenarioId": "cross-module",
+          "title": "Modules import one shared union alias"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/service.py",
+              "source": "class Done: ...\n\n\nclass Refused: ...\n\n\nclass NeedsInput: ...\n\n\ntype PrepareOutcome = Done | Refused | NeedsInput\n\n\ndef prepare_transfer() -> PrepareOutcome: ...\n\n\ndef prepare_payment() -> PrepareOutcome: ...\n\n\ndef prepare_refund() -> PrepareOutcome: ...\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/service.py",
+          "id": "named-union",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Functions reuse one named type alias"
+        },
+        {
+          "expectedCount": 3,
+          "files": [
+            {
+              "path": "app/service.py",
+              "source": "class Done: ...\n\n\nclass Refused: ...\n\n\nclass NeedsInput: ...\n\n\ndef prepare_transfer() -> Done | Refused | NeedsInput: ...\n\n\ndef prepare_payment() -> Done | Refused | NeedsInput: ...\n\n\ndef prepare_refund() -> Done | Refused | NeedsInput: ...\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/service.py",
+          "id": "repeated-union",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Three functions repeat the same three-member union"
         }
       ],
       "optionsSchemaSource": null

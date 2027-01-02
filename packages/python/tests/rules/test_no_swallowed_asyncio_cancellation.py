@@ -198,6 +198,24 @@ if isinstance(outcome, BaseException) and not isinstance(outcome, asyncio.Cancel
         "combined-context-managers",
         Language.PYTHON,
         _join_source().replace("suppress(asyncio.CancelledError):", "suppress(asyncio.CancelledError), lock:"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "other-context-manager-first",
+        Language.PYTHON,
+        _join_source().replace("with suppress(", "with caller_cancellation_scope(), suppress("),
+    ),
+    EvaluationCase(
+        "suppresses-child-failures-too",
+        Language.PYTHON,
+        _join_source().replace("suppress(asyncio.CancelledError)", "suppress(Exception, asyncio.CancelledError)"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "suppresses-only-child-failures",
+        Language.PYTHON,
+        _join_source().replace("suppress(asyncio.CancelledError)", "suppress(Exception)")
+        + "    raise asyncio.CancelledError\n",
     ),
     EvaluationCase(
         "shielded-cleanup-preserves-caller-cancellation",
