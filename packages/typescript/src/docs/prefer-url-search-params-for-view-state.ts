@@ -9,10 +9,11 @@ export const PREFER_URL_SEARCH_PARAMS_FOR_VIEW_STATE_DOCUMENTATION = {
   remediation: "Read and update view state through URL search parameters (`useSearchParams` / `useRouter` in Next.js or `validateSearch` / `useSearch` in TanStack Router).",
   category: "architecture",
   limitations: [
-    "Applies only to route, page, table, tab, filter, and list view files outside UI primitive libraries (`components/ui/`, `components/design-system/`).",
-    "Checks a tight set of shareable view-state names (`activeTab`, `currentTab`, `selectedTab`, `tab`, `sortBy`, `sortOrder`, `sortDirection`, `page`, `currentPage`, `pageIndex`, `pageSize`, `statusFilter`, `typeFilter`, `period`) initialized to static literals or undefined.",
+    "Applies to route, page, table, tab, filter, and list view files, and to other files that call `useSearchParams` (from `next/navigation`, `react-router`, or `react-router-dom`) or `useSearch` (from `@tanstack/react-router`, directly or via `getRouteApi`/`createFileRoute`), outside UI primitive libraries (`components/ui/`, `components/design-system/`).",
+    "Checks shareable view-state names (`activeTab`, `currentTab`, `selectedTab`, `tab`, `page`, `currentPage`, `pageIndex`, `pageSize`, `sortBy`, `sortOrder`, `sortDirection`, `sortKey`, `sortField`, `sortCol`, `sortColumn`, `filter`, `*Filter` excluding camelCase `open`/`show`/`is`/`has`/`editing`/`draft`/`pending` prefixes, `activeCategory`, `selectedCategory`, `period`, `dateRange`, `timeRange`, `viewMode`, `activeView`, `selectedView`) initialized to static literals, local static constants, or undefined.",
+    "Skips `filter` and `*Filter` initialized to boolean literals (direct, type-asserted, lazy, via a local boolean constant, boolean type argument, or boolean destructuring default), which typically represent toggle or panel visibility state.",
     "Skips a component that the same file renders inside a `.map()`, `.flatMap()`, or `Array.from()` callback, directly or through a parent component or hook: its instances would overwrite one shared URL parameter. A list rendered in another file is not seen.",
-    "Skips `page` and `currentPage` when they start as null or undefined: they hold a loaded page of data, not a page number.",
+    "Skips `page` and `currentPage` when they start as null or undefined (directly, lazily, or via a local constant): they hold a loaded page of data, not a page number.",
     "Skips tab state read inside a `<form>` whose component calls `useForm` from `react-hook-form`: a reload loses the unsaved draft with the tab. This also skips tabbed edit forms, where a link to one tab could still help.",
   ],
   examples: [
