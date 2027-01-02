@@ -125,6 +125,26 @@ def test_judges_infrastructure_rules_that_read_the_file(tmp_path: Path, source: 
     assert len(_unused(standards.analyze(["iac/main.tf"]))) == reported
 
 
+def test_keeps_an_infrastructure_exclusion_that_another_module_makes_necessary(tmp_path: Path) -> None:
+    caller = 'module "app" {\n  source = "../modules/app"\n  target = terraform.workspace\n}\n'
+    child = 'variable "target" { type = string }\n\nlocals { size = var.target == "prod" ? 1 : 0 }\n'
+    sources = {"live/main.tf": caller, "modules/app/main.tf": child}
+    standards = _repository(tmp_path, sources, _entry("modules/app/main.tf", "iac:SARJ204"))
+
+    assert _unused(standards.analyze(list(sources))) == []
+
+
+def test_keeps_a_guard_exclusion_that_a_source_comment_cannot_replace(tmp_path: Path) -> None:
+    guard = (
+        'variable "size" {\n  type = number\n'
+        "  validation { # sarj-noqa: SARJ222 -- reviewed\n    condition = var.size > 0\n"
+        '    error_message = "Positive."\n  }\n}\n'
+    )
+    standards = _repository(tmp_path, {"iac/main.tf": guard}, _entry("iac/main.tf", "iac:SARJ222"))
+
+    assert _unused(standards.analyze(["iac/main.tf"])) == []
+
+
 def test_leaves_ruff_when_only_the_built_in_rules_ran(tmp_path: Path) -> None:
     standards = _repository(tmp_path, {"app/load.py": _CLEAN}, _entry("app/load.py", "ruff:S307"))
 

@@ -21,6 +21,7 @@ RULE: Final = "unused-exclusion"
 SOURCE: Final = "sarj-standards"
 _HELP: Final = "Remove the rule from this entry, or the whole entry when no rule is left."
 _OVERRIDE_HEADER: Final = "[[exclude.overrides]]"
+_RULES_THAT_READ_OTHER_MODULES: Final = IAC_PROJECT_RULES | {"no-environment-conditional"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,20 +41,21 @@ class _Evidence:
         if path not in self.checked.get(engine, ()):
             return False
         if engine == "iac":
-            return _infrastructure_rule_finds_nothing(self.root / path, name)
+            return _infrastructure_rule_finds_nothing(self.root, path, name)
         return path not in self.hidden.paths(rule)
 
 
-def _infrastructure_rule_finds_nothing(path: Path, name: str) -> bool:
+def _infrastructure_rule_finds_nothing(root: Path, path: str, name: str) -> bool:
     from sarj_iac_lint.__main__ import analyze  # ruff: ignore[import-outside-top-level] -- only needed to judge an infrastructure exclusion, because the analysis skips an excluded infrastructure rule.
+    from sarj_iac_lint.guard_contracts import GuardContracts  # ruff: ignore[import-outside-top-level] -- only needed to judge an infrastructure exclusion.
     from sarj_iac_lint.rules import REGISTRY  # ruff: ignore[import-outside-top-level] -- only needed to judge an infrastructure exclusion.
 
     rule_ids = [rule_id for rule_id, rule in REGISTRY.items() if name in {rule_id, rule.code}]
-    if not rule_ids or not IAC_PROJECT_RULES.isdisjoint(rule_ids):
+    if not rule_ids or not _RULES_THAT_READ_OTHER_MODULES.isdisjoint(rule_ids):
         return False
     try:
-        return not analyze(rule_ids, [path])
-    except ValueError:
+        return not analyze(rule_ids, [root / path], guard_contracts=GuardContracts(root, frozenset()))
+    except Exception:  # ruff: ignore[catch-exception-or-base-exception] -- a rule can be excluded because it fails on this file.
         return False
 
 
