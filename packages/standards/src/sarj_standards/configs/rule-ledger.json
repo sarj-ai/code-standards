@@ -870,6 +870,7 @@
       "no-server-only-mock",
       "no-shared-mutable-zod-default",
       "no-shared-request-and-server-error-status",
+      "no-short-arabic-weekday",
       "no-silent-call-room-failure",
       "no-silent-promise-catch",
       "no-silent-zod-recovery",
