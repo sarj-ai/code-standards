@@ -40748,7 +40748,7 @@
       "optionsSchemaSource": null
     },
     "python:no-psycopg-execution-outside-injected-owner": {
-      "sourceSha256": "3a26c766dfbb6187a4529824ce99d0429d574b62bf4772eaf5eccabc59caca96",
+      "sourceSha256": "8edeb5d5f5ace77e6aa92cdeb111d7fb7699bfeaa9055d73743ceb5fed210198",
       "examples": [
         {
           "expectedCount": 1,
@@ -40779,6 +40779,36 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Execute through an injected persistence owner"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "tests/fixtures/database.py",
+              "source": "from psycopg import AsyncConnection\n\n\nasync def empty(conn: AsyncConnection) -> None:\n    await conn.execute(\"DELETE FROM job WHERE finished\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/fixtures/database.py",
+          "id": "test-cleanup-deletes-rows",
+          "outcome": "reject",
+          "scenarioId": "test-cleanup",
+          "title": "A shared fixture deletes rows of a table that its store owns"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "tests/fixtures/database.py",
+              "source": "from psycopg import AsyncConnection\n\n\nasync def empty(conn: AsyncConnection) -> None:\n    await conn.execute(\"TRUNCATE job, job_event\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/fixtures/database.py",
+          "id": "test-cleanup-truncates",
+          "outcome": "accept",
+          "scenarioId": "test-cleanup",
+          "title": "A shared fixture empties the test database, which no store owns"
         }
       ],
       "optionsSchemaSource": null
@@ -41283,7 +41313,7 @@
       "optionsSchemaSource": null
     },
     "python:no-raw-connection-in-tests": {
-      "sourceSha256": "ad4368d9b350012cf9c32fffd919cc5938a655391643893afea55dd943f32c14",
+      "sourceSha256": "c365f266df359004fe3d3075245ff187f45dead670c38d7b0a1a996135b4a0d0",
       "examples": [
         {
           "expectedCount": 0,
@@ -41314,6 +41344,36 @@
           "outcome": "reject",
           "scenarioId": "time-passes",
           "title": "The same update also rewrites the attempts that the queue owns"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "tests/replica.py",
+              "source": "async def rows_of(client, view):\n    return await client.query(\n        \"SELECT id FROM phone_activity WHERE name = {view:String}\",\n        parameters={\"view\": view},\n    )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/replica.py",
+          "id": "clickhouse-view-rows",
+          "outcome": "reject",
+          "scenarioId": "clickhouse-catalog",
+          "title": "A ClickHouse query that reads the application's rows"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "tests/replica.py",
+              "source": "async def storage_of(client, view):\n    return await client.query(\n        \"SELECT uuid FROM system.tables WHERE database = currentDatabase() AND name = {view:String}\",\n        parameters={\"view\": view},\n    )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/replica.py",
+          "id": "clickhouse-view-storage",
+          "outcome": "accept",
+          "scenarioId": "clickhouse-catalog",
+          "title": "Only ClickHouse's own catalog knows which table stores a view"
         },
         {
           "expectedCount": 0,
