@@ -19,6 +19,9 @@
     }
   ],
   "rules": {
+    "@sarj/no-non-iso-sqlite-timestamp": {
+      "level": "warn"
+    },
     "@sarj/no-raw-content-type-comparison": {
       "level": "warn"
     },

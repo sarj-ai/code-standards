@@ -153,6 +153,7 @@ import { NO_NEGATIVE_ONLY_HTTP_STATUS_ASSERTION_DOCUMENTATION } from "./no-negat
 import { NO_NESTED_NEXT_DYNAMIC_DOCUMENTATION } from "./no-nested-next-dynamic.js";
 import { NO_NEXT_IMAGE_PRIORITY_DOCUMENTATION } from "./no-next-image-priority.js";
 import { NO_NON_EXHAUSTIVE_UNION_BRANCH_DOCUMENTATION } from "./no-non-exhaustive-union-branch.js";
+import { NO_NON_ISO_SQLITE_TIMESTAMP_DOCUMENTATION } from "./no-non-iso-sqlite-timestamp.js";
 import { NO_NONE_PASSTHROUGH_PARAMETER_DOCUMENTATION } from "./no-none-passthrough-parameter.js";
 import { NO_NULL_AND_UNDEFINED_COMPARISON_DOCUMENTATION } from "./no-null-and-undefined-comparison.js";
 import { NO_NULLABLE_DEPENDENCY_FALLBACK_DOCUMENTATION } from "./no-nullable-dependency-fallback.js";
@@ -584,6 +585,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-nested-next-dynamic": NO_NESTED_NEXT_DYNAMIC_DOCUMENTATION,
   "no-next-image-priority": NO_NEXT_IMAGE_PRIORITY_DOCUMENTATION,
   "no-non-exhaustive-union-branch": NO_NON_EXHAUSTIVE_UNION_BRANCH_DOCUMENTATION,
+  "no-non-iso-sqlite-timestamp": NO_NON_ISO_SQLITE_TIMESTAMP_DOCUMENTATION,
   "no-none-passthrough-parameter": NO_NONE_PASSTHROUGH_PARAMETER_DOCUMENTATION,
   "no-null-and-undefined-comparison": NO_NULL_AND_UNDEFINED_COMPARISON_DOCUMENTATION,
   "no-nullable-dependency-fallback": NO_NULLABLE_DEPENDENCY_FALLBACK_DOCUMENTATION,

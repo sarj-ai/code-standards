@@ -806,6 +806,7 @@
       "no-nested-next-dynamic",
       "no-next-image-priority",
       "no-non-exhaustive-union-branch",
+      "no-non-iso-sqlite-timestamp",
       "no-none-passthrough-parameter",
       "no-null-and-undefined-comparison",
       "no-nullable-dependency-fallback",
