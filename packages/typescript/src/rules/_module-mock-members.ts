@@ -4,6 +4,7 @@ import type { ESTree, Node, SourceCode } from "../types.js";
 import { directArgumentCall, outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
 import { isPresent } from "../utils/is-present.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
+import { IDENTIFIER_NAME } from "../utils/syntax-kinds.js";
 import { testVitestMockMethod } from "./_test-vitest-mock-method.js";
 
 export const MOCK_CONFIGURATION = /^mock(?:ReturnValue|ResolvedValue|RejectedValue|Implementation)(?:Once)?$/u;
@@ -11,7 +12,6 @@ const MOCK_METHOD = /^(?:mock[A-Z]|withImplementation$)/u;
 const MOCK_STATE: ReadonlySet<string> = new Set([
   "calls", "contexts", "instances", "invocationCallOrder", "lastCall", "results", "settledResults",
 ]);
-const IDENTIFIER = /^[A-Za-z_$][\w$]*$/u;
 
 export interface ModuleMember {
   readonly spec: string;
@@ -131,7 +131,7 @@ function bind(members: Members, value: Node, member: ModuleMember): void {
       for (const property of node.properties) {
         if (property.type !== "Property") continue;
         const name = property.computed ? null : propertyKey(property);
-        if (name !== null && IDENTIFIER.test(name)) bind(members, property.value, memberOf(member, name));
+        if (name !== null && IDENTIFIER_NAME.test(name)) bind(members, property.value, memberOf(member, name));
       }
       return;
     case "ArrowFunctionExpression":
@@ -243,7 +243,7 @@ function replacedMember(members: Members, slot: Slot): ModuleMember | null {
   if (direct !== null) return { ...direct, ambiguous: direct.ambiguous || written };
   const candidates = members.replacements.filter((replacement) => contains(replacement, slot)).map(({ path, member }) => {
     const rest = slot.path.slice(path.length);
-    return { ...rest.reduce(memberOf, member), ambiguous: member.ambiguous || !rest.every((name) => IDENTIFIER.test(name)) };
+    return { ...rest.reduce(memberOf, member), ambiguous: member.ambiguous || !rest.every((name) => IDENTIFIER_NAME.test(name)) };
   });
   const [first] = candidates;
   return first === undefined ? null : {

@@ -5853,6 +5853,14 @@
       "outcome": "Require stable callback bindings before recommending a shared handler."
     },
     {
+      "task": "rule-audit/typescript/no-duplicate-module-constant",
+      "family": "typescript",
+      "ruleId": "no-duplicate-module-constant",
+      "state": "pending",
+      "evidence": "Three product repositories have 28 findings, all read, and the demo apps have 641, of which 45 random ones were read before 31 products of one number and its unit were dropped. Every one is the same value written twice under one name. This package had 118, fixed together with the rule.",
+      "outcome": "Introduce at WARNING without a fixer, because the shared module has to be chosen by a person. The counterpart of SARJ630 in Python. Single numbers, copies under another name and copies across packages are not reported."
+    },
+    {
       "task": "rule-audit/typescript/no-duplicate-module-function",
       "family": "typescript",
       "ruleId": "no-duplicate-module-function",

@@ -16,7 +16,7 @@ import { isGeneratedFile, isScriptFile, isStoryFile, isTestFile } from "../utils
 import { enclosingFunction, localValue, stableValueBinding } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName, isUnshadowedGlobal, staticValue } from "../utils/static-string.js";
 import { tsrsServices } from "../utils/tsrs-services.js";
-import { isGlobalThis, isNullPrototypeTable } from "./_inherited-table.js";
+import { isGlobalThis, isNullPrototypeTable, PRESERVING_KEY_METHOD } from "./_inherited-table.js";
 
 const NAME = "no-inherited-table-handler";
 /** Calls that only compare or test their argument. */
@@ -30,7 +30,6 @@ const MUTATOR_METHOD = /^(?:add|delete|push|set|unshift)$/u;
 const MEMBERSHIP_METHOD = /^(?:has|includes|indexOf)$/u;
 const PRIMITIVE_CONVERTER = /^(?:BigInt|Boolean|Number|String|Symbol)$/u;
 const OWN_KEYS_METHOD = /^(?:entries|getOwnPropertyNames|keys)$/u;
-const PRESERVING_KEY_METHOD = /^(?:filter|reverse|slice|sort|toReversed|toSorted)$/u;
 const FLIP_OP: ReadonlyMap<string, string> = new Map([["<", ">"], ["<=", ">="], [">", "<"], [">=", "<="]]);
 
 type BooleanPolarity = "true" | "false";

@@ -13,7 +13,7 @@ import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js
 import { forEachOwnAstChild } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { existingFactoryContractFix } from "../utils/existing-factory-contract-fix.js";
-import { isGeneratedFile, isScriptFile, isStoryFile, isTestFile } from "../utils/paths.js";
+import { isGeneratedFile, isScriptFile, isStoryFile, isTestFile, JAVASCRIPT_FILE_RE } from "../utils/paths.js";
 import {
   type ClassNode,
   type Collaborator,
@@ -28,7 +28,6 @@ import {
 } from "./_service-class.js";
 
 const NAME = "require-port-for-service";
-const JAVASCRIPT_FILE_RE = /\.(?:js|jsx|mjs|cjs)$/iu;
 
 type ClassLike = ESTree.Class;
 type ProgramStatement = ESTree.Program["body"][number];

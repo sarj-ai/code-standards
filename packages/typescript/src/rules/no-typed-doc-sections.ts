@@ -14,11 +14,11 @@ import { parentOf } from "../utils/ast.js";
 import { commentLineEndings, ownLineCommentRemovalRange } from "../utils/comment-edits.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { proseGroups } from "../utils/prose-budget.js";
+import { PARAM_TAGS } from "./_param-tags.js";
 
 const NAME = "no-typed-doc-sections";
 
 const TYPED_TAG_RE = /^\s*@(arg|argument|param|return|returns|yield|yields)\b(.*)$/iu;
-const PARAM_TAGS: ReadonlySet<string> = new Set(["arg", "argument", "param"]);
 const PARAMETER_FILLER: ReadonlySet<string> = new Set([
   "a", "an", "argument", "given", "input", "parameter", "passed", "provided", "the", "value",
 ]);

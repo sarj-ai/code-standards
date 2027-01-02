@@ -20,6 +20,7 @@ import {
   typeOnlyReference,
 } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName, staticPropertyName } from "../utils/static-string.js";
+import { JSX_DIRECTIVE } from "../utils/syntax-kinds.js";
 import { tsrsServices } from "../utils/tsrs-services.js";
 import { typeBinding } from "../utils/type-binding.js";
 import { isImportedCall } from "./_import-binding.js";
@@ -34,7 +35,6 @@ const PASCAL_CASE_PATTERN = /^[A-Z][A-Za-z0-9]*$/u;
 const NON_TS_JS_EXT = /\.[cm]?jsx?$/i;
 const NON_JSX_TS_EXT = /\.[cm]?ts$/i;
 const NO_DEFAULT_LIB = /^\/\s*<reference\b[^>]*\bno-default-lib\s*=\s*["']true["']/u;
-const JSX_DIRECTIVE = /@jsx(?:ImportSource|Runtime|Frag)?(?:\s|$)/iu;
 // @types/react 19.3.3 index.d.ts. Its managed attributes preserve plain function props.
 const REACT_DECLARATION_SHA256 = "1b275182d00cb42b6420064dc5c2f586939d05e3abbe3aad0d3e5f370e1a78aa";
 const verifiedReactDeclarations = new WeakMap<SourceFile, boolean>();

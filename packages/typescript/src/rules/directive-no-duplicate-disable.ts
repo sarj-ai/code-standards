@@ -14,12 +14,11 @@ import {
   lte,
   ruleIdLocation,
   type DisabledArea,
-  type DuplicateDisable,
+  type DuplicateDisable, PREFIX_RE,
 } from "../utils/directive-comments.js";
 import { docsUrl } from "../utils/docs-url.js";
 
 const NAME = "directive-no-duplicate-disable";
-const PREFIX_RE = /^\s*(eslint|oxlint)-/u;
 const KEYWORD_RE = /^(\s*)(\S+)/u;
 const RULE_DELIMITER_RE = /[\s,]+/u;
 const RULE_WORD_RE = /[^\s,]+/gu;

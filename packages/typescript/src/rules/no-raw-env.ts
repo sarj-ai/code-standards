@@ -23,6 +23,7 @@ import { importSpecifierName } from "../utils/import-specifier-name.js";
 import { isScriptFile, isTestFile } from "../utils/paths.js";
 import { stableValueBinding, typeOnlyReference } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
+import { FUNCTION_TYPES } from "../utils/syntax-kinds.js";
 
 /** Build / test / tooling config: `vite.config.ts`, `vitest.config.mts`, `playwright.config.ts`. */
 const CONFIG_FILE_RE = /(^|[\\/])[\w.-]+\.config\.[cm]?[jt]sx?$/;
@@ -210,12 +211,6 @@ function initializesModuleConstant(node: ESTree.CallExpression): boolean {
     (owner?.type === "ExportNamedDeclaration" && parentOf(owner)?.type === "Program")
   );
 }
-
-const FUNCTION_TYPES: ReadonlySet<string> = new Set([
-  "FunctionDeclaration",
-  "FunctionExpression",
-  "ArrowFunctionExpression",
-]);
 
 /** A module-level loader takes the whole environment as its only input and hands it, whole, to a parser. */
 function loaderParsesEnvironment(

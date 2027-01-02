@@ -6,13 +6,13 @@ import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js
 import { parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { attributeText, hasHiddenAncestor, isHidden } from "../utils/jsx-accessibility.js";
+import { MOTION_MODULE } from "../utils/module-names.js";
 import { isGeneratedFile } from "../utils/paths.js";
 import { findVariable } from "../utils/static-string.js";
 import { effectiveAttribute } from "./_web-jsx.js";
 
 const NAME = "no-static-motion-click-handler";
 const MOTION_NAMESPACE = /^(?:motion|m)$/u;
-const MOTION_MODULE = /^(?:framer-motion|motion)(?:\/|$)/u;
 const PRESENTATIONAL_ROLES: ReadonlySet<string> = new Set(["presentation", "none"]);
 const INTERACTIVE_TAGS: ReadonlySet<string> = new Set([
   "a",

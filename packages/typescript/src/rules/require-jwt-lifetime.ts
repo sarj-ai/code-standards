@@ -4,13 +4,13 @@
 
 import { defineRule, type ESTree, type Node, type SourceCode, type TsVariable } from "../types.js";
 import { isNullish, outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
+import { ARRAY_WRITERS } from "../utils/built-in-names.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { findVariable, getPropertyName, scopedStaticString, staticPropertyName, staticString } from "../utils/static-string.js";
 
 const NAME = "require-jwt-lifetime";
 const JOSE_VERIFIERS: ReadonlySet<string> = new Set(["jwtVerify", "jwtDecrypt"]);
-const MUTATING_ARRAY_METHODS: ReadonlySet<string> = new Set(["push", "unshift", "splice", "fill", "copyWithin"]);
 const NON_FINITE_IDENTIFIERS: ReadonlySet<string> = new Set(["NaN", "Infinity"]);
 const MAX_RESOLVE_DEPTH = 6;
 
@@ -78,7 +78,7 @@ function isMemberMutation(parent: Node | null, refNode: Node): boolean {
   }
   if (memberParent?.type !== "CallExpression" || memberParent.callee !== outerMember) return false;
   const method = getPropertyName(parent);
-  return method !== null && MUTATING_ARRAY_METHODS.has(method);
+  return method !== null && ARRAY_WRITERS.has(method);
 }
 
 function isObjectAssignTarget(parent: Node | null, refNode: Node): boolean {

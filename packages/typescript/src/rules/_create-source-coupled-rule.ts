@@ -15,6 +15,7 @@ import { docsUrl } from "../utils/docs-url.js";
 import { importSpecifierName as importedName } from "../utils/import-specifier-name.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
+import { EQUALITY_MATCHERS, EXPECT_MODIFIERS } from "../utils/test-vocabulary.js";
 
 const REPRESENTATION_DIR_RE = /(?:^|\/)(?:__fixtures__|fixtures?|goldens?|snapshots?)(?:\/|$)/iu;
 const PATH_MODULES: ReadonlySet<string> = new Set(["path", "node:path"]);
@@ -52,14 +53,12 @@ const EXPECT_MATCHERS: ReadonlySet<string> = new Set([
   "toMatchSnapshot",
   "toStrictEqual",
 ]);
-const EXPECT_MODIFIERS: ReadonlySet<string> = new Set(["not", "rejects", "resolves"]);
 const ASSERT_MATCHERS: ReadonlySet<string> = new Set(["deepEqual", "doesNotMatch", "equal", "match", "notDeepEqual", "notEqual", "notStrictEqual", "ok", "strictEqual"]);
 const EXPECT_MODULES: ReadonlySet<string> = new Set(["@jest/globals", "@playwright/test", "bun:test", "vitest"]);
 const ASSERT_MODULES: ReadonlySet<string> = new Set(["assert", "assert/strict", "node:assert", "node:assert/strict"]);
 const URL_MODULES: ReadonlySet<string> = new Set(["node:url", "url"]);
 const TEMP_DIRECTORY_FACTORIES: ReadonlySet<string> = new Set(["mkdtemp", "mkdtempSync"]);
 const REPLACE_METHODS: ReadonlySet<string> = new Set(["replace", "replaceAll"]);
-const EQUALITY_MATCHERS: ReadonlySet<string> = new Set(["toBe", "toEqual", "toStrictEqual"]);
 const INEQUALITY_ASSERTIONS: ReadonlySet<string> = new Set(["notEqual", "notStrictEqual"]);
 
 const MESSAGE = "Raw repository source text is the oracle. Reuse adequate existing validation; otherwise assert a distinct parsed or runtime contract. Preserve a deliberate representation contract with an exact justified suppression.";

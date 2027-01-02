@@ -13,6 +13,7 @@ import { isPresent } from "../utils/is-present.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { stableConstInitializer } from "../utils/stable-value-binding.js";
 import { getPropertyName, staticString } from "../utils/static-string.js";
+import { EQUALITY_OPERATORS } from "../utils/syntax-kinds.js";
 import {
   ABSENT_MARKERS,
   type AbsenceState,
@@ -41,7 +42,6 @@ const TRUTHY_FACTORIES: ReadonlySet<string> = new Set([
   "object", "strictObject", "looseObject", "discriminatedUnion",
   "array", "tuple", "record", "map", "set", "date", "function", "symbol", "instanceof", "file",
 ]);
-const EQUALITY: ReadonlySet<string> = new Set(["===", "!==", "==", "!="]);
 const MAX_DEPTH = 4;
 const MAX_FIELDS = 8;
 const MAX_STATES = 256;
@@ -270,7 +270,7 @@ function parseFormula(node: Node, env: Env): Formula | null {
     case "CallExpression":
       return parseCall(value, env);
     case "BinaryExpression":
-      return EQUALITY.has(value.operator) ? parseComparison(value, env) : null;
+      return EQUALITY_OPERATORS.has(value.operator) ? parseComparison(value, env) : null;
     default:
       return null;
   }

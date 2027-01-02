@@ -2,13 +2,13 @@
 
 import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
 import { unwrapExpression } from "../utils/ast.js";
+import { GLOBAL_RECEIVERS } from "../utils/built-in-names.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { getPropertyName, isUnshadowedGlobal } from "../utils/static-string.js";
 import { importBinding } from "./_import-binding.js";
 
 const NAME = "require-browser-navigation-base-path";
-const GLOBAL_ROOTS: ReadonlySet<string> = new Set(["window", "globalThis", "self"]);
 const HISTORY_METHODS: ReadonlySet<string> = new Set(["pushState", "replaceState"]);
 const LOCATION_METHODS: ReadonlySet<string> = new Set(["assign", "replace"]);
 
@@ -35,7 +35,7 @@ function isBrowserReceiver(node: Node, name: "history" | "location", source: Sou
   }
   if (receiver.type !== "MemberExpression" || getPropertyName(receiver) !== name) return false;
   const root = unwrapExpression(receiver.object);
-  return root.type === "Identifier" && GLOBAL_ROOTS.has(root.name) && isUnshadowedGlobal(source, root);
+  return root.type === "Identifier" && GLOBAL_RECEIVERS.has(root.name) && isUnshadowedGlobal(source, root);
 }
 
 function callDestination(call: ESTree.CallExpression, source: SourceCode): Node | undefined {

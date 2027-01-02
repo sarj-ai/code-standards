@@ -4,9 +4,11 @@
 
 import { defineRule, type ESTree, type Identifier, type Node, type SourceCode } from "../types.js";
 import { isFunction, outerExpression, parentOf, unconditionallyTerminates, unwrapExpression } from "../utils/ast.js";
+import { GLOBAL_PARSERS } from "../utils/built-in-names.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { findVariable, getPropertyName, isUnshadowedGlobal, staticValue } from "../utils/static-string.js";
+import { ARITHMETIC_OPERATORS } from "../utils/syntax-kinds.js";
 import {
   type TsrsFile,
   type TsrsRequest,
@@ -22,7 +24,6 @@ const NAME = "no-unchecked-numeric-parse";
 const MAX_SOURCE_LENGTH = 200_000;
 const MAX_ALIAS_DEPTH = 6;
 const MAX_WRAPPER_HOPS = 6;
-const GLOBAL_PARSERS: ReadonlySet<string> = new Set(["parseInt", "parseFloat", "Number"]);
 const NUMBER_PARSERS: ReadonlySet<string> = new Set(["parseInt", "parseFloat"]);
 const GLOBAL_VALIDATORS: ReadonlySet<string> = new Set(["isNaN", "isFinite"]);
 const NUMBER_VALIDATORS: ReadonlySet<string> = new Set(["isFinite", "isNaN", "isSafeInteger", "isInteger"]);
@@ -32,7 +33,6 @@ const TRIM_METHODS: ReadonlySet<string> = new Set(["trim", "trimStart", "trimEnd
 const PAD_METHODS: ReadonlySet<string> = new Set(["padStart", "padEnd"]);
 const MATCH_ALL_ITERATORS: ReadonlySet<string> = new Set(["map", "flatMap", "forEach"]);
 const REPLACE_METHODS: ReadonlySet<string> = new Set(["replace", "replaceAll"]);
-const ARITHMETIC_OPS: ReadonlySet<string> = new Set(["+", "-", "*", "/", "%", "**"]);
 const NAN_FALSE_RELATIONAL_OPS: ReadonlySet<string> = new Set([">", ">=", "<", "<=", "==="]);
 const NAN_PRESERVING_MATH_METHODS: ReadonlySet<string> = new Set(["round", "floor", "ceil", "trunc", "abs"]);
 const SCHEMA_PARSE_METHODS: ReadonlySet<string> = new Set(["parse", "safeParse", "parseAsync", "safeParseAsync"]);
@@ -1359,7 +1359,7 @@ function isNanExpression(node: Node, source: SourceCode): boolean {
 
 function isNanPreservingArithmeticParent(subject: Node, parent: Node, source: SourceCode): boolean {
   return (
-    (parent.type === "BinaryExpression" && ARITHMETIC_OPS.has(parent.operator)) ||
+    (parent.type === "BinaryExpression" && ARITHMETIC_OPERATORS.has(parent.operator)) ||
     (parent.type === "UnaryExpression" && (parent.operator === "+" || parent.operator === "-")) ||
     (parent.type === "CallExpression" &&
       parent.arguments.includes(subject as ESTree.Expression) &&

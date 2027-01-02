@@ -10,9 +10,9 @@
 import { defineRule } from "../types.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { canAutofixNextConfigLiteral, exportedNextConfigProperty } from "../utils/exported-next-config-property.js";
+import { NEXT_CONFIG_RE } from "../utils/paths.js";
 
 const NAME = "no-dangerously-allow-svg";
-const NEXT_CONFIG_RE = /(?:^|\/)next\.config\.[cm]?[jt]s$/;
 
 function literalString(node: ReturnType<typeof exportedNextConfigProperty>): string | null {
   if (node?.value.type === "Literal" && typeof node.value.value === "string") return node.value.value;

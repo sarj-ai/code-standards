@@ -11,10 +11,10 @@ import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { localValue } from "../utils/stable-value-binding.js";
 import { getPropertyName } from "../utils/static-string.js";
 import { runtimeTestFrameworkName, vitestFixtureTestName } from "../utils/test-mock-provenance.js";
+import { EQUALITY_MATCHERS } from "../utils/test-vocabulary.js";
 
 const NAME = "no-every-assertion-on-possibly-empty";
 
-const EQUALITY_MATCHERS: ReadonlySet<string> = new Set(["toBe", "toEqual", "toStrictEqual"]);
 const EQUALITY_ASSERTS: ReadonlySet<string> = new Set(["deepEqual", "deepStrictEqual", "equal", "strictEqual"]);
 /** Matchers that an empty list passes too. */
 const PRESENCE_MATCHERS: ReadonlySet<string> = new Set(["toBeDefined", "toBeTruthy"]);

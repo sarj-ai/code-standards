@@ -8,6 +8,7 @@
 
 import { defineRule, type ESTree, type Node, type SourceCode, type TsVariable } from "../types.js";
 import { forEachOwnAstChild, parentOf, unwrapExpression } from "../utils/ast.js";
+import { GLOBAL_RECEIVERS } from "../utils/built-in-names.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
@@ -18,7 +19,6 @@ const NAVIGATION_MODULES: ReadonlySet<string> = new Set(["next/navigation"]);
 const SEARCH_PARAMS_HOOKS: ReadonlySet<string> = new Set(["useSearchParams"]);
 const REARMING_HOOKS: ReadonlySet<string> = new Set(["useEffect", "useLayoutEffect", "useMemo", "useCallback"]);
 const REACT_MODULES: ReadonlySet<string> = new Set(["react"]);
-const GLOBAL_RECEIVERS: ReadonlySet<string> = new Set(["window", "globalThis", "self"]);
 const HELPER_RECEIVERS: ReadonlySet<string> = new Set(["_", "lodash"]);
 const DEFAULT_DEBOUNCERS = ["debounce", "throttle"] as const;
 

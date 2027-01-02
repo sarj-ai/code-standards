@@ -86,7 +86,7 @@ export interface DirectiveAreas {
 const OTHER_DIRECTIVE_RE = /^(eslint(?:-env)?|exported|globals?)(?:\s|$)/u;
 const DESCRIPTION_SEPARATOR_RE = /\s-{2,}\s/u;
 const KEYWORD_RE = /^(\s*)(\S+)/u;
-const PREFIX_RE = /^\s*(eslint|oxlint)-/u;
+export const PREFIX_RE = /^\s*(eslint|oxlint)-/u;
 const RULE_DELIMITER_RE = /[\s,]+/u;
 const RULE_WORD_RE = /[^\s,]+/gu;
 

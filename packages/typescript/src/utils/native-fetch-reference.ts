@@ -4,10 +4,9 @@
 
 import type { ESTree, Node, ObjectPropertyNode, SourceCode, TsVariable } from "../types.js";
 import { unwrapExpression } from "./ast.js";
+import { GLOBAL_RECEIVERS } from "./built-in-names.js";
 import { nativeRuntimeUnchanged } from "./native-runtime-unchanged.js";
 import { findVariable, staticPropertyName } from "./static-string.js";
-
-const GLOBAL_RECEIVERS: ReadonlySet<string> = new Set(["globalThis", "self", "window"]);
 
 /** Follow only unshadowed native references and stable const aliases without defaults. */
 export function nativeFetchReference(

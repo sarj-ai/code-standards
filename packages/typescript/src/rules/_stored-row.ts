@@ -9,10 +9,9 @@ import { calleeName, variableOf } from "../utils/sql-transaction.js";
 import { sqlTextOf, stripSqlNoise } from "../utils/sql.js";
 import { behindConstants, enclosingFunction, isConstDeclaration, typeOnlyReference } from "../utils/stable-value-binding.js";
 import { getPropertyName, shortCircuits, staticValue } from "../utils/static-string.js";
-import { compared, DIRECTIVE, documentsFailure, isAggregate, isNoRows, isSame, isUnknown, nameOf, OTHER_SOURCE, readOf, selectIn, stripSubqueries } from "./_no-row-return.js";
+import { compared, DIRECTIVE, documentsFailure, isAggregate, isNoRows, isSame, isUnknown, nameOf, OTHER_SOURCE, READ, readOf, selectIn, stripSubqueries } from "./_no-row-return.js";
 import { zodFactory, zodObjectShape, zodSchemaChain } from "./_zod-schema.js";
 
-const READ = /^\s*SELECT\b[^;]*\bFROM\b[^;]*;?\s*$/u;
 const WRITE = /^\s*(?:DELETE\s+FROM|INSERT\s+(?:OR\s+\w+\s+)?INTO|REPLACE\s+INTO|UPDATE)\s+(?!\S*cache)[^;]*\bRETURNING\b[^;]*;?\s*$/u;
 const JSON_EXTRACT_HEAD = /^\s*SELECT\s+json_extract\s*\(/iu;
 const JSON_EXTRACT_TAIL = /^\s*(?:AS\s+(?:\w+\s+)?)?FROM\b/iu;

@@ -12,11 +12,10 @@ import {
 } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
 import { SCHEMA_INTEGER_FIELD_MINIMUMS } from "../utils/zod.js";
+import { INTEGER_FACTORIES, OBJECT_FACTORIES } from "./_zod-schema.js";
 
 const NAME = "prefer-zod-field-bounds";
 const FULL_ZOD_MODULES: ReadonlySet<string> = new Set(["zod", "zod/v4"]);
-const OBJECT_FACTORIES: ReadonlySet<string> = new Set(["object", "strictObject", "looseObject"]);
-const INTEGER_FACTORIES: ReadonlySet<string> = new Set(["int", "int32", "uint32"]);
 const PRIMITIVE_FACTORIES: ReadonlySet<string> = new Set([
   "string",
   "boolean",

@@ -12,6 +12,7 @@
 import type { ESTree, Node } from "../types.js";
 import { forEachOwnAstChild, isErasedExpression, outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
 import { getPropertyName } from "../utils/static-string.js";
+import { STORAGE_ASSIGNMENT_OPERATORS } from "../utils/syntax-kinds.js";
 
 export type ClassNode = ESTree.Class;
 type ProgramStatement = ESTree.Program["body"][number];
@@ -33,8 +34,6 @@ const BUILTIN_CONTAINER_TYPE_RE =
 /** Nominal leaf values are constructor data, not collaborators with swappable behavior. */
 const VALUE_TYPE_RE =
   /^(?:ArrayBuffer|Blob|Buffer|Date|NodePath|RegExp|URL|URLSearchParams)$/;
-
-const STORAGE_ASSIGNMENT_OPERATORS: ReadonlySet<string> = new Set(["=", "&&=", "??=", "||="]);
 
 /** Nested functions and classes run later, if at all, so they do not store constructor fields. */
 const NESTED_SCOPE_TYPES: ReadonlySet<string> = new Set([

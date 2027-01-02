@@ -6,9 +6,10 @@ import { initializerOf, queryText, receiverOf } from "../utils/sql-query.js";
 import { calleeName, variableOf } from "../utils/sql-transaction.js";
 import { stripSqlNoise } from "../utils/sql.js";
 import { binary, getPropertyName, shortCircuits, staticValue } from "../utils/static-string.js";
+import { COMPARISON_OPERATOR } from "../utils/syntax-kinds.js";
 
 /** One SELECT in capitals, so that prose is no query. */
-const READ = /^\s*SELECT\b[^;]*\bFROM\b[^;]*;?\s*$/u;
+export const READ = /^\s*SELECT\b[^;]*\bFROM\b[^;]*;?\s*$/u;
 /** A function or a lock may write. A cache may be missing like its row, and so may a table before the first migration. */
 export const OTHER_SOURCE = /\bFROM\s+[\w."`[\]]*(?:cache|migration|pg_|schema|sqlite_)|\bFROM\s+(?!(?:json_each|json_tree)\s*\()[\w."`[\]]+\s*\(|schema_?version|\bFOR\s+(?:NO\s+KEY\s+)?(?:SHARE|UPDATE)\b|\b(?:nextval|pg_\w+|setval)\s*\(/iu;
 /** Without groups these give a row even when nothing matches. */
@@ -23,7 +24,6 @@ const ONE_AGGREGATE = /^\s*SELECT\s+(?:(?<zero>COUNT\s*\([^()]*\)|COALESCE\s*\(\
 const HANDLES_FAILURE = /^(?:catch|finally|then)$/u;
 const PARSES_ROWS = /^(?:(?:map|parse|to)\w*Rows|rowsOf)$/u;
 const PROBE_NAME = /^(?:ping|probe)|cached?|health|probe$|status/iu;
-const COMPARISON = /^(?:[!=]==?|[<>]=?)$/u;
 const LEAVES: ReadonlySet<Node["type"]> = new Set(["AwaitExpression", "BreakStatement", "CallExpression", "ContinueStatement", "ReturnStatement", "ThrowStatement", "YieldExpression"]);
 export const DIRECTIVE = /^\s*(?:eslint|oxlint)-/u;
 
@@ -342,7 +342,7 @@ function absent(node: Node): symbol | undefined {
 }
 
 export function compared(operator: ESTree.BinaryExpression["operator"], left: unknown, right: unknown): boolean | symbol {
-  return COMPARISON.test(operator) && isPrimitive(left) && isPrimitive(right) ? binary(operator, left, right)?.value === true : unknown();
+  return COMPARISON_OPERATOR.test(operator) && isPrimitive(left) && isPrimitive(right) ? binary(operator, left, right)?.value === true : unknown();
 }
 
 function propertyOf(owner: unknown, name: string | null): unknown {

@@ -5,9 +5,11 @@
 
 import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
 import { unwrapExpression } from "../utils/ast.js";
+import { LOG_RECEIVER } from "../utils/built-in-names.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isScriptFile, isStoryFile, isTestFile } from "../utils/paths.js";
 import { getPropertyName } from "../utils/static-string.js";
+import { COMPARISON_OPERATOR } from "../utils/syntax-kinds.js";
 
 const NAME = "agree-noun-with-count";
 const COUNT_NAME = /(?:^|_)(?:count|total)$|(?:Count|Total)$|^(?:count|num|numberOf|total)(?=[A-Z_])/u;
@@ -17,7 +19,6 @@ const SIZE_NAMES: ReadonlySet<string> = new Set(["length", "size"]);
 /** `maxAgeDays` holds a setting, often for a database interval, and `props.children` holds elements. */
 const NAMES_NO_COUNT = /^(?:children|days|hours|milliseconds|minutes|months|seconds|weeks|years)$/u;
 const INTERVAL = /\binterval\s+'-?$/iu;
-const COMPARISON = /^(?:[!=]==?|[<>]=?)$/u;
 const FORMATTER = /^(?:String|format\p{L}*|toLocaleString|toString)$/u;
 const CONNECTIVE = "a|across|after|an|and|are|as|at|before|between|but|by|for|from|if|in|into|is|of|on|or|over|per|than|that|the|to|was|were|when|which|with";
 /** Verbs, adverbs and nouns that end in "s" without being a plural. */
@@ -28,7 +29,6 @@ const FIXED_PLURAL = new RegExp(
   "u",
 );
 const CONSTANT = /^\p{Lu}[\p{Lu}\p{N}_]+$/u;
-const LOG_RECEIVER = /^(?:console|log|logger)$/iu;
 
 type JsxChildren = ESTree.JSXElement["children"];
 
@@ -74,7 +74,7 @@ export default defineRule({
       },
       BinaryExpression(node: ESTree.BinaryExpression): void {
         const boundsLoop = node.parent.type === "ForStatement" && node.parent.test === node;
-        if (COMPARISON.test(node.operator) && !boundsLoop) comparisons.push(node);
+        if (COMPARISON_OPERATOR.test(node.operator) && !boundsLoop) comparisons.push(node);
       },
       SwitchStatement(node: ESTree.SwitchStatement): void {
         for (const { test } of node.cases) {

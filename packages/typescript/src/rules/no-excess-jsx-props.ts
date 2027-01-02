@@ -23,11 +23,11 @@ import { isGeneratedFile } from "../utils/paths.js";
 import { directEval, exportedSymbols } from "../utils/private-scalar-consumer.js";
 import { returnedOperands, scalarParameterView, scalarType } from "../utils/scalar-parameter-view.js";
 import { stableValueBinding, typeOnlyReference } from "../utils/stable-value-binding.js";
+import { JSX_DIRECTIVE } from "../utils/syntax-kinds.js";
 import { type TsrsServices, tsrsServices } from "../utils/tsrs-services.js";
 
 const NAME = "no-excess-jsx-props";
 const RESERVED_PROPS: ReadonlySet<string> = new Set(["key", "ref", "__self", "__source"]);
-const JSX_DIRECTIVE = /@jsx(?:ImportSource|Runtime|Frag)?(?:\s|$)/iu;
 const MAX_VALUE_DEPTH = 64;
 // TypeScript 6's ScriptTarget.ES5; TypeScript 7 dropped the member but keeps ES2015 = 2.
 const ES5_TARGET = 1;

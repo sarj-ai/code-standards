@@ -73,6 +73,7 @@ import { NO_DISCARDED_TAGGED_OUTCOME_DOCUMENTATION } from "./no-discarded-tagged
 import { NO_DISCARDED_VALIDATION_RESULT_DOCUMENTATION } from "./no-discarded-validation-result.js";
 import { NO_DROPPED_LOAD_FAILURE_DOCUMENTATION } from "./no-dropped-load-failure.js";
 import { NO_DUPLICATE_LIFECYCLE_REFRESH_LISTENERS_DOCUMENTATION } from "./no-duplicate-lifecycle-refresh-listeners.js";
+import { NO_DUPLICATE_MODULE_CONSTANT_DOCUMENTATION } from "./no-duplicate-module-constant.js";
 import { NO_DUPLICATE_MODULE_FUNCTION_DOCUMENTATION } from "./no-duplicate-module-function.js";
 import { NO_DUPLICATE_TEST_CASE_DOCUMENTATION } from "./no-duplicate-test-case.js";
 import { NO_DUPLICATE_TYPE_DECLARATION_DOCUMENTATION } from "./no-duplicate-type-declaration.js";
@@ -489,6 +490,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-discarded-validation-result": NO_DISCARDED_VALIDATION_RESULT_DOCUMENTATION,
   "no-dropped-load-failure": NO_DROPPED_LOAD_FAILURE_DOCUMENTATION,
   "no-duplicate-lifecycle-refresh-listeners": NO_DUPLICATE_LIFECYCLE_REFRESH_LISTENERS_DOCUMENTATION,
+  "no-duplicate-module-constant": NO_DUPLICATE_MODULE_CONSTANT_DOCUMENTATION,
   "no-duplicate-module-function": NO_DUPLICATE_MODULE_FUNCTION_DOCUMENTATION,
   "no-duplicate-test-case": NO_DUPLICATE_TEST_CASE_DOCUMENTATION,
   "no-duplicate-type-declaration": NO_DUPLICATE_TYPE_DECLARATION_DOCUMENTATION,

@@ -8,6 +8,7 @@ import { hasCommentInSpan } from "../utils/comment-edits.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile } from "../utils/paths.js";
 import { findVariable, getPropertyName, isUnshadowedGlobal, staticPropertyName } from "../utils/static-string.js";
+import { ASI_HAZARD_STARTS } from "../utils/syntax-kinds.js";
 import { hasIdentifierNamed } from "../utils/unused-private-binding.js";
 
 const NAME = "no-delete-from-object-copy";
@@ -66,7 +67,6 @@ const RESERVED_IDENTIFIERS: ReadonlySet<string> = new Set([
   "with",
   "yield",
 ]);
-const ASI_HAZARD_STARTS: ReadonlySet<string> = new Set(["(", "[", "`", "/", "+", "-"]);
 /** Calls that accept any object and return a type that does not depend on its properties. */
 const TYPE_BLIND_CALLS: ReadonlySet<string> = new Set(["JSON.stringify", "Object.keys"]);
 const FILE_HAS_WITH = new WeakMap<Node, boolean>();

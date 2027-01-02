@@ -5,6 +5,7 @@ import { forEachAstChild, outerExpression, parentOf, unwrapExpression } from "..
 import { reactHook } from "../utils/react-prop-bindings.js";
 import { isConstDeclaration, stableValueBinding, typeOnlyReference } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
+import { EQUALITY_OPERATORS } from "../utils/syntax-kinds.js";
 
 type Clock = (input: Node, source: SourceCode) => boolean;
 type HeldUse = { readonly kind: "start"; readonly clock: Node } | { readonly kind: "elapsed" | "empty" | "other" };
@@ -12,7 +13,6 @@ type HeldUse = { readonly kind: "start"; readonly clock: Node } | { readonly kin
 const ARITHMETIC: ReadonlySet<string> = new Set(["+", "-", "*", "/"]);
 const FORMATTERS: ReadonlySet<string> = new Set(["toFixed", "toLocaleString", "toString"]);
 const CONVERSIONS: ReadonlySet<string> = new Set(["Number", "String"]);
-const EQUALITY: ReadonlySet<string> = new Set(["===", "!==", "==", "!="]);
 
 export function refClockStart(
   declaration: ESTree.VariableDeclarator,
@@ -96,7 +96,7 @@ function heldUse(member: Node, source: SourceCode, wallClock: Clock): HeldUse {
     return { kind: isEmpty(parent.right) ? "empty" : "other" };
   }
   if (parent?.type !== "BinaryExpression") return { kind: "other" };
-  if (EQUALITY.has(parent.operator)) {
+  if (EQUALITY_OPERATORS.has(parent.operator)) {
     return { kind: isEmpty(parent.left === value ? parent.right : parent.left) ? "empty" : "other" };
   }
   const measured = parent.operator === "-" && parent.right === value && wallClock(parent.left, source) &&
