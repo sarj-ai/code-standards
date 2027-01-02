@@ -6962,6 +6962,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-browser-read-in-state-init": {
+      "sourceSha256": "c563c4c4f20d5fa70dfe5282e4601d7ecb3abb707588af1dc14bc25356a998d2",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/theme-picker.tsx",
+              "source": "\"use client\";\n\nimport { useEffect, useState } from \"react\";\n\nexport function ThemePicker() {\n  const [theme, setTheme] = useState(\"light\");\n  useEffect(() => {\n    const saved = localStorage.getItem(\"theme\");\n    if (saved) setTheme(saved);\n  }, []);\n  return <span>{theme}</span>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/theme-picker.tsx",
+          "id": "deterministic-default-synced-in-effect",
+          "outcome": "accept",
+          "scenarioId": "theme-init",
+          "title": "Starting with a deterministic default and syncing in useEffect"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/theme-picker.tsx",
+              "source": "\"use client\";\n\nimport { useState } from \"react\";\n\nexport function ThemePicker() {\n  const [theme] = useState(() =>\n    typeof window !== \"undefined\"\n      ? (localStorage.getItem(\"theme\") ?? \"light\")\n      : \"light\",\n  );\n  return <span>{theme}</span>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/theme-picker.tsx",
+          "id": "local-storage-in-state-init",
+          "outcome": "reject",
+          "scenarioId": "theme-init",
+          "title": "Reading localStorage inside useState causes a hydration mismatch"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-busy-label-in-closing-action": {
       "sourceSha256": "ca791ff58473e312fc3de314ff7de6ffec134390b481ba94095f36222b2e7970",
       "examples": [
@@ -8621,7 +8657,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-dropped-load-failure": {
-      "sourceSha256": "3c445cea8bbf23f010367780a0dd71acd37ba66008ee4e9e3f8c999a642ba1bd",
+      "sourceSha256": "a7946d9a53f8d546e008f5fff6313527c999df7fb77d3175d21fe9c8a5df586c",
       "examples": [
         {
           "expectedCount": 0,
@@ -8698,6 +8734,36 @@
           "outcome": "reject",
           "scenarioId": "request-helper",
           "title": "Do not answer a failure with an empty list"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/orders-provider.tsx",
+              "source": "import { createContext, type ReactNode, useEffect, useState } from \"react\";\n\ninterface Order {\n  readonly id: string;\n  readonly title: string;\n}\ninterface OrdersContextValue {\n  readonly loading: boolean;\n  readonly orders: readonly Order[];\n}\n\nconst OrdersContext = createContext<OrdersContextValue | null>(null);\n\nexport function OrdersProvider({ children }: { readonly children: ReactNode }) {\n  const [orders, setOrders] = useState<readonly Order[]>([]);\n  const [loading, setLoading] = useState(true);\n  useEffect(() => {\n    let current = true;\n    const load = async () => {\n      try {\n        const res = await fetch(\"/api/orders\");\n        if (current && res.ok) setOrders((await res.json()) as Order[]);\n      } finally {\n        if (current) setLoading(false);\n      }\n    };\n    void load();\n    return () => {\n      current = false;\n    };\n  }, []);\n  return (\n    <OrdersContext.Provider value={{ loading, orders }}>\n      {children}\n    </OrdersContext.Provider>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/orders-provider.tsx",
+          "id": "provider-drops-failure",
+          "outcome": "reject",
+          "scenarioId": "context-provider",
+          "title": "Do not drop a load failure inside a Context Provider"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/orders-provider.tsx",
+              "source": "import { createContext, type ReactNode, useEffect, useState } from \"react\";\n\ninterface Order {\n  readonly id: string;\n  readonly title: string;\n}\ninterface OrdersContextValue {\n  readonly failed: boolean;\n  readonly loading: boolean;\n  readonly orders: readonly Order[];\n}\n\nconst OrdersContext = createContext<OrdersContextValue | null>(null);\n\nexport function OrdersProvider({ children }: { readonly children: ReactNode }) {\n  const [orders, setOrders] = useState<readonly Order[]>([]);\n  const [loading, setLoading] = useState(true);\n  const [failed, setFailed] = useState(false);\n  useEffect(() => {\n    let current = true;\n    const load = async () => {\n      try {\n        const res = await fetch(\"/api/orders\");\n        if (!res.ok) throw new Error(\"failed\");\n        const next = (await res.json()) as Order[];\n        if (!current) return;\n        setFailed(false);\n        setOrders(next);\n      } catch {\n        if (current) setFailed(true);\n      } finally {\n        if (current) setLoading(false);\n      }\n    };\n    void load();\n    return () => {\n      current = false;\n    };\n  }, []);\n  return (\n    <OrdersContext.Provider value={{ failed, loading, orders }}>\n      {children}\n    </OrdersContext.Provider>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/orders-provider.tsx",
+          "id": "provider-exposes-failure",
+          "outcome": "accept",
+          "scenarioId": "context-provider",
+          "title": "Expose a failure state in a Context Provider"
         }
       ],
       "optionsSchemaSource": null
@@ -9840,6 +9906,42 @@
           "outcome": "reject",
           "scenarioId": "inference",
           "title": "A written predicate remains an unchecked promise"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-fallback-font-on-paired-script": {
+      "sourceSha256": "c6f09936470fcfcd7fd3b7e9e01bad3470dc7003bd3eecbd8529fa4581ccb924",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/app/layout.tsx",
+              "source": "import type { ReactNode } from \"react\";\nimport { Inter, Noto_Sans_Hebrew } from \"next/font/google\";\n\nconst inter = Inter({\n  adjustFontFallback: false,\n  display: \"swap\",\n  subsets: [\"latin\"],\n  variable: \"--font-inter\",\n});\n\nconst hebrew = Noto_Sans_Hebrew({\n  display: \"swap\",\n  subsets: [\"hebrew\"],\n  variable: \"--font-hebrew\",\n  weight: [\"400\", \"700\"],\n});\n\nexport default function RootLayout({ children }: { readonly children: ReactNode }) {\n  return (\n    <html className={`${inter.variable} ${hebrew.variable}`} dir=\"rtl\" lang=\"he\">\n      <body>{children}</body>\n    </html>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app/layout.tsx",
+          "id": "paired-latin-font-with-adjust-false",
+          "outcome": "accept",
+          "scenarioId": "paired-script-fonts",
+          "title": "Latin font disables Next.js fallback so non-Latin glyphs reach the paired font"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/app/layout.tsx",
+              "source": "import type { ReactNode } from \"react\";\nimport { Inter, Noto_Sans_Hebrew } from \"next/font/google\";\n\nconst inter = Inter({\n  display: \"swap\",\n  subsets: [\"latin\"],\n  variable: \"--font-inter\",\n});\n\nconst hebrew = Noto_Sans_Hebrew({\n  display: \"swap\",\n  subsets: [\"hebrew\"],\n  variable: \"--font-hebrew\",\n  weight: [\"400\", \"700\"],\n});\n\nexport default function RootLayout({ children }: { readonly children: ReactNode }) {\n  return (\n    <html className={`${inter.variable} ${hebrew.variable}`} dir=\"rtl\" lang=\"he\">\n      <body>{children}</body>\n    </html>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app/layout.tsx",
+          "id": "paired-latin-font-without-adjust-false",
+          "outcome": "reject",
+          "scenarioId": "paired-script-fonts",
+          "title": "Latin font keeps Next.js metric-adjusted fallback beside a non-Latin script font"
         }
       ],
       "optionsSchemaSource": null
@@ -10993,6 +11095,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "No order needs the one before it"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-inherited-in-check": {
+      "sourceSha256": "378fd14d783fe77e203a2855f157cf5d1e69be6e4ae1bc0ede5405496ad96877",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/lookup.ts",
+              "source": "const RATES: Readonly<Record<string, number>> = { standard: 1, express: 2 };\n\nexport function hasRate(tier: string): boolean {\n  return tier in RATES;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/lookup.ts",
+          "id": "inherited-in-check",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Dynamic key in check returns true for constructor"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/lookup.ts",
+              "source": "const RATES: Readonly<Record<string, number>> = { standard: 1, express: 2 };\n\nexport function hasRate(tier: string): boolean {\n  return Object.hasOwn(RATES, tier);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/lookup.ts",
+          "id": "own-key-check",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Check own properties with Object.hasOwn"
         }
       ],
       "optionsSchemaSource": null
@@ -19154,6 +19292,72 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-unguarded-close-listener": {
+      "sourceSha256": "f884f2c2b9e734113fb9598f9818acd4dfd77d8d258876880a8c04e623d93b58",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/use-voice-call.ts",
+              "source": "import { Room, RoomEvent } from \"livekit-client\";\nimport { useCallback, useRef, useState } from \"react\";\n\ntype Phase = \"idle\" | \"connecting\" | \"connected\" | \"ended\" | \"failed\";\n\nexport function useVoiceCall() {\n  const [phase, setPhase] = useState<Phase>(\"idle\");\n  const roomRef = useRef<Room | null>(null);\n\n  const teardown = useCallback(() => {\n    const room = roomRef.current;\n    roomRef.current = null;\n    void room?.disconnect();\n  }, []);\n\n  const start = useCallback(\n    async (url: string, token: string) => {\n      teardown();\n      setPhase(\"connecting\");\n      const room = new Room();\n      roomRef.current = room;\n      room.on(RoomEvent.Disconnected, () => {\n        if (roomRef.current !== room) return;\n        roomRef.current = null;\n        setPhase(\"ended\");\n      });\n      try {\n        await room.connect(url, token);\n        setPhase(\"connected\");\n      } catch {\n        teardown();\n        setPhase(\"failed\");\n      }\n    },\n    [teardown],\n  );\n\n  return { phase, start, teardown };\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/use-voice-call.ts",
+          "id": "guarded-room-disconnected",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Verify the active room reference before mutating state on Disconnected"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/socket-controller.ts",
+              "source": "const STATE: { open: boolean; socket: WebSocket | null } = {\n  open: false,\n  socket: null,\n};\n\nexport function connectSocket(url: string): void {\n  closeSocket();\n  const socket = new WebSocket(url);\n  STATE.socket = socket;\n  socket.addEventListener(\"close\", () => {\n    if (STATE.socket !== socket) return;\n    STATE.open = false;\n    STATE.socket = null;\n  });\n}\n\nexport function closeSocket(): void {\n  const socket = STATE.socket;\n  STATE.socket = null;\n  STATE.open = false;\n  socket?.close();\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/socket-controller.ts",
+          "id": "guarded-websocket-close",
+          "outcome": "accept",
+          "scenarioId": "websocket",
+          "title": "Check instance identity before clearing shared WebSocket state"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/use-voice-call.ts",
+              "source": "import { Room, RoomEvent } from \"livekit-client\";\nimport { useCallback, useRef, useState } from \"react\";\n\ntype Phase = \"idle\" | \"connecting\" | \"connected\" | \"ended\" | \"failed\";\n\nexport function useVoiceCall() {\n  const [phase, setPhase] = useState<Phase>(\"idle\");\n  const roomRef = useRef<Room | null>(null);\n\n  const teardown = useCallback(() => {\n    const room = roomRef.current;\n    roomRef.current = null;\n    void room?.disconnect();\n  }, []);\n\n  const start = useCallback(\n    async (url: string, token: string) => {\n      teardown();\n      setPhase(\"connecting\");\n      const room = new Room();\n      roomRef.current = room;\n      room.on(RoomEvent.Disconnected, () => {\n        setPhase((current) =>\n          current === \"connecting\" || current === \"connected\" ? \"ended\" : current,\n        );\n      });\n      try {\n        await room.connect(url, token);\n        setPhase(\"connected\");\n      } catch {\n        teardown();\n        setPhase(\"failed\");\n      }\n    },\n    [teardown],\n  );\n\n  return { phase, start, teardown };\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/use-voice-call.ts",
+          "id": "unguarded-room-disconnected",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not mutate shared call phase in an unguarded Room Disconnected listener"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/socket-controller.ts",
+              "source": "const STATE: { open: boolean; socket: WebSocket | null } = {\n  open: false,\n  socket: null,\n};\n\nexport function connectSocket(url: string): void {\n  closeSocket();\n  const socket = new WebSocket(url);\n  STATE.socket = socket;\n  socket.addEventListener(\"close\", () => {\n    STATE.open = false;\n    STATE.socket = null;\n  });\n}\n\nexport function closeSocket(): void {\n  const socket = STATE.socket;\n  STATE.socket = null;\n  STATE.open = false;\n  socket?.close();\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/socket-controller.ts",
+          "id": "unguarded-websocket-close",
+          "outcome": "reject",
+          "scenarioId": "websocket",
+          "title": "Do not clear shared socket state from an unguarded WebSocket close listener"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-unguarded-origin-url-parse": {
       "sourceSha256": "35952216c99764b492912a439d270d4759d52ae2fbc5d12c74fc228b64635468",
       "examples": [
@@ -24426,7 +24630,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-tailwind-var-syntax": {
-      "sourceSha256": "2b65cee6b7cf467427e20939cd920fbda34fb77d8a20c6f3f838b0d31d77680b",
+      "sourceSha256": "f44ddf0c7c9cae674e0459e202250b9d8307c81d93e9dd207f77f5dc8b7a734a",
       "examples": [
         {
           "expectedCount": 1,
@@ -27255,7 +27459,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:require-time-unit-in-name": {
-      "sourceSha256": "1c9ae592f42a8cf13f255c8b181744796bac6d4552b1961ce0dfb53a94c48173",
+      "sourceSha256": "992de10974c4c71de35e3a9fb447c3dfae8b6e4a30b005e272274bbfdb3ed1b2",
       "examples": [
         {
           "expectedCount": 2,
@@ -27316,6 +27520,36 @@
           "outcome": "accept",
           "scenarioId": "schema",
           "title": "The key carries the unit"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/typewriter.ts",
+              "source": "export function typeText(showNext: () => void, speed = 28) {\n  return setInterval(showNext, speed);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/typewriter.ts",
+          "id": "timer-delay-has-another-word",
+          "outcome": "reject",
+          "scenarioId": "timer-delay-word",
+          "title": "A higher speed makes the text slower"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/typewriter.ts",
+              "source": "export function typeText(showNext: () => void, letterDelayMs = 28) {\n  return setInterval(showNext, letterDelayMs);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/typewriter.ts",
+          "id": "timer-delay-says-milliseconds",
+          "outcome": "accept",
+          "scenarioId": "timer-delay-word",
+          "title": "The name says what the number does"
         },
         {
           "expectedCount": 1,
@@ -37806,7 +38040,7 @@
       "optionsSchemaSource": null
     },
     "python:no-non-finite-json-log-line": {
-      "sourceSha256": "c314c06bcd1919b9b3acc37b9d4fb2ad0b7a71ddc9ea0b77b217867f692a2e74",
+      "sourceSha256": "20b2fa45ba5514980e1b3771856a7db450ea76d452cec76a2abe976a32e64e19",
       "examples": [
         {
           "expectedCount": 0,
@@ -54782,8 +55016,44 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:require-server-keep-alive-timeout": {
+      "sourceSha256": "8369713ac3c6a65a89d05a7cd28050db1c1a671c85e8df788f4a04320556e6ca",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/main.py",
+              "source": "import uvicorn\n\nuvicorn.run(\"app.web:app\", host=\"0.0.0.0\", port=8080, timeout_keep_alive=65)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/main.py",
+          "id": "configured-keep-alive",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Keep-alive outlives upstream proxy idle reuse"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/main.py",
+              "source": "import uvicorn\n\nuvicorn.run(\"app.web:app\", host=\"0.0.0.0\", port=8080)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/main.py",
+          "id": "default-keep-alive",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Default five-second keep-alive races upstream proxy pools"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:require-server-shutdown-timeout": {
-      "sourceSha256": "3810f307c6354c36cd1dc1c23fc6142d40247f80c2d07c845d5cd71b2c166db4",
+      "sourceSha256": "b0a6cc267a7cde26cd5910e4105718e97bb5a7cee54c498f4bb84f0174fe3268",
       "examples": [
         {
           "expectedCount": 0,
@@ -60912,6 +61182,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A setup-terraform step without terraform_wrapper installs the default wrapper script"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "text:workflow-stale-pull-request-base": {
+      "sourceSha256": "5f922514330675d6c5a000fb9202afbb54dec3d442458f4df2412207e65db8e8",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": ".github/workflows/ci.yml",
+              "source": "on: pull_request\nconcurrency: { group: \"ci-${{ github.ref }}\", cancel-in-progress: true }\njobs:\n  api:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v7\n        with:\n          fetch-depth: 0\n      - run: ./scripts/check-api-changes.sh\n        env:\n          BASE: ${{ github.event.pull_request.base.sha }}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": ".github/workflows/ci.yml",
+          "id": "event-base",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The API check also sees what others merged after the event's base"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": ".github/workflows/ci.yml",
+              "source": "on: pull_request\nconcurrency: { group: \"ci-${{ github.ref }}\", cancel-in-progress: true }\njobs:\n  api:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v7\n        with:\n          fetch-depth: 0\n      - run: ./scripts/check-api-changes.sh\n        env:\n          BASE: HEAD^1\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": ".github/workflows/ci.yml",
+          "id": "merge-parent",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The first parent of the merge is the target it was built on"
         }
       ],
       "optionsSchemaSource": null

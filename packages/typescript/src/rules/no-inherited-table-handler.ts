@@ -16,6 +16,7 @@ import { isGeneratedFile, isScriptFile, isStoryFile, isTestFile } from "../utils
 import { enclosingFunction, localValue, stableValueBinding } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName, isUnshadowedGlobal, staticValue } from "../utils/static-string.js";
 import { tsrsServices } from "../utils/tsrs-services.js";
+import { isGlobalThis, isNullPrototypeTable } from "./_inherited-table.js";
 
 const NAME = "no-inherited-table-handler";
 /** Calls that only compare or test their argument. */
@@ -30,7 +31,6 @@ const MEMBERSHIP_METHOD = /^(?:has|includes|indexOf)$/u;
 const PRIMITIVE_CONVERTER = /^(?:BigInt|Boolean|Number|String|Symbol)$/u;
 const OWN_KEYS_METHOD = /^(?:entries|getOwnPropertyNames|keys)$/u;
 const PRESERVING_KEY_METHOD = /^(?:filter|reverse|slice|sort|toReversed|toSorted)$/u;
-const NULL_PROTO_WRAPPER = /^(?:assign|defineProperties|defineProperty|freeze|preventExtensions|seal)$/u;
 const FLIP_OP: ReadonlyMap<string, string> = new Map([["<", ">"], ["<=", ">="], [">", "<"], [">=", "<="]]);
 
 type BooleanPolarity = "true" | "false";
@@ -159,10 +159,6 @@ function isReflect(node: Node, source: SourceCode): boolean {
   if (node.type === "Identifier") return node.name === "Reflect";
   return node.type === "MemberExpression" && getPropertyName(node) === "Reflect" &&
     isGlobalThis(unwrapChain(node.object), source);
-}
-
-function isGlobalThis(node: Node, source: SourceCode): boolean {
-  return node.type === "Identifier" && node.name === "globalThis" && isUnshadowedGlobal(source, node);
 }
 
 function hasOwnCallInfo(
@@ -469,44 +465,6 @@ function isObjectOwnKeysCall(
   return receiver.type === "Identifier" && receiver.name === "Object" && isUnshadowedGlobal(source, receiver) &&
     method !== null && OWN_KEYS_METHOD.test(method) &&
     first !== undefined && first.type !== "SpreadElement" && source.getText(unwrapExpression(first)) === table;
-}
-
-function isNullPrototypeTable(node: Node, source: SourceCode, seen = new Set<Node>()): boolean {
-  const value = unwrapChain(node);
-  if (seen.has(value)) return false;
-  seen.add(value);
-  if (value.type === "Identifier") {
-    const initial = localValue(source, value);
-    return initial !== null && isNullPrototypeTable(initial, source, seen);
-  }
-  if (value.type === "ObjectExpression") {
-    // Only non-computed, non-shorthand `__proto__: null` sets a null prototype; `["__proto__"]: null` and `{ __proto__ }` define an own property.
-    return value.properties.some((property) =>
-      property.type === "Property" && !property.computed && property.kind === "init" && !property.shorthand &&
-      ((property.key.type === "Identifier" && property.key.name === "__proto__") ||
-        (property.key.type === "Literal" && property.key.value === "__proto__")) &&
-      isNullLiteral(property.value, source),
-    );
-  }
-  if (value.type !== "CallExpression" || value.arguments.length === 0) return false;
-  const callee = unwrapChain(value.callee);
-  if (callee.type !== "MemberExpression") return false;
-  const receiver = unwrapExpression(callee.object);
-  if (receiver.type !== "Identifier" || receiver.name !== "Object" || !isUnshadowedGlobal(source, receiver)) return false;
-  const method = getPropertyName(callee);
-  const first = value.arguments[0];
-  if (first === undefined || first.type === "SpreadElement") return false;
-  if (method === "create") return isNullLiteral(first, source);
-  return method !== null && NULL_PROTO_WRAPPER.test(method) && isNullPrototypeTable(first, source, seen);
-}
-
-function isNullLiteral(node: Node, source: SourceCode, seen = new Set<Node>()): boolean {
-  const value = unwrapExpression(node);
-  if (value.type === "Literal") return value.raw === "null";
-  if (value.type !== "Identifier" || seen.has(value)) return false;
-  seen.add(value);
-  const initial = localValue(source, value);
-  return initial !== null && isNullLiteral(initial, source, seen);
 }
 
 function messageIdFor(node: ESTree.MemberExpression): MessageId {

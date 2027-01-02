@@ -254,6 +254,183 @@ def log(message: str, **fields: float) -> None:
     entry.update({"message": message})
     sys.stdout.write(json.dumps(entry) + "\\n")
 """,
+    "loguru-serialize-stdout": """\
+import sys
+from loguru import logger
+
+
+def configure(level: str = "INFO") -> None:
+    logger.add(sys.stdout, level=level, colorize=False, serialize=True, diagnose=False)
+""",
+    "loguru-serialize-stderr-import-module": """\
+import sys
+import loguru
+
+
+def configure() -> None:
+    loguru.logger.add(sys.stderr, serialize=True)
+""",
+    "loguru-serialize-path-literal": """\
+from loguru import logger
+
+
+def configure() -> None:
+    logger.add("/var/log/app.jsonl", serialize=True)
+""",
+    "loguru-serialize-pathlib": """\
+from pathlib import Path
+from loguru import logger
+
+
+def configure(base: Path) -> None:
+    logger.add(base / "events.jsonl", serialize=True)
+""",
+    "loguru-serialize-stream-var": """\
+import sys
+from loguru import logger
+
+
+def configure() -> None:
+    stream = sys.stdout
+    logger.add(stream, serialize=True)
+""",
+    "loguru-serialize-annotated-stream-param": """\
+from typing import TextIO
+from loguru import logger
+
+
+def configure(stream: TextIO) -> None:
+    logger.add(stream, serialize=True)
+""",
+    "loguru-serialize-stdout-write": """\
+from sys import stdout
+from loguru import logger
+
+
+def configure() -> None:
+    logger.add(stdout.write, serialize=True)
+""",
+    "loguru-serialize-open-context-manager": """\
+from loguru import logger
+
+
+def configure() -> None:
+    with open("app.jsonl", "a") as fh:
+        logger.add(fh, serialize=True)
+""",
+    "loguru-serialize-logging-handler": """\
+import logging
+from loguru import logger
+
+
+def configure() -> None:
+    logger.add(logging.StreamHandler(), serialize=True)
+""",
+    "loguru-serialize-configure-handlers": """\
+import sys
+from loguru import logger
+
+
+def configure() -> None:
+    logger.configure(handlers=[{"sink": sys.stdout, "serialize": True}])
+""",
+    "loguru-serialize-conditional-stream": """\
+import sys
+from loguru import logger
+
+
+def configure(to_stderr: bool) -> None:
+    logger.add(sys.stderr if to_stderr else sys.stdout, serialize=True)
+""",
+    "loguru-serialize-keyword-sink": """\
+import sys
+from loguru import logger
+
+
+def configure() -> None:
+    logger.add(sink=sys.stdout, serialize=True)
+""",
+    "loguru-serialize-print": """\
+from loguru import logger
+
+
+def configure() -> None:
+    logger.add(print, serialize=True)
+""",
+    "loguru-serialize-aliased-logger-and-bind": """\
+import sys
+from loguru import logger as log
+
+
+def configure() -> None:
+    log.bind(service="api").add(sys.stdout, serialize=True)
+""",
+    "loguru-serialize-pathlike-annotation": """\
+import os
+from loguru import logger
+
+
+def configure(path: os.PathLike[str]) -> None:
+    logger.add(path, serialize=True)
+""",
+    "loguru-serialize-configure-var-and-dict-call": """\
+import sys
+from loguru import logger
+
+HANDLERS = [dict(sink=sys.stdout, serialize=True)]
+
+
+def configure() -> None:
+    logger.configure(handlers=HANDLERS)
+""",
+    "loguru-serialize-from-logging-handlers": """\
+from logging import handlers
+from loguru import logger
+
+
+def configure() -> None:
+    logger.add(handlers.RotatingFileHandler("app.jsonl"), serialize=True)
+""",
+    "loguru-serialize-path-cwd-and-reversed-div": """\
+from pathlib import Path
+from loguru import logger
+
+
+def configure() -> None:
+    logger.add(Path.cwd().parent / "app.jsonl", serialize=True)
+""",
+    "loguru-serialize-path-as-posix": """\
+from pathlib import Path
+from loguru import logger
+
+
+def configure(base: Path) -> None:
+    logger.add(base.as_posix(), serialize=True)
+""",
+    "loguru-serialize-type-checking-textio": """\
+from typing import TYPE_CHECKING
+from loguru import logger
+
+if TYPE_CHECKING:
+    from typing import TextIO
+
+
+def configure(stream: "TextIO") -> None:
+    logger.add(stream, serialize=True)
+""",
+    "loguru-serialize-type-checking-path": """\
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+from loguru import logger
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+
+def configure(log_path: Path | None) -> None:
+    logger.add(log_path, serialize=True)
+""",
 }
 
 _ACCEPTED_CASES: dict[str, str] = {
@@ -541,6 +718,178 @@ import sys
 def log_error(message: str, err: Exception) -> None:
     fields: dict[str, str] | None = get_fields(err)
     sys.stderr.write(json.dumps({"severity": "ERROR", "message": message, **(fields or {})}) + "\\n")
+""",
+    "loguru-serialize-custom-callable-sink": """\
+import json
+import sys
+from typing import TYPE_CHECKING
+
+from loguru import logger
+
+if TYPE_CHECKING:
+    from loguru import Message
+
+
+def write_cloud_json(message: Message) -> None:
+    payload = json.loads(message, parse_constant=str)
+    sys.stderr.write(json.dumps(payload, allow_nan=False) + "\\n")
+
+
+def configure() -> None:
+    logger.add(write_cloud_json, serialize=True, diagnose=False)
+""",
+    "loguru-serialize-false": """\
+import sys
+from loguru import logger
+
+
+def configure() -> None:
+    logger.add(sys.stdout, serialize=False, diagnose=False)
+""",
+    "loguru-serialize-omitted": """\
+import sys
+from loguru import logger
+
+
+def configure() -> None:
+    logger.add(sys.stdout, diagnose=False)
+""",
+    "loguru-serialize-dynamic-bool": """\
+import sys
+from loguru import logger
+
+
+def configure(write_json, *, json_mode: bool) -> None:
+    sink = write_json if json_mode else sys.stdout
+    logger.add(sink, serialize=json_mode)
+""",
+    "loguru-serialize-custom-writer-method": """\
+from loguru import logger
+
+
+class FiniteWriter:
+    def write(self, message: str) -> None:
+        pass
+
+
+def configure() -> None:
+    logger.add(FiniteWriter().write, serialize=True)
+""",
+    "loguru-serialize-union-with-callable": """\
+from collections.abc import Callable
+from typing import TextIO
+from loguru import logger
+
+
+def configure(sink: TextIO | Callable[[str], None]) -> None:
+    logger.add(sink, serialize=True)
+""",
+    "loguru-serialize-unannotated-param": """\
+from loguru import logger
+
+
+def configure(sink) -> None:
+    logger.add(sink, serialize=True)
+""",
+    "loguru-serialize-non-loguru-logger": """\
+import sys
+
+
+class CustomLogger:
+    def add(self, sink, *, serialize: bool = False) -> None:
+        pass
+
+
+def configure() -> None:
+    logger = CustomLogger()
+    logger.add(sys.stdout, serialize=True)
+""",
+    "loguru-serialize-configure-callable-sink": """\
+from loguru import logger
+
+
+def write_finite(message: str) -> None:
+    pass
+
+
+def configure() -> None:
+    logger.configure(handlers=[{"sink": write_finite, "serialize": True}])
+""",
+    "loguru-serialize-configure-unpacked-dict": """\
+import sys
+from loguru import logger
+
+
+def configure(overrides: dict[str, object]) -> None:
+    logger.configure(handlers=[{"sink": sys.stdout, "serialize": True, **overrides}])
+""",
+    "loguru-serialize-suppressed": """\
+import sys
+from loguru import logger
+
+
+def configure() -> None:
+    logger.add(sys.stdout, serialize=True)  # sarj-noqa: SARJ868 -- test fixture
+""",
+    "loguru-serialize-custom-handler-class": """\
+from loguru import logger
+
+
+class Handler:
+    def __call__(self, message: str) -> None:
+        pass
+
+
+def configure(handler: Handler) -> None:
+    logger.add(handler, serialize=True)
+""",
+    "loguru-serialize-qualified-custom-handler": """\
+from myapp import sinks
+from loguru import logger
+
+
+def configure(sink: sinks.StreamHandler) -> None:
+    logger.add(sink, serialize=True)
+""",
+    "loguru-serialize-shadowed-module-helper": """\
+from collections.abc import Callable
+from loguru import logger
+
+
+def make_sink() -> str:
+    return "/var/log/fallback.jsonl"
+
+
+def configure(make_sink: Callable[[], Callable[[str], None]]) -> None:
+    logger.add(make_sink(), serialize=True)
+""",
+    "loguru-serialize-local-import-shadows-handler": """\
+from logging import StreamHandler
+from loguru import logger
+
+
+def configure() -> None:
+    from myapp.sinks import StreamHandler
+
+    logger.add(StreamHandler(), serialize=True)
+""",
+    "loguru-serialize-custom-context-manager": """\
+from loguru import logger
+
+
+def configure(open_sink) -> None:
+    with open_sink() as sink:
+        logger.add(sink, serialize=True)
+""",
+    "loguru-serialize-configure-call-suppressed": """\
+import sys
+from loguru import logger
+
+
+def configure() -> None:
+    logger.configure(  # sarj-noqa: SARJ868 -- suppressed on call
+        handlers=[{"sink": sys.stdout, "serialize": True}]
+    )
 """,
 }
 
