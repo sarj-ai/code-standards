@@ -152,6 +152,7 @@ async def heard(frames, stream) -> bool:
         {_JOIN}
 """
 _FEED = "        async for frame in frames:\n            stream.push(frame)\n"
+_QUEUE = "(frames: asyncio.Queue[int], stream)"
 _MANAGERS = """
 
 @contextlib.contextmanager
@@ -948,6 +949,50 @@ JOINED_CASES = (
         "imported-guard-in-a-loop",
         Language.PYTHON,
         _SYNC.replace("await self._load()", "with telemetry_guard():\n                await self._read()"),
+    ),
+    *(
+        EvaluationCase(
+            f"step-{case_id}",
+            Language.PYTHON,
+            _JOINED.replace(_FEED, f"        {step}\n").replace("(frames, stream)", parameters),
+            expected,
+        )
+        for case_id, parameters, step, expected in (
+            ("queue", _QUEUE, "await frames.put(1)\n        await asyncio.sleep(1)", ExpectedOutcome.NO_MATCH),
+            (
+                "store",
+                "(frames: Store, stream)",
+                "await frames.put(1)\n        await asyncio.sleep(1)",
+                ExpectedOutcome.MATCH,
+            ),
+            ("queue-and-store", _QUEUE, "frames = Store()\n        await frames.put(1)", ExpectedOutcome.MATCH),
+            ("queue-size", _QUEUE, "await frames.close(1)\n        await asyncio.sleep(1)", ExpectedOutcome.MATCH),
+            (
+                "condition",
+                "(frames, stream)",
+                "stream.ready()\n        await frames.wait_for(lambda: frames.idle)",
+                ExpectedOutcome.NO_MATCH,
+            ),
+            (
+                "named-event",
+                "(frames, stream)",
+                "stream.ready()\n        await frames.wait_for('idle')",
+                ExpectedOutcome.MATCH,
+            ),
+            ("future", "(frames, stream)", "stream.ready()\n        await asyncio.Future()", ExpectedOutcome.NO_MATCH),
+            (
+                "disconnect",
+                "(frames, stream)",
+                "while not await frames.is_disconnected():\n            await asyncio.sleep(1)",
+                ExpectedOutcome.NO_MATCH,
+            ),
+            (
+                "forever",
+                "(frames, stream)",
+                "stream.ready()\n        await anyio.sleep_forever()",
+                ExpectedOutcome.NO_MATCH,
+            ),
+        )
     ),
     EvaluationCase("unknown-coroutine", Language.PYTHON, _JOINED.replace("create_task(feed())", "create_task(send())")),
     EvaluationCase(

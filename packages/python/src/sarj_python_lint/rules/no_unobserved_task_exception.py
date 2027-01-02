@@ -5,6 +5,7 @@ from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import Enum, auto
+from functools import cached_property
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
@@ -20,7 +21,7 @@ from sarj_python_lint.rule_base import (
 from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._async_lifecycle import AsyncApiProof, reflected_attributes
 from sarj_python_lint.rules._docstrings import without_docstring as _without_docstring
-from sarj_python_lint.rules._unguarded_awaits import UnguardedAwaits, returns_exceptions
+from sarj_python_lint.rules._unguarded_awaits import UnguardedAwaits, queue_names, returns_exceptions
 from sarj_python_lint.rules.cancel_owned_task_without_join import unjoined_lifespan_child
 
 
@@ -225,7 +226,7 @@ class NoUnobservedTaskException(Rule):
             "Await, result(), exception(), return, yield, asyncio.gather/wait/wait_for/shield, asserting task.cancelled() and every unrecognized consumer count as observation. The exception is a join that throws the outcome away: an awaited, import-proven asyncio.wait or asyncio.gather with return_exceptions=True, also inside asyncio.wait_for or asyncio.shield, whose result is not used or is assigned to _, or a wait whose done tasks are assigned to _. It retrieves no failure, so the task's other uses decide. A done callback observes unless it resolves in the file to a container discard/remove or to a function whose task parameter is only cancelled, inspected for state or discarded.",
             "A coroutine resolved in the file whose body is one try statement, after at most assignments of constants or empty lists and dicts, with a non-re-raising except Exception or BaseException handler observes its own failures; so does a stored executor function of that shape, passed directly or through functools.partial. Executor functions and run_coroutine_threadsafe coroutines may also have a finally block that does not raise. Lifespan tasks reported by cancel-owned-task-without-join are left to that rule.",
             "Warns on a directly awaited, import-proven asyncio.shield of an inline asyncio.create_task or event-loop create_task, or of an inline call, also inside asyncio.ensure_future, to an undecorated async function or own-class method in the same file. A shield that is stored, returned or passed on, shielded names, plain or imported functions, other objects' methods, gather, wrap_future, to_thread, custom task factories and files with a plain import temporalio or an import of temporalio.workflow are not reported. A coroutine that handles its own failures is still reported, because its task can still be lost or outlive the caller's cleanup; so are one that registers asyncio.current_task() itself and a method that a subclass overrides.",
-            "A task that only such a join waits for is reported when its coroutine is an undecorated function or own-class method in the file with an awaiting step that can fail unguarded. A task that only an asyncio.wait statement with one container and no keywords waits for is always reported. Guarded means inside try with an except Exception, BaseException or bare handler that does not re-raise or that logs or uses the error first, inside contextlib.suppress(Exception), inside a context manager that swallows errors, or in a same-file function that is guarded itself. A context manager swallows errors when its definition in the file does, or, when it is defined elsewhere, when its called name contains guard, suppress, contain, swallow or ignore as a word and no lock, span or timeout. Passing the error to capture_exception counts as logging it. Sleeps, pauses, asyncio.wait and wait(), get(), join() and acquire() without arguments count as unable to fail; failures of plain calls, raise statements and entering an async with are not considered. A coroutine that only forwards to a function outside the file is not reported, and neither is a task whose cancellation an assert checks.",
+            "A task that only such a join waits for is reported when its coroutine is an undecorated function or own-class method in the file with an awaiting step that can fail unguarded. A task that only an asyncio.wait statement with one container and no keywords waits for is reported even when its steps are guarded, unless one try around its whole body handles every error. Guarded means inside try with an except Exception, BaseException or bare handler that does not re-raise or that logs or uses the error first, inside contextlib.suppress(Exception), inside a context manager that swallows errors, or in a same-file function that is guarded itself. A context manager swallows errors when its definition in the file does, or, when it is defined elsewhere, when its called name contains guard, suppress, contain, swallow or ignore as a word and no lock, span or timeout. Passing the error to capture_exception counts as logging it. Sleeps, pauses, asyncio.wait, a condition's wait_for(lambda: ...), put() on a name that the file only declares as a Queue, and wait(), get(), join(), acquire(), is_disconnected() and a new Future without arguments count as unable to fail; failures of plain calls, raise statements and entering an async with are not considered. A coroutine that only forwards to a function outside the file is not reported, and neither is a task whose cancellation an assert checks.",
             "Observation is not flow-sensitive: an observation of any binding of the same name, attribute or container counts for every task stored there.",
         ),
         examples={
@@ -357,8 +358,12 @@ class _TaskObservation:
         return (
             isinstance(function, ast.AsyncFunctionDef)
             and not function.decorator_list
-            and UnguardedAwaits(self._proof, self._resolved_function).may_fail(function)
+            and UnguardedAwaits(self._proof, self._resolved_function, self._queues).may_fail(function)
         )
+
+    @cached_property
+    def _queues(self) -> frozenset[str]:
+        return queue_names(self._context.nodes(ast.arg, ast.AnnAssign, ast.Assign))
 
     def shields_unheld_task(self, call: ast.Call) -> bool:
         if (

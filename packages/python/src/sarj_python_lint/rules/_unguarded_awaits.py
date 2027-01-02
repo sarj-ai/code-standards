@@ -9,14 +9,16 @@ from sarj_python_lint.rules._logging import LOG_METHODS, is_logger_expr
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Collection, Iterable, Sequence
 
     from sarj_python_lint.rules._async_lifecycle import AsyncApiProof
 
 
 _EVERY_ERROR: Final = frozenset({"BaseException", "Exception"})
-_WAITS_WITHOUT_ARGUMENTS: Final = frozenset({"acquire", "get", "join", "wait"})
-_PAUSES: Final = frozenset({"pause", "sleep"})
+_WAITS_WITHOUT_ARGUMENTS: Final = frozenset(
+    {"Future", "acquire", "create_future", "get", "is_disconnected", "join", "wait"}
+)
+_PAUSES: Final = frozenset({"pause", "sleep", "sleep_forever"})
 _GUARD_NAME: Final = re.compile(
     r"(?!.*(?:[Ll]ock|[Ss]pan|[Tt]imeout))"
     r".*(?:^|_|(?=[A-Z]))(?:[Cc]ontain|[Gg]uard|[Ii]gnore?|[Ss]uppress|[Ss]wallow)(?:ed|ing|s|d)?(?=_|[A-Z]|$)"
@@ -25,9 +27,15 @@ _GUARD_NAME: Final = re.compile(
 
 @final
 class UnguardedAwaits:
-    def __init__(self, proof: AsyncApiProof, resolve: Callable[[ast.expr, ast.AST], ast.AST | None]) -> None:
+    def __init__(
+        self,
+        proof: AsyncApiProof,
+        resolve: Callable[[ast.expr, ast.AST], ast.AST | None],
+        queues: Collection[str],
+    ) -> None:
         self._proof = proof
         self._resolve = resolve
+        self._queues = queues
 
     def may_fail(self, function: ast.AsyncFunctionDef) -> bool:
         match without_docstring(function.body):
@@ -74,7 +82,7 @@ class UnguardedAwaits:
             call = pending.pop()
             if not isinstance(call, ast.Call):
                 return None
-            if self._is_asyncio(call, "wait") or _only_waits(call):
+            if self._is_asyncio(call, "wait") or _only_waits(call) or self._puts_in_queue(call):
                 continue
             if self._is_asyncio(call, "gather"):
                 pending.extend([] if returns_exceptions(call) else call.args)
@@ -85,6 +93,13 @@ class UnguardedAwaits:
             else:
                 return None
         return callees
+
+    def _puts_in_queue(self, call: ast.Call) -> bool:
+        match call.func:
+            case ast.Attribute(value=receiver, attr="put"):
+                return terminal_name(receiver) in self._queues
+            case _:
+                return False
 
     def _absorbs(self, manager: ast.expr) -> bool:
         if not isinstance(manager, ast.Call):
@@ -188,6 +203,29 @@ def _absorbs_around_yield(node: ast.AST) -> bool:
     return absorbs and any(isinstance(inner, ast.Yield) for statement in body for inner in walk(statement))
 
 
+def queue_names(nodes: Iterable[ast.AST]) -> frozenset[str]:
+    queues: set[str] = set()
+    others: set[str] = set()
+    for node in nodes:
+        match node:
+            case ast.arg(arg=name, annotation=ast.expr() as kind):
+                pass
+            case ast.AnnAssign(target=ast.Name(id=name) | ast.Attribute(attr=name), annotation=kind):
+                pass
+            case ast.Assign(targets=[ast.Name(id=name) | ast.Attribute(attr=name)], value=ast.Call(func=kind)):
+                pass
+            case _:
+                continue
+        (queues if _is_queue(kind) else others).add(name)
+    return frozenset(queues - others)
+
+
+def _is_queue(kind: ast.expr) -> bool:
+    return terminal_name(kind.value if isinstance(kind, ast.Subscript) else kind) == "Queue"
+
+
 def _only_waits(call: ast.Call) -> bool:
     name = terminal_name(call.func) or ""
+    if name == "wait_for" and len(call.args) == 1 and isinstance(call.args[0], ast.Lambda):
+        return True
     return name.strip("_") in _PAUSES or (name in _WAITS_WITHOUT_ARGUMENTS and not call.args and not call.keywords)
