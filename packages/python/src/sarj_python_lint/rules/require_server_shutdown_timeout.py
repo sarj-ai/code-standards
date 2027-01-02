@@ -1,4 +1,3 @@
-import ast
 from typing import TYPE_CHECKING, ClassVar, Final, final, override
 
 from sarj_python_lint.rule_base import (
@@ -12,7 +11,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._ast_names import is_none
-from sarj_python_lint.rules._uvicorn_server import public_uvicorn_calls
+from sarj_python_lint.rules._uvicorn_server import UvicornInvocation, public_uvicorn_invocations
 
 
 if TYPE_CHECKING:
@@ -42,9 +41,9 @@ class RequireServerShutdownTimeout(Rule):
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Checks uvicorn.run, uvicorn.Config, and calls through a parameter whose default is uvicorn.run.",
-            "A server on a loopback address, which is the default host, and one with a literal reload=True are treated as local tools.",
-            "Calls that unpack arguments, or use an import made inside a function, are not reported, and the chosen number is not compared with the platform's limit.",
+            "Checks uvicorn.run, uvicorn.Config, calls through a parameter or class attribute whose default is uvicorn.run, and single-assigned local dict-literal **config unpackings.",
+            "A server on a loopback address, which is the default host, and one with an unconditional literal reload=True are treated as local tools.",
+            "Calls that unpack positional *args or non-literal **kwargs are not reported, and the chosen number is not compared with the platform's limit.",
             "Uvicorn started from a shell command or a Dockerfile, and other servers, are not checked. Neither are tests.",
         ),
         examples={
@@ -78,8 +77,8 @@ class RequireServerShutdownTimeout(Rule):
         return [
             Diagnostic(
                 path=context.path,
-                line=call.lineno,
-                col=call.col_offset + 1,
+                line=invocation.call.lineno,
+                col=invocation.call.col_offset + 1,
                 code=self.code,
                 message=(
                     "Uvicorn waits forever for open requests at shutdown, so the lifespan cleanup may never run; "
@@ -87,10 +86,12 @@ class RequireServerShutdownTimeout(Rule):
                 ),
                 severity=Severity.WARNING,
             )
-            for call in public_uvicorn_calls(context)
-            if _waits_without_limit(call) and not context.suppressions.is_suppressed(call.lineno, self.code)
+            for invocation in public_uvicorn_invocations(context)
+            if _waits_without_limit(invocation)
+            and not context.suppressions.is_suppressed(invocation.call.lineno, self.code)
         ]
 
 
-def _waits_without_limit(call: ast.Call) -> bool:
-    return next((is_none(keyword.value) for keyword in call.keywords if keyword.arg == _OPTION), True)
+def _waits_without_limit(invocation: UvicornInvocation) -> bool:
+    values = invocation.options.get(_OPTION)
+    return not values or all(is_none(value) for value in values)

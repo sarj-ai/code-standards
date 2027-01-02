@@ -56446,7 +56446,7 @@
       "optionsSchemaSource": null
     },
     "python:require-server-keep-alive-timeout": {
-      "sourceSha256": "8369713ac3c6a65a89d05a7cd28050db1c1a671c85e8df788f4a04320556e6ca",
+      "sourceSha256": "2847bf5f4d5fc49d31591704cf4ada09550e9613831f999fc7010a361436cfc4",
       "examples": [
         {
           "expectedCount": 0,
@@ -56482,7 +56482,7 @@
       "optionsSchemaSource": null
     },
     "python:require-server-shutdown-timeout": {
-      "sourceSha256": "b0a6cc267a7cde26cd5910e4105718e97bb5a7cee54c498f4bb84f0174fe3268",
+      "sourceSha256": "1fa7749ad9516078bd50e72acd607acfb9d4bcc3bf09faf80e2ab49f29c3b3f9",
       "examples": [
         {
           "expectedCount": 0,
