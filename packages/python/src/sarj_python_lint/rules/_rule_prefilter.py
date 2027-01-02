@@ -150,7 +150,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-contradictory-type-guard": RulePrefilter(None, ((False, ("TypeGuard", "TypeIs")),)),
         "no-copied-enum-members": RulePrefilter("prod"),
         "no-correlated-conditional-arguments": RulePrefilter("prod"),
-        "no-cors-wildcard-with-credentials": RulePrefilter(None, ((False, ("allow_credentials",)),)),
+        "no-cors-wildcard-with-credentials": RulePrefilter(None, ((False, ("CORSMiddleware",)),)),
         "no-create-verb-in-post-path": RulePrefilter(
             None, ((False, ("FastAPI", "APIRouter")), (False, ("post", "api_route")), (False, ("@",)))
         ),

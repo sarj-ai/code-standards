@@ -32007,7 +32007,7 @@
       "optionsSchemaSource": null
     },
     "python:no-cors-wildcard-with-credentials": {
-      "sourceSha256": "74c09a10fcd50be5085eeb624557b4ad1a7db8d2b148fbfdef1ef0d6a1d735a0",
+      "sourceSha256": "e0046e34e34ec071c9dffbb7238498c89b52da6bb2dfeca11c1f1d98e21481a9",
       "examples": [
         {
           "expectedCount": 0,
@@ -32038,6 +32038,36 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Credentials allowed for every origin"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/main.py",
+              "source": "from starlette.applications import Starlette\nfrom starlette.middleware import Middleware\nfrom starlette.middleware.cors import CORSMiddleware\n\napp = Starlette(\n    middleware=[\n        Middleware(\n            CORSMiddleware,\n            allow_origins=[\"https://app.example.com\"],\n            allow_credentials=True,\n        )\n    ]\n)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/main.py",
+          "id": "middleware-wrapper-trusted-origin",
+          "outcome": "accept",
+          "scenarioId": "middleware-wrapper",
+          "title": "Starlette Middleware wrapper restricts credentials to a trusted origin"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/main.py",
+              "source": "from starlette.applications import Starlette\nfrom starlette.middleware import Middleware\nfrom starlette.middleware.cors import CORSMiddleware\n\napp = Starlette(\n    middleware=[Middleware(CORSMiddleware, allow_origins=[\"*\"], allow_credentials=True)]\n)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/main.py",
+          "id": "middleware-wrapper-wildcard-origin",
+          "outcome": "reject",
+          "scenarioId": "middleware-wrapper",
+          "title": "Starlette Middleware wrapper allows every origin with credentials"
         }
       ],
       "optionsSchemaSource": null
