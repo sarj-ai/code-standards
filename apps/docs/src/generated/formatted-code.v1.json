@@ -17594,6 +17594,72 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-state-dependent-nullable": {
+      "sourceSha256": "f311142af218289181bae4d9ceeec8f323c5ed70da83765bba915e0e79cc42e4",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/config.ts",
+              "source": "type RuntimeConfig =\n  | { authorizationSource: \"policy\" }\n  | { authorizationSource: \"postgres\"; databaseUrl: string };\nexport function connect(config: RuntimeConfig): string {\n  if (config.authorizationSource === \"postgres\") {\n    return config.databaseUrl;\n  }\n  return \"policy\";\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/config.ts",
+          "id": "discriminated-union-config",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Accept a discriminated union where the payload is required in its variant"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/events.ts",
+              "source": "type LiveEvent =\n  | { type: \"navigate\"; route: string }\n  | { type: \"sms\"; message: string }\n  | { type: \"status\" };\nexport function handle(event: LiveEvent): string {\n  if (event.type === \"navigate\") return event.route;\n  if (event.type === \"sms\") return event.message;\n  return \"\";\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/events.ts",
+          "id": "discriminated-union-dispatch",
+          "outcome": "accept",
+          "scenarioId": "dispatch",
+          "title": "Accept a discriminated union where each event variant carries its required payload"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/events.ts",
+              "source": "interface LiveEvent {\n  type: \"navigate\" | \"sms\" | \"status\";\n  route?: string;\n  message?: string;\n}\nexport function handle(event: LiveEvent): string {\n  if (event.type === \"navigate\" && event.route !== undefined) return event.route;\n  if (event.type === \"sms\" && event.message !== undefined) return event.message;\n  return \"\";\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/events.ts",
+          "id": "multi-tag-nullable-dispatch",
+          "outcome": "reject",
+          "scenarioId": "dispatch",
+          "title": "Reject multi-tag dispatch guarding distinct nullable payloads"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/config.ts",
+              "source": "interface RuntimeConfig {\n  authorizationSource: \"policy\" | \"postgres\";\n  databaseUrl?: string;\n}\nexport function connect(config: RuntimeConfig): string {\n  if (config.authorizationSource === \"postgres\") {\n    if (!config.databaseUrl) throw new Error(\"Database is not configured\");\n    return config.databaseUrl;\n  }\n  return \"policy\";\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/config.ts",
+          "id": "tag-guarded-null-throw",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Reject a tag-gated null throw on a flat config"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-state-update-before-transition-await": {
       "sourceSha256": "990a735b94a654d860c42b5236120a2068397cf2753be181607bb597ec3c7d1c",
       "examples": [
