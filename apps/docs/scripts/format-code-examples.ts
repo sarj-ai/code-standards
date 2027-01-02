@@ -178,6 +178,8 @@ async function formatCode({ source, path, context }: FormatRequest): Promise<str
       keywordCase: "upper",
       tabWidth: 2,
     });
+  } else if (lower.endsWith(".kt")) {
+    formatted = source;
   } else {
     formatted = await formatWithPrettier({ source, path, context });
   }
