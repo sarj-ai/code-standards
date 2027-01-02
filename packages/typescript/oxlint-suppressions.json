@@ -294,11 +294,6 @@
       "count": 1
     }
   },
-  "src/rules/no-ambient-locale-format.ts": {
-    "@sarj/no-frontend-comments": {
-      "count": 4
-    }
-  },
   "src/rules/no-arbitrary-tailwind-values.ts": {
     "@sarj/no-frontend-comments": {
       "count": 2
@@ -704,11 +699,6 @@
       "count": 16
     }
   },
-  "src/rules/no-redundant-route-runtime.ts": {
-    "@sarj/no-frontend-comments": {
-      "count": 1
-    }
-  },
   "src/rules/no-redundant-stub-env.ts": {
     "@sarj/no-frontend-comments": {
       "count": 3
@@ -961,7 +951,7 @@
   },
   "src/rules/no-zod-presence-refinement.ts": {
     "@sarj/no-frontend-comments": {
-      "count": 8
+      "count": 7
     }
   },
   "src/rules/prefer-abort-signal-any.ts": {

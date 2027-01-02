@@ -14,13 +14,14 @@ const NAME = "no-static-inline-style";
 
 const STYLE_TYPE_RE = /^(?:const|(?:React\.)?CSSProperties)$/u;
 const STYLE_VALUE_PATH_RE = /^(?:ConditionalExpression|LogicalExpression|TS(?:As|Satisfies|NonNull)Expression|JSXExpressionContainer)$/u;
+const ARITHMETIC_OPS: ReadonlySet<string> = new Set(["+", "-", "*", "/", "%", "**"]);
 
 function isStaticStyleExpression(node: Node, sourceCode: SourceCode): boolean {
   const expr = unwrapTypeAssertion(node);
-  if (expr.type === "ObjectExpression") return isStaticStyleObject(expr);
+  if (expr.type === "ObjectExpression") return isStaticStyleObject(expr, sourceCode);
   if (expr.type === "Identifier") {
     const style = styleConstant(expr, sourceCode);
-    return style !== null && isStaticStyleObject(style);
+    return style !== null && isStaticStyleObject(style, sourceCode);
   }
   if (expr.type === "LogicalExpression" && expr.operator === "&&") {
     return isStaticStyleExpression(expr.right, sourceCode);
@@ -54,7 +55,7 @@ function isStyleValue(identifier: Node): boolean {
   return node?.type === "JSXAttribute" && node.name.name === "style";
 }
 
-function isStaticStyleObject(node: ESTree.ObjectExpression): boolean {
+function isStaticStyleObject(node: ESTree.ObjectExpression, sourceCode: SourceCode): boolean {
   if (node.properties.length === 0) return false;
   let checkedProperties = 0;
   for (const entry of node.properties) {
@@ -63,36 +64,77 @@ function isStaticStyleObject(node: ESTree.ObjectExpression): boolean {
     if (key === null) return false;
     if (key.startsWith("--")) continue;
     checkedProperties += 1;
-    if (!isStaticStyleValue(entry.value)) return false;
+    if (!isStaticStyleValue(entry.value, sourceCode, new Set())) return false;
   }
   return checkedProperties > 0;
 }
 
-function isStaticStyleValue(node: Node): boolean {
+function isStaticStyleValue(node: Node, sourceCode: SourceCode, seen: ReadonlySet<Node>): boolean {
   const expr = unwrapTypeAssertion(node);
-  if (expr.type === "Literal") {
-    return typeof expr.value === "string" || typeof expr.value === "number";
+  if (expr.type === "Literal") return typeof expr.value === "string" || typeof expr.value === "number";
+  if (expr.type === "Identifier") return isStaticStyleIdentifier(expr, sourceCode, seen);
+  if (expr.type === "TemplateLiteral") {
+    return expr.expressions.every((item) => isStaticStyleValue(item, sourceCode, seen));
   }
-  if (expr.type === "TemplateLiteral") return expr.expressions.length === 0;
   if (expr.type === "UnaryExpression") {
-    return (
-      (expr.operator === "-" || expr.operator === "+") &&
-      expr.argument.type === "Literal" &&
-      typeof expr.argument.value === "number"
-    );
+    return (expr.operator === "-" || expr.operator === "+") && isStaticNumericValue(expr.argument, sourceCode, seen);
   }
+  if (expr.type === "BinaryExpression") return isStaticBinaryStyleValue(expr, sourceCode, seen);
   if (expr.type === "LogicalExpression" && expr.operator === "&&") {
-    return isStaticStyleValue(expr.right);
+    return isStaticStyleValue(expr.right, sourceCode, seen);
   }
-  if (expr.type === "ConditionalExpression") {
-    const leftStatic = isStaticStyleValue(expr.consequent);
-    const rightStatic = isStaticStyleValue(expr.alternate);
-    return (
-      (leftStatic && (rightStatic || isNullishOrFalsyStyle(expr.alternate))) ||
-      (rightStatic && isNullishOrFalsyStyle(expr.consequent))
-    );
-  }
+  if (expr.type === "ConditionalExpression") return isStaticConditionalStyleValue(expr, sourceCode, seen);
   return false;
+}
+
+function isStaticStyleIdentifier(node: Identifier, sourceCode: SourceCode, seen: ReadonlySet<Node>): boolean {
+  const init = localValue(sourceCode, node);
+  if (init === null || seen.has(init)) return false;
+  const next = new Set(seen);
+  next.add(init);
+  return isStaticStyleValue(init, sourceCode, next);
+}
+
+function isStaticBinaryStyleValue(
+  expr: Extract<Node, { type: "BinaryExpression" }>,
+  sourceCode: SourceCode,
+  seen: ReadonlySet<Node>,
+): boolean {
+  if (!ARITHMETIC_OPS.has(expr.operator)) return false;
+  if (expr.operator === "+") {
+    return isStaticStyleValue(expr.left, sourceCode, seen) && isStaticStyleValue(expr.right, sourceCode, seen);
+  }
+  return isStaticNumericValue(expr.left, sourceCode, seen) && isStaticNumericValue(expr.right, sourceCode, seen);
+}
+
+function isStaticNumericValue(node: Node, sourceCode: SourceCode, seen: ReadonlySet<Node>): boolean {
+  const expr = unwrapTypeAssertion(node);
+  if (expr.type === "Literal") return typeof expr.value === "number";
+  if (expr.type === "Identifier") {
+    const init = localValue(sourceCode, expr);
+    if (init === null || seen.has(init)) return false;
+    const next = new Set(seen);
+    next.add(init);
+    return isStaticNumericValue(init, sourceCode, next);
+  }
+  if (expr.type === "UnaryExpression") {
+    return (expr.operator === "-" || expr.operator === "+") && isStaticNumericValue(expr.argument, sourceCode, seen);
+  }
+  return expr.type === "BinaryExpression" && ARITHMETIC_OPS.has(expr.operator) &&
+    isStaticNumericValue(expr.left, sourceCode, seen) && isStaticNumericValue(expr.right, sourceCode, seen);
+}
+
+function isStaticConditionalStyleValue(
+  expr: ESTree.ConditionalExpression,
+  sourceCode: SourceCode,
+  seen: ReadonlySet<Node>,
+): boolean {
+  const leftStatic = isStaticStyleValue(expr.consequent, sourceCode, seen);
+  const rightStatic = isStaticStyleValue(expr.alternate, sourceCode, seen);
+  return (
+    (leftStatic && (rightStatic || isNullishOrFalsyStyle(expr.alternate))) ||
+    (rightStatic && isNullishOrFalsyStyle(expr.consequent))
+  );
 }
 
 function isNullishOrFalsyStyle(node: Node): boolean {

@@ -3,6 +3,7 @@
  */
 
 import { defineRule, type ESTree, type Node } from "../types.js";
+import { parentOf } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { attributeText } from "../utils/jsx-accessibility.js";
 import { isGeneratedFile, isStoryFile, isTestFile } from "../utils/paths.js";
@@ -299,7 +300,12 @@ export default defineRule({
   createOnce(context) {
     let options: Options | undefined;
 
-    function reportFragment(fragment: ClassFragment, reportNode: Node): void {
+    function reportFragment(
+      fragment: ClassFragment,
+      reportNode: Node,
+      siblings: readonly ClassFragment[],
+      container: Node,
+    ): void {
       if (isPhysicalBranch(fragment.node)) return;
       const direction = literalDirection(fragment.node);
       if (direction === "ltr" || direction === "rtl") return;
@@ -309,6 +315,11 @@ export default defineRule({
       const checkInsets = options?.checkInsets ?? false;
       const allowed = options?.allowUtilities ? new Set(options.allowUtilities) : null;
       const tokens = classTokens(fragment.value);
+      const centeringTokens = siblings.length <= 1
+        ? tokens
+        : siblings
+            .filter((other) => other === fragment || !areOppositeBranches(fragment.node, other.node, container))
+            .flatMap((other) => classTokens(other.value));
       for (const utility of new Set(tokens)) {
         const variant = tailwindVariantPrefix(utility);
         const base = utility.slice(variant.length);
@@ -317,7 +328,7 @@ export default defineRule({
           SIDE_VARIANT_RE.test(variant) ||
           (direction === "auto" && /^!?text-(?:left|right)!?$/u.test(base)) ||
           hasMirror(utility, base, tokens) ||
-          isCenteringOffset(utility, tokens, inlineStyle) ||
+          isCenteringOffset(utility, centeringTokens, inlineStyle) ||
           isPhysicalInset(variant, base, tokens)
         )
           continue;
@@ -384,15 +395,39 @@ export default defineRule({
         if (attribute === null) return;
         const fragments = collectClassFragments(attribute.value);
         for (const fragment of fragments) {
-          reportFragment(fragment, fragments.length === 1 ? attribute : fragment.node);
+          reportFragment(fragment, fragments.length === 1 ? attribute : fragment.node, fragments, attribute);
         }
       },
       CallExpression(node: ESTree.CallExpression) {
         if (!isClassFnCall(node) || isNestedInsideClassContext(node)) return;
-        for (const fragment of collectClassFragments(node)) {
-          reportFragment(fragment, fragment.node);
+        const fragments = collectClassFragments(node);
+        const isVariant = node.callee.type === "Identifier" && (node.callee.name === "cva" || node.callee.name === "tv");
+        for (const fragment of fragments) {
+          reportFragment(fragment, fragment.node, isVariant ? [fragment] : fragments, node);
         }
       },
     };
   },
 });
+
+// Two fragments cannot coexist when their lowest common ancestor inside `container` is a ternary or fallback (`||`/`??`) with opposite branches.
+function areOppositeBranches(left: Node, right: Node, container: Node): boolean {
+  const leftAncestors = new Map<Node, Node>();
+  for (let child = left, parent = parentOf(left); parent !== null && child !== container; child = parent, parent = parentOf(parent)) {
+    leftAncestors.set(parent, child);
+  }
+  for (let child = right, parent = parentOf(right); parent !== null && child !== container; child = parent, parent = parentOf(parent)) {
+    const leftChild = leftAncestors.get(parent);
+    if (leftChild !== undefined) {
+      if (parent.type === "ConditionalExpression") {
+        return leftChild !== child &&
+          (leftChild === parent.consequent || leftChild === parent.alternate) &&
+          (child === parent.consequent || child === parent.alternate);
+      }
+      return parent.type === "LogicalExpression" &&
+        (parent.operator === "||" || parent.operator === "??") &&
+        leftChild !== child;
+    }
+  }
+  return false;
+}

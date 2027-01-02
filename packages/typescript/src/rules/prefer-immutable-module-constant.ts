@@ -185,17 +185,34 @@ function directReadonlyState(node: Node, kind: CollectionKind, isUnshadowedType:
     return "readonly";
   }
   if (node.type === "TSTypeLiteral") {
-    if (node.members.length === 0) return "unknown";
-    const readonly = kind === "literal" && node.members.every((member) =>
-      (member.type === "TSPropertySignature" || member.type === "TSIndexSignature") && member.readonly,
-    );
-    return readonly ? "readonly" : "mutable";
+    return kind === "literal" ? typeLiteralState(node) : "unknown";
   }
   if (node.type === "TSArrayType" || node.type === "TSTupleType") return "mutable";
   if (node.type !== "TSTypeReference" || node.typeName.type !== "Identifier" || !isUnshadowedType(node.typeName)) {
     return "unknown";
   }
   return globalTypeState(node.typeName.name, kind);
+}
+
+// Classify an inline object type literal; call/construct signatures stay unknown.
+function typeLiteralState(node: ESTree.TSTypeLiteral): ReadonlyState {
+  if (node.members.length === 0) return "unknown";
+  let readonly = true;
+  for (const member of node.members) {
+    switch (member.type) {
+      case "TSPropertySignature":
+      case "TSIndexSignature":
+        if (!member.readonly) readonly = false;
+        break;
+      case "TSMethodSignature":
+        if (member.kind !== "get") readonly = false;
+        break;
+      case "TSCallSignatureDeclaration":
+      case "TSConstructSignatureDeclaration":
+        return "unknown";
+    }
+  }
+  return readonly ? "readonly" : "mutable";
 }
 
 /** The state a global `Readonly`, collection or readonly-collection type gives a `kind` value. */
@@ -215,13 +232,7 @@ function hasUnknownExplicitType(
 ): boolean {
   const annotation = (node.id.type === "Identifier" ? node.id.typeAnnotation?.typeAnnotation : undefined) ??
     (node.init?.type === "TSAsExpression" ? node.init.typeAnnotation : undefined);
-  if (annotation === undefined || annotation.type === "TSArrayType" || annotation.type === "TSTypeOperator") return false;
-  if (annotation.type !== "TSTypeReference" || annotation.typeName.type !== "Identifier") return true;
-  if (resolveLocalType(annotation.typeName) !== undefined) {
-    return readonlyTypeState(annotation, kind, resolveLocalType, isUnshadowedType) === "unknown";
-  }
-  return !isUnshadowedType(annotation.typeName) ||
-    !["Array", "Map", "Readonly", "ReadonlyArray", "ReadonlyMap", "ReadonlySet", "Set"].includes(annotation.typeName.name);
+  return annotation !== undefined && readonlyTypeState(annotation, kind, resolveLocalType, isUnshadowedType) === "unknown";
 }
 
 function referenceMutates(identifier: Identifier, isUnshadowedGlobal: GlobalResolver): boolean {

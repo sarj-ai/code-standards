@@ -64,8 +64,18 @@ from sarj_standards.libs.adoption.configs import (
     OXLINT_SUPPRESSIONS,
 )
 from sarj_standards.libs.diagnostics import baseline as diagnostic_baseline
+from sarj_standards.libs.filesystem import is_link_like
 from sarj_standards.libs.json_boundary import parse_json, parse_json_documents, parse_unique_json
-from sarj_standards.libs.linting import directive_formatter, native_byte_bridge, oxlint, oxlint_directives
+from sarj_standards.libs.linting import (
+    directive_formatter,
+    external as linting_external,
+    native_byte_bridge,
+    oxlint,
+    oxlint_directives,
+    process as linting_process,
+    runner as linting_runner,
+)
+from sarj_standards.libs.linting.policy import Policy
 from sarj_standards.libs.release import base_movement, metadata_verification, pull_approval, retirement
 from sarj_standards.libs.release.verification_process import BaseWatch
 from sarj_standards.libs.repository import ledger as rule_ledger, rule_catalog_artifact
@@ -2706,6 +2716,17 @@ def _apply_one(  # ruff: ignore[too-many-locals] - one transaction binds verific
                     )
                 else:
                     report("leaving Oxlint directives unchanged: canonical rewrites require POSIX privacy checks")
+                report("pruning Oxlint suppressions the new release makes stale")
+                prune_stale_oxlint_suppressions(
+                    repo,
+                    candidate_runner,
+                    tool_prefix,
+                    environment=unauthenticated,
+                    version=version,
+                    allowed_paths=allowed_paths,
+                    preserved=preserved,
+                    report=report,
+                )
                 report("removing Python suppressions the new release makes stale")
                 retired_rewrites |= remove_stale_suppressions(
                     repo,
@@ -4213,6 +4234,111 @@ def _expected_retirement_rewrites(
         return Success(retirement.expected_rewrites(repo, allowed_paths, target_version=version))
     except ValueError as exc:
         return Failure(str(exc))
+
+
+@dataclass(frozen=True, slots=True)
+class _OxlintPruneTarget:
+    relative: str
+    command: adoption_lifecycle.Command
+
+
+def prune_stale_oxlint_suppressions(
+    repo: Path,
+    runner: CommandRunner,
+    tool_prefix: tuple[str, ...],
+    *,
+    environment: Mapping[str, str],
+    version: str,
+    allowed_paths: frozenset[str],
+    preserved: Mapping[Path, adoption_transaction.FileSnapshot],
+    report: Callable[[str], None],
+) -> dict[str, int]:
+    if version != _controller_version:
+        report(
+            f"leaving stale Oxlint suppressions: pruning requires controller {version}; running {_controller_version}"
+        )
+        return {}
+    repository = repo.resolve()
+    try:
+        adopted = adoption_manifest.load(repository)
+        if adopted is None or adoption_lifecycle.TYPESCRIPT_CAPABILITY not in adopted.enabled_capabilities:
+            return {}
+        targets = _eligible_oxlint_prune_targets(
+            repository,
+            adopted,
+            allowed_paths=allowed_paths,
+            preserved_paths=frozenset(path.resolve() for path in preserved),
+        )
+    except (OSError, TypeError, ValueError) as exc:
+        report(f"leaving stale Oxlint suppressions: {exc}")
+        return {}
+    if not targets:
+        return {}
+    executor = _rollout_process_executor(runner, tool_prefix)
+    pruned: dict[str, int] = {}
+    for target in targets:
+        argv = linting_external.local_node_binary_argv(
+            "oxlint", target.command.argv, target.command.cwd, repository
+        ) or tuple(target.command.argv)
+        try:
+            result = oxlint.prune_suppressions(
+                replace(target.command, argv=argv),
+                root=repository,
+                runner=executor,
+                environment=environment,
+            )
+        except ConsumerBaseMovedError:
+            raise
+        except (OSError, TypeError, ValueError, subprocess.SubprocessError) as exc:
+            report(f"leaving stale Oxlint suppressions in {target.relative}: {exc}")
+            continue
+        if result.changed:
+            pruned[target.relative] = pruned.get(target.relative, 0) + result.removed
+    return pruned
+
+
+def _eligible_oxlint_prune_targets(
+    repository: Path,
+    adopted: adoption_manifest.Manifest,
+    *,
+    allowed_paths: frozenset[str],
+    preserved_paths: frozenset[Path],
+) -> tuple[_OxlintPruneTarget, ...]:
+    policy = Policy.from_manifest(repository, adopted)
+    routed = linting_runner.group_paths(policy.filter_paths((str(repository),)), policy=policy)
+    if not routed.typescript:
+        return ()
+    selection = oxlint.select_oxlint_commands(repository, routed.typescript, label="prune")
+    eligible: list[_OxlintPruneTarget] = []
+    for command in selection.commands:
+        ledger = command.cwd / OXLINT_SUPPRESSIONS
+        if is_link_like(ledger) or not ledger.is_file():
+            continue
+        resolved = ledger.resolve()
+        if not resolved.is_relative_to(repository) or resolved in preserved_paths:
+            continue
+        relative = resolved.relative_to(repository).as_posix()
+        if (
+            relative not in allowed_paths
+            or relative.startswith(".github/")
+            or any(word in relative.lower() for word in _PROTECTED_PATH_WORDS)
+        ):
+            continue
+        eligible.append(_OxlintPruneTarget(relative, command))
+    return tuple(eligible)
+
+
+def _rollout_process_executor(runner: CommandRunner, tool_prefix: tuple[str, ...]) -> linting_process.ProcessExecutor:
+    def execute(request: linting_process.ProcessRequest) -> linting_process.ProcessOutput:
+        completed = runner.run(
+            (*tool_prefix, *request.argv),
+            cwd=request.cwd,
+            env=request.environment,
+            check=False,
+        )
+        return linting_process.ProcessOutput(completed.returncode, completed.stdout, completed.stderr)
+
+    return linting_process.RequestExecutor(execute, linting_process.ProcessCapabilities())
 
 
 def remove_stale_suppressions(

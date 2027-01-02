@@ -12,6 +12,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._ast_names import terminal_name
+from sarj_python_lint.rules._fastapi import ScopedType, base_model_ancestry, module_alias
 from sarj_python_lint.rules._model_scope import (
     SPREAD,
     config_entries,
@@ -28,9 +29,12 @@ from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Iterable, Iterator, Mapping
+    from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
+    from sarj_python_lint.rule_base import DiagnosticSeverity
+    from sarj_python_lint.rules._fastapi import ScopedClass
     from sarj_python_lint.rules._model_scope import ModelClass
 
 
@@ -44,8 +48,22 @@ _BAD = (
     "class UserUpdate(BaseModel):\n    name: str | None = None\n    role: str | None = None\n\n\n"
     '@router.put("/users/{user_id}")\nasync def update_user(user_id: str, body: UserUpdate) -> None: ...\n'
 )
-_GOOD = _BAD.replace("(BaseModel):\n", '(BaseModel):\n    model_config = ConfigDict(extra="forbid")\n').replace(
-    "import BaseModel", "import BaseModel, ConfigDict"
+
+
+def _forbid_extra(source: str) -> str:
+    return source.replace("(BaseModel):\n", '(BaseModel):\n    model_config = ConfigDict(extra="forbid")\n').replace(
+        "import BaseModel", "import BaseModel, ConfigDict"
+    )
+
+
+_GOOD = _forbid_extra(_BAD)
+_IMPORTING_ROUTE = (
+    "from fastapi import APIRouter\n\nfrom app.models import UserUpdate\n\nrouter = APIRouter()\n\n\n"
+    '@router.put("/users/{user_id}")\nasync def update_user(user_id: str, body: UserUpdate) -> None: ...\n'
+)
+_IMPORTED_MODEL = (
+    "from pydantic import BaseModel\n\n\n"
+    "class UserUpdate(BaseModel):\n    name: str | None = None\n    role: str | None = None\n"
 )
 
 
@@ -82,8 +100,15 @@ class NoPermissivePydanticInputConfig(Rule):
                 "unset or `ignore`."
             ),
             (
+                "A route body model imported from another file, or built on an imported base, gets a warning at the "
+                "route parameter when no class in its chain sets `extra`. The import must lead to one file of the same "
+                "checkout, in this project or a neighbouring project of the workspace. An explicit `extra='ignore'` "
+                "there counts as a decision, and an unknown base or unpacked configuration is not judged. Imported "
+                "tool-argument models and query parameter models are not checked."
+            ),
+            (
                 "Reports `extra='allow'` on a BaseSettings model and `use_enum_values=True` on any first-party "
-                "model. Configuration built from an unpacked mapping or an imported base is not judged."
+                "model. Configuration built from an unpacked mapping is not judged."
             ),
             "Tests and generated files are excluded.",
         ),
@@ -95,6 +120,24 @@ class NoPermissivePydanticInputConfig(Rule):
                 focus_path=_PATH,
                 expected_count=1,
                 public=True,
+            ),
+            "imported-body-model": RuleExample(
+                title="A request body model from another file drops unknown keys",
+                outcome=ExampleOutcome.MATCH,
+                files={_PATH: _IMPORTING_ROUTE, "app/models.py": _IMPORTED_MODEL},
+                focus_path=_PATH,
+                expected_count=1,
+                public=True,
+                scenario="imported-model",
+            ),
+            "imported-strict-body-model": RuleExample(
+                title="A request body model from another file rejects unknown keys",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={_PATH: _IMPORTING_ROUTE, "app/models.py": _forbid_extra(_IMPORTED_MODEL)},
+                focus_path=_PATH,
+                expected_count=0,
+                public=True,
+                scenario="imported-model",
             ),
             "forbidden-body-key": RuleExample(
                 title="A request body rejects unknown keys",
@@ -110,13 +153,18 @@ class NoPermissivePydanticInputConfig(Rule):
 
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
-        if context.tree is None or context.generated or is_test_path(context.path) or "pydantic" not in context.source:
+        if (
+            context.tree is None
+            or context.generated
+            or is_test_path(context.path)
+            or ("pydantic" not in context.source and "fastapi" not in context.source)
+        ):
             return []
         models = pydantic_models(context)
         module_configs = module_config_constants(context.tree)
         inputs = _input_models(context, models)
         findings = [
-            *_config_findings(context.tree, models, module_configs),
+            *(_config_findings(context.tree, models, module_configs) if "pydantic" in context.source else ()),
             *(
                 (
                     model.node,
@@ -130,11 +178,24 @@ class NoPermissivePydanticInputConfig(Rule):
                 if name in inputs and _ignores_extra(model, models, module_configs)
             ),
         ]
+        judged = frozenset(name for name in inputs if _resolved(models[name].node, models))
+        warnings = _imported_model_findings(context, context.tree, judged)
         return [
-            Diagnostic(context.path, node.lineno, node.col_offset + 1, self.code, message, severity=Severity.ERROR)
+            *self._diagnostics(context, findings, Severity.ERROR),
+            *self._diagnostics(context, warnings, Severity.WARNING),
+        ]
+
+    def _diagnostics(
+        self,
+        context: PythonFileContext,
+        findings: Iterable[tuple[ast.expr | ast.stmt | ast.arg, str]],
+        severity: DiagnosticSeverity,
+    ) -> Iterator[Diagnostic]:
+        return (
+            Diagnostic(context.path, node.lineno, node.col_offset + 1, self.code, message, severity=severity)
             for node, message in findings
             if not context.suppressions.is_suppressed(node.lineno, self.code)
-        ]
+        )
 
 
 def _config_findings(
@@ -210,20 +271,62 @@ def _defaulted(model: ast.ClassDef, models: Mapping[str, ModelClass]) -> bool:
         if current.name in seen:
             continue
         seen.add(current.name)
-        if any(
-            field.value is not None and (field_default(field.value) is not None or has_default_factory(field.value))
-            for field in field_statements(current)
-        ):
+        if any(map(_has_default, field_statements(current))):
             return True
         pending.extend(reversed(tuple(parent_model_nodes(current, models))))
     return False
 
 
 def _input_models(context: PythonFileContext, models: Mapping[str, ModelClass]) -> frozenset[str]:
-    return frozenset(name for name in (*_route_bodies(context), *_tool_schemas(context)) if name in models)
+    bodies = (node.id for _, node in _route_bodies(context) if isinstance(node, ast.Name))
+    return frozenset(name for name in (*bodies, *_tool_schemas(context)) if name in models)
 
 
-def _route_bodies(context: PythonFileContext) -> Iterator[str]:
+def _imported_model_findings(
+    context: PythonFileContext, tree: ast.Module, judged: frozenset[str]
+) -> Iterator[tuple[ast.arg, str]]:
+    seen = set(judged)
+    modules: dict[Path, ast.Module | None] = {}
+    for parameter, node in _route_bodies(context):
+        name = ast.unparse(node)
+        if name in seen:
+            continue
+        seen.add(name)
+        if _leaves_extra_unset(base_model_ancestry(ScopedType(context.path, tree, node), modules)):
+            yield (
+                parameter,
+                (
+                    f"`{name}` parses this request body but drops unknown keys and falls back to defaults; set "
+                    "`model_config = ConfigDict(extra='forbid')` on the model. First check what deployed callers "
+                    "send: an unlisted key will be rejected."
+                ),
+            )
+
+
+def _leaves_extra_unset(ancestry: tuple[ScopedClass, ...]) -> bool:
+    entries: set[str] = set()
+    fields: dict[str, ast.AnnAssign] = {}
+    for declared in ancestry:
+        if _inherits_configuration(declared.node):
+            return False
+        entries.update(config_entries(declared.node, {}, module_configs=module_config_constants(declared.tree)))
+        for field in field_statements(declared.node):
+            fields.setdefault(ast.unparse(field.target), field)
+    return entries.isdisjoint({"extra", SPREAD}) and any(map(_has_default, fields.values()))
+
+
+def _inherits_configuration(model: ast.ClassDef) -> bool:
+    return any(keyword.arg is None for keyword in model.keywords) or any(
+        isinstance(statement, ast.ClassDef) and statement.name == "Config" and statement.bases
+        for statement in model.body
+    )
+
+
+def _has_default(field: ast.AnnAssign) -> bool:
+    return field.value is not None and (field_default(field.value) is not None or has_default_factory(field.value))
+
+
+def _route_bodies(context: PythonFileContext) -> Iterator[tuple[ast.arg, ast.Name | ast.Attribute]]:
     for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):
         if not any(route.method in _BODY_METHODS for route in context.fastapi.routes(function)):
             continue
@@ -236,16 +339,16 @@ def _route_bodies(context: PythonFileContext) -> Iterator[str]:
             if default is not None and _is_non_body_marker(default, context):
                 continue
             if argument.annotation is not None:
-                yield from _body_annotations(argument.annotation, context)
+                yield from ((argument, node) for node in _body_annotations(argument.annotation, context))
 
 
-def _body_annotations(annotation: ast.expr, context: PythonFileContext) -> Iterator[str]:
+def _body_annotations(annotation: ast.expr, context: PythonFileContext) -> Iterator[ast.Name | ast.Attribute]:
     pending: list[ast.expr] = [annotation]
     while pending:
         current = parse_annotation(pending.pop())
         match current:
-            case ast.Name(id=name):
-                yield name
+            case ast.Name() | ast.Attribute():
+                yield current
             case ast.BinOp(op=ast.BitOr()):
                 pending.extend(union_members(current))
             case ast.Subscript(value=wrapper, slice=inner):
@@ -280,6 +383,8 @@ def _unwrap_body_subscript(
 
 
 def _is_non_body_marker(node: ast.expr, context: PythonFileContext) -> bool:
+    if isinstance(node, ast.Name):
+        node = module_alias(context.fastapi.tree, node.id) or node
     if not isinstance(node, ast.Call):
         return False
     return (
