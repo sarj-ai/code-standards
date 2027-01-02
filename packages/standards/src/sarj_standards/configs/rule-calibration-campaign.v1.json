@@ -8682,6 +8682,14 @@
       "outcome": "Respect inline server directives and document direct named-export scope; inspect remaining mixed exports manually."
     },
     {
+      "task": "rule-audit/typescript/require-widget-accessible-name",
+      "family": "typescript",
+      "ruleId": "require-widget-accessible-name",
+      "state": "pending",
+      "evidence": "Run across 9,091 TSX/JSX files of three consumer repositories in 1.2s (0 errors): 25 findings across 25 files (16 role=\"listbox\", 7 role=\"progressbar\", 1 role=\"meter\", 1 native <progress>; all 25 inspected with 0 false positives, including 1 unnamed progressbar in a product web app fixed in a paired cleanup PR) and 0 findings in code-standards dogfood.",
+      "outcome": "Introduce at WARNING without autofix for intrinsic HTML and Framer Motion progressbar, meter, listbox, and slider widgets plus native <progress>/<meter> elements that lack an accessible name."
+    },
+    {
       "task": "rule-audit/typescript/require-zod-form-validation",
       "family": "typescript",
       "ruleId": "require-zod-form-validation",

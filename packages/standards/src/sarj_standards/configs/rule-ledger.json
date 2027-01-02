@@ -1072,6 +1072,7 @@
       "require-typed-mock-fn",
       "require-use-form-default-values",
       "require-use-server-in-actions-file",
+      "require-widget-accessible-name",
       "require-zod-form-validation",
       "route-declares-access",
       "schedule-before-enter-phase",

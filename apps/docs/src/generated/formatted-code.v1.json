@@ -28415,6 +28415,72 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:require-widget-accessible-name": {
+      "sourceSha256": "b478683e551d47c1f482eabdc14bea7b1eda89c80f485f96d648150f41e10c38",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/country-list.tsx",
+              "source": "export function CountryList() {\n  return (\n    <ul role=\"listbox\">\n      <li role=\"option\">Saudi Arabia</li>\n    </ul>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/country-list.tsx",
+          "id": "listbox-missing-name",
+          "outcome": "reject",
+          "scenarioId": "listbox",
+          "title": "Report a role=\"listbox\" without an accessible name"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/country-list.tsx",
+              "source": "export function CountryList() {\n  return (\n    <div>\n      <span id=\"country-label\">Country</span>\n      <ul aria-labelledby=\"country-label\" role=\"listbox\">\n        <li role=\"option\">Saudi Arabia</li>\n      </ul>\n    </div>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/country-list.tsx",
+          "id": "listbox-with-aria-labelledby",
+          "outcome": "accept",
+          "scenarioId": "listbox",
+          "title": "Name a role=\"listbox\" via aria-labelledby"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/upload-bar.tsx",
+              "source": "export function UploadBar({ percent }: { percent: number }) {\n  return (\n    <div\n      aria-valuemax={100}\n      aria-valuemin={0}\n      aria-valuenow={percent}\n      role=\"progressbar\"\n    />\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/upload-bar.tsx",
+          "id": "progressbar-missing-name",
+          "outcome": "reject",
+          "scenarioId": "progressbar",
+          "title": "Report a role=\"progressbar\" without an accessible name"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/upload-bar.tsx",
+              "source": "export function UploadBar({ percent }: { percent: number }) {\n  return (\n    <div\n      aria-label=\"Upload progress\"\n      aria-valuemax={100}\n      aria-valuemin={0}\n      aria-valuenow={percent}\n      role=\"progressbar\"\n    />\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/upload-bar.tsx",
+          "id": "progressbar-with-aria-label",
+          "outcome": "accept",
+          "scenarioId": "progressbar",
+          "title": "Name a role=\"progressbar\" with aria-label"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:require-zod-form-validation": {
       "sourceSha256": "9efbdb30d43f7bd4fa6526e2c0829750d3c3de777c10f2647a66a284772ff1cc",
       "examples": [

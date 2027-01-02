@@ -421,6 +421,7 @@ import { REQUIRE_TIME_UNIT_IN_NAME_DOCUMENTATION } from "./require-time-unit-in-
 import { REQUIRE_TYPED_MOCK_FN_DOCUMENTATION } from "./require-typed-mock-fn.js";
 import { REQUIRE_USE_FORM_DEFAULT_VALUES_DOCUMENTATION } from "./require-use-form-default-values.js";
 import { REQUIRE_USE_SERVER_IN_ACTIONS_FILE_DOCUMENTATION } from "./require-use-server-in-actions-file.js";
+import { REQUIRE_WIDGET_ACCESSIBLE_NAME_DOCUMENTATION } from "./require-widget-accessible-name.js";
 import { REQUIRE_ZOD_FORM_VALIDATION_DOCUMENTATION } from "./require-zod-form-validation.js";
 import { ROUTE_DECLARES_ACCESS_DOCUMENTATION } from "./route-declares-access.js";
 import { SCHEDULE_BEFORE_ENTER_PHASE_DOCUMENTATION } from "./schedule-before-enter-phase.js";
@@ -847,6 +848,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "require-typed-mock-fn": REQUIRE_TYPED_MOCK_FN_DOCUMENTATION,
   "require-use-form-default-values": REQUIRE_USE_FORM_DEFAULT_VALUES_DOCUMENTATION,
   "require-use-server-in-actions-file": REQUIRE_USE_SERVER_IN_ACTIONS_FILE_DOCUMENTATION,
+  "require-widget-accessible-name": REQUIRE_WIDGET_ACCESSIBLE_NAME_DOCUMENTATION,
   "require-zod-form-validation": REQUIRE_ZOD_FORM_VALIDATION_DOCUMENTATION,
   "route-declares-access": ROUTE_DECLARES_ACCESS_DOCUMENTATION,
   "schedule-before-enter-phase": SCHEDULE_BEFORE_ENTER_PHASE_DOCUMENTATION,
