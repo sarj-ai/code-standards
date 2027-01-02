@@ -4781,6 +4781,14 @@
       "outcome": "Introduce SARJ141 at WARNING without autofix, as a preventive check on the five exact column names (file_name, size, mime_type, path, storage_key), two or more in one statement, outside a table named file or files. Keep broader calibration pending."
     },
     {
+      "task": "rule-audit/sql/no-leaked-migration-session-setting",
+      "family": "sql",
+      "ruleId": "no-leaked-migration-session-setting",
+      "state": "complete",
+      "evidence": "Reproduced on dbmate 2.39.0 and PostgreSQL 18: session-scoped SET statement_timeout in one migration persists after COMMIT and cancels the next migration on the shared connection, while SET LOCAL and paired RESET (including reverse-order multi-section migrate:down) do not. Evaluated across 843 SQL files from four consumer repositories (0.89 s): 169 true positives across 49 historical migrations (23 in 9 files, 48 in 12 files, 98 in 28 files, 0 in the fourth repo), 0 false positives across 4 reset transactional migrations, 2 multi-section transaction:false migrations with paired RESET, 689 SET LOCAL migrations, standalone scripts, dumps, and test fixtures.",
+      "outcome": "Stage SARJ152 at WARNING without autofix: transactional migrations should switch to SET LOCAL, while transaction:false migrations require explicit BEGIN/COMMIT wrapping or a matching RESET section."
+    },
+    {
       "task": "rule-audit/sql/no-migration-comment-cruft",
       "family": "sql",
       "ruleId": "no-migration-comment-cruft",

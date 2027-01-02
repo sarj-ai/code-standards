@@ -535,6 +535,7 @@
       "no-duplicate-index",
       "no-empty-string-default-sql",
       "no-file-metadata-outside-files-table",
+      "no-leaked-migration-session-setting",
       "no-migration-comment-cruft",
       "no-migration-comments",
       "no-narrow-one-to-one-table",
@@ -1674,7 +1675,8 @@
       "SARJ148",
       "SARJ149",
       "SARJ150",
-      "SARJ151"
+      "SARJ151",
+      "SARJ152"
     ],
     "iac": [
       "SARJ201",
