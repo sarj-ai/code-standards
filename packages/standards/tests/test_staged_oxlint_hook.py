@@ -146,6 +146,41 @@ def test_authored_hook_refuses_unowned_selected_sources_before_execution(tmp_pat
     assert source.read_bytes() == _SOURCE
 
 
+@pytest.mark.parametrize("linter_installed", [False, True])
+def test_authored_hook_names_every_missing_install(tmp_path: Path, *, linter_installed: bool) -> None:
+    _repository(tmp_path)
+    source = _helpers_project(tmp_path) / "source.mts"
+    source.write_bytes(_SOURCE)
+    (source.parent / "package-lock.json").write_text("{}\n", encoding="utf-8")
+    if not linter_installed:
+        (tmp_path / "packages/typescript/node_modules").unlink()
+    _git(tmp_path, "add", "--all")
+
+    result = _run(tmp_path)
+
+    assert result.returncode == 2
+    assert "Not checked: npm packages are missing" in result.stderr
+    assert "npm ci --ignore-scripts --prefix .github/scripts" in result.stderr
+    assert ("npm ci --ignore-scripts --prefix packages/typescript" in result.stderr) is not linter_installed
+    assert source.read_bytes() == _SOURCE
+
+
+def test_authored_hook_stops_when_an_install_lacks_oxlint(tmp_path: Path) -> None:
+    _repository(tmp_path)
+    source = _helpers_project(tmp_path) / "source.mts"
+    source.write_bytes(_SOURCE)
+    modules = tmp_path / "packages/typescript/node_modules"
+    modules.unlink()
+    modules.mkdir()
+    _git(tmp_path, "add", "--all")
+
+    result = _run(tmp_path)
+
+    assert result.returncode == 2
+    assert "--prefix packages/typescript" in result.stderr
+    assert source.read_bytes() == _SOURCE
+
+
 def test_authored_hook_stops_on_partially_staged_inputs_before_any_fix(tmp_path: Path) -> None:
     _repository(tmp_path)
     source = _helpers_project(tmp_path) / "source.mts"

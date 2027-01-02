@@ -393,3 +393,173 @@ def test_error_exit_and_exact_suppression(tmp_path: Path, capsys: CaptureFixture
         output = capsys.readouterr()
         assert output.out.count("SARJ011 ") == (0 if suppression else 1)
         assert not output.err
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(
+            'def auth(request, settings):\n    return request.headers["X-API-Key"] == settings.api_key.get_secret_value()\n',
+            id="secret-str-get-secret-value",
+        ),
+        pytest.param(
+            "def auth(request, settings):\n"
+            '    provided = (request.headers.get("Authorization") or "").removeprefix("Bearer ").strip()\n'
+            '    expected = "" if settings.api_key is None else settings.api_key.get_secret_value().strip()\n'
+            "    return provided == expected\n",
+            id="removeprefix-strip-ternary-and-or-empty",
+        ),
+        pytest.param(
+            "def auth(request, settings):\n"
+            '    return request.headers["X-Signature"].lower() == settings.webhook_signature.get_secret_value().lower()\n',
+            id="case-normalized-signature",
+        ),
+        pytest.param(
+            "def auth(request, settings):\n"
+            '    return request.headers["X-API-Key"].encode(encoding="utf-8") == settings.api_key.encode(encoding="utf-8")\n',
+            id="encode-keyword-arg",
+        ),
+        pytest.param(
+            "def auth(request, settings):\n"
+            '    return request.headers.get("Authorization") == "Bearer " + settings.api_key.get_secret_value()\n',
+            id="concat-bearer-prefix",
+        ),
+        pytest.param(
+            "def auth(request, settings):\n"
+            '    if request.headers.get("X-API-Key"):\n'
+            '        provided = request.headers["X-API-Key"]\n'
+            "        expected = settings.api_key.get_secret_value()\n"
+            "        return provided == expected\n"
+            "    return False\n",
+            id="nested-if-block-aliases",
+        ),
+        pytest.param(
+            "def auth(request, settings):\n"
+            "    try:\n"
+            '        provided = request.headers["X-API-Key"]\n'
+            "        expected = settings.api_key\n"
+            "        return provided == expected\n"
+            "    except KeyError:\n"
+            "        return False\n",
+            id="nested-try-block-aliases",
+        ),
+        pytest.param(
+            "def auth(request, settings, tracer):\n"
+            "    with tracer:\n"
+            '        provided = request.headers["X-API-Key"]\n'
+            "        return provided == settings.api_key\n",
+            id="nested-with-block-alias",
+        ),
+        pytest.param(
+            "def auth(request, settings):\n"
+            '    if not (provided := request.headers.get("X-API-Key")):\n'
+            "        return False\n"
+            "    return provided == settings.api_key\n",
+            id="early-exit-unconditional-walrus",
+        ),
+        pytest.param(
+            "def auth(request, settings, use_alt):\n"
+            "    if use_alt:\n"
+            '        provided = request.headers["X-Alt-API-Key"]\n'
+            "    else:\n"
+            '        provided = request.headers["X-API-Key"]\n'
+            "    return provided == settings.api_key\n",
+            id="both-if-else-branches-bind-external",
+        ),
+        pytest.param(
+            "def auth(provided_token, expected_token):\n    return provided_token in {expected_token}\n",
+            id="set-literal-membership",
+        ),
+        pytest.param(
+            "def auth(provided_token, settings):\n"
+            "    return provided_token not in (settings.api_key.get_secret_value(),)\n",
+            id="tuple-literal-not-in",
+        ),
+        pytest.param(
+            "def auth(provided_token, expected_token):\n    return provided_token in frozenset([expected_token])\n",
+            id="frozenset-literal-membership",
+        ),
+        pytest.param(
+            'from os import getenv\n\ndef auth(provided_token):\n    return provided_token == getenv("API_TOKEN")\n',
+            id="from-os-import-getenv",
+        ),
+        pytest.param(
+            "from os import environ as env\n\n"
+            "def auth(provided_token):\n"
+            '    return provided_token == env["API_TOKEN"]\n',
+            id="from-os-import-environ-alias",
+        ),
+        pytest.param(
+            'import os\n\n_webhook_secret = os.environ["WEBHOOK_SECRET"]\n\n'
+            "def auth(provided_token):\n"
+            "    return provided_token == _webhook_secret\n",
+            id="module-level-lowercase-secret",
+        ),
+        pytest.param(
+            "from typing import Annotated\nfrom fastapi import Header\n\n"
+            "def auth(x_api_key: Annotated[str, Header()], app_settings):\n"
+            "    return x_api_key == app_settings.api_key.get_secret_value()\n",
+            id="fastapi-annotated-header-and-app-settings",
+        ),
+        pytest.param(
+            "from fastapi import Header\n\n"
+            'def auth(key: str = Header(alias="X-API-Key")):\n'
+            "    return key == get_settings().api_key.get_secret_value()\n",
+            id="fastapi-header-alias-and-get-settings-call",
+        ),
+        pytest.param(
+            "from fastapi.security import HTTPAuthorizationCredentials\n\n"
+            "def auth(creds: HTTPAuthorizationCredentials, settings):\n"
+            "    return creds.credentials == settings.api_key.get_secret_value()\n",
+            id="http-authorization-credentials",
+        ),
+        pytest.param(
+            'def auth(websocket, auth_config):\n    return websocket.headers["X-API-Key"] == auth_config.api_key\n',
+            id="websocket-headers-and-config-suffix",
+        ),
+    ],
+)
+def test_hardened_bypasses_fire(source: str) -> None:
+    assert len(_check(source)) == 1
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(
+            'def auth(request):\n    return request.headers.get("Authorization") in {"Bearer", "Basic", ""}\n',
+            id="sentinel-only-set-membership",
+        ),
+        pytest.param(
+            'def auth(request, allowed_hosts):\n    return request.headers.get("X-API-Key") in allowed_hosts\n',
+            id="non-literal-membership-target",
+        ),
+        pytest.param(
+            'from os import getenv\n\ndef auth(provided_token, getenv):\n    return provided_token == getenv("TOKEN")\n',
+            id="shadowed-from-os-getenv",
+        ),
+        pytest.param(
+            "def auth(request, settings, cond, public_value):\n"
+            '    provided = request.headers["X-API-Key"]\n'
+            "    if cond:\n"
+            "        provided = public_value\n"
+            "    return provided == settings.api_key\n",
+            id="rebound-in-one-branch-neutralizes",
+        ),
+        pytest.param(
+            "def validate(password, password_confirmation):\n"
+            "    return password.strip() == password_confirmation.strip()\n",
+            id="normalized-password-confirmation",
+        ),
+        pytest.param(
+            'from fastapi import Query\n\ndef paginate(token: str = Query("")):\n    return token == "next_page"\n',
+            id="bare-query-pagination-token",
+        ),
+        pytest.param(
+            'def auth(flag, provided_token):\n    label = flag or "default-mode"\n    return label == "default-mode"\n',
+            id="or-default-literal-not-secret",
+        ),
+    ],
+)
+def test_hardened_near_misses_are_clean(source: str) -> None:
+    assert _check(source) == []

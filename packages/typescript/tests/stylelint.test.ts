@@ -897,3 +897,80 @@ describe("@sarj/no-unlayered-tailwind-base", () => {
     expect(await warnings(css)).not.toContain(UNLAYERED);
   });
 });
+
+describe("@sarj/no-fixed-line-height", () => {
+  const FIXED_LH = "@sarj/no-fixed-line-height";
+
+  it.each([
+    ["pixel line-height paired with rem font-size", ".card { font-size: 1rem; line-height: 20px; }"],
+    ["decimal pixel line-height", ".label { font-size: 0.75rem; line-height: 15.5px; }"],
+    ["uppercase pixel unit", ".copy { line-height: 24PX; }"],
+    ["point line-height", ".print-copy { line-height: 14pt; }"],
+    ["millimeter line-height", ".sheet { line-height: 6mm; }"],
+    ["font shorthand with pixel line-height", ".title { font: 600 1rem/24px sans-serif; }"],
+    ["font shorthand with var() font-size and pixel line-height", ".body { font: 400 var(--text-md)/22px sans-serif; }"],
+    ["line-height differing from sibling height", ".row { height: 40px; line-height: 20px; }"],
+  ])("reports %s", async (_label, css) => {
+    expect(await warnings(css)).toContain(FIXED_LH);
+  });
+
+  it.each([
+    ["unitless line-height", ".card { font-size: 1rem; line-height: 1.25; }"],
+    ["integer unitless line-height", ".badge { line-height: 1; }"],
+    ["zero line-height", ".icon { line-height: 0; }"],
+    ["rem and em line-height", ".a { line-height: 1.5rem; } .b { line-height: 1.4em; }"],
+    ["percentage and lh line-height", ".a { line-height: 150%; } .b { line-height: 1.2lh; }"],
+    ["keyword line-height", ".a { line-height: normal; } .b { line-height: inherit; }"],
+    ["var() and calc() line-height", ".a { line-height: var(--leading-body); } .b { line-height: calc(1em + 4px); }"],
+    ["custom property containing line-height", ":root { --text-body--line-height: 20px; }"],
+    ["font shorthand with unitless line-height", ".title { font: 600 1rem/1.5 sans-serif; }"],
+    ["font shorthand without line-height", ".title { font: 600 1rem sans-serif; }"],
+    ["single-line box matching sibling height", ".pin { height: 24px; line-height: 24px; }"],
+    ["single-line box matching sibling block-size", ".pin { block-size: 24px; line-height: 24px; }"],
+    ["font shorthand matching sibling height", ".chip { height: 24px; font: 500 0.75rem/24px sans-serif; }"],
+  ])("accepts %s", async (_label, css) => {
+    expect(await warnings(css)).not.toContain(FIXED_LH);
+  });
+});
+
+describe("@sarj/no-fixed-font-size", () => {
+  const FIXED_FS = "@sarj/no-fixed-font-size";
+
+  it.each([
+    ["font shorthand with pixel size and unitless line-height", ".body { font: 15px/1.5 sans-serif; }"],
+    ["font shorthand with weight and pixel size", ".badge { font: 600 11px var(--f-body); }"],
+    ["font shorthand with decimal pixel size", ".code { font: 12.5px/1.55 monospace; }"],
+    ["font shorthand with uppercase pixel unit", ".copy { font: 16PX/1.4 sans-serif; }"],
+    ["font shorthand with style, variant, weight, stretch, and pixel size", ".lead { font: italic small-caps 700 110% 18px/1.4 serif; }"],
+    ["font shorthand with oblique angle and pixel size", ".note { font: oblique 12deg 14px/1.5 sans-serif; }"],
+    ["multiline font shorthand with quoted family", '.user {\n  font:\n    500 16px "Brand",\n    sans-serif;\n}'],
+    ["font shorthand with point size", ".legal { font: 10pt/1.4 serif; }"],
+    ["font-size longhand with point unit", ".legal { font-size: 12pt; }"],
+    ["font-size longhand with millimeter unit", ".sheet { font-size: 4mm; }"],
+  ])("reports %s", async (_label, css) => {
+    expect(await warnings(css)).toContain(FIXED_FS);
+  });
+
+  it.each([
+    ["font shorthand with rem size and unitless line-height", ".body { font: 0.9375rem/1.5 var(--f-body); }"],
+    ["font shorthand with weight and rem size", ".badge { font: 600 0.6875rem var(--f-body); }"],
+    ["font shorthand with em and percentage sizes", ".a { font: 1.2em/1.4 sans-serif; } .b { font: 100%/1.5 sans-serif; }"],
+    ["font shorthand with size keyword", ".a { font: 600 medium/1.5 sans-serif; }"],
+    ["font shorthand with system font or CSS-wide keywords", ".a { font: inherit; } .b { font: caption; } .c { font: menu; }"],
+    ["font shorthand with var() and clamp()", ".a { font: var(--body-font); } .b { font: 600 clamp(0.875rem, 1vw, 1rem)/1.4 sans-serif; }"],
+    ["font shorthand with oblique angle and rem size", ".note { font: oblique 14deg 0.875rem/1.5 sans-serif; }"],
+    ["font shorthand with relative size and fixed line-height (owned by no-fixed-line-height)", ".title { font: 600 1rem/24px sans-serif; }"],
+    ["zero font shorthand size", ".icon { font: 0/0 sans-serif; } .zero { font: 0px sans-serif; }"],
+    ["custom property containing font shorthand", ":root { --card-font: 600 14px/1.5 sans-serif; }"],
+    ["print @page rule with physical units", "@page { font: 10pt/1.4 serif; font-size: 11pt; }"],
+    ["font-size longhand with px (already reported by declaration-property-value-disallowed-list)", ".copy { font-size: 14px; }"],
+  ])("accepts %s", async (_label, css) => {
+    expect(await warnings(css)).not.toContain(FIXED_FS);
+  });
+
+  it("reports pixel font-size longhand once via declaration-property-value-disallowed-list without duplicating", async () => {
+    const reported = await warnings(".copy { font-size: 14px; }");
+    expect(reported).toContain("declaration-property-value-disallowed-list");
+    expect(reported).not.toContain(FIXED_FS);
+  });
+});

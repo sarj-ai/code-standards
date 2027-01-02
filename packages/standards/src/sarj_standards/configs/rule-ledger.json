@@ -114,6 +114,7 @@
       "no-discarded-tagged-outcome",
       "no-discarded-validation-result",
       "no-docstring-type-restatement",
+      "no-double-encoded-json-log-field",
       "no-dual-shape-model-field-reader",
       "no-dunder-all",
       "no-duplicate-dunder-all-entry",
@@ -302,6 +303,7 @@
       "no-trailing-numeric-unit-assignment-comment",
       "no-transport-error-text-in-log",
       "no-type-checking-only-model-annotation",
+      "no-unbounded-asyncio-gather-fanout",
       "no-unclosed-forwarded-async-generator",
       "no-ungrouped-currency",
       "no-unguarded-min-max",
@@ -536,6 +538,7 @@
       "no-duplicate-index",
       "no-empty-string-default-sql",
       "no-file-metadata-outside-files-table",
+      "no-leaked-migration-session-setting",
       "no-migration-comment-cruft",
       "no-migration-comments",
       "no-narrow-one-to-one-table",
@@ -544,6 +547,7 @@
       "no-offset-pagination",
       "no-pg-enum",
       "no-redundant-nullability",
+      "no-single-arg-trim-in-check",
       "no-transaction-clock-after-lock",
       "no-unscoped-unique-on-soft-delete-table",
       "prefer-constrained-status",
@@ -806,6 +810,7 @@
       "no-nested-next-dynamic",
       "no-next-image-priority",
       "no-non-exhaustive-union-branch",
+      "no-non-iso-sqlite-timestamp",
       "no-none-passthrough-parameter",
       "no-null-and-undefined-comparison",
       "no-nullable-dependency-fallback",
@@ -898,6 +903,7 @@
       "no-storage-in-stateless-modules",
       "no-string-concat-in-loop",
       "no-stuck-busy-flag",
+      "no-success-status-for-caught-failure",
       "no-success-status-for-invalid-request",
       "no-swap-prone-positional-parameters",
       "no-tailwind-important",
@@ -1008,6 +1014,7 @@
       "prefer-shadcn-primitives",
       "prefer-shadcn-surfaces",
       "prefer-shared-nonempty-string-schema",
+      "prefer-shared-zod-constraint",
       "prefer-shared-zod-enum",
       "prefer-some-or-find-over-filter",
       "prefer-strict-request-schema",
@@ -1072,6 +1079,7 @@
       "require-sql-access-class",
       "require-static-next-matcher",
       "require-svg-accessible-name",
+      "require-tailwind-reduced-motion",
       "require-time-unit-in-name",
       "require-typed-mock-fn",
       "require-use-form-default-values",
@@ -1142,9 +1150,11 @@
       "workflow-pull-request-concurrency",
       "workflow-runner-image-version",
       "workflow-setup-node-cache",
+      "workflow-setup-python-cache",
       "workflow-setup-terraform-wrapper",
       "workflow-stale-pull-request-base",
       "workflow-terraform-plugin-cache",
+      "workflow-token-opens-pull-request",
       "workflow-tool-version-matches-mise",
       "wrangler-opennext-html-handling"
     ]
@@ -1599,6 +1609,7 @@
       "SARJ849",
       "SARJ850",
       "SARJ851",
+      "SARJ852",
       "SARJ853",
       "SARJ854",
       "SARJ855",
@@ -1623,6 +1634,7 @@
       "SARJ878",
       "SARJ879",
       "SARJ880",
+      "SARJ881",
       "SARJ882",
       "SARJ883",
       "SARJ884",
@@ -1687,7 +1699,9 @@
       "SARJ148",
       "SARJ149",
       "SARJ150",
-      "SARJ151"
+      "SARJ151",
+      "SARJ152",
+      "SARJ153"
     ],
     "iac": [
       "SARJ201",
@@ -1844,7 +1858,9 @@
       "SARJ362",
       "SARJ363",
       "SARJ364",
-      "SARJ365"
+      "SARJ365",
+      "SARJ367",
+      "SARJ373"
     ]
   },
   "retired": [

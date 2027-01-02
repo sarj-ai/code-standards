@@ -109,7 +109,7 @@ function literalOutput(argument: Node | undefined): ZodOutput {
 }
 
 function unionOutput(options: Node | undefined, source: SourceCode, seen: ReadonlySet<Node>): ZodOutput {
-  if (options?.type !== "ArrayExpression") return OPAQUE;
+  if (options?.type !== "ArrayExpression" || options.elements.length === 0) return OPAQUE;
   const outputs = options.elements.map((option) => (option === null ? null : zodOutput(option, source, seen)) ?? OPAQUE);
   return { null: outputs.some((output) => output.null), undefined: outputs.some((output) => output.undefined), assumed: outputs.some((output) => output.assumed) };
 }

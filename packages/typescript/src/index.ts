@@ -154,6 +154,7 @@ import noNegativeOnlyHttpStatusAssertion from "./rules/no-negative-only-http-sta
 import noNestedNextDynamic from "./rules/no-nested-next-dynamic.js";
 import noNextImagePriority from "./rules/no-next-image-priority.js";
 import noNonExhaustiveUnionBranch from "./rules/no-non-exhaustive-union-branch.js";
+import noNonIsoSqliteTimestamp from "./rules/no-non-iso-sqlite-timestamp.js";
 import noNonePassthroughParameter from "./rules/no-none-passthrough-parameter.js";
 import noNullAndUndefinedComparison from "./rules/no-null-and-undefined-comparison.js";
 import noNullableDependencyFallback from "./rules/no-nullable-dependency-fallback.js";
@@ -246,6 +247,7 @@ import noStaticMotionClickHandler from "./rules/no-static-motion-click-handler.j
 import noStorageInStatelessModules from "./rules/no-storage-in-stateless-modules.js";
 import noStringConcatInLoop from "./rules/no-string-concat-in-loop.js";
 import noStuckBusyFlag from "./rules/no-stuck-busy-flag.js";
+import noSuccessStatusForCaughtFailure from "./rules/no-success-status-for-caught-failure.js";
 import noSuccessStatusForInvalidRequest from "./rules/no-success-status-for-invalid-request.js";
 import noSwapPronePositionalParameters from "./rules/no-swap-prone-positional-parameters.js";
 import noTailwindImportant from "./rules/no-tailwind-important.js";
@@ -356,6 +358,7 @@ import preferShadcnComposites from "./rules/prefer-shadcn-composites.js";
 import preferShadcnPrimitives from "./rules/prefer-shadcn-primitives.js";
 import preferShadcnSurfaces from "./rules/prefer-shadcn-surfaces.js";
 import preferSharedNonemptyStringSchema from "./rules/prefer-shared-nonempty-string-schema.js";
+import preferSharedZodConstraint from "./rules/prefer-shared-zod-constraint.js";
 import preferSharedZodEnum from "./rules/prefer-shared-zod-enum.js";
 import preferSomeOrFindOverFilter from "./rules/prefer-some-or-find-over-filter.js";
 import preferStrictRequestSchema from "./rules/prefer-strict-request-schema.js";
@@ -420,6 +423,7 @@ import requireSchemaForServerActionInput from "./rules/require-schema-for-server
 import requireSqlAccessClass from "./rules/require-sql-access-class.js";
 import requireStaticNextMatcher from "./rules/require-static-next-matcher.js";
 import requireSvgAccessibleName from "./rules/require-svg-accessible-name.js";
+import requireTailwindReducedMotion from "./rules/require-tailwind-reduced-motion.js";
 import requireTimeUnitInName from "./rules/require-time-unit-in-name.js";
 import requireTypedMockFn from "./rules/require-typed-mock-fn.js";
 import requireUseFormDefaultValues from "./rules/require-use-form-default-values.js";
@@ -583,6 +587,7 @@ const RULES = {
   "no-nested-next-dynamic": noNestedNextDynamic,
   "no-next-image-priority": noNextImagePriority,
   "no-non-exhaustive-union-branch": noNonExhaustiveUnionBranch,
+  "no-non-iso-sqlite-timestamp": noNonIsoSqliteTimestamp,
   "no-none-passthrough-parameter": noNonePassthroughParameter,
   "no-null-and-undefined-comparison": noNullAndUndefinedComparison,
   "no-nullable-dependency-fallback": noNullableDependencyFallback,
@@ -675,6 +680,7 @@ const RULES = {
   "no-storage-in-stateless-modules": noStorageInStatelessModules,
   "no-string-concat-in-loop": noStringConcatInLoop,
   "no-stuck-busy-flag": noStuckBusyFlag,
+  "no-success-status-for-caught-failure": noSuccessStatusForCaughtFailure,
   "no-success-status-for-invalid-request": noSuccessStatusForInvalidRequest,
   "no-swap-prone-positional-parameters": noSwapPronePositionalParameters,
   "no-tailwind-important": noTailwindImportant,
@@ -785,6 +791,7 @@ const RULES = {
   "prefer-shadcn-primitives": preferShadcnPrimitives,
   "prefer-shadcn-surfaces": preferShadcnSurfaces,
   "prefer-shared-nonempty-string-schema": preferSharedNonemptyStringSchema,
+  "prefer-shared-zod-constraint": preferSharedZodConstraint,
   "prefer-shared-zod-enum": preferSharedZodEnum,
   "prefer-some-or-find-over-filter": preferSomeOrFindOverFilter,
   "prefer-strict-request-schema": preferStrictRequestSchema,
@@ -849,6 +856,7 @@ const RULES = {
   "require-sql-access-class": requireSqlAccessClass,
   "require-static-next-matcher": requireStaticNextMatcher,
   "require-svg-accessible-name": requireSvgAccessibleName,
+  "require-tailwind-reduced-motion": requireTailwindReducedMotion,
   "require-time-unit-in-name": requireTimeUnitInName,
   "require-typed-mock-fn": requireTypedMockFn,
   "require-use-form-default-values": requireUseFormDefaultValues,

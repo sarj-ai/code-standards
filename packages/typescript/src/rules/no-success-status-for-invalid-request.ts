@@ -3,23 +3,18 @@
 import { defineRule, type ESTree, type Identifier, type Node, type SourceCode, type TsVariable } from "../types.js";
 import { isFunction, parentOf, unwrapChain } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
-import { isGeneratedFile, isTestFile, scopedFilename } from "../utils/paths.js";
-import { behindConstants, enclosingFunction, isChangedLater } from "../utils/stable-value-binding.js";
-import { findVariable, getPropertyName, isUnshadowedGlobal, staticValue } from "../utils/static-string.js";
-import { isHonoContext } from "./_http-hono-bindings.js";
-import { importBinding } from "./_import-binding.js";
+import { isGeneratedFile, isTestFile } from "../utils/paths.js";
+import { behindConstants } from "../utils/stable-value-binding.js";
+import { findVariable, getPropertyName, staticValue } from "../utils/static-string.js";
+import { hasBodyOnlyCaller, isContext, isFailureSentAsSuccess } from "./_success-status-answer.js";
 import { safeParseInput } from "./_zod-schema.js";
 
 const NAME = "no-success-status-for-invalid-request";
 const REQUEST_TYPE = /^(?:Next)?Request$/u;
-/** Callers such as a voice agent read the body only, and may drop it when the status is an error. */
-const BODY_ONLY_CALLER = /(?:^|[/[])(?:agents?|mcp|tools?|voice|webhooks?)(?=[\]/.])/iu;
 /** A helper that reads the request, such as `readBody(request)`. Others, such as `loadSession(request)`, return server data. */
 const REQUEST_READER = /body|form|json|param|query/iu;
-const SUCCESS_FLAGS: ReadonlySet<string | null> = new Set(["ok", "success"]);
 /** These return what their argument holds. */
 const KEEPS_DATA: ReadonlySet<string> = new Set(["JSON.parse", "Object.fromEntries", "String"]);
-const FIRST_ERROR_STATUS = 300;
 
 type Known = Map<Node | TsVariable, boolean>;
 type IsClient = (part: Node | null | undefined) => boolean;
@@ -72,11 +67,6 @@ function isClientCall(node: ESTree.CallExpression, source: SourceCode, isClient:
     callee.type === "Identifier" && parentOf(node)?.type !== "AwaitExpression";
   if (decodesBody || KEEPS_DATA.has(source.getText(callee)) || safeParseInput(node, source) !== null) return isClient(argument);
   return callee.type === "MemberExpression" && getPropertyName(callee) !== "then" && isClient(callee.object);
-}
-
-function isContext(identifier: Identifier, source: SourceCode): boolean {
-  const variable = findVariable(source.getScope(identifier), identifier.name);
-  return variable !== null && isHonoContext(variable, source);
 }
 
 function isRequestMember(node: ESTree.MemberExpression, source: SourceCode): boolean {
@@ -142,48 +132,6 @@ function failedParses(test: Node, source: SourceCode): readonly ESTree.CallExpre
   return call.type === "CallExpression" ? [call] : [];
 }
 
-function successBody(answer: ESTree.CallExpression, source: SourceCode): Node | null {
-  // The body of `NextResponse.json(body)`, `Response.json(body)` or Hono's `c.json(body)` when nothing gives it an error status.
-  const callee = unwrapChain(answer.callee);
-  const [body, init] = answer.arguments;
-  if (callee.type !== "MemberExpression" || getPropertyName(callee) !== "json" || body === undefined) return null;
-  const responder = unwrapChain(callee.object);
-  if (responder.type !== "Identifier") return null;
-  const isHono = isContext(responder, source);
-  const handler = enclosingFunction(answer);
-  if (isHono && handler !== null && source.getText(handler).includes(`${responder.name}.status(`)) return null;
-  const binding = importBinding(source, responder);
-  const isResponse = binding?.source === "next/server" && binding.imported === "NextResponse" ||
-    responder.name === "Response" && isUnshadowedGlobal(source, responder);
-  return (isHono || isResponse) && (init === undefined || isSuccessInit(init, source)) ? behindConstants(body, source) : null;
-}
-
-function isSuccessInit(init: Node, source: SourceCode): boolean {
-  const value = behindConstants(init, source);
-  if (value.type !== "ObjectExpression") return isSuccessStatus(value);
-  if (isChangedLater(source, unwrapChain(init)) || value.properties.some((property) => property.type !== "Property" || property.computed)) return false;
-  const status = value.properties.find((property) => property.type === "Property" && getPropertyName(property) === "status");
-  return status?.type !== "Property" || isSuccessStatus(status.value);
-}
-
-function isSuccessStatus(node: Node): boolean {
-  const status = staticValue(node)?.value;
-  return typeof status === "number" && status < FIRST_ERROR_STATUS;
-}
-
-function reportsFailure(body: Node, source: SourceCode): boolean {
-  // `ok: false`, or an `error` that is not empty. JSON-RPC sends its errors as successful answers.
-  if (body.type !== "ObjectExpression") return false;
-  const fields = new Map(body.properties.flatMap((property) => property.type === "Property" ? [[getPropertyName(property), property.value] as const] : []));
-  const flags = [...SUCCESS_FLAGS].flatMap((name) => fields.get(name) ?? []).map((value) => staticValue(value)?.value);
-  if (fields.has("jsonrpc") || flags.includes(true)) return false;
-  const error = fields.get("error");
-  if (flags.includes(false)) return true;
-  if (error === undefined || source.getText(error) === "undefined") return false;
-  const value = staticValue(error);
-  return value === null || Boolean(value.value);
-}
-
 export default defineRule({
   meta: {
     type: "problem",
@@ -198,7 +146,7 @@ export default defineRule({
     return {
       before() {
         const file = { filename: context.filename, cwd: context.cwd };
-        return context.sourceCode.text.includes(".success") && !BODY_ONLY_CALLER.test(scopedFilename(file)) &&
+        return context.sourceCode.text.includes(".success") && !hasBodyOnlyCaller(file) &&
           !isTestFile(file) && !isGeneratedFile(file, context.sourceCode.text);
       },
       ReturnStatement(node) {
@@ -207,9 +155,7 @@ export default defineRule({
         const parent = parentOf(node);
         const branch = parent?.type === "BlockStatement" ? parent : node;
         const condition = parentOf(branch);
-        if (answer?.type !== "CallExpression" || condition?.type !== "IfStatement" || condition.consequent !== branch) return;
-        const body = successBody(answer, source);
-        if (body === null || !reportsFailure(body, source)) return;
+        if (answer?.type !== "CallExpression" || condition?.type !== "IfStatement" || condition.consequent !== branch || !isFailureSentAsSuccess(answer, source)) return;
         const inputs = failedParses(condition.test, source).map((parse) => safeParseInput(parse, source));
         if (!inputs.some((input) => input !== null && isClientData(input, source))) return;
         context.report({ node: answer, messageId: "successStatus" });

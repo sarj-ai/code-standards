@@ -16,7 +16,7 @@ if TYPE_CHECKING:
     from yaml.nodes import Node
 
 
-_CODE: Final = "SARJ365"
+_CODE: Final = "SARJ373"
 _PROBE: Final = "livenessProbe"
 _MANIFEST: Final = "api.yaml"
 _ANSWERED_BY_THE_PROGRAM: Final = ("exec", "grpc", "httpGet")

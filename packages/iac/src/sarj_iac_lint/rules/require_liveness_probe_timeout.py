@@ -39,6 +39,7 @@ def _example(timeout: str) -> str:
         "  spec {\n"
         "    template {\n"
         "      spec {\n"
+        "        automount_service_account_token = false\n"
         "        container {\n"
         '          name  = "api"\n'
         "          image = var.image\n"
@@ -89,7 +90,7 @@ class RequireLivenessProbeTimeout(Rule):
             "Any value except literal null is accepted, without judging it.",
             (
                 "Skips modules with overrides and probes that lifecycle.ignore_changes covers. Helm charts, YAML files "
-                "and kubernetes_manifest are not read; SARJ365 reads YAML."
+                "and kubernetes_manifest are not read; SARJ373 reads YAML."
             ),
         ),
         examples={

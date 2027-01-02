@@ -97,11 +97,9 @@ export default defineRule({
       },
       TemplateLiteral(node) {
         if (isRegexReplacementTemplate(node)) return;
-        for (let index = 0; index < node.expressions.length; index++) {
-          const expression = node.expressions[index];
-          const before = node.quasis[index]?.value.cooked ?? "";
-          const after = node.quasis[index + 1]?.value.cooked ?? "";
-          if (expression !== undefined && showsUnformattedMoney({ before, after })) reportIfUnformatted(expression);
+        for (const expression of node.expressions) {
+          const text = surroundings(expression);
+          if (text !== null && showsUnformattedMoney(text, source)) reportIfUnformatted(expression);
         }
       },
       BinaryExpression(node) {
@@ -109,7 +107,7 @@ export default defineRule({
         for (const side of [node.left, node.right]) {
           if (side.type === "BinaryExpression" && side.operator === "+" && !isNumeric(source, side, typeIndex, 0)) continue;
           const text = surroundings(side);
-          if (text !== null && showsUnformattedMoney(text)) reportIfUnformatted(side);
+          if (text !== null && showsUnformattedMoney(text, source)) reportIfUnformatted(side);
         }
       },
       JSXExpressionContainer(node) {
@@ -117,14 +115,14 @@ export default defineRule({
         if ((element?.type !== "JSXElement" && element?.type !== "JSXFragment") ||
           node.expression.type === "JSXEmptyExpression") return;
         const text = surroundings(node.expression);
-        if (text !== null && showsUnformattedMoney(text)) reportIfUnformatted(node.expression);
+        if (text !== null && showsUnformattedMoney(text, source)) reportIfUnformatted(node.expression);
       },
     };
   },
 });
 
-function showsUnformattedMoney(text: Surroundings): boolean {
-  return showsMoney(text) && !isNonMoneyDollar(text);
+function showsUnformattedMoney(text: Surroundings, source: SourceCode): boolean {
+  return showsMoney(text, source) && !isNonMoneyDollar(text);
 }
 
 function isNonMoneyDollar({ before, after }: Surroundings): boolean {

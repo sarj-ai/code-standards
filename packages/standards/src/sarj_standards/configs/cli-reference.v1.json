@@ -3234,6 +3234,17 @@
                   "repeatable": false,
                   "required": false,
                   "summary": "fail when an added rule does not start at this level"
+                },
+                {
+                  "choices": [],
+                  "kind": "option",
+                  "metavar": null,
+                  "names": [
+                    "--warn-error-level-changes"
+                  ],
+                  "repeatable": false,
+                  "required": false,
+                  "summary": "emit non-blocking rollout warnings when existing error-level rules change behavior or policy"
                 }
               ],
               "path": [
@@ -3242,7 +3253,7 @@
                 "changes"
               ],
               "summary": "compare rule inventory and policy between two Git revisions",
-              "usage": "code-standards maintain rules changes [-h] --before BEFORE --after AFTER [--format OUTPUT_FORMAT] [--require-added-level REQUIRED_ADDED_LEVEL]"
+              "usage": "code-standards maintain rules changes [-h] --before BEFORE --after AFTER [--format OUTPUT_FORMAT] [--require-added-level REQUIRED_ADDED_LEVEL] [--warn-error-level-changes]"
             },
             {
               "commands": [],
@@ -3613,6 +3624,6 @@
   },
   "program": "code-standards",
   "schemaVersion": 1,
-  "summary": "Adopt, check, fix, diagnose, and update sarj-ai standards (v9.1087.0).",
-  "version": "9.1087.0"
+  "summary": "Adopt, check, fix, diagnose, and update sarj-ai standards (v9.1089.0).",
+  "version": "9.1089.0"
 }

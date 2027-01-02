@@ -1476,6 +1476,14 @@
       "outcome": "Renamed the canonical selector to no-docstring-type-restatement, retained no-typed-doc-sections as a compatibility alias with code-ledger history, and staged SARJ092 as a warning. Replaced whitespace deletion with syntax-aware Python type parsing, preserved optional qualifiers, unwrapped string forward annotations, compared Yields sections with generator element types, ignored fenced Markdown, reStructuredText literal blocks, and doctest bodies, narrowed runtime decorator matching to terminal decorator names, and excluded property, cached-property, abstract, overload, and Protocol contract docstrings. Collapsed all repeated labels in one docstring to one diagnostic and rewrote the UI to remove only type labels while preserving behavioral prose. Sixty-six focused and precedence cases pass. The primary fleet now reports six exact convention findings instead of per-parameter noise; the SQLFluff sample reports 53 docstring-level warnings instead of 113 per-label diagnostics, with the rule explicitly remaining advisory because projects may select the opposite convention. Promotion follow-up 2026-10-12: Enable the supported default at ERROR in Python 1.33.0 / TypeScript 16.8.0 / Standards 8.52.0. A fully typed signature and a parsed matching docstring type label duplicate one owner; remove only the label, keep behavior, and support genuine exact-code comments at the declaration or closing quote. No unsafe autofix or universal semantic-precision claim; preserve required contracts with the documented alternative or reasoned exact-code exception."
     },
     {
+      "task": "rule-audit/python/no-double-encoded-json-log-field",
+      "family": "python",
+      "ruleId": "no-double-encoded-json-log-field",
+      "state": "pending",
+      "evidence": "Loguru 0.8 runtime probe confirmed keyword arguments (including kwargs referenced in message placeholders) are stored in record['extra'] and serialized a second time by JSON log sinks. Across 432 matching Python files in six current repositories, the rule produced 2 live true positives before the paired consumer fix (0 after) and 0 false positives; across 187 matching files in five historical snapshots spanning three product repositories, it produced 19 true positives and 0 false positives.",
+      "outcome": "Introduce SARJ852 at WARNING without autofix because remediation requires choosing between model_dump(mode='json'), passing the underlying mapping directly, or projecting explicit safe fields. Promote after consumers upgrade."
+    },
+    {
       "task": "rule-audit/python/no-dual-shape-model-field-reader",
       "family": "python",
       "ruleId": "no-dual-shape-model-field-reader",
@@ -2966,6 +2974,14 @@
       "state": "complete",
       "evidence": "Pydantic builds field annotations when a model is created and FastAPI when a route is registered, so a name imported only under TYPE_CHECKING is undefined there. An isolated scan of 22,427 files from 311 pinned third-party distributions and 3,076 files from a consumer repository found no hit and no crash, and re-calibration across 4,130 internal consumer files and 1,551 code-standards files found 0 hits (0 false positives).",
       "outcome": "Promoted SARJ680 to error without autofix after zero-FP calibration across third-party, consumer, and dogfood repositories."
+    },
+    {
+      "task": "rule-audit/python/no-unbounded-asyncio-gather-fanout",
+      "family": "python",
+      "ruleId": "no-unbounded-asyncio-gather-fanout",
+      "state": "pending",
+      "evidence": "Calibrated across 9,730 Python files in four repositories (three consumer repositories plus code-standards dogfood): 15 findings total (10, 5, 0, 0), all read and verified as un-semaphored asyncio.gather fan-outs over locally unbounded dynamic collections, 0 duplicates with SARJ624, 0 findings on cleanup/join/executor/batched/sliced/semaphored/test code. Warm 5-round median across 1,318 asyncio files is 767.99 ms (peak traced memory 164.0 KB); single-pass capping index keeps N=400 gathers at 139.36 ms and K=400 zip at 24.21 ms.",
+      "outcome": "Introduce SARJ881 (no-unbounded-asyncio-gather-fanout) at WARNING without autofix as the Python counterpart to @sarj/no-unbounded-promise-all-fanout. Promote only after warning rollout settles."
     },
     {
       "task": "rule-audit/python/no-unclosed-forwarded-async-generator",
@@ -4797,6 +4813,14 @@
       "outcome": "Introduce SARJ141 at WARNING without autofix, as a preventive check on the five exact column names (file_name, size, mime_type, path, storage_key), two or more in one statement, outside a table named file or files. Keep broader calibration pending."
     },
     {
+      "task": "rule-audit/sql/no-leaked-migration-session-setting",
+      "family": "sql",
+      "ruleId": "no-leaked-migration-session-setting",
+      "state": "complete",
+      "evidence": "Reproduced on dbmate 2.39.0 and PostgreSQL 18: session-scoped SET statement_timeout in one migration persists after COMMIT and cancels the next migration on the shared connection, while SET LOCAL and paired RESET (including reverse-order multi-section migrate:down) do not. Evaluated across 843 SQL files from four consumer repositories (0.89 s): 169 true positives across 49 historical migrations (23 in 9 files, 48 in 12 files, 98 in 28 files, 0 in the fourth repo), 0 false positives across 4 reset transactional migrations, 2 multi-section transaction:false migrations with paired RESET, 689 SET LOCAL migrations, standalone scripts, dumps, and test fixtures.",
+      "outcome": "Stage SARJ152 at WARNING without autofix: transactional migrations should switch to SET LOCAL, while transaction:false migrations require explicit BEGIN/COMMIT wrapping or a matching RESET section."
+    },
+    {
       "task": "rule-audit/sql/no-migration-comment-cruft",
       "family": "sql",
       "ruleId": "no-migration-comment-cruft",
@@ -4857,6 +4881,14 @@
       "state": "complete",
       "evidence": "Executable examples and regressions cover parsed PostgreSQL declarations, named and conflicting constraints, serial/identity/generated columns, malformed and opaque SQL, exact suppressions, physical line endings and convergence with existing DDL fixes. Immutable isolated calibration of 346 migrations found four inspected true positives, no inspected false positives, no removed existing findings and two safely rewritten files with preserved comments and convergent fixes. Three alternating full-registry pairs measured baseline/candidate cold medians of 1.947/2.044 seconds, warm medians of 1.726/1.814 seconds and process peaks of 52,068/51,556 KiB. Private sources, paths and identifying revisions remain local. A rescan of 1,148 SQL files in nine repositories found 14 findings outside Drizzle output: three true positives and 11 false positives, all NOT NULL beside a primary key in SQLite migrations, where the clause is needed. After the rule required a PostgreSQL column type for that case, the same scan reported the three true positives and no false positives. Files whose PostgreSQL dialect shows only in outside configuration are missed; four declarations in one Drizzle folder are of that kind.",
       "outcome": "Promoted SARJ132 to ERROR. Safe autofix removes unnamed plain NULL, and unnamed NOT NULL beside an inline PRIMARY KEY when the file uses a PostgreSQL-only type; schema dumps and constraint catalogs matched on PostgreSQL 17 and 18. Clauses on their own line stay manual. Unsupported, named, conflicting and generated contracts are preserved."
+    },
+    {
+      "task": "rule-audit/sql/no-single-arg-trim-in-check",
+      "family": "sql",
+      "ruleId": "no-single-arg-trim-in-check",
+      "state": "complete",
+      "evidence": "Reproduced on PostgreSQL 18: single-argument BTRIM(col), LTRIM(col), RTRIM(col), and TRIM(col) (including TRIM(BOTH|LEADING|TRAILING FROM col) and TRIM(FROM col)) strip only ASCII space (0x20), so tabs and newlines pass CHECK (btrim(col) <> ''), while passing an explicit whitespace set such as E' \\t\\r\\n' rejects them. Evaluated across 843 SQL files from four consumer repositories (0.40 s): 7 true positives across 3 repositories (1, 3, 3, and 0 in the fourth repo), 0 false positives across explicit-charset CHECK constraints, indexes, backfills, dumps, rollback sections, and non-PostgreSQL migrations.",
+      "outcome": "Stage SARJ153 at WARNING without autofix because schemas choose different whitespace definitions (ASCII versus full Unicode whitespace)."
     },
     {
       "task": "rule-audit/sql/no-transaction-clock-after-lock",
@@ -5409,6 +5441,14 @@
       "outcome": "Ship SARJ361 at warning, without autofix, because cache-dependency-path and pnpm prerequisite ordering depend on repository layout. Promote to error after a warning release."
     },
     {
+      "task": "rule-audit/text/workflow-setup-python-cache",
+      "family": "text",
+      "ruleId": "workflow-setup-python-cache",
+      "state": "pending",
+      "evidence": "Scanned 224 workflow and composite action files across eight internal repositories (1 finding, 1 of 1 inspected true positive, 0 false positives: a three-version Python qualification matrix installing from requirements.txt without pip cache) and 195 public GitHub Actions workflows (42 invoking actions/setup-python; 16 findings across 12 workflows in 205 ms, 16 of 16 inspected true positives, 0 false positives; 25 cached jobs and ad-hoc, uv pip, local wheel-only, --no-cache-dir, and --no-index installs stayed silent). Paired consumer fix adds cache: pip with cache-dependency-path.",
+      "outcome": "Ship SARJ367 at warning, without autofix, because cache-dependency-path and poetry/pipenv prerequisite ordering depend on repository layout. Promote to error after a warning release."
+    },
+    {
       "task": "rule-audit/text/workflow-setup-terraform-wrapper",
       "family": "text",
       "ruleId": "workflow-setup-terraform-wrapper",
@@ -5431,6 +5471,14 @@
       "state": "pending",
       "evidence": "Motivated by a workflow validation job running 25 sequential terraform init calls (10 inline workflow steps plus helper scripts) with no TF_PLUGIN_CACHE_DIR, taking 91-95 s; configuring TF_PLUGIN_CACHE_DIR via GITHUB_ENV with actions/cache reduced that job to 70 s cold and 61 s warm (-34%). Scanned 133 workflow and composite action files across five repositories (0 findings on current heads, 1 true positive on the pre-fix validation workflow) and 34 public GitHub Actions workflows containing terraform init (6 findings across 6 workflows, 6 of 6 inspected true positives, 0 false positives).",
       "outcome": "Ship SARJ359 at warning, without autofix, because the cache directory and optional actions/cache key depend on runner layout and lockfile paths. Promote to error after a warning release."
+    },
+    {
+      "task": "rule-audit/text/workflow-token-opens-pull-request",
+      "family": "text",
+      "ruleId": "workflow-token-opens-pull-request",
+      "state": "pending",
+      "evidence": "Three merged fixes took github.token away from commands that open a pull request, create its branch or create a tag. Replayed on the commit before each fix, the rule reports the first two at all four places and is silent after them; it does not report tags. On the 216 workflows of 13 repositories it reports one place, where the token is not allowed to open pull requests. On 1,664 workflows of 54 public repositories it reports 28 places; all were read, and in each github.token opens the pull request.",
+      "outcome": "Ship SARJ365 at warning, without autofix, because a bot has to be registered first. Promote to error after a warning release."
     },
     {
       "task": "rule-audit/text/workflow-tool-version-matches-mise",
@@ -6137,8 +6185,8 @@
       "family": "typescript",
       "ruleId": "no-fixed-point-currency",
       "state": "pending",
-      "evidence": "A scan of the 480 TypeScript and JavaScript files that call toFixed in four consumer repositories, 1,147 calls, reported 48. Every report was read: 47 are amounts on a page, four of them on developer pages, and one is a cost line of a command-line tool kept inside a frontend package. All 100 unreported lines that also mention a currency were read: they are scaled amounts, exchange rates, request fields, tests, backend and command-line messages and unrelated numbers, plus misses: one currency code chosen by an expression, and HTML pages built as strings in packages without a frontend framework. Repeated scans with and without the rule differ less than the noise of the shared machine.",
-      "outcome": "Publish as a warning without autofix, because the shown text changes and Intl can round a half differently. Keep to a currency sign or code directly beside the call. Leave variables, helper functions and currencies held in an expression outside the matcher."
+      "evidence": "A scan of the 480 TypeScript and JavaScript files that call toFixed in four consumer repositories, 1,147 calls, reported 48. Every report was read: 47 are amounts on a page, four of them on developer pages, and one is a cost line of a command-line tool kept inside a frontend package. All 100 unreported lines that also mention a currency were read: they are scaled amounts, exchange rates, request fields, tests, backend and command-line messages and unrelated numbers, plus misses: one currency code chosen by an expression, and HTML pages built as strings in packages without a frontend framework. Repeated scans with and without the rule differ less than the noise of the shared machine. Widened to also recognize adjacent currency expressions (bilingual conditionals, constant currency bindings/lookup tables, and explicit currency-named identifiers/properties) in templates, concatenations, and JSX children: 46 -> 47 findings (+1 inspected TP in demo applications, 0 in three product repositories, 0 FP).",
+      "outcome": "Publish as a warning without autofix, because the shown text changes and Intl can round a half differently. Match currency signs, codes, Arabic currency words, and adjacent currency expressions directly beside the call while staying silent on scaled amounts, exchange rates, FX slash pairs, and arbitrary helper functions."
     },
     {
       "task": "rule-audit/typescript/no-flake-masking",
@@ -6498,8 +6546,8 @@
       "family": "typescript",
       "ruleId": "no-manual-currency-format",
       "state": "pending",
-      "evidence": "Scanned TypeScript and TSX files across four consumer repositories (~11.6 s wall total across 26,408 files): 0 findings in three product repositories and 57 findings across 22 demo applications (18 prefix sign + missing decimals, 16 prefix sign with explicit decimals or integer rounding, 23 missing fraction digits). Earlier prototypes reported 2 additional findings inside positive logical-AND / inline non-negative guards; supporting non-negative guards silenced them. All 57 remaining findings were inspected and are true positives.",
-      "outcome": "Introduce at WARNING without autofix, because each surface chooses its own locale, currency display and rounding policy. Report toLocaleString() and plain Intl.NumberFormat.format() placed directly beside a currency sign, ISO code or Arabic currency word when a prefix traps minus signs or fraction-digit options are omitted."
+      "evidence": "Scanned TypeScript and TSX files across four consumer repositories (~11.6 s wall total across 26,408 files): 0 findings in three product repositories and 57 findings across 22 demo applications (18 prefix sign + missing decimals, 16 prefix sign with explicit decimals or integer rounding, 23 missing fraction digits). Earlier prototypes reported 2 additional findings inside positive logical-AND / inline non-negative guards; supporting non-negative guards silenced them. All 57 remaining findings were inspected and are true positives. Widened to recognize adjacent currency expressions (57 -> 59 findings, +2 inspected TPs in demo applications, 0 in product repositories, 0 FP). Widened again to follow single-assigned const formatted strings and conditional plain option objects across 26,442 TS/TSX files: 0 in Platform, 1 in Banking (fixed in paired PR), 0 in AI, 59 -> 79 in demo applications (+20 inspected TPs, 0 FP, 0 removed).",
+      "outcome": "Introduce at WARNING without autofix, because each surface chooses its own locale, currency display and rounding policy. Report toLocaleString() and plain Intl.NumberFormat.format() placed directly (or through local single-assigned const string bindings) beside a currency sign, ISO code, Arabic currency word or adjacent currency expression when a prefix traps minus signs or fraction-digit options are omitted."
     },
     {
       "task": "rule-audit/typescript/no-map-has-then-get",
@@ -6596,6 +6644,14 @@
       "state": "complete",
       "evidence": "Labelled all 37 findings on an internal consumer repository (type-aware, 3161 files): 37/37 true (ternary or if/else chains over a closed 3-16 member union whose fallback absorbs an unnamed member); 14 fixed with total Record lookups or exhaustive switches, the rest baselined true positives. Silent on lane negatives: two-member unions, open string subjects, single-branch predicates, nullish passthrough ternaries and switches ending in assertNever. code-standards dogfood re-run on main (type-aware, 1180 files): 0 findings.",
       "outcome": "Promoted no-non-exhaustive-union-branch from warning to error."
+    },
+    {
+      "task": "rule-audit/typescript/no-non-iso-sqlite-timestamp",
+      "family": "typescript",
+      "ruleId": "no-non-iso-sqlite-timestamp",
+      "state": "pending",
+      "evidence": "Calibrated across 28,637 private TypeScript and dogfood files: 253 findings across 66 files (30/30 random audited true positives, 0 false positives) in private TypeScript demo files, 0 in private TypeScript product files, and 0 in code-standards; 111 unit tests and paired executable examples pass.",
+      "outcome": "Introduce at WARNING without autofix to flag SQLite CURRENT_TIMESTAMP and datetime('now', ...) that emit naive space-separated timestamps instead of ISO-8601 UTC."
     },
     {
       "task": "rule-audit/typescript/no-none-passthrough-parameter",
@@ -7325,6 +7381,14 @@
       "state": "pending"
     },
     {
+      "task": "rule-audit/typescript/no-success-status-for-caught-failure",
+      "family": "typescript",
+      "ruleId": "no-success-status-for-caught-failure",
+      "state": "pending",
+      "evidence": "A separate syntax count of eleven consumer repositories found 283 answers in a catch that report a failure with a success status. 121 of them are in agent, mcp, tool, voice and webhook folders, which the rule skips. It reports 161 of the other 162 and 7 more whose body the count did not read. The one it leaves out says ok: true. About 80 were read in two passes. Each answers a failure with status 200, and two of them, in a voice tool outside the skipped folders, probably do so on purpose.",
+      "outcome": "Publish as a warning without autofix, because the caller may have to read the body of an error response. Skip handlers below agent, mcp, tool, voice and webhook folders, and a catch that contains a throw. Fallback data without a failure field and answers built by a local helper are known misses."
+    },
+    {
       "task": "rule-audit/typescript/no-success-status-for-invalid-request",
       "family": "typescript",
       "ruleId": "no-success-status-for-invalid-request",
@@ -7495,7 +7559,7 @@
       "family": "typescript",
       "ruleId": "no-unformatted-currency",
       "state": "pending",
-      "evidence": "A scan of four consumer repositories (26,399 TypeScript files) reported 165 findings: 4 in one product web app (budget limit messages using String(maxUsd) beside already-formatted USD figures), 0 in two other product repositories, and 161 across demo applications (receipts, toasts, SMS alerts and price cards pasting String(amount) or raw number values beside SAR, USD or Arabic currency words). An earlier prototype also reported 10 compact-scale fallbacks after an early >= 1000 return; adding a bounded small-integer check silenced all 10. All 165 remaining reports were read and are genuine unformatted monetary amounts. Re-scanning sibling rule no-fixed-point-currency after extracting the shared currency-context helper kept its exact counts (0, 0, 0, 46).",
+      "evidence": "A scan of four consumer repositories (26,399 TypeScript files) reported 165 findings: 4 in one product web app (budget limit messages using String(maxUsd) beside already-formatted USD figures), 0 in two other product repositories, and 161 across demo applications (receipts, toasts, SMS alerts and price cards pasting String(amount) or raw number values beside SAR, USD or Arabic currency words). An earlier prototype also reported 10 compact-scale fallbacks after an early >= 1000 return; adding a bounded small-integer check silenced all 10. All 165 remaining reports were read and are genuine unformatted monetary amounts. Re-scanning sibling rule no-fixed-point-currency after extracting the shared currency-context helper kept its exact counts (0, 0, 0, 46). Widened to also recognize adjacent currency expressions (bilingual conditionals, constant currency bindings/lookup tables, and explicit currency-named identifiers/properties): 161 -> 169 findings (+8 inspected TPs in demo applications, 0 in three product repositories, 0 FP).",
       "outcome": "Introduce at WARNING without autofix, because each display surface chooses its own locale, currency display and fraction-digit rounding. Report String(value), base-10 toString() on numeric expressions, and locally proven numeric expressions directly beside a currency sign, ISO code or Arabic word. Skip known non-negative integers bounded below one thousand, scaled amounts, exchange rates, dollar-delimited hashes, spreadsheet ranges, SQL positional placeholders and regex replacement templates, and leave toFixed() to no-fixed-point-currency."
     },
     {
@@ -8194,6 +8258,14 @@
       "outcome": "Promoted prefer-shared-nonempty-string-schema from warning to error."
     },
     {
+      "task": "rule-audit/typescript/prefer-shared-zod-constraint",
+      "family": "typescript",
+      "ruleId": "prefer-shared-zod-constraint",
+      "state": "pending",
+      "evidence": "Calibrated across five repositories (71 findings across 20 files in product repo A, 4 across 2 files in product repo B, 123 across 44 files in product repo C, 83 across 30 files in a demo repository, and 0 in this repository; full single-rule Oxlint runs took 0.9s to 2.8s on product repos). All sampled findings are genuine repeated regex, bounded-interval, piped, constant-bound, or custom-message primitive schemas; stock non-empty strings, generic numeric lower bounds, branded chains, dynamic callbacks, local-constant cross-file collisions, type-only exports, and stateful regexes are excluded. 60 focused unit tests cover within-file, cross-file, shadowing (including StaticBlock, TSParameterProperty, and hoisted var), TDZ, mutation, and package-boundary edge cases.",
+      "outcome": "Introduce at WARNING without an autofix, because extracting or choosing the shared schema module requires a human name and ownership decision."
+    },
+    {
       "task": "rule-audit/typescript/prefer-shared-zod-enum",
       "family": "typescript",
       "ruleId": "prefer-shared-zod-enum",
@@ -8690,6 +8762,14 @@
       "state": "complete",
       "evidence": "Focused valid/invalid cases, executable public examples and report-disabled mutation checks passed. Three pinned local corpora covered 1623 tracked files in eight isolated batches; candidate locations had no duplicates. Both live findings were inspected as graphics needing explicit decorative intent. Forwarded props, names and direct titles are covered.",
       "outcome": "Enable as an error by explicit user policy. Meaningful inline SVGs need a name; decorative graphics need explicit semantics. Preserve conservative handling of forwarded props and runtime values."
+    },
+    {
+      "task": "rule-audit/typescript/require-tailwind-reduced-motion",
+      "family": "typescript",
+      "ruleId": "require-tailwind-reduced-motion",
+      "state": "pending",
+      "evidence": "Run across 9,091 TSX/JSX files of three consumer repositories in 1.9s (0 errors): 549 findings across 316 files (300 animate-spin, 211 animate-pulse, 3 group-hover:animate-pulse, 27 animate-ping, 8 animate-bounce; inspected representative samples plus all 9 files referencing useReducedMotion/prefers-reduced-motion with 0 false positives), 0 findings across two product web apps (already guarded with motion-reduce:animate-none or motion-safe:), and 0 findings across 1,106 code-standards files.",
+      "outcome": "Introduce at WARNING without autofix for Tailwind built-in infinite animation utilities (animate-spin, animate-ping, animate-pulse, animate-bounce) lacking a motion-safe:/motion-reduce: variant or an unconditional/same-scope motion-reduce:animate-none/hidden/invisible override."
     },
     {
       "task": "rule-audit/typescript/require-time-unit-in-name",

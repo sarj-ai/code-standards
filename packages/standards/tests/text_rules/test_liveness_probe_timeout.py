@@ -38,7 +38,7 @@ def test_text_checker_reads_every_yaml_file(tmp_path: Path, subtests: pytest.Sub
         path.write_text(_manifest(_HTTP))
         with subtests.test(name=name):
             findings = textlint.check_paths([str(path)], root=tmp_path, rule_ids=frozenset({LivenessProbeTimeout.id}))
-            assert [(finding.line, finding.code) for finding in findings] == [(_LINE, "SARJ365")]
+            assert [(finding.line, finding.code) for finding in findings] == [(_LINE, "SARJ373")]
 
 
 def test_warns_at_the_probe(subtests: pytest.Subtests) -> None:
