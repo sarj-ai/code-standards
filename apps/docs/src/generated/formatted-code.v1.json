@@ -8509,7 +8509,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-dropped-load-failure": {
-      "sourceSha256": "5b8e8eea2f89d07b4596b3f5d37d680a21b8344cae692889237b09f235e5f573",
+      "sourceSha256": "3c445cea8bbf23f010367780a0dd71acd37ba66008ee4e9e3f8c999a642ba1bd",
       "examples": [
         {
           "expectedCount": 0,
