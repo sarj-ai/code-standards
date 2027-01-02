@@ -261,6 +261,7 @@
       "no-redundant-sql-alias",
       "no-repeated-call-arguments",
       "no-repeated-isinstance-unwrap",
+      "no-repeated-livekit-model-retry",
       "no-repeated-route-dependency-annotation",
       "no-repeated-structured-string-literal",
       "no-repeated-test-body",

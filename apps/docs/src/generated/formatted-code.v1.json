@@ -42162,6 +42162,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-repeated-livekit-model-retry": {
+      "sourceSha256": "328add7a4bafa1e4c2b8dec18742649937aa11bb010ad4bf3c154a025a8423f8",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "agent/models.py",
+              "source": "from livekit.plugins import openai\nfrom openai import AsyncOpenAI\n\n\ndef build_llm(api_key: str, base_url: str) -> openai.LLM:\n    client = AsyncOpenAI(api_key=api_key, base_url=base_url)\n    return openai.LLM(model=\"gpt-4.1\", client=client)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "agent/models.py",
+          "id": "both-retry",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The client retries inside each of LiveKit's attempts"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "agent/models.py",
+              "source": "from livekit.plugins import openai\nfrom openai import AsyncOpenAI\n\n\ndef build_llm(api_key: str, base_url: str) -> openai.LLM:\n    client = AsyncOpenAI(api_key=api_key, base_url=base_url, max_retries=0)\n    return openai.LLM(model=\"gpt-4.1\", client=client)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "agent/models.py",
+          "id": "livekit-retries",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Only LiveKit retries"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-repeated-route-dependency-annotation": {
       "sourceSha256": "207bfbf472ca97974d9d881243a5982305e7025ca181d8458cd1e342237071d7",
       "examples": [

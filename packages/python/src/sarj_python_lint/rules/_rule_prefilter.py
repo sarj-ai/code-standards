@@ -372,6 +372,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-redundant-module-alias-exports": RulePrefilter(None, ((False, ("=",)),)),
         "no-redundant-sql-alias": RulePrefilter(None, ((False, ("import",)),)),
         "no-repeated-isinstance-unwrap": RulePrefilter(None, ((False, ("Unset",)), (False, ("isinstance",)))),
+        "no-repeated-livekit-model-retry": RulePrefilter("prod", ((False, ("livekit.plugins",)), (False, ("client",)))),
         "no-repeated-route-dependency-annotation": RulePrefilter(
             "prod", ((False, ("fastapi",)), (False, ("Annotated", "dependencies")), (False, ("Depends", "Security")))
         ),
