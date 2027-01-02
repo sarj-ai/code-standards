@@ -16587,8 +16587,68 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-rounding-after-unit-choice": {
-      "sourceSha256": "1eb2dd238611c81f28a97e40e4edafb8f35b3bba505e5b71d887c506dadad651",
+      "sourceSha256": "c803728659ee96f6f8b7dd1c4f88118993f899eeda785a257d06d41eb340a24a",
       "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/rate.ts",
+              "source": "export function formatRate(value: number): string {\n  const rounded = Math.round(value * 10) / 10;\n  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/rate.ts",
+          "id": "integer-checked-after-rounding",
+          "outcome": "accept",
+          "scenarioId": "integer-check",
+          "title": "Round before checking whether a value is whole"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/rate.ts",
+              "source": "export function formatRate(value: number): string {\n  return Number.isInteger(value) ? String(value) : value.toFixed(1);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/rate.ts",
+          "id": "integer-checked-before-rounding",
+          "outcome": "reject",
+          "scenarioId": "integer-check",
+          "title": "Round before checking whether a value is whole"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/score.ts",
+              "source": "export function formatScore(value: number): string {\n  const rounded = Number(value.toFixed(1));\n  return rounded < 10 ? rounded.toFixed(1) : String(Math.round(value));\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/score.ts",
+          "id": "precision-chosen-after-rounding",
+          "outcome": "accept",
+          "scenarioId": "precision",
+          "title": "Choose decimal places by the rounded number"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/score.ts",
+              "source": "export function formatScore(value: number): string {\n  return value < 10 ? value.toFixed(1) : String(Math.round(value));\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/score.ts",
+          "id": "precision-chosen-before-rounding",
+          "outcome": "reject",
+          "scenarioId": "precision",
+          "title": "Choose decimal places by the rounded number"
+        },
         {
           "expectedCount": 1,
           "files": [
