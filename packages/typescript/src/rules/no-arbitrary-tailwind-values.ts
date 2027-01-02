@@ -10,6 +10,7 @@ import {
   classTokens,
   CSS_CUSTOM_PROP_RE,
   isDesignSystemFile,
+  resolveLocalClassConst,
   tailwindBase,
   visitClassCompositorArgs,
   visitClassExpression,
@@ -19,7 +20,9 @@ const NAME = "no-arbitrary-tailwind-values";
 const DEFAULT_ALLOWED_PREFIXES: readonly string[] = ["grid-cols-", "grid-rows-"];
 const ARBITRARY_UTILITY_RE = /^([a-z][a-z0-9-]*-)\[([^\]]+)\](?:\/[^\s]+)?$/u;
 const ARBITRARY_SCALE_PROP_RE =
-  /^\[(padding(?:-(?:top|right|bottom|left|inline(?:-(?:start|end))?|block(?:-(?:start|end))?))?|margin(?:-(?:top|right|bottom|left|inline(?:-(?:start|end))?|block(?:-(?:start|end))?))?|(?:row-|column-)?gap|(?:min-|max-)?(?:width|height|inline-size|block-size)|font-size|line-height|letter-spacing|border-radius|opacity|inset(?:-(?:inline|block)(?:-(?:start|end))?)?|top|right|bottom|left|transition-(?:duration|delay|timing-function)):([^\]]+)\]$/iu;
+  /^\[(padding(?:-(?:top|right|bottom|left|inline(?:-(?:start|end))?|block(?:-(?:start|end))?))?|margin(?:-(?:top|right|bottom|left|inline(?:-(?:start|end))?|block(?:-(?:start|end))?))?|(?:row-|column-)?gap|(?:min-|max-)?(?:width|height|inline-size|block-size)|font-(?:family|size)|line-height|letter-spacing|border-radius|opacity|inset(?:-(?:inline|block)(?:-(?:start|end))?)?|top|right|bottom|left|transition-(?:duration|delay|timing-function)):([^\]]+)\]$/iu;
+const ARBITRARY_BACKGROUND_PROP_RE = /^\[(background(?:-image)?):([^\]]+)\]$/iu;
+const GRADIENT_VALUE_RE = /(?<![a-z-])(?:repeating-)?(?:linear|radial|conic)-gradient\(/iu;
 const URL_VALUE_RE = /^(?:url|image):|^url\(/iu;
 const UNSCALED_PREFIX_RE = /^(?:transform|origin|content|align|object|col|row|bg-size|bg-position)-$/u;
 const NAMED_VALUE_RE = /^-*[a-z][\w-]*$/iu;
@@ -46,6 +49,13 @@ function matchArbitraryToken(base: string): { readonly prefix: string; readonly 
   if (propMatch !== null) {
     const [, prop, inner] = propMatch;
     if (prop !== undefined && inner !== undefined) return { prefix: `${prop.toLowerCase()}:`, inner };
+  }
+  const backgroundMatch = ARBITRARY_BACKGROUND_PROP_RE.exec(base);
+  if (backgroundMatch !== null) {
+    const [, prop, inner] = backgroundMatch;
+    if (prop !== undefined && inner !== undefined && GRADIENT_VALUE_RE.test(inner)) {
+      return { prefix: `${prop.toLowerCase()}:`, inner };
+    }
   }
   return null;
 }
@@ -186,10 +196,16 @@ export default defineRule({
         return undefined;
       },
       "JSXAttribute[name.name='className']"(node: ESTree.JSXAttribute): void {
-        visitClassExpression(node.value, checkFragment);
+        const seen = new Set<Node>();
+        visitClassExpression(node.value, checkFragment, false, (id) =>
+          resolveLocalClassConst(id, context.sourceCode, seen),
+        );
       },
       CallExpression(node: ESTree.CallExpression): void {
-        visitClassCompositorArgs(node, checkFragment);
+        const seen = new Set<Node>();
+        visitClassCompositorArgs(node, checkFragment, (id) =>
+          resolveLocalClassConst(id, context.sourceCode, seen),
+        );
       },
     };
   },
