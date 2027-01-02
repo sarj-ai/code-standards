@@ -24315,7 +24315,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-safe-parse-data": {
-      "sourceSha256": "6285ac199d0867330760a19f47680c678bbc1624ff0a07a7836c9d3ace84c7a5",
+      "sourceSha256": "a4c7944f836026280157ac94a0cac7edfac522639ea19ff0a33326faff6117fb",
       "examples": [
         {
           "expectedCount": 1,

@@ -53,6 +53,7 @@ export function hasSideEffect(
       case "CallExpression":
       case "ImportExpression":
       case "NewExpression":
+      case "TaggedTemplateExpression":
       case "UpdateExpression":
       case "YieldExpression":
         return true;
