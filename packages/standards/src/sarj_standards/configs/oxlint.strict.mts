@@ -1294,6 +1294,7 @@ const RULES = {
   "@sarj/no-dead-button": "warn",
   "@sarj/no-server-data-in-effect": "warn",
   "@sarj/no-stale-effect-answer": "warn",
+  "@sarj/no-browser-read-in-state-init": "warn",
   "@sarj/no-copied-before-clipboard-write": "warn",
   "@sarj/require-announced-action-error": "warn",
   "@sarj/require-field-accessible-name": "warn",
