@@ -1152,6 +1152,7 @@ const RULES = {
   "@sarj/no-three-deep-conditional": "warn",
   "@sarj/no-success-status-for-invalid-request": "warn",
   "@sarj/no-throwing-parse-in-hono-handler": "warn",
+  "@sarj/no-throwing-zod-refinement": "warn",
   "@sarj/no-time-derived-list-key": "error",
   "@sarj/no-trailing-value-narration": "error",
   "@sarj/no-transition-all": "error",
