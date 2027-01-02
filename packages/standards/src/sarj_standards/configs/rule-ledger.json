@@ -545,6 +545,7 @@
       "no-offset-pagination",
       "no-pg-enum",
       "no-redundant-nullability",
+      "no-single-arg-trim-in-check",
       "no-transaction-clock-after-lock",
       "no-unscoped-unique-on-soft-delete-table",
       "prefer-constrained-status",
@@ -1690,7 +1691,8 @@
       "SARJ149",
       "SARJ150",
       "SARJ151",
-      "SARJ152"
+      "SARJ152",
+      "SARJ153"
     ],
     "iac": [
       "SARJ201",

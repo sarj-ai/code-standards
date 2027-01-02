@@ -612,6 +612,7 @@
 {"code":"SARJ107","family":"sql","id":"no-offset-pagination","source":"packages/sql/src/sarj_sql_lint/rules/no_offset_pagination.py","test":"packages/sql/tests/rules/test_no_offset_pagination.py"},
 {"code":"SARJ103","family":"sql","id":"no-pg-enum","source":"packages/sql/src/sarj_sql_lint/rules/no_pg_enum.py","test":"packages/sql/tests/rules/test_no_pg_enum.py"},
 {"code":"SARJ132","family":"sql","id":"no-redundant-nullability","source":"packages/sql/src/sarj_sql_lint/rules/no_redundant_nullability.py","test":"packages/sql/tests/rules/test_no_redundant_nullability.py"},
+{"code":"SARJ153","family":"sql","id":"no-single-arg-trim-in-check","source":"packages/sql/src/sarj_sql_lint/rules/no_single_arg_trim_in_check.py","test":"packages/sql/tests/rules/test_no_single_arg_trim_in_check.py"},
 {"code":"SARJ140","family":"sql","id":"no-transaction-clock-after-lock","source":"packages/sql/src/sarj_sql_lint/rules/no_transaction_clock_after_lock.py","test":"packages/sql/tests/rules/test_no_transaction_clock_after_lock.py"},
 {"code":"SARJ148","family":"sql","id":"no-unscoped-unique-on-soft-delete-table","source":"packages/sql/src/sarj_sql_lint/rules/no_unscoped_unique_on_soft_delete_table.py","test":"packages/sql/tests/rules/test_no_unscoped_unique_on_soft_delete_table.py"},
 {"code":"SARJ129","family":"sql","id":"prefer-constrained-status","source":"packages/sql/src/sarj_sql_lint/rules/prefer_constrained_status.py","test":"packages/sql/tests/rules/test_prefer_constrained_status.py"},

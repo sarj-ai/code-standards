@@ -4859,6 +4859,14 @@
       "outcome": "Promoted SARJ132 to ERROR. Safe autofix removes unnamed plain NULL, and unnamed NOT NULL beside an inline PRIMARY KEY when the file uses a PostgreSQL-only type; schema dumps and constraint catalogs matched on PostgreSQL 17 and 18. Clauses on their own line stay manual. Unsupported, named, conflicting and generated contracts are preserved."
     },
     {
+      "task": "rule-audit/sql/no-single-arg-trim-in-check",
+      "family": "sql",
+      "ruleId": "no-single-arg-trim-in-check",
+      "state": "complete",
+      "evidence": "Reproduced on PostgreSQL 18: single-argument BTRIM(col), LTRIM(col), RTRIM(col), and TRIM(col) (including TRIM(BOTH|LEADING|TRAILING FROM col) and TRIM(FROM col)) strip only ASCII space (0x20), so tabs and newlines pass CHECK (btrim(col) <> ''), while passing an explicit whitespace set such as E' \\t\\r\\n' rejects them. Evaluated across 843 SQL files from four consumer repositories (0.40 s): 7 true positives across 3 repositories (1, 3, 3, and 0 in the fourth repo), 0 false positives across explicit-charset CHECK constraints, indexes, backfills, dumps, rollback sections, and non-PostgreSQL migrations.",
+      "outcome": "Stage SARJ153 at WARNING without autofix because schemas choose different whitespace definitions (ASCII versus full Unicode whitespace)."
+    },
+    {
       "task": "rule-audit/sql/no-transaction-clock-after-lock",
       "family": "sql",
       "ruleId": "no-transaction-clock-after-lock",
