@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from importlib.resources import as_file, files
 import json
 from pathlib import PurePosixPath
-from typing import TYPE_CHECKING, Final, Literal, TypedDict, override
+from typing import TYPE_CHECKING, Final, Literal, TypedDict, final, override
 
 from pydantic import BaseModel, ConfigDict, Field, NonNegativeInt, RootModel
 
@@ -22,6 +22,14 @@ if TYPE_CHECKING:
 _TS_SUFFIXES: Final = frozenset({".ts", ".tsx", ".js", ".mjs", ".cjs"})
 _BINDING_KEYWORDS: Final = ("TYPE_CHECKING", "importlib", "__import__", "MappingProxyType")
 type ModuleFingerprint = tuple[tuple[str, str], ...]
+
+
+_RULE_HELPER_DIRS: Final = frozenset({"rules", "text_rules", "utils"})
+
+
+def _is_rule_helper_module(path: str, source_dir: PurePosixPath) -> bool:
+    pure = PurePosixPath(path)
+    return pure.parent.name in _RULE_HELPER_DIRS or (pure.parent == source_dir and pure.name.startswith("_"))
 
 
 class _LockedParserPackage(BaseModel):
@@ -207,6 +215,7 @@ class _TarjanState:
     call_stack: list[_TarjanFrame] = field(default_factory=list)
 
 
+@final
 class RuleDependencies:
     def __init__(
         self,
@@ -276,6 +285,32 @@ class RuleDependencies:
         result = tuple(sorted((current, self.snapshot.oid(current)) for current in closure))
         self._fingerprints[path] = result
         return result
+
+    def direct_source_fingerprint(self, path: str) -> ModuleFingerprint:
+        source_dir = PurePosixPath(path).parent
+        seen = {path}
+        pending: list[str] = []
+        for neighbor in self._direct_owned_neighbors(path, root=path):
+            seen.add(neighbor)
+            if _is_rule_helper_module(neighbor, source_dir):
+                pending.append(neighbor)
+        while pending:
+            current = pending.pop()
+            for neighbor in self._direct_owned_neighbors(current, root=path):
+                if neighbor in seen or not _is_rule_helper_module(neighbor, source_dir):
+                    continue
+                seen.add(neighbor)
+                pending.append(neighbor)
+        return tuple(sorted((current, self.snapshot.oid(current)) for current in seen))
+
+    def _direct_owned_neighbors(self, current: str, *, root: str) -> list[str]:
+        return [
+            neighbor
+            for neighbor in self.graph.get(current, ())
+            if not neighbor.startswith("<missing>")
+            and PurePosixPath(neighbor).name != "__init__.py"
+            and (neighbor == root or neighbor not in self.authored_sources)
+        ]
 
     def _closure(self, root: str) -> frozenset[str]:
         if (cached := self._closures.get(root)) is not None:

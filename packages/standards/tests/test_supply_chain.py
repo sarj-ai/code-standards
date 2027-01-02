@@ -857,6 +857,9 @@ def test_warning_first_gate_prints_an_executable_command_for_each_rule() -> None
     assert (  # sarj-noqa: SARJ402 -- exact remediation is the contract
         "--require-added-level warning" in workflow
     )
+    assert (  # sarj-noqa: SARJ402 -- rollout advisory for error-level edits is the contract
+        "--warn-error-level-changes" in workflow
+    )
     assert "jq -r" not in workflow  # sarj-noqa: SARJ402 -- exact remediation shape is the author contract
 
 
