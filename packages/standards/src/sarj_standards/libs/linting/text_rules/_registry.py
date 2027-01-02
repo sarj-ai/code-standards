@@ -23,6 +23,7 @@ from sarj_standards.libs.linting.text_rules.no_pull_request_voice_in_docs import
 from sarj_standards.libs.linting.text_rules.no_shell_comments import NoShellComments
 from sarj_standards.libs.linting.text_rules.no_tsconfig_strictness_relaxation import NoTsconfigStrictnessRelaxation
 from sarj_standards.libs.linting.text_rules.openapi_operation_id_carries_url import OpenapiOperationIdCarriesUrl
+from sarj_standards.libs.linting.text_rules.openapi_private_schema_name import OpenapiPrivateSchemaName
 from sarj_standards.libs.linting.text_rules.openapi_schema_module_path import OpenapiSchemaModulePath
 from sarj_standards.libs.linting.text_rules.pipefail_grep_quiet import PipefailGrepQuiet
 from sarj_standards.libs.linting.text_rules.poll_read_ends_wait import PollReadEndsWait
@@ -41,8 +42,10 @@ from sarj_standards.libs.linting.text_rules.workflow_job_wide_secret import Work
 from sarj_standards.libs.linting.text_rules.workflow_pull_request_concurrency import WorkflowPullRequestConcurrency
 from sarj_standards.libs.linting.text_rules.workflow_runner_image_version import WorkflowRunnerImageVersion
 from sarj_standards.libs.linting.text_rules.workflow_setup_terraform_wrapper import WorkflowSetupTerraformWrapper
+from sarj_standards.libs.linting.text_rules.workflow_stale_pull_request_base import WorkflowStalePullRequestBase
 from sarj_standards.libs.linting.text_rules.workflow_terraform_plugin_cache import WorkflowTerraformPluginCache
 from sarj_standards.libs.linting.text_rules.workflow_tool_version_matches_mise import WorkflowToolVersionMatchesMise
+from sarj_standards.libs.linting.text_rules.wrangler_opennext_html_handling import WranglerOpennextHtmlHandling
 
 
 if TYPE_CHECKING:
@@ -52,6 +55,7 @@ if TYPE_CHECKING:
 
 REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        WranglerOpennextHtmlHandling.id: WranglerOpennextHtmlHandling,
         PollReadEndsWait.id: PollReadEndsWait,
         GcloudSecretOutFile.id: GcloudSecretOutFile,
         PipefailGrepQuiet.id: PipefailGrepQuiet,
@@ -67,6 +71,7 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         ContainerHealthStartInterval.id: ContainerHealthStartInterval,
         WorkflowRunnerImageVersion.id: WorkflowRunnerImageVersion,
         WorkflowSetupTerraformWrapper.id: WorkflowSetupTerraformWrapper,
+        WorkflowStalePullRequestBase.id: WorkflowStalePullRequestBase,
         WorkflowTerraformPluginCache.id: WorkflowTerraformPluginCache,
         SubshellMaskedPipelineFailure.id: SubshellMaskedPipelineFailure,
         AgentInstructionBudget.id: AgentInstructionBudget,
@@ -77,6 +82,7 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoBarePythonScriptLaunch.id: NoBarePythonScriptLaunch,
         NoCollapsedSecretsBaseline.id: NoCollapsedSecretsBaseline,
         OpenapiSchemaModulePath.id: OpenapiSchemaModulePath,
+        OpenapiPrivateSchemaName.id: OpenapiPrivateSchemaName,
         UncollectedTestFile.id: UncollectedTestFile,
         BaselineGateRegenerationCommand.id: BaselineGateRegenerationCommand,
         RepeatedInstructionText.id: RepeatedInstructionText,

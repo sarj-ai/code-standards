@@ -9,6 +9,7 @@ import type { ESTree, Node, SourceCode } from "../types.js";
 import { isErasedExpression, outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
 import { importSpecifierName } from "../utils/import-specifier-name.js";
 import { findVariable, scopedStaticString, staticString } from "../utils/static-string.js";
+import { TEST_OPERATOR } from "../utils/syntax-kinds.js";
 import { classTokens } from "../utils/tailwind.js";
 import { booleanProof, formatWithParens, isEmptyClassAlternate, NEEDS_LOGICAL_PARENS, negateConditionText } from "./_cn-ternary.js";
 import { hasDirective, hasServerBoundary } from "./_import-binding.js";
@@ -26,7 +27,6 @@ const STYLESHEET_RE = /\.(?:css|less|sass|scss)$/u;
 // `cn` reads the text before the first dash as a Tailwind utility, and these utilities accept any value after it.
 const CSS_MODULE_RE =
   /(?:^|\/)(?!(?:accent|bg|border|caret|decoration|divide|fill|font|from|index|outline|placeholder|ring|shadow|stroke|text|to|via)\.)\w+\.module\.(?:css|less|sass|scss)$/u;
-const COMPARISON_RE = /^(?:[!=]==?|[<>]=?|in|instanceof)$/u;
 const NON_HTML_WHITESPACE = /[^\S\t\n\f\r ]/u;
 const HTML_WHITESPACE_RE = /[\t\n\f\r ]+/u;
 const SAFE_TAILWIND_MERGE_V3_RE = /^(?:[~^]|>=)?\s*(?:[3-9]|\d{2,})(?:\.\d+){0,2}(?:-[\w.-]+)?$/u;
@@ -95,7 +95,9 @@ export function classCompositionFix(
   filtered: boolean,
 ): ClassCompositionFix | null {
   if (sourceCode.getCommentsInside(expression).length > 0 || testsTruthiness(expression)) return null;
-  const source = importedHelper(expression, sourceCode);
+  const target = compositionTarget(expression, sourceCode);
+  if (target === null) return null;
+  const source = importedHelper(target.kind === "splice" ? target.call.callee : expression, sourceCode);
   const texts = parts.filter((part) => typeof part === "string");
   const nodes = parts.filter((part) => typeof part !== "string");
   if (texts.some((text) => NON_HTML_WHITESPACE.test(text))) return null;
@@ -105,16 +107,38 @@ export function classCompositionFix(
   const cleanTernaries = formatted.every((text) => text !== null);
   const args = (cleanTernaries ? formatted : parts.map((part) => rawArgumentText(part, sourceCode))).filter((text) => text !== "");
   if (args.length === 0 || (args.length === 1 && isSingleStaticPart(parts))) return null;
-  const fix: SingleFix = (fixer) => fixer.replaceText(expression, `${HELPER}(${args.join(", ")})`);
+  const replacement = target.kind === "splice" ? args.join(", ") : `${HELPER}(${args.join(", ")})`;
+  const fix: SingleFix = (fixer) => fixer.replaceText(expression, replacement);
   const unchanged = cleanTernaries && mergeKeepsClasses(parts, sourceCode, filtered);
   if (source === null) {
-    const importFix = unchanged ? helperImportFix(sourceCode, filename) : null;
+    const importFix = target.kind === "wrap" && unchanged ? helperImportFix(sourceCode, filename) : null;
     return importFix === null ? null : { keepsClasses: true, fix, importFix };
   }
   // One plain class beside CSS-module classes has nothing to conflict with.
   const onlyModules = cleanTernaries && values.every((value) => value !== null) &&
     plainClasses + values.reduce((sum, value) => sum + value, 0) <= 1;
   return { keepsClasses: onlyModules || (unchanged && isPlainHelper(modulePath(filename, source))), fix, importFix: null };
+}
+
+type CompositionTarget =
+  | { readonly kind: "splice"; readonly call: ESTree.CallExpression }
+  | { readonly kind: "wrap" };
+
+// Splice directly into an enclosing `cn(...)` call instead of nesting `cn(cn(...))`.
+function compositionTarget(
+  expression: Node,
+  sourceCode: Readonly<SourceCode>,
+): CompositionTarget | null {
+  const directParent = parentOf(expression);
+  if (directParent?.type === "CallExpression" && directParent.arguments.some((arg) => arg === expression)) {
+    const callee = unwrapExpression(directParent.callee);
+    if (callee.type === "Identifier" && callee.name === HELPER) {
+      return isParenthesizedCallArg(directParent, expression, sourceCode)
+        ? null
+        : { kind: "splice", call: directParent };
+    }
+  }
+  return { kind: "wrap" };
 }
 
 /** Extract shared classes of a ternary into `cn(...)` when tailwind-merge preserves every class in all branches. */
@@ -529,7 +553,7 @@ function moduleClassCount(node: Node, sourceCode: Readonly<SourceCode>, filtered
 // Whether the value is a boolean: `cn` may not accept the type of any other `&&` operand.
 function isBoolean(node: Node): boolean {
   return (node.type === "UnaryExpression" && node.operator === "!") ||
-    (node.type === "BinaryExpression" && COMPARISON_RE.test(node.operator));
+    (node.type === "BinaryExpression" && TEST_OPERATOR.test(node.operator));
 }
 
 function sum(left: number | null, right: number | null): number | null {

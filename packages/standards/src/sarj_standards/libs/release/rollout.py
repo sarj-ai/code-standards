@@ -1794,13 +1794,14 @@ def _tracked_text_blobs(
     if not selected:
         return {}
     result = runner.run(("git", "--no-replace-objects", "ls-tree", "-r", "-z", revision, "--", *selected), cwd=repo)
+    selected_paths = frozenset(selected)
     blobs: dict[str, retirement.NativePinRewrite] = {}
     for entry in (result.stdout or "").split("\0"):
         if not entry:
             continue
         metadata, relative = entry.split("\t", maxsplit=1)
         mode, kind, object_id = metadata.split()
-        if relative not in selected or mode not in {"100644", "100755"} or kind != "blob":
+        if relative not in selected_paths or mode not in {"100644", "100755"} or kind != "blob":
             continue
         try:
             contents = (

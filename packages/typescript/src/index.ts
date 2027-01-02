@@ -41,6 +41,7 @@ import noBooleanSelectorParameter from "./rules/no-boolean-selector-parameter.js
 import noBooleanStateSoup from "./rules/no-boolean-state-soup.js";
 import noBroadReturnType from "./rules/no-broad-return-type.js";
 import noBrowserBlockingDialogs from "./rules/no-browser-blocking-dialogs.js";
+import noBrowserReadInStateInit from "./rules/no-browser-read-in-state-init.js";
 import noBusyLabelInClosingAction from "./rules/no-busy-label-in-closing-action.js";
 import noCheckThenUpdate from "./rules/no-check-then-update.js";
 import noClientServerActionErrorInspection from "./rules/no-client-server-action-error-inspection.js";
@@ -73,6 +74,7 @@ import noDiscardedTaggedOutcome from "./rules/no-discarded-tagged-outcome.js";
 import noDiscardedValidationResult from "./rules/no-discarded-validation-result.js";
 import noDroppedLoadFailure from "./rules/no-dropped-load-failure.js";
 import noDuplicateLifecycleRefreshListeners from "./rules/no-duplicate-lifecycle-refresh-listeners.js";
+import noDuplicateModuleConstant from "./rules/no-duplicate-module-constant.js";
 import noDuplicateModuleFunction from "./rules/no-duplicate-module-function.js";
 import noDuplicateTestCase from "./rules/no-duplicate-test-case.js";
 import noDuplicateTypeDeclaration from "./rules/no-duplicate-type-declaration.js";
@@ -87,6 +89,7 @@ import noExceptionTextIn5xxResponse from "./rules/no-exception-text-in-5xx-respo
 import noExcessJsxProps from "./rules/no-excess-jsx-props.js";
 import noExcessiveCognitiveComplexity from "./rules/no-excessive-cognitive-complexity.js";
 import noExplicitTypePredicate from "./rules/no-explicit-type-predicate.js";
+import noFallbackFontOnPairedScript from "./rules/no-fallback-font-on-paired-script.js";
 import noFatTryBlocks from "./rules/no-fat-try-blocks.js";
 import noFillerToast from "./rules/no-filler-toast.js";
 import noFirstPartyModuleMock from "./rules/no-first-party-module-mock.js";
@@ -109,6 +112,7 @@ import noImperativeEnumSubsetRejection from "./rules/no-imperative-enum-subset-r
 import noImpossibleZodLiteralBounds from "./rules/no-impossible-zod-literal-bounds.js";
 import noInOperatorOnBuiltInCollections from "./rules/no-in-operator-on-built-in-collections.js";
 import noIndependentAwaitInLoop from "./rules/no-independent-await-in-loop.js";
+import noInheritedInCheck from "./rules/no-inherited-in-check.js";
 import noInheritedTableHandler from "./rules/no-inherited-table-handler.js";
 import noInlineZodRefinement from "./rules/no-inline-zod-refinement.js";
 import noInsecureRandomId from "./rules/no-insecure-random-id.js";
@@ -135,6 +139,7 @@ import noLostErrorCause from "./rules/no-lost-error-cause.js";
 import noMagicArithmetic from "./rules/no-magic-arithmetic.js";
 import noMagicZIndex from "./rules/no-magic-z-index.js";
 import noManualAsyncStateTriplet from "./rules/no-manual-async-state-triplet.js";
+import noManualCurrencyFormat from "./rules/no-manual-currency-format.js";
 import noMapHasThenGet from "./rules/no-map-has-then-get.js";
 import noMessageOriginStringMatching from "./rules/no-message-origin-string-matching.js";
 import noMirroringQueryDataInState from "./rules/no-mirroring-query-data-in-state.js";
@@ -214,6 +219,8 @@ import noServerFileUploads from "./rules/no-server-file-uploads.js";
 import noServerLocalTime from "./rules/no-server-local-time.js";
 import noServerOnlyMock from "./rules/no-server-only-mock.js";
 import noSharedMutableZodDefault from "./rules/no-shared-mutable-zod-default.js";
+import noSharedRequestAndServerErrorStatus from "./rules/no-shared-request-and-server-error-status.js";
+import noSilentCallRoomFailure from "./rules/no-silent-call-room-failure.js";
 import noSilentPromiseCatch from "./rules/no-silent-promise-catch.js";
 import noSilentZodRecovery from "./rules/no-silent-zod-recovery.js";
 import noSingleValueSearchParams from "./rules/no-single-value-search-params.js";
@@ -233,6 +240,7 @@ import noStaticMotionClickHandler from "./rules/no-static-motion-click-handler.j
 import noStorageInStatelessModules from "./rules/no-storage-in-stateless-modules.js";
 import noStringConcatInLoop from "./rules/no-string-concat-in-loop.js";
 import noStuckBusyFlag from "./rules/no-stuck-busy-flag.js";
+import noSuccessStatusForInvalidRequest from "./rules/no-success-status-for-invalid-request.js";
 import noSwapPronePositionalParameters from "./rules/no-swap-prone-positional-parameters.js";
 import noTailwindImportant from "./rules/no-tailwind-important.js";
 import noTautologicalExpect from "./rules/no-tautological-expect.js";
@@ -251,10 +259,12 @@ import noUnboundedPromiseAllFanout from "./rules/no-unbounded-promise-all-fanout
 import noUncheckedErrorStatusInResponse from "./rules/no-unchecked-error-status-in-response.js";
 import noUncheckedNumericParse from "./rules/no-unchecked-numeric-parse.js";
 import noUncheckedUserMediaRef from "./rules/no-unchecked-user-media-ref.js";
+import noUnconfirmedMuteState from "./rules/no-unconfirmed-mute-state.js";
 import noUnconsumedFetchBody from "./rules/no-unconsumed-fetch-body.js";
 import noUnformattedCurrency from "./rules/no-unformatted-currency.js";
 import noUnguardedAsyncTransition from "./rules/no-unguarded-async-transition.js";
 import noUnguardedBrowserStorage from "./rules/no-unguarded-browser-storage.js";
+import noUnguardedCloseListener from "./rules/no-unguarded-close-listener.js";
 import noUnguardedOriginUrlParse from "./rules/no-unguarded-origin-url-parse.js";
 import noUnhandledClipboardWrite from "./rules/no-unhandled-clipboard-write.js";
 import noUnionInComment from "./rules/no-union-in-comment.js";
@@ -273,6 +283,7 @@ import noUseClientInPageOrLayout from "./rules/no-use-client-in-page-or-layout.j
 import noUtcDateAsToday from "./rules/no-utc-date-as-today.js";
 import noVagueSuppressionDescription from "./rules/no-vague-suppression-description.js";
 import noWideInterface from "./rules/no-wide-interface.js";
+import noWordBoundaryBesideNonAsciiLetter from "./rules/no-word-boundary-beside-non-ascii-letter.js";
 import noZodAnyUnknownField from "./rules/no-zod-any-unknown-field.js";
 import noZodEmptyStringDefault from "./rules/no-zod-empty-string-default.js";
 import noZodNativeEnum from "./rules/no-zod-native-enum.js";
@@ -452,6 +463,7 @@ const RULES = {
   "no-boolean-state-soup": noBooleanStateSoup,
   "no-broad-return-type": noBroadReturnType,
   "no-browser-blocking-dialogs": noBrowserBlockingDialogs,
+  "no-browser-read-in-state-init": noBrowserReadInStateInit,
   "no-busy-label-in-closing-action": noBusyLabelInClosingAction,
   "no-check-then-update": noCheckThenUpdate,
   "no-client-server-action-error-inspection": noClientServerActionErrorInspection,
@@ -484,6 +496,7 @@ const RULES = {
   "no-discarded-validation-result": noDiscardedValidationResult,
   "no-dropped-load-failure": noDroppedLoadFailure,
   "no-duplicate-lifecycle-refresh-listeners": noDuplicateLifecycleRefreshListeners,
+  "no-duplicate-module-constant": noDuplicateModuleConstant,
   "no-duplicate-module-function": noDuplicateModuleFunction,
   "no-duplicate-test-case": noDuplicateTestCase,
   "no-duplicate-type-declaration": noDuplicateTypeDeclaration,
@@ -498,6 +511,7 @@ const RULES = {
   "no-excess-jsx-props": noExcessJsxProps,
   "no-excessive-cognitive-complexity": noExcessiveCognitiveComplexity,
   "no-explicit-type-predicate": noExplicitTypePredicate,
+  "no-fallback-font-on-paired-script": noFallbackFontOnPairedScript,
   "no-fat-try-blocks": noFatTryBlocks,
   "no-filler-toast": noFillerToast,
   "no-first-party-module-mock": noFirstPartyModuleMock,
@@ -520,6 +534,7 @@ const RULES = {
   "no-impossible-zod-literal-bounds": noImpossibleZodLiteralBounds,
   "no-in-operator-on-built-in-collections": noInOperatorOnBuiltInCollections,
   "no-independent-await-in-loop": noIndependentAwaitInLoop,
+  "no-inherited-in-check": noInheritedInCheck,
   "no-inherited-table-handler": noInheritedTableHandler,
   "no-inline-zod-refinement": noInlineZodRefinement,
   "no-insecure-random-id": noInsecureRandomId,
@@ -546,6 +561,7 @@ const RULES = {
   "no-magic-arithmetic": noMagicArithmetic,
   "no-magic-z-index": noMagicZIndex,
   "no-manual-async-state-triplet": noManualAsyncStateTriplet,
+  "no-manual-currency-format": noManualCurrencyFormat,
   "no-map-has-then-get": noMapHasThenGet,
   "no-message-origin-string-matching": noMessageOriginStringMatching,
   "no-mirroring-query-data-in-state": noMirroringQueryDataInState,
@@ -625,6 +641,8 @@ const RULES = {
   "no-server-local-time": noServerLocalTime,
   "no-server-only-mock": noServerOnlyMock,
   "no-shared-mutable-zod-default": noSharedMutableZodDefault,
+  "no-shared-request-and-server-error-status": noSharedRequestAndServerErrorStatus,
+  "no-silent-call-room-failure": noSilentCallRoomFailure,
   "no-silent-promise-catch": noSilentPromiseCatch,
   "no-silent-zod-recovery": noSilentZodRecovery,
   "no-single-value-search-params": noSingleValueSearchParams,
@@ -644,6 +662,7 @@ const RULES = {
   "no-storage-in-stateless-modules": noStorageInStatelessModules,
   "no-string-concat-in-loop": noStringConcatInLoop,
   "no-stuck-busy-flag": noStuckBusyFlag,
+  "no-success-status-for-invalid-request": noSuccessStatusForInvalidRequest,
   "no-swap-prone-positional-parameters": noSwapPronePositionalParameters,
   "no-tailwind-important": noTailwindImportant,
   "no-tautological-expect": noTautologicalExpect,
@@ -662,10 +681,12 @@ const RULES = {
   "no-unchecked-error-status-in-response": noUncheckedErrorStatusInResponse,
   "no-unchecked-numeric-parse": noUncheckedNumericParse,
   "no-unchecked-user-media-ref": noUncheckedUserMediaRef,
+  "no-unconfirmed-mute-state": noUnconfirmedMuteState,
   "no-unconsumed-fetch-body": noUnconsumedFetchBody,
   "no-unformatted-currency": noUnformattedCurrency,
   "no-unguarded-async-transition": noUnguardedAsyncTransition,
   "no-unguarded-browser-storage": noUnguardedBrowserStorage,
+  "no-unguarded-close-listener": noUnguardedCloseListener,
   "no-unguarded-origin-url-parse": noUnguardedOriginUrlParse,
   "no-unhandled-clipboard-write": noUnhandledClipboardWrite,
   "no-union-in-comment": noUnionInComment,
@@ -684,6 +705,7 @@ const RULES = {
   "no-utc-date-as-today": noUtcDateAsToday,
   "no-vague-suppression-description": noVagueSuppressionDescription,
   "no-wide-interface": noWideInterface,
+  "no-word-boundary-beside-non-ascii-letter": noWordBoundaryBesideNonAsciiLetter,
   "no-zod-any-unknown-field": noZodAnyUnknownField,
   "no-zod-empty-string-default": noZodEmptyStringDefault,
   "no-zod-native-enum": noZodNativeEnum,

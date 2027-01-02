@@ -438,6 +438,7 @@ from sarj_python_lint.rules.no_singleton_store_call_in_loop import NoSingletonSt
 from sarj_python_lint.rules.no_skip_for_missing_repository_file import NoSkipForMissingRepositoryFile
 from sarj_python_lint.rules.no_slash_collection_root_under_prefix import NoSlashCollectionRootUnderPrefix
 from sarj_python_lint.rules.no_state_dependent_nullable import NoStateDependentNullable
+from sarj_python_lint.rules.no_stdlib_newer_than_target import NoStdlibNewerThanTarget
 from sarj_python_lint.rules.no_swallowed_exception import NoSwallowedException
 from sarj_python_lint.rules.no_sys_path_mutation import NoSysPathMutation
 from sarj_python_lint.rules.no_timedelta_seconds import NoTimedeltaSeconds
@@ -454,6 +455,7 @@ from sarj_python_lint.rules.no_unobserved_task_exception import NoUnobservedTask
 from sarj_python_lint.rules.no_unread_constructor_dependency import NoUnreadConstructorDependency
 from sarj_python_lint.rules.no_unread_failure_reason import NoUnreadFailureReason
 from sarj_python_lint.rules.no_unscoped_async_client_factory import NoUnscopedAsyncClientFactory
+from sarj_python_lint.rules.no_uvicorn_default_log_config import NoUvicornDefaultLogConfig
 from sarj_python_lint.rules.no_validation_error_text_in_log import NoValidationErrorTextInLog
 from sarj_python_lint.rules.no_value_error_forwarder import NoValueErrorForwarder
 from sarj_python_lint.rules.no_wall_clock_in_event_identity import NoWallClockInEventIdentity
@@ -489,6 +491,7 @@ from sarj_python_lint.rules.prefer_itertools_batched import PreferItertoolsBatch
 from sarj_python_lint.rules.prefer_literal_record_field import PreferLiteralRecordField
 from sarj_python_lint.rules.prefer_match_none_check import PreferMatchNoneCheck
 from sarj_python_lint.rules.prefer_model_validate_json import PreferModelValidateJson
+from sarj_python_lint.rules.prefer_named_field_constraint_alias import PreferNamedFieldConstraintAlias
 from sarj_python_lint.rules.prefer_named_literal_alias import PreferNamedLiteralAlias
 from sarj_python_lint.rules.prefer_named_sql_parameters import PreferNamedSqlParameters
 from sarj_python_lint.rules.prefer_named_state_transition import PreferNamedStateTransition
@@ -540,6 +543,7 @@ from sarj_python_lint.rules.require_masked_mcp_errors import RequireMaskedMcpErr
 from sarj_python_lint.rules.require_none_default_in_override_settings import RequireNoneDefaultInOverrideSettings
 from sarj_python_lint.rules.require_oauth_callback_error_params import RequireOauthCallbackErrorParams
 from sarj_python_lint.rules.require_request_model_length_bounds import RequireRequestModelLengthBounds
+from sarj_python_lint.rules.require_server_keep_alive_timeout import RequireServerKeepAliveTimeout
 from sarj_python_lint.rules.require_server_shutdown_timeout import RequireServerShutdownTimeout
 from sarj_python_lint.rules.require_total_enum_mapping import RequireTotalEnumMapping
 from sarj_python_lint.rules.require_websocket_heartbeat import RequireWebsocketHeartbeat
@@ -559,11 +563,13 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoUvicornDefaultLogConfig.id: NoUvicornDefaultLogConfig,
         NoFastapiHttpExceptionHandler.id: NoFastapiHttpExceptionHandler,
         NoLegacyHttpStatusName.id: NoLegacyHttpStatusName,
         NoTimedeltaSeconds.id: NoTimedeltaSeconds,
         RequireMaskedMcpErrors.id: RequireMaskedMcpErrors,
         RequireWebsocketHeartbeat.id: RequireWebsocketHeartbeat,
+        NoStdlibNewerThanTarget.id: NoStdlibNewerThanTarget,
         NoPartialJsonGuard.id: NoPartialJsonGuard,
         NoJsonLogEnvelopeOverwrite.id: NoJsonLogEnvelopeOverwrite,
         NoSplitlinesForJsonLines.id: NoSplitlinesForJsonLines,
@@ -742,6 +748,7 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoChainedLoggerBind.id: NoChainedLoggerBind,
         RequireRequestModelLengthBounds.id: RequireRequestModelLengthBounds,
         RequireServerShutdownTimeout.id: RequireServerShutdownTimeout,
+        RequireServerKeepAliveTimeout.id: RequireServerKeepAliveTimeout,
         NoRawRedirectTargetCheck.id: NoRawRedirectTargetCheck,
         RequireOauthCallbackErrorParams.id: RequireOauthCallbackErrorParams,
         NoValidationErrorTextInLog.id: NoValidationErrorTextInLog,
@@ -808,6 +815,7 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         PreferMatchNoneCheck.id: PreferMatchNoneCheck,
         ExitStackRequiresLifecycleOwner.id: ExitStackRequiresLifecycleOwner,
         PytestTestSizeBudget.id: PytestTestSizeBudget,
+        PreferNamedFieldConstraintAlias.id: PreferNamedFieldConstraintAlias,
         PreferNamedLiteralAlias.id: PreferNamedLiteralAlias,
         PreferNamedStateTransition.id: PreferNamedStateTransition,
         PreferNamedUnionAlias.id: PreferNamedUnionAlias,

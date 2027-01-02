@@ -20,6 +20,7 @@ import { findVariable, getPropertyName, staticString } from "../utils/static-str
 import { isZodModule } from "../utils/zod.js";
 import { hasDirective } from "./_import-binding.js";
 import { inputFunctionExports } from "./_input-function-exports.js";
+import { REQUEST_PARTS, VALIDATOR_TARGETS } from "./_request-parts.js";
 import {
   ZOD_PARSE_METHODS,
   ZOD_STANDALONE_PARSE_FUNCTIONS,
@@ -27,7 +28,7 @@ import {
   zodFactory,
   zodObjectFields,
   type ZodSchemaChain,
-  zodSchemaChain,
+  zodSchemaChain, NON_SCHEMA_METHODS,
 } from "./_zod-schema.js";
 
 const NAME = "require-request-schema-length-bounds";
@@ -42,8 +43,6 @@ const INBOUND_ENTRY_HINT_RE = /(?:Request|Input|Body|Query|Params)Schema\b|zVali
 const HTTP_HANDLER_NAMES: ReadonlySet<string> = new Set([
   "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS",
 ]);
-const VALIDATOR_TARGETS: ReadonlySet<string> = new Set(["query", "json", "param", "form", "header", "cookie"]);
-const REQUEST_PARTS: ReadonlySet<string> = new Set(["query", "params", "headers", "cookies"]);
 const STRING_FACTORIES: ReadonlySet<string> = new Set(["string", "coerce.string"]);
 const WRAPPER_FACTORIES: ReadonlySet<string> = new Set([
   "optional", "nullable", "nullish", "nonoptional", "readonly", "prefault", "catch",
@@ -57,11 +56,6 @@ const REQUEST_READ_METHODS: ReadonlySet<string> = new Set([
 ]);
 const OBJECT_EXTRACT_METHODS: ReadonlySet<string> = new Set(["entries", "fromEntries", "keys", "values"]);
 const URL_CONSTRUCTORS: ReadonlySet<string> = new Set(["URL", "URLSearchParams"]);
-const NON_SCHEMA_METHODS: ReadonlySet<string> = new Set([
-  "decode", "decodeAsync", "encode", "encodeAsync", "isNullable", "isOptional",
-  "parse", "parseAsync", "safeDecode", "safeDecodeAsync", "safeEncode", "safeEncodeAsync",
-  "safeParse", "safeParseAsync", "spa", "toJSONSchema",
-]);
 const WRAPPER_BOUNDING_METHODS: ReadonlySet<string> = new Set([
   "pipe", "refine", "superRefine", "transform",
 ]);

@@ -11,6 +11,7 @@ from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit
 from sarj_python_lint.rules.no_copied_record_expression import NoCopiedRecordExpression
 from sarj_python_lint.rules.no_copied_route_guard import NoCopiedRouteGuard
 from sarj_python_lint.rules.prefer_existing_factory import PreferExistingFactory
+from sarj_python_lint.rules.prefer_named_union_alias import PreferNamedUnionAlias
 from sarj_python_lint.rules.require_explicit_contract_implementation import RequireExplicitContractImplementation
 
 
@@ -55,6 +56,14 @@ _OTHERS = {
     ),
     "other_parts.py": _UNRELATED.format(number=0),
     "other_reports.py": "from app import clocks\n\nREPORT = clocks.Report\nprint(vars(REPORT))\n",
+    "other_types.py": (
+        "from typing import TypeVar\n\nfrom app.parts import Left, Right\n\n"
+        'Kind = TypeVar("Kind")\n\n\ndef first(kind: Left | Right | bytes) -> Left | Kind | None:\n    return None\n'
+    ),
+    "other_unions.py": (
+        "from app.loans import Loan\nfrom app.parts import Left\n\n\n"
+        "def second(kind: Loan | Left | bytes) -> Loan | int | None:\n    return None\n"
+    ),
     "other_routes.py": _ROUTES.format(name="stock"),
 }
 
@@ -124,6 +133,12 @@ def test_checking_one_module_does_not_parse_unrelated_modules(tmp_path: Path) ->
             "def orders(user: str = Depends(current_user)) -> str:\n    return user\n\n\n"
             'def missing() -> HTTPException:\n    return HTTPException(404, "No order")\n',
             id="route-without-a-check-to-share",
+        ),
+        pytest.param(
+            PreferNamedUnionAlias,
+            "from app.clocks import Report\nfrom app.loans import Loan\n\n\n"
+            "def due(item: Loan | Report | int) -> str | bytes | bool:\n    return str(item)\n",
+            id="union-of-types-that-no-other-module-names-together",
         ),
     ],
 )

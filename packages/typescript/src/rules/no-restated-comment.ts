@@ -10,6 +10,7 @@ import type { Comment } from "@oxlint/plugins";
 import { defineRule, type Node } from "../types.js";
 import { parentOf } from "../utils/ast.js";
 import { commentLineEndings, wholeLineRemovalRange } from "../utils/comment-edits.js";
+import { NON_ASCII_LETTER_RE } from "../utils/comment-wall.js";
 import {
   codeTokens,
   contentTokens,
@@ -41,7 +42,6 @@ const SEMANTIC_RELATION_RE = /\b(?:only|if|unless|when|while|except|each|every|a
 
 const ACTION_STMT_RE = /[\w.$\])]\s*\(|^\s*(?:return|throw|await|yield)\b/;
 
-const NON_ASCII_LETTER_RE = /[^\p{ASCII}\p{N}\p{P}\p{Z}]/u;
 const WALL_NARRATION_RE =
   /^(?:(?:\d+[.)]|(?:phase|step)\s+\d+\s*:?)\s*)?(?:add|build|call|check|compute|copy|count|create|fetch|filter|find|get|handle|load|map|merge|parse|process|read|remove|return|save|send|set|sort|store|update|validate|write)(?:s|es|d|ed|ing)?\b/i;
 const WALL_CLUSTER_MAX_LINE_GAP = 8;

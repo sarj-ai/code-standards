@@ -22,6 +22,12 @@
         "severity": "error"
       }
     ],
+    "@sarj/no-unlayered-tailwind-base": [
+      true,
+      {
+        "severity": "warning"
+      }
+    ],
     "@sarj/no-unsafe-outline-none": [
       true,
       {

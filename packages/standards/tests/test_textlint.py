@@ -1740,6 +1740,7 @@ def test_registry_exposes_complete_neutral_rule_metadata() -> None:
         "workflow-pull-request-concurrency",
         "workflow-runner-image-version",
         "workflow-setup-terraform-wrapper",
+        "workflow-stale-pull-request-base",
         "workflow-terraform-plugin-cache",
         "hidden-markdown-heading",
         "iac-source-coupled-test",
@@ -1750,6 +1751,7 @@ def test_registry_exposes_complete_neutral_rule_metadata() -> None:
         "no-unsafe-command-argument-interpolation",
         "no-wildcard-secret-read-permission",
         "openapi-operation-id-carries-url",
+        "openapi-private-schema-name",
         "openapi-schema-module-path",
         "install-signature-check-disabled",
         "pipefail-grep-quiet",
@@ -1764,6 +1766,7 @@ def test_registry_exposes_complete_neutral_rule_metadata() -> None:
         "workflow-tool-version-matches-mise",
         "workflow-job-timeout",
         "build-image-digest",
+        "wrangler-opennext-html-handling",
     }
 
     for rule_id, meta in textlint.REGISTRY.items():

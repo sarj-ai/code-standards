@@ -13,6 +13,8 @@ ruleTester({ lang: "tsx" }).run("no-magic-z-index", rule, {
     { name: "accepts standard Tailwind z-index scale", code: '<header className="sticky top-0 z-20 z-50" />', filename: COMPONENT },
     { name: "ignores static constant that is not used in className or a class compositor", code: 'const LABEL = "z-[80]"; export const title = () => LABEL;', filename: COMPONENT },
     { name: "ignores reassigned local binding used in className", code: 'let cls = "z-[80]"; cls = "z-10"; export const Box = () => <div className={cls} />;', filename: COMPONENT },
+    { name: "treats numeric literal member access as static lookup", code: 'const LEVELS = { 0: "z-10", 1: "z-[999]" }; export const Box = () => <div className={cn(LEVELS[0])} />;', filename: COMPONENT },
+    { name: "handles cyclic object member references without hanging", code: 'const A: Record<string, any> = { self: A, loop: A.loop }; export const Box = ({ k }: { k: string }) => <div className={cn(A[k], A.self, A.loop)} />;', filename: COMPONENT },
     { name: "accepts z-index backed by CSS custom property", code: '<header className="z-[var(--z-sticky)] [z-index:var(--z-sticky)]" />', filename: COMPONENT },
     { name: "accepts bracketed numbers up to maxZIndex", code: '<div className="z-[1] z-[50] -z-[1] z-[-1] [z-index:50] sm:!z-[10]" />', filename: COMPONENT },
     { name: "accepts a custom property after an underscore", code: '<div className="z-[calc(1_+_var(--z-sticky))]" />', filename: COMPONENT },
@@ -89,6 +91,17 @@ ruleTester({ lang: "tsx" }).run("no-magic-z-index", rule, {
       filename: COMPONENT,
       options: [{ maxZIndex: 20 }],
       errors: ["z-[21]", "[z-index:21]", "z-21", "z-[calc(1+1)]", "z-[auto]", "[z-index:auto]"].map((utility) => ({ messageId: "arbitraryZIndex", data: { utility } })),
+    },
+    {
+      name: "flags sibling member lookups on the same local const class map",
+      code: 'const MAP = { a: "z-[60]", b: "z-[70]" }; const CELL = { x: { cls: "z-[80]", badge: "z-[90]", label: "z-[999]" } }; export const Box = ({ k }: { k: keyof typeof CELL }) => <><div className={cn(MAP.a, MAP.b)} /><div className={cn(CELL[k].cls, CELL[k].badge)} /></>;',
+      filename: COMPONENT,
+      errors: [
+        { messageId: "arbitraryZIndex", data: { utility: "z-[60]" } },
+        { messageId: "arbitraryZIndex", data: { utility: "z-[70]" } },
+        { messageId: "arbitraryZIndex", data: { utility: "z-[80]" } },
+        { messageId: "arbitraryZIndex", data: { utility: "z-[90]" } },
+      ],
     },
     {
       name: "respects custom maxZIndex option",

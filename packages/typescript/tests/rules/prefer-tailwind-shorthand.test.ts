@@ -1,9 +1,26 @@
-import { expect, it } from "vitest";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, expect, it } from "vitest";
 
 import { RULES } from "../../src/catalog.js";
 import rule from "../../src/rules/prefer-tailwind-shorthand.js";
 import { verifyRuleExamples } from "../../src/verify-rule-examples.js";
 import { ruleTester } from "./_tester.js";
+
+const TEMP_ROOT = mkdtempSync(join(tmpdir(), "sarj-tw-shorthand-"));
+const V4_DIR = join(TEMP_ROOT, "v4");
+const V3_DIR = join(TEMP_ROOT, "v3");
+mkdirSync(V4_DIR, { recursive: true });
+mkdirSync(V3_DIR, { recursive: true });
+writeFileSync(join(V4_DIR, "package.json"), JSON.stringify({ dependencies: { tailwindcss: "^4.1.0" } }));
+writeFileSync(join(V3_DIR, "package.json"), JSON.stringify({ dependencies: { tailwindcss: "^3.4.17" } }));
+const V4_FILE = join(V4_DIR, "dialog.tsx");
+const V3_FILE = join(V3_DIR, "dialog.tsx");
+
+afterAll(() => {
+  rmSync(TEMP_ROOT, { recursive: true, force: true });
+});
 
 ruleTester({ lang: "tsx" }).run("prefer-tailwind-shorthand", rule, {
   valid: [
@@ -42,6 +59,20 @@ ruleTester({ lang: "tsx" }).run("prefer-tailwind-shorthand", rule, {
     {
       name: "ignores non-compositor string literals",
       code: 'const label = "w-4 h-4 px-4 py-4";',
+    },
+    {
+      name: "skips conflicting border-width and corner-radius overlaps",
+      code: '<div className="border-t border-b border-t-2 rounded-tl-md rounded-tr-md rounded-card rounded-tl-md rounded-tr-md rounded-t-sm" />',
+    },
+    {
+      name: "skips border color pairs and Tailwind v3 translate pairs",
+      filename: V3_FILE,
+      code: '<div className="border-t-red-500 border-b-red-500 -translate-x-1/2 -translate-y-1/2 translate-x-[-50%] translate-y-[-50%]" />',
+    },
+    {
+      name: "skips Tailwind v4 translate pair when translate-z or translate-3d is present",
+      filename: V4_FILE,
+      code: '<div className="translate-x-4 translate-y-4 translate-z-2" />',
     },
   ],
   invalid: [
@@ -100,6 +131,57 @@ ruleTester({ lang: "tsx" }).run("prefer-tailwind-shorthand", rule, {
       code: 'const el = <div className={`flex w-4 h-4 ${extra}`} />;',
       output: 'const el = <div className={`flex size-4 ${extra}`} />;',
       errors: [{ messageId: "preferShorthand", data: { shorthand: "size-4", classes: "w-4 h-4" } }],
+    },
+    {
+      name: "collapses border-axis pairs while keeping orthogonal border color and style",
+      code: '<div className="border-t border-b border-gray-200 border-dashed md:border-s-2 md:border-e-2" />',
+      output: '<div className="border-y border-gray-200 border-dashed md:border-x-2" />',
+      errors: [
+        {
+          messageId: "preferShorthand",
+          data: { shorthand: "border-y md:border-x-2", classes: "border-t border-b md:border-s-2 md:border-e-2" },
+        },
+      ],
+    },
+    {
+      name: "collapses 4-side borders and 4-corner radii to single shorthands in one pass",
+      code: '<div className="border-t border-b border-s border-e rounded-tl-md rounded-tr-md rounded-bl-md rounded-br-md" />',
+      output: '<div className="border rounded-md" />',
+      errors: [
+        {
+          messageId: "preferShorthand",
+          data: {
+            shorthand: "border rounded-md",
+            classes: "border-t border-b border-s border-e rounded-tl-md rounded-tr-md rounded-bl-md rounded-br-md",
+          },
+        },
+      ],
+    },
+    {
+      name: "collapses top and logical start/end corner pairs while preserving disjoint bottom radius",
+      code: '<div className="rounded-tl-[5px] rounded-tr-[5px] rounded-b-none" />',
+      output: '<div className="rounded-t-[5px] rounded-b-none" />',
+      errors: [
+        {
+          messageId: "preferShorthand",
+          data: { shorthand: "rounded-t-[5px]", classes: "rounded-tl-[5px] rounded-tr-[5px]" },
+        },
+      ],
+    },
+    {
+      name: "collapses Tailwind v4 translate-x and translate-y pairs",
+      filename: V4_FILE,
+      code: '<div className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 md:translate-x-[-50%] md:translate-y-[-50%]" />',
+      output: '<div className="fixed top-1/2 left-1/2 -translate-1/2 md:translate-[-50%]" />',
+      errors: [
+        {
+          messageId: "preferShorthand",
+          data: {
+            shorthand: "-translate-1/2 md:translate-[-50%]",
+            classes: "-translate-x-1/2 -translate-y-1/2 md:translate-x-[-50%] md:translate-y-[-50%]",
+          },
+        },
+      ],
     },
   ],
 });

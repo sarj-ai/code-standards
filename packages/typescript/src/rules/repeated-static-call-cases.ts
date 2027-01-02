@@ -12,14 +12,13 @@ import { docsUrl } from "../utils/docs-url.js";
 import { importSpecifierName } from "../utils/import-specifier-name.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
+import { EXPECT_MODIFIERS, TEST_MODIFIERS } from "../utils/test-vocabulary.js";
 import { duplicateTestBodyCandidate } from "./duplicate-test-body.js";
 
 const NAME = "repeated-static-call-cases";
 
 const TEST_MODULES: ReadonlySet<string> = new Set(["@jest/globals", "@playwright/test", "bun:test", "node:test", "vitest"]);
 const TEST_NAMES: ReadonlySet<string> = new Set(["it", "test"]);
-const TEST_MODIFIERS: ReadonlySet<string> = new Set(["concurrent", "fails", "only", "sequential", "skip"]);
-const EXPECT_MODIFIERS: ReadonlySet<string> = new Set(["not", "rejects", "resolves"]);
 const SNAPSHOT_MATCHERS = /snapshot/iu;
 const MIN_CASES = 3;
 

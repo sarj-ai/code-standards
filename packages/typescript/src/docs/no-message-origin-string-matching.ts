@@ -11,8 +11,9 @@ export const NO_MESSAGE_ORIGIN_STRING_MATCHING_DOCUMENTATION = {
   category: "security",
   requiresTypeInformation: false,
   limitations: [
-    "Only inline callbacks registered for message on ambient addEventListener, window, self or globalThis are tracked by variable identity.",
-    "Named listeners, event aliases, transformed origin strings, regular expressions and cross-file authorization helpers are not followed. Ordinary object.origin strings and shadowed globals are preserved.",
+    "Tracks message listeners registered on ambient addEventListener, window, self or globalThis (via addEventListener or onmessage), including inline callbacks, stable local functions, addEventListener handleEvent objects, and single-argument bind wrappers.",
+    "Follows un-reassigned event parameters (including after a TypeScript this parameter), destructured or aliased event.origin bindings, empty-string fallbacks, case/whitespace normalizers, startsWith/endsWith/includes/indexOf/lastIndexOf, and string or unanchored regex checks via search/match/test/exec.",
+    "Anchored full-string regular expressions (with ^ and $ covering every branch, including grouped alternations and /v character classes), dynamic regular expressions, cross-file authorization helpers, non-window MessagePort/WebSocket listeners, ordinary object.origin strings and shadowed globals are preserved.",
     "This detects imprecise incoming origin matching, not all missing authorization checks. Outgoing target origins remain owned by Unicorn's require-post-message-target-origin rule.",
   ],
   references: [
@@ -44,6 +45,38 @@ export const NO_MESSAGE_ORIGIN_STRING_MATCHING_DOCUMENTATION = {
           path: "src/listener.ts",
           source:
             'window.addEventListener("message", event => { if (event.origin.startsWith("https://trusted.example")) accept(event.data); });',
+        },
+      ],
+      focusPath: "src/listener.ts",
+      expectedCount: 1,
+      public: true,
+    },
+    {
+      id: "named-listener-exact",
+      scenarioId: "named-listener",
+      title: "Validate the exact origin inside a named listener",
+      outcome: "no-match",
+      files: [
+        {
+          path: "src/listener.ts",
+          source:
+            'const onMessage = ({ origin, data }: MessageEvent) => { if (origin === window.location.origin) accept(data); };\nwindow.addEventListener("message", onMessage);',
+        },
+      ],
+      focusPath: "src/listener.ts",
+      expectedCount: 0,
+      public: true,
+    },
+    {
+      id: "named-listener-prefix",
+      scenarioId: "named-listener",
+      title: "Review a spoofable prefix check inside a named listener",
+      outcome: "match",
+      files: [
+        {
+          path: "src/listener.ts",
+          source:
+            'const onMessage = ({ origin, data }: MessageEvent) => { if (origin.startsWith("https://trusted.example")) accept(data); };\nwindow.addEventListener("message", onMessage);',
         },
       ],
       focusPath: "src/listener.ts",

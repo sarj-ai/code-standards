@@ -13,6 +13,7 @@
 
 import { defineRule, type ESTree, type Node } from "../types.js";
 import { isFunction, outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
+import { GLOBAL_RECEIVERS } from "../utils/built-in-names.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile } from "../utils/paths.js";
 import { findVariable, getPropertyName, staticString } from "../utils/static-string.js";
@@ -20,7 +21,6 @@ import type { TsrsFile, TsrsServices, TsrsSymbol, TsrsType, TsrsTypeFlags } from
 import { tsrsServices } from "../utils/tsrs-services.js";
 
 const NAME = "no-logical-or-fallback";
-const GLOBAL_RECEIVERS: ReadonlySet<string> = new Set(["globalThis", "window", "self"]);
 
 // View of a type: string/number/bigint/boolean-like, type parameter, and which of the three fallback types it is.
 const PRIMITIVE = 1;

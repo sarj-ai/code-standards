@@ -13,6 +13,7 @@
 
 import { defineRule, type ESTree, type Node, type SourceCode, type TsVariable } from "../types.js";
 import { outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
+import { GLOBAL_RECEIVERS } from "../utils/built-in-names.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile } from "../utils/paths.js";
 import { findVariable, getPropertyName, staticString } from "../utils/static-string.js";
@@ -23,7 +24,6 @@ import { incompatibleWrite, type TypedWrite } from "./_incompatible-write.js";
 const NAME = "no-invalid-typed-mutation";
 
 type NativeNamespace = "Object" | "Reflect";
-const GLOBAL_RECEIVERS: ReadonlySet<string> = new Set(["globalThis", "window", "self"]);
 const NAMESPACE_OR_RECEIVER: ReadonlySet<string> = new Set(["Object", "Reflect", ...GLOBAL_RECEIVERS]);
 const SUPPORTED_METHODS: Readonly<Record<NativeNamespace, ReadonlySet<string>>> = {
   Object: new Set(["assign", "defineProperty", "defineProperties", "setPrototypeOf"]),

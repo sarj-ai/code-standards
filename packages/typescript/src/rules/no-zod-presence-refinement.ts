@@ -14,6 +14,7 @@ import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { getPropertyName, staticString } from "../utils/static-string.js";
+import { EQUALITY_OPERATORS } from "../utils/syntax-kinds.js";
 import {
   ABSENT_MARKERS,
   type AbsenceState,
@@ -37,7 +38,6 @@ import { zodFactory } from "./_zod-schema.js";
 
 const NAME = "no-zod-presence-refinement";
 const REFINEMENTS: ReadonlySet<string> = new Set(["refine", "superRefine"]);
-const EQUALITY: ReadonlySet<string> = new Set(["===", "!==", "==", "!="]);
 const MAX_DEPTH = 4;
 const MAX_FIELDS = 8;
 
@@ -139,7 +139,7 @@ function presence(node: Node, env: Env): Formula | null {
     case "CallExpression":
       return presenceCall(value, env);
     case "BinaryExpression":
-      return EQUALITY.has(value.operator) ? comparison(value, env) : null;
+      return EQUALITY_OPERATORS.has(value.operator) ? comparison(value, env) : null;
     default:
       return null;
   }

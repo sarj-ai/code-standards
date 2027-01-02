@@ -8,6 +8,10 @@ import { ruleTester } from "./_tester.js";
 const zod = (fields: string): string => `import { z } from "zod";\nexport const Settings = z.object({ ${fields} });`;
 const hidden = (name: string, example: string) => ({ messageId: "nameUnit" as const, data: { name, example } });
 const TIMEOUT = [hidden("timeout", "timeoutMs")];
+const timed = (name: string, example: string, timer = "setTimeout") => ({ messageId: "nameTimerUnit" as const, data: { name, example, timer } });
+const shorthand = (name: string, example: string) => ({ messageId: "nameDefaultUnit" as const, data: { name, example } });
+const seconds = (name: string, example: string) => ({ messageId: "nameSeconds" as const, data: { name, example } });
+const NOW = [seconds("now", "nowSeconds")];
 const DEFAULT = [{ ...hidden("timeout", "timeoutMs"), messageId: "nameDefaultUnit" as const }];
 const KEY = [{ ...hidden("timeout", "timeoutMs"), messageId: "nameKeyUnit" as const }];
 
@@ -28,7 +32,18 @@ ruleTester().run("require-time-unit-in-name", rule, {
     { name: "timer parameter with a named type", code: "function wait(delay: Milliseconds) { setTimeout(done, delay); }" },
     { name: "timer parameter with a documented unit", code: "/** @param delay In milliseconds. */\nfunction wait(delay: number) { setTimeout(done, delay); }" },
     { name: "timer receives a conversion", code: "function wait(delay: number) { setTimeout(done, delay * 1000); }" },
-    { name: "destructured timer parameter", code: "function wait({ delay }: { delay: number }) { setTimeout(done, delay); }" },
+    { name: "destructured timer delay with its unit", code: "function wait({ delayMs }: { delayMs: number }) { setTimeout(done, delayMs); }" },
+    { name: "destructured timer delay with a named type", code: "function wait({ delay }: { delay: Milliseconds }) { setTimeout(done, delay); }" },
+    { name: "destructured timer delay of an unknown type", code: 'import type { Props } from "./props"; function wait({ delay }: Props) { setTimeout(done, delay); }' },
+    { name: "timer delay whose unit stands at the property", code: "interface Props {\n  /** In ms. */\n  hold: number;\n}\nfunction wait({ hold }: Props) { setTimeout(done, hold); }" },
+    { name: "timer delay in the props of a library", code: 'import type { TipOptions } from "tooltips"; function Tip({ hold = 300 }: TipOptions) { setTimeout(done, hold); }' },
+    { name: "timer delay under a key in snake_case", code: "interface Limit { retry_after: number }\nfunction wait(limit: Limit) { const { retry_after } = limit; setTimeout(done, retry_after); }" },
+    { name: "default of a property whose named type is out of sight", code: "type Ms = number; function first({ wait = 300 }: Readonly<{ wait?: Ms }>) { setTimeout(done, wait); } function second({ inner: { hold = 300 } }: { inner: { hold?: Ms } }) { setTimeout(done, hold); }" },
+    { name: "timer delay under a short name", code: "const sleep = (t: number) => new Promise((resolve) => { setTimeout(resolve, t); });" },
+    { name: "timer delay computed here", code: "const wait = until - Date.now(); setTimeout(done, wait);" },
+    { name: "timer delay in milliseconds under short unit names", code: "function wait(msecs: number, holdMillisec: number) { setTimeout(done, msecs); setTimeout(done, holdMillisec); }" },
+    { name: "timer delay in other abort signals", code: "function load(AbortSignal: Signals, wait: number) { AbortSignal.timeout(wait); Other.timeout(wait); }" },
+    { name: "window timer replaced", code: "window.setTimeout = scheduleInSeconds; function pause(wait: number) { window.setTimeout(done, wait); }" },
     { name: "reassigned timer parameter", code: "function wait(delay: number) { delay *= 1000; setTimeout(done, delay); }" },
     { name: "shadowed timer", code: "function wait(delay: number, setTimeout: Schedule) { setTimeout(done, delay); }" },
     { name: "reassigned native timer", code: "setTimeout = scheduleInSeconds; function wait(delay: number) { setTimeout(done, delay); }" },
@@ -71,8 +86,30 @@ ruleTester().run("require-time-unit-in-name", rule, {
     { name: "loose Zod object", code: 'import { z } from "zod"; z.looseObject({ duration: z.number() });' },
     { name: "contract of another service", code: 'import { z } from "zod"; const JobFromApiSchema = z.object({ duration: z.number() });' },
     { name: "schema of another library", code: 'import { z } from "other"; z.object({ timeout: z.number() });' },
+    { name: "seconds with their unit", code: "const nowSeconds = Math.floor(Date.now() / 1000); const AGE_S = ageMs / 1000;" },
+    { name: "clock that stays in milliseconds", code: "const now = Date.now(); const today = Math.floor(Date.now() / 86_400_000); const rounded = Math.floor(Date.now() / 1000) * 1000;" },
+    { name: "names that mean seconds by definition", code: "const iat = Math.floor(Date.now() / 1000); const exp = iat + 60; const unixStart = Date.parse(start) / 1000; const unixtime = Date.now() / 1000; const nowsec = Date.now() / 1000; const t = Date.now() / 1000;" },
+    { name: "thousandth of something else", code: "const kilobytes = size / 1000; const price = total() / 1000; const items = forms / 1000;" },
+    { name: "seconds under a comment that says so", code: "// Seconds, like the token.\nconst now = Math.floor(Date.now() / 1000);" },
+    { name: "seconds with a type that says so", code: "const now: UnixSeconds = toUnix(Date.now() / 1000); const start = (Date.now() / 1000) as UnixSeconds; const end: UnixSeconds = Date.now() / 1000;" },
+    { name: "seconds inside a text", code: 'const label = elapsedMs / 1000 + " s"; const line = "after " + elapsedMs / 1000; const text = `${elapsedMs / 1000}`;' },
+    { name: "seconds after a text", code: 'const line = "[" + user + "] " + elapsedMs / 1000; const text = prefix + elapsedMs / 1000;' },
+    { name: "sum of seconds and something else", code: "const score = likes - ageMs / 1000; const mixed = Date.now() / 1000 + retryDelayMs; const wrong = Date.now() / 1000 + RETRY_MS;" },
+    { name: "plural acronym or rate", code: "const share = totalVMs / 1000; const price = costPerMs / 1000; const cost = COST_PER_MS / 1000;" },
+    { name: "seconds under a name that a framework looks up", code: "export const maxDuration = BUDGET_MS / 1000;" },
+    { name: "seconds from another clock or another Math", code: "function read(Date: Clock) { const now = Date.now() / 1000; } function round(Math: Tools) { const now = Math.floor(Date.now() / 1000); } const later = clock.now() / 1000;" },
+    { name: "seconds under the key of a library", code: 'import type { SignOptions } from "tokens"; function sign({ now = Date.now() / 1000 }: SignOptions) {}' },
   ],
   invalid: [
+    { name: "current time in seconds", code: "const now = Math.floor(Date.now() / 1000);", errors: NOW },
+    { name: "current time in seconds by a constant", code: "const now = Math.round(nowMs / MS_PER_SECOND); const START_AT = performance.now() / MILLISECONDS_PER_SECOND;", errors: [...NOW, seconds("START_AT", "START_AT_SECONDS")] },
+    { name: "elapsed seconds", code: "const diff = (Date.now() - date.getTime()) / 1_000;", errors: [seconds("diff", "diffSeconds")] },
+    { name: "seconds of an object in milliseconds", code: "const wait_time = Math.ceil(options.waitMs / 1000);", errors: [seconds("wait_time", "wait_time_seconds")] },
+    { name: "moment after a number of seconds", code: "const expiresAt = Math.floor(Date.now() / 1000) + LIFETIME;", errors: [seconds("expiresAt", "expiresAtSeconds")] },
+    { name: "moment after a product of seconds", code: "const _until = Math.floor(Date.now() / 1000) + 60 * 60;", errors: [seconds("_until", "_untilSeconds")] },
+    { name: "seconds that a timer reads as milliseconds", code: "function pause(wait: number = delayMs / 1000) { setTimeout(run, wait); }", errors: [seconds("wait", "waitSeconds"), timed("wait", "waitMs")] },
+    { name: "default in seconds", code: "function sign(now: number = Math.floor(Date.now() / 1000)) {} function verify({ now = Math.floor(Date.now() / 1000) }: { now?: number }) {}", errors: [...NOW, ...NOW] },
+    { name: "asserted number of seconds", code: "const now = Math.floor((Date.parse(start) as number) / 1000) as number;", errors: NOW },
     { name: "constant", code: "export const PRINT_TIMEOUT = 9000;", errors: [hidden("PRINT_TIMEOUT", "PRINT_TIMEOUT_MS")] },
     { name: "camelCase and fraction", code: "const fadeDuration = 0.4;", errors: [hidden("fadeDuration", "fadeDurationMs")] },
     { name: "number asserted as a number", code: "const timeout = <number>9000;", errors: TIMEOUT },
@@ -99,6 +136,17 @@ ruleTester().run("require-time-unit-in-name", rule, {
       code: "function start(interval: number) {\n  return () => {\n    setTimeout(done, interval);\n    setInterval(done, interval);\n  };\n}",
       errors: [{ ...hidden("interval", "intervalMs"), line: 1, column: 16 }],
     },
+    { name: "timer delay under a word that is no time span", code: "function type(text: string, speed = 28) { setInterval(next, speed); }", errors: [timed("speed", "speedMs", "setInterval")] },
+    { name: "timer delay in a promise", code: "const pause = (wait: number) => new Promise((resolve) => { setTimeout(resolve, wait); });", errors: [timed("wait", "waitMs")] },
+    { name: "optional timer delay", code: "function first(wait?: number) { setTimeout(done, wait); } function second(wait: number | undefined) { setTimeout(done, wait); }", errors: [timed("wait", "waitMs"), timed("wait", "waitMs")] },
+    { name: "window timer", code: "function pause(wait: number) { window.setTimeout(done, wait); }", errors: [timed("wait", "waitMs")] },
+    { name: "timer delay without a wait by default", code: "function pause(delay = 0) { setTimeout(done, delay); }", errors: [hidden("delay", "delayMs")] },
+    { name: "timer delay in an inline props type", code: "function Typed({ text, delay = 0 }: { text: string; delay?: number }) { useEffect(() => { setTimeout(done, delay); }, [delay]); }", errors: [shorthand("delay", "delayMs")] },
+    { name: "timer delay in a declared props type", code: "type Props = { hold: number }; function Toast({ hold }: Props) { setTimeout(done, hold); }", errors: [shorthand("hold", "holdMs")] },
+    { name: "timer above the default it reads", code: "const start = () => setTimeout(done, timeout); const { timeout = 300 } = options;", errors: DEFAULT },
+    { name: "property under another variable name", code: "function Toast({ hold: wait }: { hold: number }) { setTimeout(done, wait); }", errors: [timed("wait", "waitMs")] },
+    { name: "limit of a request, taken from its options", code: "interface Options { timeout?: number | undefined }\nfunction load(options: Options) { const { timeout = this.limit } = options; return AbortSignal.timeout(timeout); }", errors: DEFAULT },
+    { name: "destructured span with a default is reported once", code: "function wait({ timeout = 300 }: { timeout?: number }) { setTimeout(done, timeout); }", errors: DEFAULT },
     { name: "typed arrow parameter passed to a timer", code: "const wait = (delay: number) => setTimeout(done, delay);", errors: [hidden("delay", "delayMs")] },
     {
       name: "timer property written on a shadowed global object",

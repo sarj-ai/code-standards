@@ -7,13 +7,14 @@
 
 import { defineRule, type ESTree, type Node } from "../types.js";
 import { parentOf, unwrapExpression } from "../utils/ast.js";
+import { GLOBAL_RECEIVERS } from "../utils/built-in-names.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { nativeFetchReference } from "../utils/native-fetch-reference.js";
 import { isScriptFile, isTestFile } from "../utils/paths.js";
 import { findVariable, staticPropertyName } from "../utils/static-string.js";
+import { ANALYTICS_SEGMENTS } from "./_analytics-segments.js";
 
 const NAME = "no-raw-fetch-outside-clients";
-const GLOBAL_FETCH_RECEIVERS: ReadonlySet<string> = new Set(["globalThis", "self", "window"]);
 
 interface RuleOptions {
   /** Regular-expression sources matched against the filename. */
@@ -49,17 +50,6 @@ const INTERNAL_MUTATION_METHODS: ReadonlySet<string> = new Set([
   "PUT",
   "DELETE",
   "PATCH",
-]);
-
-const ANALYTICS_SEGMENTS: ReadonlySet<string> = new Set([
-  "analytics",
-  "telemetry",
-  "track",
-  "log",
-  "ping",
-  "beacon",
-  "metrics",
-  "event",
 ]);
 
 const SERVER_ACTION_SKIP_FILE_RE =
@@ -300,7 +290,7 @@ export default defineRule({
       }
       if (callee.type !== "MemberExpression" || staticPropertyName(callee, context.sourceCode) !== "fetch") return false;
       const receiver = unwrapExpression(callee.object);
-      return receiver.type === "Identifier" && GLOBAL_FETCH_RECEIVERS.has(receiver.name) && resolvesToGlobal(receiver);
+      return receiver.type === "Identifier" && GLOBAL_RECEIVERS.has(receiver.name) && resolvesToGlobal(receiver);
     }
 
     function isMutationMethod(node: Node | null): boolean {

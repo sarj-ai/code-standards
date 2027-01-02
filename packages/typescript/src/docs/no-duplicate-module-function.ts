@@ -1,9 +1,9 @@
 /** @fileoverview no-duplicate-module-function — the documentation and executable examples of `@sarj/no-duplicate-module-function`. */
 
 import type { RuleDocumentation } from "../documentation.js";
+import { SHOP_MANIFEST } from "./_shop-manifest.js";
 
 const FORMAT_PRICE = "function formatPrice(cents: number, currency: string) {\n  const amount = (cents / 100).toFixed(2);\n  return `${amount} ${currency.toUpperCase()}`;\n}\n";
-const MANIFEST = '{ "name": "shop" }\n';
 
 export const NO_DUPLICATE_MODULE_FUNCTION_DOCUMENTATION = {
   defaultLevel: "warning",
@@ -26,7 +26,7 @@ export const NO_DUPLICATE_MODULE_FUNCTION_DOCUMENTATION = {
       title: "Import the function",
       outcome: "no-match",
       files: [
-        { path: "package.json", source: MANIFEST },
+        { path: "package.json", source: SHOP_MANIFEST },
         { path: "src/cart/total.ts", source: "import { formatPrice } from '../format-price';\nexport const total = (cents: number) => formatPrice(cents, 'sar');\n" },
         { path: "src/format-price.ts", source: `export ${FORMAT_PRICE}` },
       ],
@@ -39,7 +39,7 @@ export const NO_DUPLICATE_MODULE_FUNCTION_DOCUMENTATION = {
       title: "Do not copy the function into another module",
       outcome: "match",
       files: [
-        { path: "package.json", source: MANIFEST },
+        { path: "package.json", source: SHOP_MANIFEST },
         { path: "src/cart/total.ts", source: `${FORMAT_PRICE}export const total = (cents: number) => formatPrice(cents, 'sar');\n` },
         { path: "src/format-price.ts", source: `export ${FORMAT_PRICE}` },
       ],
@@ -52,7 +52,7 @@ export const NO_DUPLICATE_MODULE_FUNCTION_DOCUMENTATION = {
       title: "Functions that read different constants are not copies",
       outcome: "no-match",
       files: [
-        { path: "package.json", source: MANIFEST },
+        { path: "package.json", source: SHOP_MANIFEST },
         { path: "src/invoices.ts", source: "const PREFIX = 'INV';\nexport const toReference = (id: number) => `${PREFIX}-${String(id).padStart(6, '0')}`.toUpperCase();\n" },
         { path: "src/refunds.ts", source: "const PREFIX = 'REF';\nexport const toReference = (id: number) => `${PREFIX}-${String(id).padStart(6, '0')}`.toUpperCase();\n" },
       ],

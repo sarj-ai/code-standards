@@ -15,11 +15,18 @@ _NOTICE_BYTES: Final = 150
 
 _RATING: Final = "low|small|medium|good|decent|n/a"
 _CATEGORIES: Final = "alignment|impact|verification|rollback cost|error detection"
-_TABLE_HEADER: Final = r"\| Category \| Verdict \|\n\| --- \| --- \|\n"
-_RISK_TABLE = re.compile(
-    rf"(?:\*\*(?:low|medium)\*\*\n\n{_TABLE_HEADER}|{_TABLE_HEADER}\| Overall \| (?:low|medium) \|\n)"
-    rf"(?:\| (?:{_CATEGORIES}) \| (?:{_RATING})(?: [✅👀])? \|(?:\n|\Z))+",
+_PASSED: Final = "goal|scope|correctness|regressions|tests|verification|operational safety|rollback"
+_CARD_SEPARATOR: Final = r"(?:[:*]+(?:[ \t]+\**)?|[ \t]\|[ \t]\**)"
+_RATING_LINE = re.compile(
+    r"\**(?:low|medium)\**|\| category \| verdict \||\|(?: ?:?-+:? ?\|)+"
+    rf"|(?:[-*] |\| )?\**(?:(?:merge risk|overall){_CARD_SEPARATOR}(?:low|medium)"
+    rf"|(?:{_CATEGORIES}|collisions|coverage|operational risk){_CARD_SEPARATOR}(?:{_RATING}|thorough)"
+    rf"|(?:{_PASSED})(?: / (?:{_PASSED}))?{_CARD_SEPARATOR}(?:good|pass)"
+    rf"|promotion prerequisites{_CARD_SEPARATOR}none\.?)\**(?:[ \t]*[✅👀])?(?:[ \t]*\|)?",
     re.IGNORECASE,
+)
+_RESULTS_TABLE = re.compile(
+    r"\|(?![^|\n]*risk)[^|\n]*\|[ \t]*before[ \t]*\|[ \t]*after[ \t]*\|.*(?:\n\|.*)+", re.IGNORECASE
 )
 
 
@@ -46,6 +53,7 @@ _TRAILER = re.compile(
     re.IGNORECASE | re.MULTILINE,
 )
 _CO_AUTHOR = re.compile(r"co-authored-by: .*<(?P<email>[^>]+)>", re.IGNORECASE)
+_RISK_TITLE: Final = "merge risk"
 _LEAD_TITLES: Final = frozenset({"what & why", "what and why", "summary", "what", "change"})
 _REVIEW_ONLY_TITLES: Final = frozenset(
     {"scope accounting", "design and visual evidence", "screenshots", "diagram", "checklist"}
@@ -163,17 +171,24 @@ def _sections(body: str) -> Iterator[_Section]:
         if heading is None:
             lines.append(line)
             continue
-        if rendered := _section(title, "\n".join(lines)):
-            yield _Section(title, rendered)
+        yield from _rendered(title, "\n".join(lines))
         title, lines = heading["title"].strip("#*_: \t"), []
-    if rendered := _section(title, "\n".join(lines)):
-        yield _Section(title, rendered)
+    yield from _rendered(title, "\n".join(lines))
+
+
+def _rendered(title: str, content: str) -> Iterator[_Section]:
+    results_only = title.casefold() == _RISK_TITLE and _RESULTS_TABLE.fullmatch(content.strip())
+    shown_title = "" if results_only else title
+    if text := _section(shown_title, content):
+        yield _Section(shown_title, text)
 
 
 def _section(title: str, content: str) -> str:
     text = re.sub(r"\n{3,}", "\n\n", _IMAGE.sub("", content)).strip().removesuffix("\n---").strip("\n")
     name = title.casefold()
-    rating_card = name == "merge risk" and (_RISK_CARD.fullmatch(text) or _RISK_TABLE.fullmatch(text))
+    rating_card = name == _RISK_TITLE and all(
+        not line or _RATING_LINE.fullmatch(line) for line in map(str.strip, text.split("\n"))
+    )
     if not text or text == "---" or _EMPTY_ANSWER.fullmatch(text) or name in _REVIEW_ONLY_TITLES or rating_card:
         return ""
     return text if not title or name in _LEAD_TITLES else f"{title}:\n{text}"

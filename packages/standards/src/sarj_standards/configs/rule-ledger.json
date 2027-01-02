@@ -284,6 +284,7 @@
       "no-sql-day-without-time-zone",
       "no-state-dependent-nullable",
       "no-statically-truthy-assertion",
+      "no-stdlib-newer-than-target",
       "no-string-concat-in-loop",
       "no-stringified-nominal-id",
       "no-stringified-optional",
@@ -321,6 +322,7 @@
       "no-unused-value-marker",
       "no-upsert-conflict-key-assignment",
       "no-utc-date-as-today",
+      "no-uvicorn-default-log-config",
       "no-vague-suppression-description",
       "no-validation-error-text-in-log",
       "no-value-error-forwarder",
@@ -385,6 +387,7 @@
       "prefer-module-level-constant",
       "prefer-monkeypatch-for-process-state-in-test",
       "prefer-monotonic-for-elapsed-time",
+      "prefer-named-field-constraint-alias",
       "prefer-named-literal-alias",
       "prefer-named-sql-parameters",
       "prefer-named-state-transition",
@@ -487,6 +490,7 @@
       "require-pydantic-for-structured-payload",
       "require-pydantic-ordinal-lower-bound",
       "require-request-model-length-bounds",
+      "require-server-keep-alive-timeout",
       "require-server-shutdown-timeout",
       "require-total-enum-mapping",
       "require-websocket-heartbeat",
@@ -552,7 +556,8 @@
       "require-ordered-range-check",
       "require-org-column-on-child",
       "require-org-composite-fk",
-      "set-not-null-requires-validated-constraint"
+      "set-not-null-requires-validated-constraint",
+      "validate-new-column-constraint"
     ],
     "iac": [
       "canonical-terraform-declarations",
@@ -684,6 +689,7 @@
       "no-boolean-state-soup",
       "no-broad-return-type",
       "no-browser-blocking-dialogs",
+      "no-browser-read-in-state-init",
       "no-busy-label-in-closing-action",
       "no-check-then-update",
       "no-client-server-action-error-inspection",
@@ -716,6 +722,7 @@
       "no-discarded-validation-result",
       "no-dropped-load-failure",
       "no-duplicate-lifecycle-refresh-listeners",
+      "no-duplicate-module-constant",
       "no-duplicate-module-function",
       "no-duplicate-test-case",
       "no-duplicate-type-declaration",
@@ -730,6 +737,7 @@
       "no-excess-jsx-props",
       "no-excessive-cognitive-complexity",
       "no-explicit-type-predicate",
+      "no-fallback-font-on-paired-script",
       "no-fat-try-blocks",
       "no-filler-toast",
       "no-first-party-module-mock",
@@ -752,6 +760,7 @@
       "no-impossible-zod-literal-bounds",
       "no-in-operator-on-built-in-collections",
       "no-independent-await-in-loop",
+      "no-inherited-in-check",
       "no-inherited-table-handler",
       "no-inline-zod-refinement",
       "no-insecure-random-id",
@@ -778,6 +787,7 @@
       "no-magic-arithmetic",
       "no-magic-z-index",
       "no-manual-async-state-triplet",
+      "no-manual-currency-format",
       "no-map-has-then-get",
       "no-message-origin-string-matching",
       "no-mirroring-query-data-in-state",
@@ -857,6 +867,8 @@
       "no-server-local-time",
       "no-server-only-mock",
       "no-shared-mutable-zod-default",
+      "no-shared-request-and-server-error-status",
+      "no-silent-call-room-failure",
       "no-silent-promise-catch",
       "no-silent-zod-recovery",
       "no-single-value-search-params",
@@ -876,6 +888,7 @@
       "no-storage-in-stateless-modules",
       "no-string-concat-in-loop",
       "no-stuck-busy-flag",
+      "no-success-status-for-invalid-request",
       "no-swap-prone-positional-parameters",
       "no-tailwind-important",
       "no-tautological-expect",
@@ -894,10 +907,12 @@
       "no-unchecked-error-status-in-response",
       "no-unchecked-numeric-parse",
       "no-unchecked-user-media-ref",
+      "no-unconfirmed-mute-state",
       "no-unconsumed-fetch-body",
       "no-unformatted-currency",
       "no-unguarded-async-transition",
       "no-unguarded-browser-storage",
+      "no-unguarded-close-listener",
       "no-unguarded-origin-url-parse",
       "no-unhandled-clipboard-write",
       "no-union-in-comment",
@@ -916,6 +931,7 @@
       "no-utc-date-as-today",
       "no-vague-suppression-description",
       "no-wide-interface",
+      "no-word-boundary-beside-non-ascii-letter",
       "no-zod-any-unknown-field",
       "no-zod-empty-string-default",
       "no-zod-native-enum",
@@ -1092,6 +1108,7 @@
       "no-unsafe-command-argument-interpolation",
       "no-wildcard-secret-read-permission",
       "openapi-operation-id-carries-url",
+      "openapi-private-schema-name",
       "openapi-schema-module-path",
       "pipefail-grep-quiet",
       "poll-read-ends-wait",
@@ -1111,8 +1128,10 @@
       "workflow-pull-request-concurrency",
       "workflow-runner-image-version",
       "workflow-setup-terraform-wrapper",
+      "workflow-stale-pull-request-base",
       "workflow-terraform-plugin-cache",
-      "workflow-tool-version-matches-mise"
+      "workflow-tool-version-matches-mise",
+      "wrangler-opennext-html-handling"
     ]
   },
   "codes": {
@@ -1598,7 +1617,11 @@
       "SARJ890",
       "SARJ891",
       "SARJ892",
+      "SARJ893",
+      "SARJ894",
+      "SARJ895",
       "SARJ896",
+      "SARJ897",
       "SARJ898"
     ],
     "sql": [
@@ -1645,7 +1668,8 @@
       "SARJ147",
       "SARJ148",
       "SARJ149",
-      "SARJ150"
+      "SARJ150",
+      "SARJ151"
     ],
     "iac": [
       "SARJ201",
@@ -1792,9 +1816,12 @@
       "SARJ352",
       "SARJ354",
       "SARJ355",
+      "SARJ356",
       "SARJ357",
       "SARJ358",
-      "SARJ359"
+      "SARJ359",
+      "SARJ360",
+      "SARJ362"
     ]
   },
   "retired": [

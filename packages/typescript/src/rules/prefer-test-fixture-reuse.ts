@@ -12,6 +12,7 @@ import { docsUrl } from "../utils/docs-url.js";
 import { importSpecifierName } from "../utils/import-specifier-name.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
+import { TEST_RUN_MODIFIERS } from "../utils/test-vocabulary.js";
 
 const NAME = "prefer-test-fixture-reuse";
 
@@ -24,7 +25,6 @@ interface FixtureExtension {
 }
 const MAX_DEPTH = 8;
 const FRAMEWORKS: ReadonlySet<string> = new Set(["vitest", "@playwright/test"]);
-const TEST_MODIFIERS: ReadonlySet<string> = new Set(["only", "skip", "concurrent", "sequential"]);
 
 function stableBinding(source: SourceCode, identifier: Identifier): TsVariable | null {
   const variable = findVariable(source.getScope(identifier), identifier.name);
@@ -156,7 +156,7 @@ function scopeNodes(root: Node, source: SourceCode): Node[] {
 
 function testApiCallee(expression: Node): Node {
   let node = unwrapExpression(expression);
-  while (node.type === "MemberExpression" && !node.optional && TEST_MODIFIERS.has(getPropertyName(node) ?? "")) node = unwrapExpression(node.object);
+  while (node.type === "MemberExpression" && !node.optional && TEST_RUN_MODIFIERS.has(getPropertyName(node) ?? "")) node = unwrapExpression(node.object);
   return node;
 }
 

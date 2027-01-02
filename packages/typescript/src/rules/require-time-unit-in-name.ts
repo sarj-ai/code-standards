@@ -4,21 +4,21 @@
  * The TypeScript twin of the unnamed constants in the Python rule `prefer-semantic-temporal-types`.
  */
 
-import { defineRule, type ESTree, type Identifier, type Node, type SourceCode, tsReference, type TsReference } from "../types.js";
-import { isErasedExpression, isWrittenOrDeleted, outerExpression, parentOf } from "../utils/ast.js";
+import { defineRule, type ESTree, type Identifier, type Node, type SourceCode } from "../types.js";
+import { isErasedExpression, parentOf } from "../utils/ast.js";
 import { splitIdentifier } from "../utils/comments.js";
 import { docsUrl } from "../utils/docs-url.js";
+import { isSecondsValue } from "../utils/is-seconds-value.js";
 import { isWireProperty } from "../utils/is-wire-property.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
-import { enclosingFunction, stableValueBinding } from "../utils/stable-value-binding.js";
-import { getPropertyName, staticPropertyName } from "../utils/static-string.js";
+import { enclosingFunction } from "../utils/stable-value-binding.js";
+import { getPropertyName } from "../utils/static-string.js";
+import { nativeTimerDelay } from "./_native-timer-delay.js";
 import { zodFactory, zodNumberKeys } from "./_zod-schema.js";
 
 const NAME = "require-time-unit-in-name";
-const TIMERS: ReadonlySet<string> = new Set(["setTimeout", "setInterval"]);
-const GLOBAL_OBJECTS: ReadonlySet<string> = new Set(["globalThis", "global", "window", "self"]);
-// Oxlint reuses its SourceCode object across files.
-const WRITTEN_GLOBAL_TIMERS = new WeakMap<ESTree.Program, ReadonlySet<string>>();
+/** Shorter names, such as `t`, are a style of their own. */
+const SHORTEST_WORD = 3;
 
 const SPANS: ReadonlySet<string> = new Set([
   "backoff", "cooldown", "deadline", "debounce", "delay", "duration", "grace", "throttle", "timeout", "ttl",
@@ -29,7 +29,7 @@ const REPEATED: ReadonlySet<string> = new Set([
 ]);
 const OTHER_MEANING: ReadonlySet<string> = new Set([
   // The unit is there.
-  "s", "sec", "secs", "second", "seconds", "ms", "micros", "millis", "millisecond", "milliseconds", "us", "usec", "microsecond",
+  "s", "sec", "secs", "second", "seconds", "ms", "msec", "msecs", "millisec", "millisecs", "micros", "millis", "millisecond", "milliseconds", "us", "usec", "microsecond",
   "microseconds", "ns", "nanos", "nanosecond", "nanoseconds", "mins", "minute", "minutes", "h", "hr", "hrs", "hour", "hours",
   "day", "days", "week", "weeks", "month", "months", "year", "years",
   // A count.
@@ -38,6 +38,8 @@ const OTHER_MEANING: ReadonlySet<string> = new Set([
   // An exit code or a status.
   "code", "err", "error", "exit", "status",
 ]);
+/** Unix time, and the claims of a JSON Web Token, count seconds by definition. */
+const DEFINED_IN_SECONDS = /unix|^(?:exp|iat|nbf)$|[a-z]secs?$/iu;
 const TIMEOUT_STATUSES: ReadonlySet<number> = new Set([408, 504]);
 /** Exports that Next.js and React Router look up by name. */
 const FRAMEWORK_EXPORTS: ReadonlySet<string> = new Set(["maxDuration", "streamTimeout"]);
@@ -54,6 +56,11 @@ function hidesUnit(name: string): boolean {
   const last = words.at(-1) ?? "";
   return (SPANS.has(last) || last === "interval" && REPEATED.has(words.at(-2) ?? "")) &&
     !words.some((word) => OTHER_MEANING.has(word));
+}
+
+// For a number whose unit is known any word is a time, such as `wait`, `speed` or `now`.
+function saysNoUnit(name: string): boolean {
+  return name.length >= SHORTEST_WORD && !splitIdentifier(name).some((word) => OTHER_MEANING.has(word));
 }
 
 /** A type such as `Milliseconds` would say the unit. */
@@ -138,59 +145,6 @@ function isForeignShape(call: ESTree.CallExpression, shape: Node | null, source:
     shape.properties.some((field) => field.type === "Property" && SNAKE_CASE.test(getPropertyName(field) ?? ""));
 }
 
-/** The parameter that a native timer reads directly as its delay in milliseconds. */
-function timerDelayParameter(call: ESTree.CallExpression, source: SourceCode): Identifier | null {
-  const { callee } = call;
-  const [callback, delay] = call.arguments;
-  if (call.optional || callee.type !== "Identifier" || !TIMERS.has(callee.name) ||
-    callback?.type === "SpreadElement" || delay?.type !== "Identifier" ||
-    (delay.name !== "interval" && !hidesUnit(delay.name))) return null;
-
-  const timer = valueReference(source, callee)?.resolved;
-  if (timer === undefined) return null;
-  if (timer === null) {
-    const unresolved = source.scopeManager.globalScope?.through ?? [];
-    if (unresolved.some((reference) => reference.identifier.name === callee.name && reference.isWrite())) return null;
-  } else if (timer.defs.length !== 0 || !stableValueBinding(timer)) {
-    return null;
-  }
-
-  const binding = valueReference(source, delay)?.resolved;
-  const definition = binding?.defs[0];
-  if (binding?.defs.length !== 1 || definition?.type !== "Parameter") return null;
-
-  const parameter = definition.name;
-  // Defaults and destructuring have an intervening pattern node.
-  return parameter.type === "Identifier" && parentOf(parameter) === definition.node &&
-    parameter.typeAnnotation?.typeAnnotation.type === "TSNumberKeyword" && stableValueBinding(binding) &&
-    !writtenGlobalTimers(source).has(callee.name) ? parameter : null;
-}
-
-function valueReference(source: SourceCode, identifier: Identifier): TsReference | undefined {
-  const reference = source.getScope(identifier).references.find((candidate) => candidate.identifier === identifier);
-  return reference === undefined ? undefined : tsReference(reference);
-}
-
-/** A write through a global object can replace the timer read by a bare call. */
-function writtenGlobalTimers(source: SourceCode): ReadonlySet<string> {
-  const cached = WRITTEN_GLOBAL_TIMERS.get(source.ast);
-  if (cached !== undefined) return cached;
-  const timers = new Set<string>();
-  for (const scope of source.scopeManager.scopes) {
-    for (const entry of scope.references) {
-      const { identifier, isValueReference, resolved } = tsReference(entry);
-      if (!GLOBAL_OBJECTS.has(identifier.name) || isValueReference === false || (resolved?.defs.length ?? 0) > 0) continue;
-      const receiver = outerExpression(identifier);
-      const member = parentOf(receiver);
-      if (member?.type !== "MemberExpression" || member.object !== receiver || !isWrittenOrDeleted(member)) continue;
-      const name = staticPropertyName(member, source);
-      if (name !== null && TIMERS.has(name)) timers.add(name);
-    }
-  }
-  WRITTEN_GLOBAL_TIMERS.set(source.ast, timers);
-  return timers;
-}
-
 export default defineRule({
   meta: {
     type: "suggestion",
@@ -198,18 +152,32 @@ export default defineRule({
     schema: [],
     messages: {
       nameUnit: "`{{name}}` does not say its unit. Put the unit in the name: `{{example}}` if the number is in milliseconds.",
+      nameTimerUnit: "`{{timer}}` reads `{{name}}` as milliseconds, but the name does not say so. Put the unit in the name, for example `{{example}}`.",
+      nameSeconds: "`{{name}}` holds seconds, but the name does not say so, and JavaScript counts time in milliseconds. Name the variable `{{example}}`.",
       nameDefaultUnit: "`{{name}}` does not say its unit. Put the unit in the name: `{{example}}` if the number is in milliseconds. If callers or a library choose the property name, rename only the variable: `{ {{name}}: {{example}} = … }`.",
       nameKeyUnit: "`{{name}}` does not say its unit. For a control such as a timeout, count in milliseconds and name it `{{example}}`; for another time span, put its unit in the name. If other programs already use this key, keep it and state the unit in `.describe()`.",
     },
   },
   createOnce(context) {
-    const checkedTimerParameters = new WeakSet<Identifier>();
+    /** A default and a timer, or two timers, can lead to the same variable. */
+    const checked = new WeakSet<Identifier>();
 
-    function check(node: Identifier, owner: Node, messageId: "nameDefaultUnit" | "nameKeyUnit" | "nameUnit"): void {
+    function check(node: Identifier, owner: Node, messageId: "nameDefaultUnit" | "nameKeyUnit" | "nameTimerUnit" | "nameUnit", timer = ""): void {
+      if (checked.has(node)) return;
+      checked.add(node);
       const { name } = node;
       if (statesUnit(owner, name, context.sourceCode)) return;
       const example = name === name.toUpperCase() ? `${name}_MS` : name.includes("_") ? `${name}_ms` : `${name}Ms`;
-      context.report({ node, messageId, data: { name, example } });
+      context.report({ node, messageId, data: { name, example, timer } });
+    }
+
+    // Apart from `check`, because a timer may read the same variable with the wrong unit.
+    function checkSeconds(variable: Node, value: Node, owner: Node): void {
+      if (variable.type !== "Identifier" || !isPlainNumberType(variable.typeAnnotation?.typeAnnotation)) return;
+      const { name } = variable;
+      if (!saysNoUnit(name) || DEFINED_IN_SECONDS.test(name) || !isSecondsValue(value, context.sourceCode) || statesUnit(owner, name, context.sourceCode)) return;
+      const suffix = name === name.toUpperCase() ? "_SECONDS" : SNAKE_CASE.test(name) ? "_seconds" : "Seconds";
+      context.report({ node: variable, messageId: "nameSeconds", data: { name, example: `${name}${suffix}` } });
     }
     return {
       before() {
@@ -221,20 +189,24 @@ export default defineRule({
         if (id.type === "Identifier" && isUnitless(id) && isPositiveNumber(init) && !isFrameworkExport(id.name, node)) {
           check(id, node, "nameUnit");
         }
+        if (init !== null && id.type === "Identifier" && !isFrameworkExport(id.name, node)) checkSeconds(id, init, node);
       },
       AssignmentPattern(node: ESTree.AssignmentPattern): void {
         const { left, right } = node;
-        if (left.type !== "Identifier" || !isUnitless(left) || !isPositiveNumber(right)) return;
         const property = parentOf(node);
         const isShorthand = property?.type === "Property" && property.shorthand;
         if (isShorthand && isWireProperty(context.sourceCode, property.key)) return;
+        checkSeconds(left, right, node);
+        if (left.type !== "Identifier" || !isUnitless(left) || !isPositiveNumber(right)) return;
         check(left, node, isShorthand ? "nameDefaultUnit" : "nameUnit");
       },
       CallExpression(node: ESTree.CallExpression): void {
-        const parameter = timerDelayParameter(node, context.sourceCode);
-        if (parameter !== null && !checkedTimerParameters.has(parameter)) {
-          checkedTimerParameters.add(parameter);
-          check(parameter, parameter, "nameUnit");
+        const read = nativeTimerDelay(node, context.sourceCode, saysNoUnit);
+        if (read !== null) {
+          const { isShorthand, timer, variable } = read;
+          const isSpan = variable.name === "interval" || hidesUnit(variable.name);
+          const messageId = isSpan ? "nameUnit" : "nameTimerUnit";
+          check(variable, variable, isShorthand ? "nameDefaultUnit" : messageId, timer);
         }
         let isForeign: boolean | undefined;
         for (const key of zodNumberKeys(node, context.sourceCode)) {

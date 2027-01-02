@@ -5,13 +5,13 @@
 import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
 import { parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
+import { MOTION_MODULE } from "../utils/module-names.js";
 import { isGeneratedFile } from "../utils/paths.js";
 import { findVariable, scopedStaticString } from "../utils/static-string.js";
 import { effectiveAttribute } from "./_web-jsx.js";
 
 const NAME = "require-motion-button-type";
 const MOTION_NAMESPACE = /^(?:motion|m)$/u;
-const MOTION_MODULE = /^(?:framer-motion|motion)(?:\/|$)/u;
 const VALID_TYPES: ReadonlySet<string> = new Set(["button", "submit", "reset"]);
 
 function isMotionButton(opening: ESTree.JSXOpeningElement, source: SourceCode): boolean {

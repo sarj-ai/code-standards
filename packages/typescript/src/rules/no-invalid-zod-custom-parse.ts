@@ -16,7 +16,7 @@ import { defineRule, type ESTree, type Node, type SourceCode, type TsVariable } 
 import { parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { importSpecifierName } from "../utils/import-specifier-name.js";
-import { isGeneratedFile } from "../utils/paths.js";
+import { isGeneratedFile, DECLARATION_FILE_RE } from "../utils/paths.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
 import type { TsrsFile, TsrsNode, TsrsNodeHandle, TsrsRequest, TsrsServices, TsrsType, TsrsTypeFlags } from "../utils/tsrs-services.js";
 import { tsrsServices } from "../utils/tsrs-services.js";
@@ -37,9 +37,6 @@ interface SignatureChecker {
 }
 
 const ZOD_MODULES: ReadonlySet<string> = new Set(["zod", "zod/v4"]);
-
-// `SourceFile.isDeclarationFile`: TypeScript decides it from the extension (`.d.ts`, `.d.mts`, `.d.cts`, `.d.<ext>.ts`).
-const DECLARATION_FILE_RE = /\.d\.(?:[cm]?ts|[^/.]+\.ts)$/;
 
 /** The declaring file is an installed Zod v4 declaration; tsrs handle paths are canonical (lower-cased on macOS). */
 function nativeZodDeclaration(declaration: TsrsNodeHandle | undefined): boolean {

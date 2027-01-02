@@ -13,22 +13,18 @@ import { docsUrl } from "../utils/docs-url.js";
 import { isTestFile } from "../utils/paths.js";
 import { enclosingFunction } from "../utils/stable-value-binding.js";
 import { findVariable } from "../utils/static-string.js";
+import { FUNCTION_TYPES } from "../utils/syntax-kinds.js";
 import { acceptedTestFrameworkName, type Identifier } from "../utils/test-mock-provenance.js";
+import { TEST_MODIFIERS } from "../utils/test-vocabulary.js";
 
 const NAME = "test-loops-over-literal-cases";
 
 const TEST_CALLERS: ReadonlySet<string> = new Set(["it", "test"]);
-const TEST_MODIFIERS: ReadonlySet<string> = new Set(["concurrent", "fails", "only", "sequential", "skip"]);
 const ASSERTION_ROOTS: ReadonlySet<string> = new Set([
   "assert",
   "assertType",
   "expect",
   "expectTypeOf",
-]);
-const FUNCTION_TYPES: ReadonlySet<string> = new Set([
-  "FunctionDeclaration",
-  "FunctionExpression",
-  "ArrowFunctionExpression",
 ]);
 const MIN_CASES = 2;
 

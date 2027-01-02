@@ -14,6 +14,7 @@ import { isProtected, splitIdentifier, stem } from "../utils/comments.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile } from "../utils/paths.js";
 import { documentsTypedFunction } from "../utils/prose-budget.js";
+import { PARAM_TAGS } from "./_param-tags.js";
 
 const NAME = "no-restated-jsdoc";
 
@@ -21,7 +22,6 @@ const MODELLED_TAGS: ReadonlySet<string> = new Set([
   "arg", "argument", "description", "param", "return", "returns",
 ]);
 
-const PARAM_TAGS: ReadonlySet<string> = new Set(["arg", "argument", "param"]);
 const RETURN_TAGS: ReadonlySet<string> = new Set(["return", "returns"]);
 
 const DIRECTIVE_RE = /^\s*(?:eslint\b|eslint-|@ts-|prettier|biome-|c8\b|v8\b|istanbul\b|@vite|webpack|@jsx|@jest-environment|@vitest-environment|#__)/i;
@@ -315,7 +315,6 @@ function tokensOf(names: readonly string[]): Set<string> {
   return tokens;
 }
 
-
 /** True when every content word of `text` already appears in `known`. */
 function covered(text: string, known: ReadonlySet<string>): boolean {
   if (BEHAVIORAL_PROSE_RE.test(text)) return false;
@@ -323,7 +322,6 @@ function covered(text: string, known: ReadonlySet<string>): boolean {
   for (const token of known) stems.add(stem(token));
   return proseTokens(text).every((word) => known.has(word) || stems.has(stem(word)));
 }
-
 
 /** Every content word of `text`, lowercased, with filler dropped. */
 function proseTokens(text: string): string[] {

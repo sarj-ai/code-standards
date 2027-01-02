@@ -8,12 +8,14 @@ from sarj_python_lint.__main__ import analyze
 _RULE = "no-impossible-retry-end"
 _HEADER = """\
 import asyncio
+from contextlib import suppress
 import time
 import tenacity
 import tenacity as retries
 from tenacity import AsyncRetrying, Retrying as Again, stop_after_attempt
 
 WAITS = (1, 5, 20)
+ATTEMPTS = 4
 """
 
 
@@ -126,6 +128,89 @@ return ""
 """,
         signature="def send(write)",
     ),
+    "constant-range-runtime-error": _module(
+        """
+for attempt in range(4):
+    try:
+        return write()
+    except OSError as err:
+        if err.errno == 11 and attempt < 3:
+            time.sleep(1)
+            continue
+        raise RuntimeError("request failed") from err
+raise RuntimeError("exhausted")
+""",
+        signature="def send(write)",
+    ),
+    "constant-range-custom-error": _module(
+        """
+for attempt in range(4):
+    try:
+        resp = write()
+    except OSError as exc:
+        if attempt < 3:
+            time.sleep(1)
+            continue
+        raise ValueError("transport") from exc
+    if resp.retry and attempt < 3:
+        time.sleep(1)
+        continue
+    if not resp.ok:
+        raise ValueError("status")
+    return resp
+raise ValueError("unreachable")
+""",
+        signature="def send(write)",
+    ),
+    "module-constant-range": _module(
+        """
+for attempt in range(ATTEMPTS):
+    try:
+        return write()
+    except OSError:
+        if attempt == ATTEMPTS - 1:
+            raise
+        time.sleep(attempt)
+raise RuntimeError("exhausted")
+""",
+        signature="def send(write)",
+    ),
+    "one-based-constant-range": _module(
+        """
+for attempt in range(1, 4):
+    try:
+        return write()
+    except OSError:
+        if attempt == 3:
+            raise
+        time.sleep(attempt)
+return None
+""",
+        signature="def send(write)",
+    ),
+    "enumerated-no-space": _module(
+        """
+for(attempt, wait) in enumerate(WAITS):
+    try:
+        return write()
+    except OSError:
+        if attempt == len(WAITS) - 1:
+            raise
+        time.sleep(wait)
+raise AssertionError("unreachable")
+""",
+        signature="def send(write)",
+    ),
+    "sentinel-none-tuple-custom-error": _module("""
+for pause in (*WAITS, None):
+    answer = await write()
+    if answer.free:
+        return answer
+    if pause is None or answer.refused:
+        raise RuntimeError(answer)
+    await asyncio.sleep(pause)
+raise RuntimeError("unreachable")
+"""),
 }
 _SILENT = {
     "last-attempt-after": _module("""
@@ -235,6 +320,205 @@ async for attempt in AsyncRetrying():
         return await write()
 return None
 """),
+    "constant-range-unconditional-continue": _module(
+        """
+for attempt in range(4):
+    try:
+        return write()
+    except OSError:
+        if attempt == 0:
+            time.sleep(1)
+        continue
+raise RuntimeError("exhausted")
+""",
+        signature="def send(write)",
+    ),
+    "constant-range-off-by-one-guard": _module(
+        """
+for attempt in range(4):
+    try:
+        return write()
+    except OSError:
+        if attempt < 4:
+            time.sleep(1)
+            continue
+        raise
+raise RuntimeError("exhausted")
+""",
+        signature="def send(write)",
+    ),
+    "constant-range-rebound-target": _module(
+        """
+for attempt in range(4):
+    attempt = 0
+    try:
+        return write()
+    except OSError:
+        if attempt < 3:
+            time.sleep(1)
+            continue
+        raise
+raise RuntimeError("exhausted")
+""",
+        signature="def send(write)",
+    ),
+    "constant-range-shadowed-constant": _module(
+        """
+for attempt in range(ATTEMPTS):
+    try:
+        return write()
+    except OSError:
+        if attempt == ATTEMPTS - 1:
+            raise
+        time.sleep(attempt)
+raise RuntimeError("exhausted")
+""",
+        signature="def send(write, ATTEMPTS)",
+    ),
+    "constant-range-empty": _module(
+        """
+for attempt in range(0):
+    try:
+        return write()
+    except OSError:
+        if attempt == -1:
+            raise
+        time.sleep(attempt)
+raise RuntimeError("exhausted")
+""",
+        signature="def send(write)",
+    ),
+    "constant-range-finally-continue": _module(
+        """
+for attempt in range(4):
+    try:
+        return write()
+    except OSError:
+        if attempt == 3:
+            raise
+    finally:
+        continue
+raise RuntimeError("exhausted")
+""",
+        signature="def send(write)",
+    ),
+    "constant-range-with-suppress": _module(
+        """
+for attempt in range(4):
+    with suppress(OSError):
+        if attempt == 3:
+            raise RuntimeError("boom")
+        return write()
+    time.sleep(1)
+raise RuntimeError("exhausted")
+""",
+        signature="def send(write)",
+    ),
+    "constant-range-poll-sleep": _module(
+        """
+for attempt in range(4):
+    try:
+        if write():
+            return attempt
+    except ValueError:
+        raise
+    if attempt + 1 < 4:
+        time.sleep(1)
+raise ValueError("unhealthy")
+""",
+        signature="def send(write)",
+    ),
+    "constant-range-inner-loop-else-continue": _module(
+        """
+for attempt in range(4):
+    for item in []:
+        if item:
+            return item
+    else:
+        continue
+    if attempt == 3:
+        raise ValueError("never")
+    time.sleep(1)
+raise RuntimeError("exhausted")
+""",
+        signature="def send(write)",
+    ),
+    "constant-range-def-rebinds-target": _module(
+        """
+for attempt in range(4):
+    def attempt():
+        pass
+    try:
+        return write()
+    except OSError:
+        if attempt == 3:
+            raise
+        time.sleep(1)
+raise RuntimeError("exhausted")
+""",
+        signature="def send(write)",
+    ),
+    "constant-range-default-walrus-rebinds-target": _module(
+        """
+for attempt in range(4):
+    def helper(x=(attempt := 0)):
+        return x
+    try:
+        return write()
+    except OSError:
+        if attempt == 3:
+            raise
+        time.sleep(1)
+raise RuntimeError("exhausted")
+""",
+        signature="def send(write)",
+    ),
+    "constant-range-nonlocal-mutates-target": _module(
+        """
+def reset():
+    nonlocal attempt
+    attempt = 0
+for attempt in range(4):
+    reset()
+    try:
+        return write()
+    except OSError:
+        if attempt == 3:
+            raise
+        time.sleep(1)
+raise RuntimeError("exhausted")
+""",
+        signature="def send(write)",
+    ),
+    "constant-range-wildcard-import": (
+        _HEADER
+        + """
+from config import *
+
+def send(write):
+    for attempt in range(ATTEMPTS):
+        try:
+            return write()
+        except OSError:
+            if attempt == 3:
+                raise
+            time.sleep(1)
+    raise RuntimeError("exhausted")
+"""
+    ),
+    "constant-range-pep695-typevar-shadows-constant": _module(
+        """
+for attempt in range(4):
+    try:
+        return write()
+    except OSError:
+        if attempt == ATTEMPTS:
+            raise
+        time.sleep(1)
+raise RuntimeError("exhausted")
+""",
+        signature="def send[ATTEMPTS](write)",
+    ),
 }
 
 

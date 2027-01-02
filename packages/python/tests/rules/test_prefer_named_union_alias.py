@@ -113,6 +113,54 @@ def third() -> app.models.Done | app.models.Refused | app.models.NeedsInput | No
     assert all("repeats across modules" in f.message for f in found)
 
 
+def test_flags_members_that_modules_spell_differently(tmp_path: Path) -> None:
+    spelled = {
+        "app/a.py": "from .models import Done as D, Refused\n\n\ndef first() -> list[D] | Refused | str: ...\n",
+        "app/b.py": (
+            "from typing import List, Union\n\nimport app.models as m\n\n\n"
+            "def second() -> Union[str, List[m.Done], m.Refused]: ...\n"
+        ),
+        "app/c.py": (
+            "import typing as t\n\nfrom app import models\n\n\n"
+            "def third() -> models.Refused | t.List[models.Done] | str: ...\n"
+        ),
+    }
+
+    assert _sites(tmp_path, {"app/__init__.py": "", **spelled}) == [
+        _Site("app/a.py", 4),
+        _Site("app/b.py", 6),
+        _Site("app/c.py", 6),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("variable", "member"),
+    [
+        pytest.param("Kind", 'dict[Literal["a"], Kind]', id="beside-a-literal"),
+        pytest.param("LiteralKind", "LiteralKind", id="named-like-a-literal"),
+        pytest.param("Té", "Té", id="not-ascii"),
+    ],
+)
+def test_skips_every_imported_typevar(tmp_path: Path, variable: str, member: str) -> None:
+    kinds = f'from typing import TypeVar\n\n{variable} = TypeVar("{variable}")\n'
+    user = (
+        f"from typing import Literal\n\nfrom .kinds import {variable}\nfrom .models import Done, Refused\n\n\n"
+        f"def first() -> Done | Refused | {member}: ...\n\n\n"
+        f"def second() -> Done | Refused | {member}: ...\n\n\n"
+        f"def third() -> Done | Refused | {member}: ...\n"
+    )
+
+    assert _sites(tmp_path, {"app/__init__.py": "", "app/kinds.py": kinds, "app/user.py": user}) == []
+
+
+@pytest.mark.parametrize("count", [7, 25])
+def test_flags_every_one_of_many_modules(tmp_path: Path, count: int) -> None:
+    source = "from .models import Done, NeedsInput, Refused\n\n\ndef run() -> Done | Refused | NeedsInput: ...\n"
+    modules = {f"app/step_{number}.py": source for number in range(count)}
+
+    assert _sites(tmp_path, {"app/__init__.py": "", **modules}) == [_Site(path, 4) for path in sorted(modules)]
+
+
 def test_flags_multiline_repeated_unions_including_parenthesized_and_backslashed(tmp_path: Path) -> None:
     source = """\
 from app.models import Done, NeedsInput, Refused

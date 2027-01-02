@@ -9,17 +9,32 @@ import {
   collectClassFragments,
   isClassFnCall,
   isNestedInsideClassContext,
+  rebuildClassText,
   replaceClassFragmentSource,
   tailwindVariantPrefix,
   templateQuasiBoundaryLocks,
+  tokenizeClassTextWithGaps,
   type ClassFragment,
 } from "../utils/tailwind-fragments.js";
 import { tailwindVersion, type TailwindVersion } from "../utils/tailwind-version.js";
 
 const NAME = "prefer-tailwind-var-syntax";
-const TOKEN_RE = /\S+/gu;
 const BRACKET_VAR_RE =
   /^([a-z][a-z0-9-]*-)\[(?:([a-z][a-z0-9-]*):)?var\((--[a-zA-Z0-9_-]+)\)\]((?:\/[^\s]+)?)$/u;
+const BRACKET_SHORTHAND_VAR_RE =
+  /^([a-z][a-z0-9-]*-)\[(?:([a-z][a-z0-9-]*):)?(--[a-zA-Z0-9_-]+)\]((?:\/[^\s]+)?)$/u;
+
+const DASHED_IDENT_UTILITY_PREFIXES: ReadonlySet<string> = new Set([
+  "transition-",
+  "will-change-",
+  "anchor-",
+  "position-anchor-",
+  "timeline-",
+  "scroll-timeline-",
+  "view-timeline-",
+  "view-transition-",
+  "font-palette-",
+]);
 
 const TAILWIND_V4_DATA_TYPES: ReadonlySet<string> = new Set([
   "absolute-size",
@@ -126,8 +141,8 @@ export default defineRule({
 });
 
 function rewriteFragment(value: string, node: Node): RewriteResult | null {
-  if (!value.includes("[") || !value.includes("var(--")) return null;
-  const tokenized = tokenizeWithGaps(value);
+  if (!value.includes("[") || !value.includes("--")) return null;
+  const tokenized = tokenizeClassTextWithGaps(value);
   if (tokenized === null) return null;
 
   const { rawTokens, gaps } = tokenized;
@@ -158,7 +173,7 @@ function rewriteFragment(value: string, node: Node): RewriteResult | null {
   }
 
   if (verbose.length === 0) return null;
-  return { updated: rebuildText(keptTokens, keptGaps), verbose, replacements };
+  return { updated: rebuildClassText(keptTokens, keptGaps), verbose, replacements };
 }
 
 function replacementForToken(raw: string): string | null {
@@ -171,7 +186,7 @@ function replacementForToken(raw: string): string | null {
   const neg = body.startsWith("-") ? "-" : "";
   if (neg !== "") body = body.slice(1);
 
-  const match = BRACKET_VAR_RE.exec(body);
+  const match = BRACKET_VAR_RE.exec(body) ?? matchBracketShorthand(body);
   if (match === null) return null;
   const [, prefix, dataType, varName, modifier] = match;
   if (
@@ -187,27 +202,11 @@ function replacementForToken(raw: string): string | null {
   return `${variant}${preImportant}${neg}${prefix}(${inner})${modifier}${postImportant}`;
 }
 
-function tokenizeWithGaps(
-  value: string,
-): { readonly rawTokens: readonly string[]; readonly gaps: readonly string[] } | null {
-  const rawTokens: string[] = [];
-  const gaps: string[] = [];
-  let cursor = 0;
-  for (const match of value.matchAll(TOKEN_RE)) {
-    const start = match.index;
-    const raw = match[0];
-    gaps.push(value.slice(cursor, start));
-    rawTokens.push(raw);
-    cursor = start + raw.length;
+function matchBracketShorthand(body: string): RegExpExecArray | null {
+  const match = BRACKET_SHORTHAND_VAR_RE.exec(body);
+  const prefix = match?.[1];
+  if (match === null || prefix === undefined || DASHED_IDENT_UTILITY_PREFIXES.has(prefix)) {
+    return null;
   }
-  gaps.push(value.slice(cursor));
-  return rawTokens.length === 0 ? null : { rawTokens, gaps };
-}
-
-function rebuildText(tokens: readonly string[], gaps: readonly string[]): string {
-  let out = gaps[0] ?? "";
-  for (let index = 0; index < tokens.length; index += 1) {
-    out += (tokens[index] ?? "") + (gaps[index + 1] ?? "");
-  }
-  return out;
+  return match;
 }

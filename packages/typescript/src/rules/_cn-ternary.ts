@@ -3,6 +3,7 @@
 import type { ESTree, Node, SourceCode } from "../types.js";
 import { parentOf, unwrapExpression } from "../utils/ast.js";
 import { findVariable, isUnshadowedGlobal } from "../utils/static-string.js";
+import { TEST_OPERATOR } from "../utils/syntax-kinds.js";
 
 export const NEEDS_LOGICAL_PARENS: ReadonlySet<string> = new Set([
   "AssignmentExpression",
@@ -31,8 +32,6 @@ const INVERTED_EQUALITY: ReadonlyMap<string, string> = new Map([
   ["==", "!="],
   ["!=", "=="],
 ]);
-
-const COMPARISON_RE = /^(?:[!=]==?|[<>]=?|in|instanceof)$/u;
 
 /** `optional` also covers null and undefined, which a class list drops but a prop does not. */
 export type BooleanProof = "boolean" | "optional" | null;
@@ -90,7 +89,7 @@ function expressionProof(
     case "Literal":
       return typeof value.value === "boolean" ? "boolean" : null;
     case "BinaryExpression":
-      return COMPARISON_RE.test(value.operator) ? "boolean" : null;
+      return TEST_OPERATOR.test(value.operator) ? "boolean" : null;
     case "UnaryExpression":
       return value.operator === "!" ? "boolean" : null;
     case "CallExpression":

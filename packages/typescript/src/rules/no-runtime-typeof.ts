@@ -16,9 +16,9 @@ import { docsUrl } from "../utils/docs-url.js";
 import { hasLocalValueBinding } from "../utils/has-local-value-binding.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { findVariable } from "../utils/static-string.js";
+import { EQUALITY_OPERATORS } from "../utils/syntax-kinds.js";
 
 const NAME = "no-runtime-typeof";
-const EQUALITY_OPERATORS: ReadonlySet<string> = new Set(["===", "!==", "==", "!="]);
 // Lint rules and code generators read primitive AST literal values; that union is the framework's contract.
 const AST_TOOLING_IMPORT = /^(?:(?:@oxlint\/plugins|eslint|typescript|oxc-parser)(?:\/|$)|@typescript-eslint\/|@babel\/)/u;
 const PRIMITIVE_TYPES: ReadonlySet<string> = new Set([

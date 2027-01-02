@@ -6,9 +6,9 @@ import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
 import { runtimeNamedImport, vitestFixtureTestName } from "../utils/test-mock-provenance.js";
+import { TEST_RUN_MODIFIERS } from "../utils/test-vocabulary.js";
 
 const NAME = "repeated-test-composition";
-const TEST_MODIFIERS: ReadonlySet<string> = new Set(["only", "skip", "concurrent", "sequential"]);
 const TEST_NAMES: ReadonlySet<string> = new Set(["test", "it"]);
 const SUITE_NAMES: ReadonlySet<string> = new Set(["describe", "suite"]);
 
@@ -22,7 +22,7 @@ function enclosingCallback(statement: Node, source: SourceCode, names: ReadonlyS
 
 function runnerName(source: SourceCode, call: ESTree.CallExpression): string | null {
   let callee = unwrapExpression(call.callee);
-  while (callee.type === "MemberExpression" && TEST_MODIFIERS.has(getPropertyName(callee) ?? "")) {
+  while (callee.type === "MemberExpression" && TEST_RUN_MODIFIERS.has(getPropertyName(callee) ?? "")) {
     callee = unwrapExpression(callee.object);
   }
   if (callee.type !== "Identifier") return null;

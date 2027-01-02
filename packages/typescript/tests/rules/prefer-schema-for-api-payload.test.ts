@@ -5,6 +5,38 @@ import { ruleTester } from "./_tester.js";
 ruleTester().run("prefer-schema-for-api-payload", rule, {
   valid: [
     {
+      name: "a Hono body parsed by a schema",
+      code: "import { Hono } from 'hono'; const app = new Hono(); app.post('/a', async (c) => { const body = Schema.safeParse(await c.req.json().catch(() => null)); if (!body.success) return c.text('bad', 400); return c.json(body.data.name); });",
+    },
+    {
+      name: "a Hono body already checked by a validator",
+      code: "import { Hono } from 'hono'; const app = new Hono(); app.post('/a', validator, (c) => { const body = c.req.valid('json'); return c.json(body.name); });",
+    },
+    {
+      name: "a Hono body checked by hand",
+      code: "import { Hono } from 'hono'; const app = new Hono(); app.post('/a', async (c) => { const body = await c.req.json(); if (typeof body.name !== 'string') return c.text('bad', 400); return c.json(body.name); });",
+    },
+    {
+      name: "a Hono body passed on whole",
+      code: "import { Hono } from 'hono'; const app = new Hono(); app.post('/a', async (c) => c.json(await c.req.json()));",
+    },
+    {
+      name: "req.json() of a context that is not Hono's",
+      code: "import type { Context } from './context'; async function f(c: Context) { const body = await c.req.json(); return body.name; }",
+    },
+    {
+      name: "req.json() of a local alias for another Context",
+      code: "import type { Context } from './context'; type Ctx = Context<Env>; async function f(c: Ctx) { const body = await c.req.json(); return body.name; }",
+    },
+    {
+      name: "req.json() of an untyped parameter",
+      code: "async function f(c) { const body = await c.req.json(); return body.name; }",
+    },
+    {
+      name: "json() of another property of a Hono context",
+      code: "import { Hono } from 'hono'; const app = new Hono(); app.post('/a', async (c) => { const body = await c.var.json(); return c.json(body.name); });",
+    },
+    {
       name: "returns a response body as unknown for another boundary to decode",
       code: "async function load(response: Response) { return response.json<unknown>(); }",
     },
@@ -1324,6 +1356,51 @@ ruleTester().run("prefer-schema-for-api-payload", rule, {
     {
       name: "a promise method that is not called is a read",
       code: "function f(r: Response) { const body = r.json(); return body.then; }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a type argument on a Hono body",
+      code: "import { Hono } from 'hono'; const app = new Hono(); app.post('/a', async (c) => { const body = await c.req.json<{ name?: string }>(); return c.json(body.name); });",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a cast Hono body",
+      code: "import { Hono } from 'hono'; const app = new Hono(); app.post('/a', async (c) => { const body = (await c.req.json()) as { name?: string }; return c.json(body.name); });",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a cast Hono body with a fallback for malformed JSON",
+      code: "import { Hono } from 'hono'; const app = new Hono(); app.post('/a', async (c) => { const body = (await c.req.json().catch(() => ({}))) as { name?: string }; return c.json(body.name); });",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a Hono body assigned inside try",
+      code: "import { Hono } from 'hono'; const app = new Hono(); app.post('/a', async (c) => { let body: Payload; try { body = await c.req.json<Payload>(); } catch { return c.text('bad', 400); } return c.json(body.name); });",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a destructured Hono body",
+      code: "import { Hono } from 'hono'; const app = new Hono(); app.post('/a', async (c) => { const { name } = await c.req.json(); return c.json(name); });",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a handler typed with Hono's Context",
+      code: "import type { Context } from 'hono'; export async function save(c: Context<AppEnv>) { const body = await c.req.json<{ name: string }>(); return c.json(body.name); }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "the request of a Hono context kept in a constant",
+      code: "import { Hono } from 'hono'; const app = new Hono(); app.post('/a', async (c) => { const request = c.req; const body = await request.json(); return c.json(body.name); });",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a body in an OpenAPIHono handler",
+      code: "import { OpenAPIHono } from '@hono/zod-openapi'; const app = new OpenAPIHono(); app.openapi(route, async (c) => { const body = await c.req.json(); return c.json(body.name); });",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a handler typed with a local alias of Hono's Context",
+      code: "import type { Context } from 'hono'; type Ctx = Context<{ Bindings: Env }>; export async function save(c: Ctx) { let body: Payload; try { body = await c.req.json<Payload>(); } catch { return c.text('bad', 400); } return c.json(body.name); }",
       errors: [{ messageId: "unparsedJsonAccess" }],
     },
   ],

@@ -56,6 +56,24 @@ _REFRESH = re.compile(
     re.IGNORECASE,
 )
 _CREATE_HEAD = re.compile(r"\s*CREATE\s+(?:UNIQUE\s+)?INDEX\s+CONCURRENTLY\b", re.IGNORECASE)
+_REINDEX_HEAD = re.compile(r"\s*REINDEX\b", re.IGNORECASE)
+_REINDEX_OPTION = re.compile(r"(?P<name>[A-Za-z_][A-Za-z0-9_]*)(?:(?:\s+|(?=['\"]))(?P<value>.+))?", re.DOTALL)
+_TABLESPACE_VALUE = re.compile(rf"(?:{POSTGRES_IDENTIFIER_PART}|'(?:[^']|'')*')")
+_REINDEX_TAIL = re.compile(
+    r"(?:"
+    rf"(?P<rel_kind>INDEX|TABLE)\s+(?:(?P<rel_kw>CONCURRENTLY)\s+)?(?!CONCURRENTLY\b){_RELATION}"
+    rf"|(?P<schema_kind>SCHEMA)\s+(?:(?P<schema_kw>CONCURRENTLY)\s+)?(?!CONCURRENTLY\b){POSTGRES_IDENTIFIER_PART}"
+    r"|(?P<db_kind>DATABASE|SYSTEM)(?:\s+(?:"
+    rf"(?P<db_kw>CONCURRENTLY)(?:\s+(?!CONCURRENTLY\b){POSTGRES_IDENTIFIER_PART})?"
+    rf"|(?!CONCURRENTLY\b){POSTGRES_IDENTIFIER_PART}"
+    r"))?"
+    r")\s*",
+    re.IGNORECASE,
+)
+_PG_BOOL_TRUE_UNQUOTED = frozenset({"true", "on", "1"})
+_PG_BOOL_FALSE_UNQUOTED = frozenset({"false", "off", "0"})
+_PG_BOOL_TRUE_QUOTED = frozenset({"true", "on"})
+_PG_BOOL_FALSE_QUOTED = frozenset({"false", "off"})
 _TX_MODE = (
     r"(?:ISOLATION\s+LEVEL\s+(?:SERIALIZABLE|REPEATABLE\s+READ|READ\s+COMMITTED|READ\s+UNCOMMITTED)"
     r"|READ\s+(?:WRITE|ONLY)|(?:NOT\s+)?DEFERRABLE)"
@@ -92,19 +110,35 @@ class _TransactionContext(StrEnum):
 class _IndexRestriction(StrEnum):
     CREATE_TRANSACTION = "`CREATE INDEX CONCURRENTLY`"
     DROP_TRANSACTION = "`DROP INDEX CONCURRENTLY`"
+    REINDEX_TRANSACTION = "`REINDEX ... CONCURRENTLY`"
     DROP_MULTIPLE_TARGETS = "`DROP INDEX CONCURRENTLY` accepts only one index per statement."
     DROP_CASCADE = "`DROP INDEX CONCURRENTLY` does not support `CASCADE`."
+    REINDEX_SYSTEM = "`REINDEX SYSTEM CONCURRENTLY` is not supported on system catalogs."
     REFRESH_NO_DATA = "`REFRESH MATERIALIZED VIEW CONCURRENTLY` cannot be combined with `WITH NO DATA`."
 
     def message(self, transaction: _TransactionContext | None) -> str:
-        if self in {_IndexRestriction.CREATE_TRANSACTION, _IndexRestriction.DROP_TRANSACTION}:
+        if self in {
+            _IndexRestriction.CREATE_TRANSACTION,
+            _IndexRestriction.DROP_TRANSACTION,
+            _IndexRestriction.REINDEX_TRANSACTION,
+        }:
             return f"{self.value} {transaction}"
         return self.value
+
+
+class _ReindexCommand(NamedTuple):
+    kind: str
+
+
+class _ReindexOption(NamedTuple):
+    name: str
+    concurrent: bool
 
 
 class _Statement(NamedTuple):
     start: int
     text: str
+    has_dollar: bool
 
 
 @final
@@ -115,26 +149,26 @@ class InvalidConcurrentDdl(Rule):
         default_level=DefaultLevel.ERROR,
         summary="Keep concurrent PostgreSQL DDL in supported execution contexts.",
         rationale=(
-            "PostgreSQL rejects concurrent index creation and removal inside a transaction block. "
+            "PostgreSQL rejects concurrent index creation, removal, and reindexing inside a transaction block. "
             "dbmate sends each section as one query, so any other statement alongside a concurrent index command "
             "starts an implicit transaction even with transaction:false. "
-            "Concurrent index removal also rejects multiple targets and CASCADE, and a concurrent "
-            "materialized-view refresh cannot request WITH NO DATA."
+            "Concurrent index removal also rejects multiple targets and CASCADE, concurrent system catalog "
+            "reindexing is unsupported, and a concurrent materialized-view refresh cannot request WITH NO DATA."
         ),
         remediation=(
-            "Run concurrent index commands outside a transaction, using transaction:false for the relevant "
-            "dbmate section and keeping the concurrent command alone in that section. "
-            "Drop one index per concurrent command without CASCADE. Choose either a "
-            "concurrent populated refresh or a nonconcurrent WITH NO DATA refresh. Preserve deployment "
-            "and atomicity requirements when changing transaction boundaries."
+            "Run concurrent index and reindex commands outside a transaction, using transaction:false for the "
+            "relevant dbmate section and keeping the concurrent command alone in that section. "
+            "Drop one index per concurrent command without CASCADE, omit CONCURRENTLY for REINDEX SYSTEM, and "
+            "choose either a concurrent populated refresh or a nonconcurrent WITH NO DATA refresh. Preserve "
+            "deployment and atomicity requirements when changing transaction boundaries."
         ),
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Only authored PostgreSQL migrations are checked; tests, fixtures, dumps and recognized generator-owned migrations are excluded.",
             "Transaction proof comes from explicit BEGIN/START TRANSACTION or a valid dbmate up/down directive. COMMIT/END/ROLLBACK/ABORT, AND [NO] CHAIN and section boundaries are tracked; ROLLBACK TO a savepoint keeps the transaction active. Unknown caller transactions and other migration runners are not inferred.",
-            "For complete, unambiguous dbmate sections with transaction:false, any other top-level statement in the same section as a parseable concurrent index build or complete concurrent index drop proves an implicit transaction; SET or RESET of lock_timeout or statement_timeout is reported as a timeout batch. Comments and empty statements are ignored.",
-            "Only parseable CREATE INDEX CONCURRENTLY statements and complete DROP INDEX or REFRESH MATERIALIZED VIEW command forms are inspected. Dollar-quoted procedural and scalar bodies are ignored; SQL-standard BEGIN ATOMIC routine bodies cause file-level abstention. Dynamic SQL, REINDEX and external catalog restrictions are not inferred.",
+            "For complete, unambiguous dbmate sections with transaction:false, any other top-level statement in the same section as a parseable concurrent index build, complete concurrent index drop, or complete concurrent REINDEX proves an implicit transaction; SET or RESET of lock_timeout or statement_timeout is reported as a timeout batch. Comments and empty statements are ignored.",
+            "Only parseable CREATE INDEX CONCURRENTLY statements and complete DROP INDEX, REINDEX, or REFRESH MATERIALIZED VIEW command forms are inspected. Dollar-quoted procedural and scalar bodies are ignored; SQL-standard BEGIN ATOMIC routine bodies cause file-level abstention. Dynamic SQL and external catalog restrictions are not inferred.",
             "A parsed COPY FROM STDIN command ends analysis, preserving earlier findings while ignoring inline native input and all later commands.",
             "One finding per command combines all demonstrated restrictions. No automatic transaction or DDL rewrite is safe.",
         ),
@@ -217,6 +251,22 @@ class InvalidConcurrentDdl(Rule):
                 expected_count=1,
                 public=False,
             ),
+            "transactional-concurrent-reindex": RuleExample(
+                title="A concurrent reindex cannot execute inside a transaction",
+                outcome=ExampleOutcome.MATCH,
+                files={"migrations/004_reindex.sql": "-- migrate:up\nREINDEX INDEX CONCURRENTLY account_email;\n"},
+                focus_path="migrations/004_reindex.sql",
+                expected_count=1,
+                public=False,
+            ),
+            "concurrent-system-reindex": RuleExample(
+                title="System catalogs cannot be reindexed concurrently",
+                outcome=ExampleOutcome.MATCH,
+                files={"migrations/005_system_reindex.sql": "REINDEX SYSTEM CONCURRENTLY app_db;\n"},
+                focus_path="migrations/005_system_reindex.sql",
+                expected_count=1,
+                public=False,
+            ),
         },
     )
     description = documentation.summary
@@ -243,7 +293,9 @@ class InvalidConcurrentDdl(Rule):
                 implicit_transaction = implicit_transactions.get(section)
             transactional = _transaction_after(statement.text, transactional=transactional)
             transaction = _TransactionContext.EXPLICIT if transactional else implicit_transaction
-            restrictions = _index_restrictions(statement.text, in_transaction=transaction is not None)
+            restrictions = _index_restrictions(
+                statement.text, in_transaction=transaction is not None, has_dollar=statement.has_dollar
+            )
             if not restrictions:
                 continue
             location = source_location(source, statement.start)
@@ -335,23 +387,28 @@ def _dbmate_timeout_batches(
 def _dbmate_build_batches(
     statements: tuple[_Statement, ...], directives: tuple[DbmateDirective, ...], boundaries: tuple[int, ...]
 ) -> frozenset[int]:
-    sections: defaultdict[int, list[str]] = defaultdict(list)
+    sections: defaultdict[int, list[_Statement]] = defaultdict(list)
     for statement in statements:
         section = bisect_right(boundaries, statement.start) - 1
         if section >= 0 and not directives[section].transactional:
-            sections[section].append(statement.text)
+            sections[section].append(statement)
     return frozenset(
-        section for section, texts in sections.items() if len(texts) > 1 and any(map(_is_concurrent_index, texts))
+        section for section, stmts in sections.items() if len(stmts) > 1 and any(map(_is_concurrent_index, stmts))
     )
 
 
-def _is_concurrent_index(text: str) -> bool:
-    return _DROP.fullmatch(text) is not None or (_CREATE_HEAD.match(text) is not None and _is_concurrent_create(text))
+def _is_concurrent_index(statement: _Statement) -> bool:
+    return (
+        _DROP.fullmatch(statement.text) is not None
+        or (not statement.has_dollar and _parse_concurrent_reindex(statement.text) is not None)
+        or (_CREATE_HEAD.match(statement.text) is not None and _is_concurrent_create(statement.text))
+    )
 
 
 def _statements(source: str, *, section_starts: tuple[int, ...] = ()) -> Iterator[_Statement]:
     uncommented_chars = list(mask_sql_comments(source))
-    for start, end in dollar_quoted_spans(source):
+    dollar_spans = dollar_quoted_spans(source)
+    for start, end in dollar_spans:
         uncommented_chars[start:end] = _NON_NEWLINE.sub(" ", source[start:end])
     uncommented = "".join(uncommented_chars)
     masked = mask_sql(uncommented, mask_dollar_literals=True)
@@ -360,15 +417,21 @@ def _statements(source: str, *, section_starts: tuple[int, ...] = ()) -> Iterato
         query_separators.extend(section_starts)
         query_separators.sort()
     start = 0
+    span_index = 0
+    span_count = len(dollar_spans)
     for end in (*query_separators, len(masked)):
         text = uncommented[start:end]
         if text.strip():
             leading = len(text) - len(text.lstrip())
-            yield _Statement(start + leading, text[leading:])
+            stmt_start = start + leading
+            while span_index < span_count and dollar_spans[span_index][1] <= stmt_start:
+                span_index += 1
+            has_dollar = span_index < span_count and dollar_spans[span_index][0] < end
+            yield _Statement(stmt_start, text[leading:], has_dollar=has_dollar)
         start = end + 1
 
 
-def _index_restrictions(text: str, *, in_transaction: bool) -> list[_IndexRestriction]:
+def _index_restrictions(text: str, *, in_transaction: bool, has_dollar: bool) -> list[_IndexRestriction]:
     if (dropped := _DROP.fullmatch(text)) is not None:
         restrictions: list[_IndexRestriction] = []
         if in_transaction:
@@ -378,11 +441,98 @@ def _index_restrictions(text: str, *, in_transaction: bool) -> list[_IndexRestri
         if (dropped.group("option") or "").upper() == "CASCADE":
             restrictions.append(_IndexRestriction.DROP_CASCADE)
         return restrictions
+    if not has_dollar and (reindexed := _parse_concurrent_reindex(text)) is not None:
+        restrictions = []
+        if in_transaction:
+            restrictions.append(_IndexRestriction.REINDEX_TRANSACTION)
+        if reindexed.kind == "SYSTEM":
+            restrictions.append(_IndexRestriction.REINDEX_SYSTEM)
+        return restrictions
     if _REFRESH.fullmatch(text) is not None:
         return [_IndexRestriction.REFRESH_NO_DATA]
     if in_transaction and _CREATE_HEAD.match(text) is not None and _is_concurrent_create(text):
         return [_IndexRestriction.CREATE_TRANSACTION]
     return []
+
+
+@lru_cache(maxsize=64)
+def _parse_concurrent_reindex(text: str) -> _ReindexCommand | None:
+    head = _REINDEX_HEAD.match(text)
+    if head is None:
+        return None
+    masked = mask_sql(text)
+    pos = _skip_spaces(masked, head.end())
+    option_concurrent = False
+    if pos < len(text) and masked[pos] == "(":
+        close = masked.find(")", pos + 1)
+        if close == -1 or (parsed_opt := _parse_reindex_options(text, masked, pos + 1, close)) is None:
+            return None
+        option_concurrent = parsed_opt
+        pos = _skip_spaces(masked, close + 1)
+    if (tail := _REINDEX_TAIL.fullmatch(text, pos)) is None or not (
+        option_concurrent or bool(tail.group("rel_kw") or tail.group("schema_kw") or tail.group("db_kw"))
+    ):
+        return None
+    kind = (tail.group("rel_kind") or tail.group("schema_kind") or tail.group("db_kind") or "").upper()
+    return _ReindexCommand(kind=kind)
+
+
+def _skip_spaces(text: str, pos: int) -> int:
+    length = len(text)
+    while pos < length and text[pos].isspace():
+        pos += 1
+    return pos
+
+
+def _parse_reindex_options(text: str, masked: str, start: int, end: int) -> bool | None:
+    if "(" in masked[start:end]:
+        return None
+    concurrent = False
+    part_start = start
+    commas = [start + match.start() for match in re.finditer(r",", masked[start:end])]
+    for part_end in (*commas, end):
+        item = text[part_start:part_end].strip()
+        part_start = part_end + 1
+        if (parsed := _parse_reindex_option(item)) is None:
+            return None
+        if parsed.name == "CONCURRENTLY":
+            concurrent = parsed.concurrent
+    return concurrent
+
+
+def _parse_reindex_option(item: str) -> _ReindexOption | None:
+    if not item or (parsed := _REINDEX_OPTION.fullmatch(item)) is None:
+        return None
+    name = parsed.group("name").upper()
+    value = parsed.group("value")
+    if name in {"CONCURRENTLY", "VERBOSE"}:
+        if (flag := _parse_pg_boolean(value)) is None:
+            return None
+        return _ReindexOption(name, flag)
+    if name == "TABLESPACE" and value is not None and _TABLESPACE_VALUE.fullmatch(value.strip()) is not None:
+        return _ReindexOption(name, concurrent=False)
+    return None
+
+
+def _parse_pg_boolean(value: str | None) -> bool | None:
+    if value is None:
+        return True
+    stripped = value.strip()
+    for quote in ("'", '"'):
+        if stripped.startswith(quote) and stripped.endswith(quote):
+            inner = stripped[1:-1]
+            if quote in inner:
+                return None
+            return _lookup_pg_bool(inner.lower(), _PG_BOOL_TRUE_QUOTED, _PG_BOOL_FALSE_QUOTED)
+    return _lookup_pg_bool(stripped.lower(), _PG_BOOL_TRUE_UNQUOTED, _PG_BOOL_FALSE_UNQUOTED)
+
+
+def _lookup_pg_bool(lowered: str, truthy: frozenset[str], falsy: frozenset[str]) -> bool | None:
+    if lowered in truthy:
+        return True
+    if lowered in falsy:
+        return False
+    return None
 
 
 @lru_cache(maxsize=64)

@@ -128,7 +128,7 @@ function getElementValues(nodeList: readonly (AnyNode | null)[], initialScope: S
 }
 
 function isBuiltinGlobal(variable: TsVariable): boolean {
-  return variable.defs.length === 0 && BUILTIN_NAMES.has(variable.name) && variable.name in GLOBAL_OBJECT;
+  return variable.defs.length === 0 && BUILTIN_NAMES.has(variable.name) && Object.hasOwn(GLOBAL_OBJECT, variable.name);
 }
 
 function canBeConsideredConst(variable: TsVariable): boolean {

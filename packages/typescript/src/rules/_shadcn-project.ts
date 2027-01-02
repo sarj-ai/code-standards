@@ -101,7 +101,7 @@ export function readSmallRegularFile(path: string): string | null {
 export function stringProperty(value: unknown, ...keys: string[]): string | null {
   let current = value;
   for (const key of keys) {
-    if (typeof current !== "object" || current === null || !(key in current)) return null;
+    if (typeof current !== "object" || current === null || !Object.hasOwn(current, key)) return null;
     current = (current as Record<string, unknown>)[key];
   }
   return typeof current === "string" && current.trim() !== "" ? current : null;

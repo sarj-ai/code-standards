@@ -9,6 +9,10 @@ import { posix, win32 } from "node:path";
 
 import type { SourceCode } from "../types.js";
 
+export const DECLARATION_FILE_RE = /\.d\.(?:[cm]?ts|[^/.]+\.ts)$/;
+export const JAVASCRIPT_FILE_RE = /\.(?:js|jsx|mjs|cjs)$/iu;
+export const NEXT_CONFIG_RE = /(?:^|\/)next\.config\.[cm]?[jt]s$/;
+
 const LINE_TERMINATOR_RE = /[\n\r\u2028\u2029]/u;
 
 const SCRIPT_FILE_RE = /(?:^|[\\/])scripts[\\/]|\.mjs$/;

@@ -12,13 +12,13 @@ import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
 import { acceptedTestFrameworkName, runtimeTestFrameworkName } from "../utils/test-mock-provenance.js";
+import { TEST_MODIFIERS } from "../utils/test-vocabulary.js";
 
 const NAME = "no-bare-return-from-test-catch";
 
 type FunctionNode = ESTree.ArrowFunctionExpression | ESTree.Function;
 
 const TEST_NAMES: ReadonlySet<string> = new Set(["it", "test"]);
-const TEST_MODIFIERS: ReadonlySet<string> = new Set(["concurrent", "fails", "only", "sequential", "skip"]);
 const TEST_BUILDERS: ReadonlySet<string> = new Set(["each", "for", "runIf", "skipIf"]);
 const ASSERTION_NAMES: ReadonlySet<string> = new Set(["assert", "assertType", "expect", "expectTypeOf"]);
 const FUNCTION_TYPES: ReadonlySet<string> = new Set(["ArrowFunctionExpression", "FunctionExpression", "FunctionDeclaration"]);

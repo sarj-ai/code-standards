@@ -8,6 +8,7 @@
 
 import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
 import { parentOf, unwrapExpression } from "../utils/ast.js";
+import { GLOBAL_RECEIVERS } from "../utils/built-in-names.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile, matchesAnyPattern, scopedFilename } from "../utils/paths.js";
 import { findVariable, getPropertyName, scopedStaticString } from "../utils/static-string.js";
@@ -15,7 +16,6 @@ import { isImportedCall } from "./_import-binding.js";
 
 const NAME = "no-search-param-filter-read-outside-parser";
 const READ_METHODS: ReadonlySet<string> = new Set(["get", "getAll", "has"]);
-const GLOBAL_RECEIVERS: ReadonlySet<string> = new Set(["window", "globalThis", "self"]);
 const NAVIGATION_MODULES: ReadonlySet<string> = new Set(["next/navigation"]);
 const SEARCH_PARAMS_HOOKS: ReadonlySet<string> = new Set(["useSearchParams"]);
 

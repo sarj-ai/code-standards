@@ -12,6 +12,7 @@ export { classTokens, tailwindBase, tailwindVariantPrefix } from "./tailwind.js"
 const VARIANT_FACTORY_FNS: ReadonlySet<string> = new Set(["cva", "tv"]);
 const VARIANT_SKIP_KEYS: ReadonlySet<string> = new Set(["defaultVariants"]);
 const JSX_ENTITY_RE = /&(?:#(?:[xX][\dA-Fa-f]+|\d+)|[A-Za-z][\dA-Za-z]*);/u;
+const CLASS_TOKEN_RE = /\S+/gu;
 
 export interface ClassFragment {
   readonly node: Node;
@@ -133,6 +134,33 @@ export function replaceClassFragmentSource(
     }
   }
   return null;
+}
+
+/** Split class text into tokens while preserving exact whitespace gaps between them. */
+export function tokenizeClassTextWithGaps(
+  value: string,
+): { readonly rawTokens: readonly string[]; readonly gaps: readonly string[] } | null {
+  const rawTokens: string[] = [];
+  const gaps: string[] = [];
+  let cursor = 0;
+  for (const match of value.matchAll(CLASS_TOKEN_RE)) {
+    const start = match.index;
+    const raw = match[0];
+    gaps.push(value.slice(cursor, start));
+    rawTokens.push(raw);
+    cursor = start + raw.length;
+  }
+  gaps.push(value.slice(cursor));
+  return rawTokens.length === 0 ? null : { rawTokens, gaps };
+}
+
+/** Rebuild class text from tokens and their preserved whitespace gaps. */
+export function rebuildClassText(tokens: readonly string[], gaps: readonly string[]): string {
+  let out = gaps[0] ?? "";
+  for (let index = 0; index < tokens.length; index += 1) {
+    out += (tokens[index] ?? "") + (gaps[index + 1] ?? "");
+  }
+  return out;
 }
 
 function collectInto(
