@@ -7,6 +7,8 @@ import { ruleTester, withDefaults } from "./_tester.js";
 
 const hono = (body: string): string => `import { Hono } from "hono";\nconst app = new Hono();\napp.post("/orders", async (c) => { ${body} });`;
 const fetch = (body: string): string => `export async function POST(request: Request): Promise<Response> { ${body} }`;
+const route = (body: string): string => `import { Hono } from "hono";\nconst app = new Hono();\napp.get("/orders/:id", async (c) => { ${body} });`;
+const LOAD = "return c.json(await loadOrder(c.env.DB, c.req.param('id')));";
 const SAVE = "await saveOrder(c.env.DB, body);";
 const answer = (status: number | string): string => `return c.json({ error: "Failed" }, ${status});`;
 const respond = (status: number): string => `return Response.json({ error: "Failed" }, { status: ${status} });`;
@@ -49,6 +51,21 @@ ruleTester().run("no-shared-request-and-server-error-status", rule, withDefaults
     { name: "a context of another library", code: `import { Hono } from "hono";\nexport async function save(c: OtherContext) { try { const body = await c.req.json(); ${SAVE} } catch { ${answer(500)} } }` },
     { name: "a read in another function", code: hono(`try { register(async () => c.req.json()); return c.json({}); } catch { ${answer(500)} }`) },
     { name: "a try without a catch", code: hono(`try { const body = await c.req.json(); ${SAVE} } finally { done(); } return c.json({});`) },
+    { name: "no body and a server failure answered with 500", code: route(`try { ${LOAD} } catch { ${answer(500)} }`) },
+    { name: "no body and a missing record separated from a failure", code: route(`try { ${LOAD} } catch (error) { const status = error instanceof MissingOrder ? 404 : 500; ${answer("status")} }`) },
+    { name: "no body and a status taken from the error", code: route(`try { ${LOAD} } catch (error) { ${answer("error.status")} }`) },
+    { name: "no body and one unknown status", code: route(`try { ${LOAD} } catch (error) { ${answer("error instanceof MissingOrder ? 404 : error.status")} }`) },
+    { name: "no body and a session that can't be checked", code: route(`try { ${LOAD} } catch { ${answer(401)} }`) },
+    { name: "no body and a conflict", code: route(`try { ${LOAD} } catch { ${answer(409)} }`) },
+    { name: "no body and only a validation", code: route(`try { return c.json(await Id.parseAsync(c.req.param("id"))); } catch { ${answer(400)} }`) },
+    { name: "no body and a secret", code: route(`try { return c.json(await decode(c.req.param("id"), c.env.LINK_SECRET)); } catch { ${answer(400)} }`) },
+    { name: "no body and work that handles its own failure", code: `async function loadOrder(db) { try { return await db.ping(); } catch { return null; } }\n${route(`try { ${LOAD} } catch { ${answer(400)} }`)}` },
+    { name: "no body and a validator with all bindings", code: route(`try { return c.json(await verifyLink(c.req.param("id"), c.env)); } catch { ${answer(400)} }`) },
+    { name: "no body and a helper that gets the request", code: route(`try { await readEvent(c.req.raw, c.env); await readEvent(c.req, c.env); await readEvent(c, c.env.DB); return c.json({}); } catch { ${answer(400)} }`) },
+    { name: "no body and a Fetch request given to a helper", code: `export async function load(request: Request, env: Env): Promise<Response> { try { return Response.json(await readEvent(request, env)); } catch { ${respond(400)} } }` },
+    { name: "no body and an audience or a pepper", code: route(`const audience = c.env.POLICY_AUD; try { await open(c.req.param("id"), audience); await open(c.req.param("id"), c.env.LINK_SIGNING_PEPPER); return c.json({}); } catch { ${answer(400)} }`) },
+    { name: "constants that name each other", code: route(`const first = make(second); const second = make(first); const own = make(own); try { await first.run(); await own.run(); return c.json({}); } catch { ${answer(400)} }`) },
+    { name: "no body and the env of another object", code: `export async function load(job: Job) { try { return Response.json(await read(job.env.DB)); } catch { ${respond(400)} } }` },
     { name: "a test file", filename: "src/orders.test.ts", code: hono(`try { const body = await c.req.json(); ${SAVE} } catch { ${answer(500)} }`) },
   ],
   invalid: [
@@ -80,6 +97,23 @@ ruleTester().run("no-shared-request-and-server-error-status", rule, withDefaults
     { name: "a renamed binding", code: hono(`const { ADMIN_DB: db } = c.env; try { const body = await c.req.json(); await save(db, body); return c.json({}); } catch { ${answer(400)} }`), errors: serverErrorAsRequestError },
     { name: "the env of a Worker", code: `export async function save(request: Request, env: Env): Promise<Response> { try { const body = await request.json(); await env.DB.prepare(SQL).bind(body.id).run(); return Response.json({}); } catch { ${respond(400)} } }`, errors: serverErrorAsRequestError },
     { name: "a typed context", code: `import type { Context } from "hono";\nexport async function save(c: Context): Promise<Response> { try { const body = Order.parse(await c.req.json()); ${SAVE} return c.json({}); } catch { ${answer(400)} } }`, errors: serverErrorAsRequestError },
+    {
+      name: "no body and a database failure answered with 400",
+      code: route(`try { ${LOAD} } catch { ${answer(400)} }`),
+      errors: [{ messageId: "serverErrorAsRequestError", data: { work: "loadOrder()", status: "400" } }],
+    },
+    {
+      name: "no body and a status chosen by the text of the error",
+      code: route(`try { ${LOAD} } catch (error) { const message = String(error); const status = message === "Order not found" ? 404 : 400; return c.json({ error: message }, status); }`),
+      errors: [{ messageId: "serverErrorAsRequestError", data: { work: "loadOrder()", status: "404 or 400" } }],
+    },
+    { name: "no body and two client statuses", code: route(`try { ${LOAD} } catch (error) { if (error instanceof Duplicate) ${answer(409)} ${answer(422)} }`), errors: [{ messageId: "serverErrorAsRequestError", data: { work: "loadOrder()", status: "409 or 422" } }] },
+    { name: "the first of two equal answers", code: route(`try { ${LOAD} } catch (error) {\nif (error instanceof Missing) ${answer(404)}\nif (isLate(error)) ${answer(400)}\n${answer(400)} }`), errors: [{ messageId: "serverErrorAsRequestError", data: { work: "loadOrder()", status: "404 or 400" }, line: 5 }] },
+    { name: "a body read before the try", code: hono(`const body = await c.req.json().catch(() => null); try { ${SAVE} return c.json({}); } catch { ${answer(400)} }`), errors: serverErrorAsRequestError },
+    { name: "a body and a status chosen by the text of the error", code: hono(`try { const body = await c.req.json(); ${SAVE} return c.json({}); } catch (error) { ${answer('error.message === "Order not found" ? 404 : 400')} }`), errors: serverErrorAsRequestError },
+    { name: "a broken body answered with one of two server errors", code: hono(`try { const body = await c.req.json(); ${SAVE} return c.json({}); } catch (error) { ${answer("isTimeout(error) ? 504 : 500")} }`), errors: [{ messageId: "bodyAsServerError", data: { read: "c.req.json()", status: "504 or 500" } }] },
+    { name: "the env of a Worker class", code: `export class Orders extends WorkerEntrypoint<Env> { async fetch(request: Request): Promise<Response> { try { return Response.json(await loadOrder(this.env.DB, request.url)); } catch { ${respond(400)} } } }`, errors: serverErrorAsRequestError },
+    { name: "a query without a body", code: "export async function GET(): Promise<Response> { try { return Response.json(await sql`SELECT 1`); } catch { return Response.json({}, { status: 404 }); } }", errors: serverErrorAsRequestError },
     {
       name: "a query",
       code: fetch("try { const body = await request.json(); const rows = await sql`SELECT 1`; return Response.json({ rows, body }); } catch { return Response.json({}, { status: 400 }); }"),
