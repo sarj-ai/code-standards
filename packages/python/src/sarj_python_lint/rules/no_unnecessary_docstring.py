@@ -20,7 +20,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._annotation_semantics import scope_bound_names
 from sarj_python_lint.rules._ast_index import children as child_nodes, parent_map, walk as walk_ast
-from sarj_python_lint.rules._ast_names import root_name as _metadata_root
+from sarj_python_lint.rules._ast_names import root_name as _metadata_root, terminal_name
 from sarj_python_lint.rules._docstrings import docstring_expression
 from sarj_python_lint.rules._imports import ImportIndex
 from sarj_python_lint.rules._published_types import PublishedTypes
@@ -88,6 +88,17 @@ class RefundBody(TypedDict):
 async def refund(body: {body}) -> None:
     await send(body)
 '''
+_CLASS_FIXTURE = '''\
+import pytest
+
+from app.store import Store
+
+
+@pytest.fixture
+def store() -> {type}:
+    """Each test gets its own store."""
+    return {value}
+'''
 _OPENAI_TOOL_DECORATORS = frozenset({"agents.function_tool"})
 _PYDANTIC_DOC_DECORATORS = frozenset({"pydantic.computed_field"})
 _FASTAPI_CONSTRUCTORS = frozenset({"fastapi.APIRouter", "fastapi.FastAPI"})
@@ -97,17 +108,15 @@ _TYPER_DOC_METHODS = frozenset({"callback", "command"})
 _CLICK_DOC_DECORATORS = frozenset({"click.command", "click.group"})
 _CLICK_GROUP_CONSTRUCTORS = frozenset({"click.Group"})
 _CLICK_GROUP_METHODS = frozenset({"command", "group"})
-_KNOWN_DECORATORS = frozenset(
+_FIXTURE_DECORATORS = frozenset(
     {
-        "builtins.property",
-        "functools.cached_property",
         "pytest.fixture",
         "pytest.yield_fixture",
         "pytest_asyncio.fixture",
         "pytest_asyncio.plugin.fixture",
-        "strawberry.type",
     }
 )
+_KNOWN_DECORATORS = _FIXTURE_DECORATORS | {"builtins.property", "functools.cached_property", "strawberry.type"}
 _KNOWN_SCHEMA_BASES = frozenset(
     {
         "enum.Enum",
@@ -119,6 +128,13 @@ _KNOWN_SCHEMA_BASES = frozenset(
         "pydantic.RootModel",
         "pydantic_settings.BaseSettings",
     }
+)
+_LONG_HELP_MESSAGE = (
+    "Keep framework help within 3 nonempty lines and 40 words; move operational instructions to documentation."
+)
+_CLASS_FIXTURE_MESSAGE = (
+    "This fixture only hands over a class, which its name and return type already say. "
+    "Delete the docstring; keep a reason as a comment."
 )
 _SUPPRESSION_RE = re.compile(
     r"#\s*sarj-noqa:\s*(?P<codes>SARJ\d+(?:\s*,\s*SARJ\d+)*)\s*(?:—|--)\s*\S",
@@ -169,6 +185,10 @@ class NoUnnecessaryDocstring(ProjectRule):
                 "schema repeats it. A TypeAdapter that only validates reads no docstring; every Pydantic model counts as published. Not followed: "
                 "parameters of dependency functions, star imports, fields inherited from another TypedDict or dataclass, computed fields, "
                 '`add_api_route`, `create_model` and `TypedDict("Name", {...})`.'
+            ),
+            (
+                "pytest lists fixture docstrings, so they are kept, except on a fixture annotated `type[Name]` that only returns "
+                "`Name` and that no other code in its scope refers to. That finding is a warning without a fix."
             ),
             (
                 "LiveKit builds a tool's text for the model from the docstring, also for `function_tool(self.method)`. "
@@ -288,6 +308,24 @@ class NoUnnecessaryDocstring(ProjectRule):
                 expected_count=1,
                 public=True,
             ),
+            "fixture-hands-over-class": RuleExample(
+                scenario="class-fixture",
+                title="The name and return type already say which class the fixture hands over",
+                outcome=ExampleOutcome.MATCH,
+                files={"tests/conftest.py": _CLASS_FIXTURE.format(type="type[Store]", value="Store")},
+                focus_path="tests/conftest.py",
+                expected_count=1,
+                public=True,
+            ),
+            "fixture-builds-value": RuleExample(
+                scenario="class-fixture",
+                title="pytest lists the docstring of a fixture that builds a value",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"tests/conftest.py": _CLASS_FIXTURE.format(type="Store", value="Store()")},
+                focus_path="tests/conftest.py",
+                expected_count=0,
+                public=True,
+            ),
             "livekit-tool-built-from-method": RuleExample(
                 scenario="livekit-method",
                 title="LiveKit reads the docstring of a method that becomes a tool",
@@ -385,10 +423,14 @@ class NoUnnecessaryDocstring(ProjectRule):
             owner_imports, owner_shadowed = _module_environment_before(
                 tree, 1 if isinstance(owner, ast.Module) else owner.lineno
             )
-            long_help = _long_framework_help(owner, docstring, help_owner_ids, owner_imports)
+            message = (
+                _LONG_HELP_MESSAGE
+                if _long_framework_help(owner, docstring, help_owner_ids, owner_imports)
+                else _class_fixture_message(owner, docstring, consumed_owner_ids, owner_imports, context)
+            )
             if (
                 (
-                    not long_help
+                    message is None
                     and _retains_docstring(owner, docstring, consumed_owner_ids, owner_imports, owner_shadowed)
                 )
                 or owner_keys[id(owner)] in explicit_consumers.names
@@ -402,12 +444,8 @@ class NoUnnecessaryDocstring(ProjectRule):
                     line=expression.lineno,
                     col=expression.col_offset + 1,
                     code=self.code,
-                    message=(
-                        "Keep framework help within 3 nonempty lines and 40 words; move operational instructions to documentation."
-                        if long_help
-                        else self.description
-                    ),
-                    severity=Severity.ERROR,
+                    message=message or self.description,
+                    severity=Severity.WARNING if message == _CLASS_FIXTURE_MESSAGE else Severity.ERROR,
                 )
             )
         return sorted(diagnostics, key=lambda diagnostic: (diagnostic.line, diagnostic.col))
@@ -426,6 +464,44 @@ def _retains_docstring(
         or id(owner) in consumed_owner_ids
         or _framework_consumes_docstring(owner, imports, shadowed)
     )
+
+
+def _class_fixture_message(
+    owner: ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef,
+    docstring: str,
+    consumed_owner_ids: frozenset[int],
+    imports: Mapping[str, str],
+    context: PythonFileContext,
+) -> str | None:
+    if (
+        not isinstance(owner, (ast.FunctionDef, ast.AsyncFunctionDef))
+        or _DOCTEST_PROMPT in docstring
+        or id(owner) in consumed_owner_ids
+        or not _returns_annotated_class(owner, imports)
+    ):
+        return None
+    bindings = context.binding_inventory
+    scope = bindings.scope(owner)
+    referenced = any(bindings.scope(read) is scope for read in bindings.reads.get(owner.name, ()))
+    return None if referenced else _CLASS_FIXTURE_MESSAGE
+
+
+def _returns_annotated_class(owner: ast.FunctionDef | ast.AsyncFunctionDef, imports: Mapping[str, str]) -> bool:
+    match owner.decorator_list, owner.returns, owner.body:
+        case (
+            [decorator],
+            ast.Subscript(value=ast.Name(id="type"), slice=annotated),
+            [_, ast.Return(value=ast.Name() | ast.Attribute() as returned)],
+        ):
+            target = decorator.func if isinstance(decorator, ast.Call) else decorator
+            return (
+                _metadata_root(target) in imports
+                and _resolve_imported_name(target, imports) in _FIXTURE_DECORATORS
+                and _dotted_name(returned) is not None
+                and terminal_name(returned) == terminal_name(annotated)
+            )
+        case _:
+            return False
 
 
 def _long_framework_help(

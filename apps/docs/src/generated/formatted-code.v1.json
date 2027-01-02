@@ -40737,7 +40737,7 @@
       "optionsSchemaSource": null
     },
     "python:no-unnecessary-docstring": {
-      "sourceSha256": "3163659bfb0730ceb34d17b8a49e958c1eb5d56fbaa8dc311a98c1dd294b7c09",
+      "sourceSha256": "641eb601a234b61b46856ded3c9efd689af9a1420cab485684e349f0f3c321e3",
       "examples": [
         {
           "expectedCount": 0,
@@ -40753,6 +40753,36 @@
           "outcome": "accept",
           "scenarioId": "metadata-copy",
           "title": "A cache wrapper copies the function's documentation"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "tests/conftest.py",
+              "source": "import pytest\n\nfrom app.store import Store\n\n\n@pytest.fixture\ndef store() -> Store:\n    \"\"\"Each test gets its own store.\"\"\"\n    return Store()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/conftest.py",
+          "id": "fixture-builds-value",
+          "outcome": "accept",
+          "scenarioId": "class-fixture",
+          "title": "pytest lists the docstring of a fixture that builds a value"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "tests/conftest.py",
+              "source": "import pytest\n\nfrom app.store import Store\n\n\n@pytest.fixture\ndef store() -> type[Store]:\n    \"\"\"Each test gets its own store.\"\"\"\n    return Store\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/conftest.py",
+          "id": "fixture-hands-over-class",
+          "outcome": "reject",
+          "scenarioId": "class-fixture",
+          "title": "The name and return type already say which class the fixture hands over"
         },
         {
           "expectedCount": 0,
