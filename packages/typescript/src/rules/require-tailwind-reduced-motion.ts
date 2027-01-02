@@ -27,9 +27,14 @@ const INFINITE_ANIMATIONS: ReadonlySet<string> = new Set([
 const REDUCED_MOTION_STOPPERS: ReadonlySet<string> = new Set([
   "animate-none",
   "animate-[none]",
+  "[animation:none]",
   "hidden",
   "invisible",
 ]);
+
+const ARBITRARY_ANIMATION_RE =
+  /^(?:animate-\[(?<value>[^\]]+)\]|\[animation(?:-iteration-count)?:(?<property>[^\]]+)\])$/iu;
+const INFINITE_KEYWORD_RE = /(?:^|[\s_,])infinite(?:$|[\s_,])/iu;
 
 const VARIANT_FACTORY_FNS: ReadonlySet<string> = new Set(["cva", "tv"]);
 const VARIANT_SKIP_KEYS: ReadonlySet<string> = new Set(["defaultVariants"]);
@@ -256,7 +261,12 @@ function splitVariantSegments(prefix: string): readonly string[] {
 }
 
 function isInfiniteAnimation(token: ParsedToken): boolean {
-  return INFINITE_ANIMATIONS.has(token.base);
+  if (INFINITE_ANIMATIONS.has(token.base)) return true;
+  const groups = ARBITRARY_ANIMATION_RE.exec(token.base)?.groups;
+  if (groups === undefined) return false;
+  const { value, property } = groups;
+  const payload = value ?? property;
+  return payload !== undefined && INFINITE_KEYWORD_RE.test(payload);
 }
 
 function isMotionReduceGuard(token: ParsedToken): boolean {

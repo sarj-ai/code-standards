@@ -623,6 +623,14 @@
       "outcome": "Promote SARJ267 to ERROR without autofix, because the fix also removes a depends_on entry. Cycles inside the module, token Secrets of a service account, and claims and certificates that Terraform waits for are skipped."
     },
     {
+      "task": "rule-audit/iac/require-liveness-probe-timeout",
+      "family": "iac",
+      "ruleId": "require-liveness-probe-timeout",
+      "state": "pending",
+      "evidence": "In the Terraform files of three product repositories nine liveness probes set no timeout, eight in one and one in another; all were read. Replayed on the commit before a merged fix for restarted telephony containers, the rule reports two probes in that file, and none after the fix. A merged test in one repository already listed its own cases by hand. Tests cover HTTP, gRPC and command probes, port probes, dynamic blocks, null, expressions, overrides and ignored changes.",
+      "outcome": "Introduce at WARNING without an autofix, because the right time depends on the program and a change replaces its pods."
+    },
+    {
       "task": "rule-audit/iac/require-load-balancing-scheme",
       "family": "iac",
       "ruleId": "require-load-balancing-scheme",
@@ -1466,6 +1474,14 @@
       "state": "complete",
       "evidence": "Three independent reviews ran all 47 original focused cases and scanned 2,928 to 7,099 tracked Python files across 83 to 84 repositories. They found 8 to 36 diagnostics: a small number of ordinary helper candidates, deliberate typed public-library documentation, generated OpenAPI clients, and a definite prose collision where Transfer detail result was whitespace-folded into TransferDetailResult. A 695-file popular-source sample produced 113 diagnostics in 53 SQLFluff functions, establishing that this is a documentation-convention warning rather than a correctness error. Adversarial review also reproduced false matches for str, optional, fenced examples, properties, abstract methods, and Protocol methods, plus misses for forward annotations and correct generator yield element types. Ruff D402 is narrower, while pydoclint can configure the underlying convention explicitly. Follow-up 2026-10-12 additional thirty-pass campaign: Five judge rounds review strict typing and maintainability admission; bounded native WARNING tiers preserve runtime special signatures, source-visible model effects, variance/Self and frame/regex lifetime where relevant. Exact verification, corpus controls, sampling, performance and CI gate evidence is recorded in packages/python/benchmarks/error-promotion-next-30-passes.json.",
       "outcome": "Renamed the canonical selector to no-docstring-type-restatement, retained no-typed-doc-sections as a compatibility alias with code-ledger history, and staged SARJ092 as a warning. Replaced whitespace deletion with syntax-aware Python type parsing, preserved optional qualifiers, unwrapped string forward annotations, compared Yields sections with generator element types, ignored fenced Markdown, reStructuredText literal blocks, and doctest bodies, narrowed runtime decorator matching to terminal decorator names, and excluded property, cached-property, abstract, overload, and Protocol contract docstrings. Collapsed all repeated labels in one docstring to one diagnostic and rewrote the UI to remove only type labels while preserving behavioral prose. Sixty-six focused and precedence cases pass. The primary fleet now reports six exact convention findings instead of per-parameter noise; the SQLFluff sample reports 53 docstring-level warnings instead of 113 per-label diagnostics, with the rule explicitly remaining advisory because projects may select the opposite convention. Promotion follow-up 2026-10-12: Enable the supported default at ERROR in Python 1.33.0 / TypeScript 16.8.0 / Standards 8.52.0. A fully typed signature and a parsed matching docstring type label duplicate one owner; remove only the label, keep behavior, and support genuine exact-code comments at the declaration or closing quote. No unsafe autofix or universal semantic-precision claim; preserve required contracts with the documented alternative or reasoned exact-code exception."
+    },
+    {
+      "task": "rule-audit/python/no-double-encoded-json-log-field",
+      "family": "python",
+      "ruleId": "no-double-encoded-json-log-field",
+      "state": "pending",
+      "evidence": "Loguru 0.8 runtime probe confirmed keyword arguments (including kwargs referenced in message placeholders) are stored in record['extra'] and serialized a second time by JSON log sinks. Across 432 matching Python files in six current repositories, the rule produced 2 live true positives before the paired consumer fix (0 after) and 0 false positives; across 187 matching files in five historical snapshots spanning three product repositories, it produced 19 true positives and 0 false positives.",
+      "outcome": "Introduce SARJ852 at WARNING without autofix because remediation requires choosing between model_dump(mode='json'), passing the underlying mapping directly, or projecting explicit safe fields. Promote after consumers upgrade."
     },
     {
       "task": "rule-audit/python/no-dual-shape-model-field-reader",
@@ -2958,6 +2974,14 @@
       "state": "complete",
       "evidence": "Pydantic builds field annotations when a model is created and FastAPI when a route is registered, so a name imported only under TYPE_CHECKING is undefined there. An isolated scan of 22,427 files from 311 pinned third-party distributions and 3,076 files from a consumer repository found no hit and no crash, and re-calibration across 4,130 internal consumer files and 1,551 code-standards files found 0 hits (0 false positives).",
       "outcome": "Promoted SARJ680 to error without autofix after zero-FP calibration across third-party, consumer, and dogfood repositories."
+    },
+    {
+      "task": "rule-audit/python/no-unbounded-asyncio-gather-fanout",
+      "family": "python",
+      "ruleId": "no-unbounded-asyncio-gather-fanout",
+      "state": "pending",
+      "evidence": "Calibrated across 9,730 Python files in four repositories (three consumer repositories plus code-standards dogfood): 15 findings total (10, 5, 0, 0), all read and verified as un-semaphored asyncio.gather fan-outs over locally unbounded dynamic collections, 0 duplicates with SARJ624, 0 findings on cleanup/join/executor/batched/sliced/semaphored/test code. Warm 5-round median across 1,318 asyncio files is 767.99 ms (peak traced memory 164.0 KB); single-pass capping index keeps N=400 gathers at 139.36 ms and K=400 zip at 24.21 ms.",
+      "outcome": "Introduce SARJ881 (no-unbounded-asyncio-gather-fanout) at WARNING without autofix as the Python counterpart to @sarj/no-unbounded-promise-all-fanout. Promote only after warning rollout settles."
     },
     {
       "task": "rule-audit/python/no-unclosed-forwarded-async-generator",
@@ -4859,6 +4883,14 @@
       "outcome": "Promoted SARJ132 to ERROR. Safe autofix removes unnamed plain NULL, and unnamed NOT NULL beside an inline PRIMARY KEY when the file uses a PostgreSQL-only type; schema dumps and constraint catalogs matched on PostgreSQL 17 and 18. Clauses on their own line stay manual. Unsupported, named, conflicting and generated contracts are preserved."
     },
     {
+      "task": "rule-audit/sql/no-single-arg-trim-in-check",
+      "family": "sql",
+      "ruleId": "no-single-arg-trim-in-check",
+      "state": "complete",
+      "evidence": "Reproduced on PostgreSQL 18: single-argument BTRIM(col), LTRIM(col), RTRIM(col), and TRIM(col) (including TRIM(BOTH|LEADING|TRAILING FROM col) and TRIM(FROM col)) strip only ASCII space (0x20), so tabs and newlines pass CHECK (btrim(col) <> ''), while passing an explicit whitespace set such as E' \\t\\r\\n' rejects them. Evaluated across 843 SQL files from four consumer repositories (0.40 s): 7 true positives across 3 repositories (1, 3, 3, and 0 in the fourth repo), 0 false positives across explicit-charset CHECK constraints, indexes, backfills, dumps, rollback sections, and non-PostgreSQL migrations.",
+      "outcome": "Stage SARJ153 at WARNING without autofix because schemas choose different whitespace definitions (ASCII versus full Unicode whitespace)."
+    },
+    {
       "task": "rule-audit/sql/no-transaction-clock-after-lock",
       "family": "sql",
       "ruleId": "no-transaction-clock-after-lock",
@@ -5179,6 +5211,14 @@
       "outcome": "Clarify physical nonblank/noncomment line counting rather than semantic complexity. Keep decomposition a manual policy decision. Preserve existing severity; no promotion or new autofix."
     },
     {
+      "task": "rule-audit/text/liveness-probe-timeout",
+      "family": "text",
+      "ruleId": "liveness-probe-timeout",
+      "state": "pending",
+      "evidence": "Seven liveness probes in 365 YAML files of four repositories set no timeout, and 47 in 3,855 files of seven public repositories. Replayed on the commit before a merged fix for a sign-in container that was restarted while it was busy, the rule reports its probe, and none after the fix. Tests cover HTTP, gRPC and command probes, port probes, several documents, aliases, merge keys, null, partial objects and Helm templates.",
+      "outcome": "Introduce at WARNING without an autofix, because the right time depends on the program and a change replaces its pods."
+    },
+    {
       "task": "rule-audit/text/no-bare-python-script-launch",
       "family": "text",
       "ruleId": "no-bare-python-script-launch",
@@ -5407,6 +5447,14 @@
       "state": "pending",
       "evidence": "Scanned 224 workflow and composite action files across eight internal repositories (12 findings, 12 of 12 inspected true positives, 0 false positives, including uncached npm ci steps taking up to 20 s and yarn install taking 6 s per run) and 38 public GitHub Actions workflows invoking actions/setup-node with npm, yarn, or pnpm (18 findings, 18 of 18 inspected true positives, 0 false positives; explicit actions/cache steps for node_modules and pnpm stores stayed silent). Paired self-fix enables cache: npm with cache-dependency-path in repo-ci.yml.",
       "outcome": "Ship SARJ361 at warning, without autofix, because cache-dependency-path and pnpm prerequisite ordering depend on repository layout. Promote to error after a warning release."
+    },
+    {
+      "task": "rule-audit/text/workflow-setup-python-cache",
+      "family": "text",
+      "ruleId": "workflow-setup-python-cache",
+      "state": "pending",
+      "evidence": "Scanned 224 workflow and composite action files across eight internal repositories (1 finding, 1 of 1 inspected true positive, 0 false positives: a three-version Python qualification matrix installing from requirements.txt without pip cache) and 195 public GitHub Actions workflows (42 invoking actions/setup-python; 16 findings across 12 workflows in 205 ms, 16 of 16 inspected true positives, 0 false positives; 25 cached jobs and ad-hoc, uv pip, local wheel-only, --no-cache-dir, and --no-index installs stayed silent). Paired consumer fix adds cache: pip with cache-dependency-path.",
+      "outcome": "Ship SARJ367 at warning, without autofix, because cache-dependency-path and poetry/pipenv prerequisite ordering depend on repository layout. Promote to error after a warning release."
     },
     {
       "task": "rule-audit/text/workflow-setup-terraform-wrapper",
@@ -7341,6 +7389,14 @@
       "state": "pending"
     },
     {
+      "task": "rule-audit/typescript/no-success-status-for-caught-failure",
+      "family": "typescript",
+      "ruleId": "no-success-status-for-caught-failure",
+      "state": "pending",
+      "evidence": "A separate syntax count of eleven consumer repositories found 283 answers in a catch that report a failure with a success status. 121 of them are in agent, mcp, tool, voice and webhook folders, which the rule skips. It reports 161 of the other 162 and 7 more whose body the count did not read. The one it leaves out says ok: true. About 80 were read in two passes. Each answers a failure with status 200, and two of them, in a voice tool outside the skipped folders, probably do so on purpose.",
+      "outcome": "Publish as a warning without autofix, because the caller may have to read the body of an error response. Skip handlers below agent, mcp, tool, voice and webhook folders, and a catch that contains a throw. Fallback data without a failure field and answers built by a local helper are known misses."
+    },
+    {
       "task": "rule-audit/typescript/no-success-status-for-invalid-request",
       "family": "typescript",
       "ruleId": "no-success-status-for-invalid-request",
@@ -8706,6 +8762,14 @@
       "state": "complete",
       "evidence": "Latest-50 adversarial review reproduced a static-computed-key bypass for exported Next.js matcher configuration. Focused cases now distinguish matcher and ['matcher'] from unrelated computed keys, dynamic keys and valid static values; the pinned <private-corpus> scan retained no findings.",
       "outcome": "Keep the existing severity. Resolve identifier, literal and static-computed matcher keys while leaving matcher syntax validity to Next.js; abstain on dynamic keys and unknown exported configuration."
+    },
+    {
+      "task": "rule-audit/typescript/require-stream-encoding",
+      "family": "typescript",
+      "ruleId": "require-stream-encoding",
+      "state": "pending",
+      "evidence": "11 findings in a repository of demo applications, 1 in an automation repository, none in three product repositories, 53 in 10 public repositories. Every finding was read: each joins chunks as text without an encoding, and a few of those streams carry only ASCII. A child process that printed 200 KB of Arabic JSON left 6 replacement characters and the JSON still parsed; with setEncoding there were none.",
+      "outcome": "Introduce at WARNING without an autofix, because code that counts chunk bytes counts characters afterwards."
     },
     {
       "task": "rule-audit/typescript/require-svg-accessible-name",

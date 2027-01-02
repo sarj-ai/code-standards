@@ -4675,6 +4675,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:require-liveness-probe-timeout": {
+      "sourceSha256": "70dd90349b7f3de767b601a15f60e90a50abd0079d5f061b86247ac9704f1bd6",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_deployment_v1\" \"api\" {\n  metadata {\n    name = \"api\"\n  }\n  spec {\n    template {\n      spec {\n        automount_service_account_token = false\n        container {\n          name  = \"api\"\n          image = var.image\n          liveness_probe {\n            http_get {\n              path = \"/health/liveness\"\n              port = 8080\n            }\n            period_seconds    = 10\n            failure_threshold = 3\n          }\n        }\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "one-second-by-default",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A busy API is restarted after three checks of one second"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_deployment_v1\" \"api\" {\n  metadata {\n    name = \"api\"\n  }\n  spec {\n    template {\n      spec {\n        automount_service_account_token = false\n        container {\n          name  = \"api\"\n          image = var.image\n          liveness_probe {\n            http_get {\n              path = \"/health/liveness\"\n              port = 8080\n            }\n            period_seconds    = 10\n            timeout_seconds   = 5\n            failure_threshold = 3\n          }\n        }\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "stated-timeout",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The API has five seconds for each answer"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:require-load-balancing-scheme": {
       "sourceSha256": "0d1bad96666e8253b3c990a7ef3ba856cabc8556a78b57fbe292acb2d748c3c3",
       "examples": [
@@ -12708,7 +12744,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-magic-arithmetic": {
-      "sourceSha256": "cc6f880e3d669cf5e84e8a3404c5d3daecce4df89f4ca6c1655c23473f1c1187",
+      "sourceSha256": "45d7c74f2e2be45f5e0eb69181e17ac42c19582f0868d0a4df2a1d7af53d7a52",
       "examples": [
         {
           "expectedCount": 0,
@@ -14717,7 +14753,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-quadratic-lookup-in-loop": {
-      "sourceSha256": "be1f27bc0aee1a4c1e78733a71e55eb6126b1ff5bebc2d54a6137fe01e982df5",
+      "sourceSha256": "89b6aa8425b5d4d12e43aa2c798f05ebe473744fed8dc7ef9c6e5826dd13c2ba",
       "examples": [
         {
           "expectedCount": 0,
@@ -16587,8 +16623,68 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-rounding-after-unit-choice": {
-      "sourceSha256": "1eb2dd238611c81f28a97e40e4edafb8f35b3bba505e5b71d887c506dadad651",
+      "sourceSha256": "c803728659ee96f6f8b7dd1c4f88118993f899eeda785a257d06d41eb340a24a",
       "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/rate.ts",
+              "source": "export function formatRate(value: number): string {\n  const rounded = Math.round(value * 10) / 10;\n  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/rate.ts",
+          "id": "integer-checked-after-rounding",
+          "outcome": "accept",
+          "scenarioId": "integer-check",
+          "title": "Round before checking whether a value is whole"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/rate.ts",
+              "source": "export function formatRate(value: number): string {\n  return Number.isInteger(value) ? String(value) : value.toFixed(1);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/rate.ts",
+          "id": "integer-checked-before-rounding",
+          "outcome": "reject",
+          "scenarioId": "integer-check",
+          "title": "Round before checking whether a value is whole"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/score.ts",
+              "source": "export function formatScore(value: number): string {\n  const rounded = Number(value.toFixed(1));\n  return rounded < 10 ? rounded.toFixed(1) : String(Math.round(value));\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/score.ts",
+          "id": "precision-chosen-after-rounding",
+          "outcome": "accept",
+          "scenarioId": "precision",
+          "title": "Choose decimal places by the rounded number"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/score.ts",
+              "source": "export function formatScore(value: number): string {\n  return value < 10 ? value.toFixed(1) : String(Math.round(value));\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/score.ts",
+          "id": "precision-chosen-before-rounding",
+          "outcome": "reject",
+          "scenarioId": "precision",
+          "title": "Choose decimal places by the rounded number"
+        },
         {
           "expectedCount": 1,
           "files": [
@@ -18450,7 +18546,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-state-dependent-nullable": {
-      "sourceSha256": "3b69d159718b40af6704576a406244f5d31ee77a72444c027d5f6741c350ccea",
+      "sourceSha256": "69d28c08912e20df09c20661943051d81954b76770453b29b46c2ddecc93288c",
       "examples": [
         {
           "expectedCount": 0,
@@ -18843,6 +18939,42 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Reset the flag in finally"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-success-status-for-caught-failure": {
+      "sourceSha256": "5efce85a094a704c7a75dc23a11137c1852f93cbfb4ad19f0f97e5216aa3e884",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/orders.ts",
+              "source": "import { Hono } from \"hono\";\nimport { listOrders } from \"./store.js\";\n\nexport const orders = new Hono<{ Bindings: Env }>();\n\norders.get(\"/\", async (c) => {\n  try {\n    return c.json({ ok: true, orders: await listOrders(c.env.DB) });\n  } catch (error) {\n    console.error(\"Could not list orders\", error);\n    return c.json({ ok: false, error: \"unavailable\" });\n  }\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/orders.ts",
+          "id": "failed-read-200",
+          "outcome": "reject",
+          "scenarioId": "failed-read",
+          "title": "A failed database read gets status 200"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/orders.ts",
+              "source": "import { Hono } from \"hono\";\nimport { listOrders } from \"./store.js\";\n\nexport const orders = new Hono<{ Bindings: Env }>();\n\norders.get(\"/\", async (c) => {\n  try {\n    return c.json({ ok: true, orders: await listOrders(c.env.DB) });\n  } catch (error) {\n    console.error(\"Could not list orders\", error);\n    return c.json({ ok: false, error: \"unavailable\" }, 503);\n  }\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/orders.ts",
+          "id": "failed-read-503",
+          "outcome": "accept",
+          "scenarioId": "failed-read",
+          "title": "A failed database read gets status 503"
         }
       ],
       "optionsSchemaSource": null
@@ -28407,6 +28539,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:require-stream-encoding": {
+      "sourceSha256": "ce5a9b1f6726eb88552f782dfabd68749eea2c0f409d42c8861308301fb12e30",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "run.ts",
+              "source": "import { spawn } from \"node:child_process\";\nimport { once } from \"node:events\";\n\nexport async function run(command: string): Promise<string> {\n  const child = spawn(command, { stdio: [\"ignore\", \"pipe\", \"inherit\"] });\n  let output = \"\";\n  child.stdout.setEncoding(\"utf8\");\n  child.stdout.on(\"data\", (chunk) => {\n    output += chunk;\n  });\n  await once(child, \"close\");\n  return output;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "run.ts",
+          "id": "accepts-encoding",
+          "outcome": "accept",
+          "scenarioId": "child-output",
+          "title": "Node keeps split letters together"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "run.ts",
+              "source": "import { spawn } from \"node:child_process\";\nimport { once } from \"node:events\";\n\nexport async function run(command: string): Promise<string> {\n  const child = spawn(command, { stdio: [\"ignore\", \"pipe\", \"inherit\"] });\n  let output = \"\";\n  child.stdout.on(\"data\", (chunk) => {\n    output += chunk;\n  });\n  await once(child, \"close\");\n  return output;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "run.ts",
+          "id": "rejects-chunk-as-text",
+          "outcome": "reject",
+          "scenarioId": "child-output",
+          "title": "Each chunk is decoded alone"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:require-svg-accessible-name": {
       "sourceSha256": "c743055acb1080be0e2da524c3a265cf8efdb7a217d2bf19c055261f359a2a0a",
       "examples": [
@@ -28444,7 +28612,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:require-tailwind-reduced-motion": {
-      "sourceSha256": "9f3f11a874d992a0c1169dacf27454af3502128a3cb518b37f1c833410fe5916",
+      "sourceSha256": "6a402f2fa644e21e084eb582db010cc701c90b2f605b09c2048e152614339eb0",
       "examples": [
         {
           "expectedCount": 1,
@@ -29080,7 +29248,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:stepdown": {
-      "sourceSha256": "e5a39e7d209a56dd321abba65fcc46a63569f98ccddd97c31f23991bd35d69d8",
+      "sourceSha256": "337fceb952e0b342611a53e2feb39457963217285af1cbb5b2c169068b3b3a1b",
       "examples": [
         {
           "expectedCount": 0,
@@ -34561,6 +34729,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Remove only the repeated type label"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-double-encoded-json-log-field": {
+      "sourceSha256": "26e182c4546a8d1e78267c2d30c5c06eaab651e1edf0eb367b6db099b47b8143",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/startup.py",
+              "source": "from loguru import logger\nfrom pydantic import BaseModel\n\n\nclass ProviderConfig(BaseModel):\n    provider: str\n\n\ndef report(config: ProviderConfig) -> None:\n    logger.info(\"Provider config created\", config=config.model_dump_json())\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/startup.py",
+          "id": "double-encoded-model-dump-json",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Pydantic model pre-encoded into a Loguru structured field"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/startup.py",
+              "source": "from loguru import logger\nfrom pydantic import BaseModel\n\n\nclass ProviderConfig(BaseModel):\n    provider: str\n\n\ndef report(config: ProviderConfig) -> None:\n    logger.info(\"Provider config created\", config=config.model_dump(mode=\"json\"))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/startup.py",
+          "id": "structured-model-dump",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Pydantic model passed as a JSON-compatible mapping"
         }
       ],
       "optionsSchemaSource": null
@@ -41205,7 +41409,7 @@
       "optionsSchemaSource": null
     },
     "python:no-raw-redirect-target-check": {
-      "sourceSha256": "f157dcbaaf12f432f76da63deb40b4b5f0851a7122714a2b573b109ba5fd2149",
+      "sourceSha256": "e971a185674a93b1fe964016c11c339991a26f6a2aebb69db03becf2ebae3da0",
       "examples": [
         {
           "expectedCount": 1,
@@ -44288,6 +44492,72 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-unbounded-asyncio-gather-fanout": {
+      "sourceSha256": "2145af083e0bd9932262d240eb13fd57a53f9cf060fbc04d7860f0e857de1ef3",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/fetch.py",
+              "source": "from collections.abc import Sequence\nfrom itertools import batched\nimport asyncio\n\n\nasync def fetch_all(urls: Sequence[str], fetch):\n    results = []\n    for batch in batched(urls, 16, strict=False):\n        results.extend(await asyncio.gather(*(fetch(url) for url in batch)))\n    return results\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/fetch.py",
+          "id": "batched-gather-comprehension",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Fixed-size batched asyncio.gather loop"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/sync.py",
+              "source": "from collections.abc import Sequence\nimport asyncio\n\n\nasync def sync_all(ids: Sequence[str], sync_one):\n    return await asyncio.gather(*map(sync_one, ids[:8]))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/sync.py",
+          "id": "sliced-gather-map",
+          "outcome": "accept",
+          "scenarioId": "map-fanout",
+          "title": "Bounded slice passed to asyncio.gather map"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/fetch.py",
+              "source": "from collections.abc import Sequence\nimport asyncio\n\n\nasync def fetch_all(urls: Sequence[str], fetch):\n    return await asyncio.gather(*(fetch(url) for url in urls))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/fetch.py",
+          "id": "unbounded-gather-comprehension",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Unbounded asyncio.gather comprehension over dynamic URLs"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/sync.py",
+              "source": "from collections.abc import Sequence\nimport asyncio\n\n\nasync def sync_all(ids: Sequence[str], sync_one):\n    return await asyncio.gather(*map(sync_one, ids))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/sync.py",
+          "id": "unbounded-gather-map",
+          "outcome": "reject",
+          "scenarioId": "map-fanout",
+          "title": "Unbounded asyncio.gather map over dynamic IDs"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-unclosed-forwarded-async-generator": {
       "sourceSha256": "6b5a37323c2185108e26a3a69fd2ddfaca088a3053e2915b4f8ee8e7f757edcd",
       "examples": [
@@ -46940,7 +47210,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-constant-time-secret-compare": {
-      "sourceSha256": "0a4819597456088d7b322bb25c3d7500a0e77c17c66fa83b8a7c0f316b1357f2",
+      "sourceSha256": "f140c8d6e5494322bfc1763f6205d5f00933a68b1048cfa70155d3898c6949d1",
       "examples": [
         {
           "expectedCount": 0,
@@ -59741,6 +60011,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "sql:no-single-arg-trim-in-check": {
+      "sourceSha256": "5902b295b5961867bda7ddb5c136741697be6b668b7bae618a5578b6469c39a2",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "migrations/001_customers.sql",
+              "source": "CREATE TABLE customers (\n  id UUID PRIMARY KEY,\n  display_name TEXT NOT NULL CHECK (btrim(display_name, E' \\t\\r\\n') <> '')\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "migrations/001_customers.sql",
+          "id": "explicit-whitespace-btrim-check",
+          "outcome": "accept",
+          "scenarioId": "check-trim-whitespace",
+          "title": "Explicit whitespace characters reject tabs and newlines"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "migrations/001_customers.sql",
+              "source": "CREATE TABLE customers (\n  id UUID PRIMARY KEY,\n  display_name TEXT NOT NULL CHECK (btrim(display_name) <> '')\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "migrations/001_customers.sql",
+          "id": "single-arg-btrim-check",
+          "outcome": "reject",
+          "scenarioId": "check-trim-whitespace",
+          "title": "Single-argument BTRIM in CHECK lets tabs and newlines pass"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "sql:no-transaction-clock-after-lock": {
       "sourceSha256": "01268aba774e3f6f18ff5489591a5318d10e0f0e4d09cf4f42966f6c2b62d516",
       "examples": [
@@ -61725,6 +62031,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "text:liveness-probe-timeout": {
+      "sourceSha256": "9d88a165dcc1822835d9a04efe93c5c5d793c257052ee1f7fee84f86cb1f675d",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "api.yaml",
+              "source": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: api\nspec:\n  selector:\n    matchLabels: { app: api }\n  template:\n    metadata:\n      labels: { app: api }\n    spec:\n      containers:\n        - name: api\n          image: example/api\n          livenessProbe:\n            httpGet: { path: /health/liveness, port: 8080 }\n            periodSeconds: 10\n            failureThreshold: 3\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "api.yaml",
+          "id": "one-second-by-default",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A busy API is restarted after three checks of one second"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "api.yaml",
+              "source": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: api\nspec:\n  selector:\n    matchLabels: { app: api }\n  template:\n    metadata:\n      labels: { app: api }\n    spec:\n      containers:\n        - name: api\n          image: example/api\n          livenessProbe:\n            httpGet: { path: /health/liveness, port: 8080 }\n            periodSeconds: 10\n            timeoutSeconds: 5\n            failureThreshold: 3\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "api.yaml",
+          "id": "stated-timeout",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The API has five seconds for each answer"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "text:no-bare-python-script-launch": {
       "sourceSha256": "16a63769e4c789a0dad655c06593ceeefa3728b1798d6035e7eda35acc474809",
       "examples": [
@@ -62995,6 +63337,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "actions/setup-node omits cache before npm ci"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "text:workflow-setup-python-cache": {
+      "sourceSha256": "a7cb2dc8fb4dbddefa9867773c02742133012fe2e048f2a933cf66a90c79732b",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": ".github/workflows/ci.yml",
+              "source": "on: push\njobs:\n  test:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-python@v5\n        with:\n          python-version: \"3.14\"\n          cache: pip\n          cache-dependency-path: requirements.txt\n      - run: python -m pip install -r requirements.txt\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": ".github/workflows/ci.yml",
+          "id": "cached-setup-python",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "actions/setup-python configures with.cache before pip install -r"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": ".github/workflows/ci.yml",
+              "source": "on: push\njobs:\n  test:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-python@v5\n        with:\n          python-version: \"3.14\"\n      - run: python -m pip install -r requirements.txt\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": ".github/workflows/ci.yml",
+          "id": "uncached-setup-python",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "actions/setup-python omits cache before pip install -r"
         }
       ],
       "optionsSchemaSource": null

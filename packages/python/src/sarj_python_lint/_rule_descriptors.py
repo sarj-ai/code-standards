@@ -6,6 +6,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-double-encoded-json-log-field"),
+        module="sarj_python_lint.rules.no_double_encoded_json_log_field",
+        class_name="NoDoubleEncodedJsonLogField",
+        code="SARJ852",
+        description="Do not pre-encode structured log fields as JSON strings.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-uvicorn-default-log-config"),
         module="sarj_python_lint.rules.no_uvicorn_default_log_config",
         class_name="NoUvicornDefaultLogConfig",
@@ -4412,6 +4421,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         class_name="DuplicateClosedPureHelper",
         code="SARJ489",
         description="Closed private helpers repeat one proven native regex/string transformation.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
+        rule_id=RuleId("no-unbounded-asyncio-gather-fanout"),
+        module="sarj_python_lint.rules.no_unbounded_asyncio_gather_fanout",
+        class_name="NoUnboundedAsyncioGatherFanout",
+        code="SARJ881",
+        description="Bound concurrency on asyncio.gather fan-out over dynamic collections.",
         aliases=(),
         enabled_by_default=True,
     ),

@@ -246,6 +246,7 @@ import { NO_STATIC_MOTION_CLICK_HANDLER_DOCUMENTATION } from "./no-static-motion
 import { NO_STORAGE_IN_STATELESS_MODULES_DOCUMENTATION } from "./no-storage-in-stateless-modules.js";
 import { NO_STRING_CONCAT_IN_LOOP_DOCUMENTATION } from "./no-string-concat-in-loop.js";
 import { NO_STUCK_BUSY_FLAG_DOCUMENTATION } from "./no-stuck-busy-flag.js";
+import { NO_SUCCESS_STATUS_FOR_CAUGHT_FAILURE_DOCUMENTATION } from "./no-success-status-for-caught-failure.js";
 import { NO_SUCCESS_STATUS_FOR_INVALID_REQUEST_DOCUMENTATION } from "./no-success-status-for-invalid-request.js";
 import { NO_SWAP_PRONE_POSITIONAL_PARAMETERS_DOCUMENTATION } from "./no-swap-prone-positional-parameters.js";
 import { NO_TAILWIND_IMPORTANT_DOCUMENTATION } from "./no-tailwind-important.js";
@@ -420,6 +421,7 @@ import { REQUIRE_REQUEST_SCHEMA_LENGTH_BOUNDS_DOCUMENTATION } from "./require-re
 import { REQUIRE_SCHEMA_FOR_SERVER_ACTION_INPUT_DOCUMENTATION } from "./require-schema-for-server-action-input.js";
 import { REQUIRE_SQL_ACCESS_CLASS_DOCUMENTATION } from "./require-sql-access-class.js";
 import { REQUIRE_STATIC_NEXT_MATCHER_DOCUMENTATION } from "./require-static-next-matcher.js";
+import { REQUIRE_STREAM_ENCODING_DOCUMENTATION } from "./require-stream-encoding.js";
 import { REQUIRE_SVG_ACCESSIBLE_NAME_DOCUMENTATION } from "./require-svg-accessible-name.js";
 import { REQUIRE_TAILWIND_REDUCED_MOTION_DOCUMENTATION } from "./require-tailwind-reduced-motion.js";
 import { REQUIRE_TIME_UNIT_IN_NAME_DOCUMENTATION } from "./require-time-unit-in-name.js";
@@ -678,6 +680,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-storage-in-stateless-modules": NO_STORAGE_IN_STATELESS_MODULES_DOCUMENTATION,
   "no-string-concat-in-loop": NO_STRING_CONCAT_IN_LOOP_DOCUMENTATION,
   "no-stuck-busy-flag": NO_STUCK_BUSY_FLAG_DOCUMENTATION,
+  "no-success-status-for-caught-failure": NO_SUCCESS_STATUS_FOR_CAUGHT_FAILURE_DOCUMENTATION,
   "no-success-status-for-invalid-request": NO_SUCCESS_STATUS_FOR_INVALID_REQUEST_DOCUMENTATION,
   "no-swap-prone-positional-parameters": NO_SWAP_PRONE_POSITIONAL_PARAMETERS_DOCUMENTATION,
   "no-tailwind-important": NO_TAILWIND_IMPORTANT_DOCUMENTATION,
@@ -852,6 +855,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "require-schema-for-server-action-input": REQUIRE_SCHEMA_FOR_SERVER_ACTION_INPUT_DOCUMENTATION,
   "require-sql-access-class": REQUIRE_SQL_ACCESS_CLASS_DOCUMENTATION,
   "require-static-next-matcher": REQUIRE_STATIC_NEXT_MATCHER_DOCUMENTATION,
+  "require-stream-encoding": REQUIRE_STREAM_ENCODING_DOCUMENTATION,
   "require-svg-accessible-name": REQUIRE_SVG_ACCESSIBLE_NAME_DOCUMENTATION,
   "require-tailwind-reduced-motion": REQUIRE_TAILWIND_REDUCED_MOTION_DOCUMENTATION,
   "require-time-unit-in-name": REQUIRE_TIME_UNIT_IN_NAME_DOCUMENTATION,

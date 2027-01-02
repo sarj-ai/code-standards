@@ -43,6 +43,9 @@
     "@sarj/no-missed-agent-departure": {
       "level": "warn"
     },
+    "@sarj/require-stream-encoding": {
+      "level": "warn"
+    },
     "@sarj/no-silent-call-room-failure": {
       "level": "warn"
     },
@@ -1193,6 +1196,9 @@
       "level": "warn"
     },
     "@sarj/no-word-boundary-beside-non-ascii-letter": {
+      "level": "warn"
+    },
+    "@sarj/no-success-status-for-caught-failure": {
       "level": "warn"
     },
     "@sarj/no-success-status-for-invalid-request": {

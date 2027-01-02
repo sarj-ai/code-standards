@@ -4,7 +4,7 @@ import type { Declaration } from "postcss";
 
 export const FIXED_LINE_HEIGHT_NAME = "@sarj/no-fixed-line-height";
 
-const ABSOLUTE_LENGTH_UNITS: ReadonlySet<string> = new Set([
+export const ABSOLUTE_LENGTH_UNITS: ReadonlySet<string> = new Set([
   "px",
   "pt",
   "pc",
@@ -61,7 +61,7 @@ function directFixedLength(rawValue: string): string | null {
 }
 
 function fontShorthandFixedLineHeight(rawValue: string): string | null {
-  const parsed = parseValue(rawValue);
+  const parsed = parseCssValue(rawValue);
   if (parsed === null) return null;
   const parts: readonly CssNode[] = [...parsed.children].filter(
     (node) => node.type !== "WhiteSpace",
@@ -82,7 +82,7 @@ function fontShorthandFixedLineHeight(rawValue: string): string | null {
   return null;
 }
 
-function parseValue(value: string): Value | null {
+export function parseCssValue(value: string): Value | null {
   try {
     const parsed = parse(value, { context: "value" });
     return parsed.type === "Value" ? parsed : null;

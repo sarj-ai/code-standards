@@ -80,6 +80,30 @@ ruleTester({ lang: "tsx" }).run("require-tailwind-reduced-motion", rule, {
       code: '<div className="animate-fade-in" />',
     },
     {
+      name: "ignores finite arbitrary animate-[...] utility",
+      code: '<div className="animate-[fade-in_150ms_300ms_forwards]" />',
+    },
+    {
+      name: "ignores arbitrary animate-[...] with custom property containing infinite",
+      code: '<div className="animate-[var(--infinite-wave)]" />',
+    },
+    {
+      name: "ignores arbitrary animate-[...] with hyphenated keyframe name containing infinite",
+      code: '<div className="animate-[infinite-fade_0.4s_ease-out]" />',
+    },
+    {
+      name: "accepts arbitrary infinite animation paired with motion-reduce:animate-none",
+      code: '<span className="inline-block animate-[wiggle_2.8s_ease-in-out_infinite] motion-reduce:animate-none" />',
+    },
+    {
+      name: "accepts motion-safe prefixed arbitrary infinite animation",
+      code: '<span className="inline-block motion-safe:animate-[wiggle_2.8s_ease-in-out_infinite]" />',
+    },
+    {
+      name: "accepts arbitrary animation property paired with motion-reduce:[animation:none]",
+      code: '<span className="[animation:wiggle_2s_infinite] motion-reduce:[animation:none]" />',
+    },
+    {
       name: "ignores arbitrary variant selectors matching descendant .animate-spin",
       code: '<div className="max-sm:[&_svg.animate-spin]:me-0 max-sm:[&_svg:not(.animate-spin)]:hidden" />',
     },
@@ -162,6 +186,36 @@ ruleTester({ lang: "tsx" }).run("require-tailwind-reduced-motion", rule, {
       name: "reports unguarded clsx object key animation",
       code: 'const cls = clsx({ "animate-spin": loading });',
       errors: [{ messageId: "unguardedAnimation", data: { utility: "animate-spin" } }],
+    },
+    {
+      name: "reports unguarded arbitrary animate-[...infinite...] utility",
+      code: '<span className="inline-block animate-[wiggle_2.8s_ease-in-out_infinite]" />',
+      errors: [
+        {
+          messageId: "unguardedAnimation",
+          data: { utility: "animate-[wiggle_2.8s_ease-in-out_infinite]" },
+        },
+      ],
+    },
+    {
+      name: "reports unguarded arbitrary [animation:...infinite...] property",
+      code: '<span className="[animation:wiggle_2s_ease-in-out_infinite]" />',
+      errors: [
+        {
+          messageId: "unguardedAnimation",
+          data: { utility: "[animation:wiggle_2s_ease-in-out_infinite]" },
+        },
+      ],
+    },
+    {
+      name: "reports unguarded arbitrary [animation-iteration-count:infinite] property",
+      code: '<span className="[animation-iteration-count:infinite]" />',
+      errors: [
+        {
+          messageId: "unguardedAnimation",
+          data: { utility: "[animation-iteration-count:infinite]" },
+        },
+      ],
     },
   ],
 });

@@ -247,6 +247,7 @@ import noStaticMotionClickHandler from "./rules/no-static-motion-click-handler.j
 import noStorageInStatelessModules from "./rules/no-storage-in-stateless-modules.js";
 import noStringConcatInLoop from "./rules/no-string-concat-in-loop.js";
 import noStuckBusyFlag from "./rules/no-stuck-busy-flag.js";
+import noSuccessStatusForCaughtFailure from "./rules/no-success-status-for-caught-failure.js";
 import noSuccessStatusForInvalidRequest from "./rules/no-success-status-for-invalid-request.js";
 import noSwapPronePositionalParameters from "./rules/no-swap-prone-positional-parameters.js";
 import noTailwindImportant from "./rules/no-tailwind-important.js";
@@ -421,6 +422,7 @@ import requireRequestSchemaLengthBounds from "./rules/require-request-schema-len
 import requireSchemaForServerActionInput from "./rules/require-schema-for-server-action-input.js";
 import requireSqlAccessClass from "./rules/require-sql-access-class.js";
 import requireStaticNextMatcher from "./rules/require-static-next-matcher.js";
+import requireStreamEncoding from "./rules/require-stream-encoding.js";
 import requireSvgAccessibleName from "./rules/require-svg-accessible-name.js";
 import requireTailwindReducedMotion from "./rules/require-tailwind-reduced-motion.js";
 import requireTimeUnitInName from "./rules/require-time-unit-in-name.js";
@@ -679,6 +681,7 @@ const RULES = {
   "no-storage-in-stateless-modules": noStorageInStatelessModules,
   "no-string-concat-in-loop": noStringConcatInLoop,
   "no-stuck-busy-flag": noStuckBusyFlag,
+  "no-success-status-for-caught-failure": noSuccessStatusForCaughtFailure,
   "no-success-status-for-invalid-request": noSuccessStatusForInvalidRequest,
   "no-swap-prone-positional-parameters": noSwapPronePositionalParameters,
   "no-tailwind-important": noTailwindImportant,
@@ -853,6 +856,7 @@ const RULES = {
   "require-schema-for-server-action-input": requireSchemaForServerActionInput,
   "require-sql-access-class": requireSqlAccessClass,
   "require-static-next-matcher": requireStaticNextMatcher,
+  "require-stream-encoding": requireStreamEncoding,
   "require-svg-accessible-name": requireSvgAccessibleName,
   "require-tailwind-reduced-motion": requireTailwindReducedMotion,
   "require-time-unit-in-name": requireTimeUnitInName,

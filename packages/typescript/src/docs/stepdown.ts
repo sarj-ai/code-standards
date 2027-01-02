@@ -14,7 +14,7 @@ export const STEPDOWN_DOCUMENTATION = {
     "Generated and test files, cycles, dynamic or escaped references, overload targets, and helpers with multiple callers are excluded; immutable local callable aliases are followed only when every use stays in the caller. Function bodies include nested sibling helpers.",
     "Class helpers must be private; their sole caller may be public, protected, or private by default. Set privateBandOnly alongside accessibility ordering to restrict class reports to private callers; module and nested function ordering is unchanged.",
     "Runtime class-field, static-block, computed-member, and decorator barriers are never crossed; non-hoisted module helpers also cannot cross eager execution or unrelated initialization (pure literal constants and derived same-scope pure const bindings do not create barriers).",
-    "The automatic fix moves function declarations only: they are hoisted, so their place in a scope can't change behavior. Class methods, const helpers, helpers with a comment above them or on their last line, and files with range directives below the first statement remain manual.",
+    "The automatic fix moves function declarations only: they are hoisted, so their place in a scope can't change behavior. Class methods, const helpers, helpers with a comment above them or on their last line, callers whose move would strand a non-movable helper above them, and files with range directives below the first statement remain manual.",
   ],
   examples: [
     {
