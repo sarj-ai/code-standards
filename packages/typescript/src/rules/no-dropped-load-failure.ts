@@ -4,15 +4,16 @@ import { defineRule, type ESTree, type Node, type SourceCode, type TsVariable } 
 import { contains, forEachOwnAstChild, isNullish, outerExpression, parentOf, rootIdentifier, unconditionallyTerminates, unwrapChain, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { reactHook } from "../utils/react-prop-bindings.js";
+import { hookTupleElement } from "../utils/react-transition.js";
 import { enclosingFunction } from "../utils/stable-value-binding.js";
 import { stateForSetter } from "../utils/state-for-setter.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
 import { failureReader } from "./_discarded-refusal.js";
-import { calledName, functionNode, type FunctionNode, isProductCode, ServerReadTrace, some, someValue, type StoredRead, words } from "./_server-reads.js";
+import { calledName, forEachValue, functionNode, type FunctionNode, isProductCode, ServerReadTrace, some, someValue, type StoredRead, words } from "./_server-reads.js";
 import { isFetchCall, isGetRequest } from "./no-client-side-data-fetching.js";
 
 const NAME = "no-dropped-load-failure";
-const FLAG = /\b(?:boot\w*|busy|done|fetch\w*|load\w*|pending|ready|refresh\w*)\b/u;
+const FLAG = /\b(?:boot\w*|busy|done|fetch\w*|hydrat\w*|load\w*|pending|ready|refresh\w*)\b/u;
 const LOOKS_EMPTY = "looks as if there were no data";
 const LOOKS_ZERO = "draws zeros as if there were no data";
 const LOOKS_BLANK = "draws blank placeholders as if there were no data";
@@ -29,8 +30,19 @@ const LOADING_NAME = /\b(?:fetching|loader|loading|pulse|shimmer|skeletons?|spin
 const LOADING_TEXT = /^\s*(?:fetching\b|loading\b|(?:جار|جارٍ|جاري)\s|تحميل)/iu;
 const HOOK_NAME = /^use[A-Z]/u;
 const HOOK_FAILURE_NAME = /\b(?:available|connected|err(?:or)?s?|fail(?:ed|ure)?|gave\s*up|has\s*error|healthy|is\s*error|lost|missing|offline|ok|paused|problem|reachable|reconnect(?:ing)?|status|unavailable)\b/iu;
+const EXPLICIT_FAILURE_KEY = /\b(?:err(?:or)?s?|fail(?:ed|ure)?|offline|problem|unavailable)\b/iu;
+const UI_FILTER_NAME = /\b(?:filter|order|query|search|sort|tab)s?\b/iu;
 const FAILURE_CALLBACK = /^on(?:Err|Fail)/iu;
 const FAILURE_LITERAL = /^(?:error|failed|missing|offline|unavailable)$/iu;
+const DISPATCH_FAILURE_TYPE = /\b(?:err(?:or)?|fail(?:ed|ure)?|offline|unavailable)\b/iu;
+const DISPATCH_TYPE_PROP = /^(?:kind|status|type)$/u;
+const SOURCE_STATE_NAME = /\b(?:data\s*source|source)\b/iu;
+const SOURCE_FALLBACK_LITERAL = /^(?:cache|cached|demo|fallback|local|mock|offline|seed)$/iu;
+const DISCRIMINANT_PROP = /^(?:kind|outcome|state|status|tag|type)$/u;
+const BOOLEAN_STATUS_PROP = /^(?:ok|success)$/u;
+const STATUS_GOOD_LITERAL = /^(?:ok|ready|success)$/u;
+const STATUS_BAD_LITERAL = /^(?:error|failed|unreachable)$/u;
+const COMPONENT_WRAPPER = /^(?:forwardRef|memo)$/u;
 const STREAM_CONSTRUCTOR = /^(?:EventSource|RTCPeerConnection|WebSocket)$/u;
 const ZERO_TEXT = /^0(?::00|%)?$/u;
 const BLANK_TEXT = /^(?:-|—|–|--)$/u;
@@ -64,8 +76,15 @@ interface Answer {
 
 interface Finding {
   readonly node: Node;
-  readonly messageId: "droppedFailure" | "hiddenFailure" | "hookDroppedFailure" | "hookHiddenFailure";
+  readonly messageId: "droppedFailure" | "hiddenFailure" | "hookDroppedFailure" | "hookHiddenFailure" | "providerDroppedFailure" | "providerHiddenFailure";
   readonly data: Record<string, string>;
+}
+
+type ChannelKind = "hook" | "provider";
+
+interface ProviderElement {
+  readonly jsx: ESTree.JSXElement;
+  readonly value: Node;
 }
 
 /** A call that stores a value in a state, and what the state starts with. `parts` are `a` and `[]` of `a ?? []` and of `(old) => a ?? old ?? []`. */
@@ -103,8 +122,14 @@ class LoadFile {
     this.effects = nodes.filter((node) => node.type === "CallExpression").filter((call) => enclosingFunction(call) !== null && ["useEffect", "useLayoutEffect"].some((hook) => reactHook(source, call.callee, hook)));
     this.conditions = nodes.filter((node) => node.type === "IfStatement" || node.type === "ConditionalExpression" || node.type === "LogicalExpression");
     this.stores = new Map(nodes.flatMap((node) => this.#storeOf(node) ?? []).map((store) => [store.call, store]));
-    this.#reporting = nodes.filter((node) => node.type === "ThrowStatement" || (node.type === "ReturnStatement" && node.argument !== null && !isNullish(node.argument)) ||
-      (node.type === "ExpressionStatement" && !this.isSilent(node.expression)) || (node.type === "ArrowFunctionExpression" && node.body?.type === "CallExpression" && !this.isSilent(node.body)));
+    const silentReturns = new Set<Node>();
+    for (const store of this.stores.values()) {
+      if (isSilentObjectUpdate(store.value, this)) some(store.value, (part) => part.type === "ReturnStatement" && silentReturns.add(part).size === 0);
+    }
+    this.#reporting = nodes.filter((node) => node.type === "ThrowStatement" ||
+      (node.type === "ReturnStatement" && node.argument !== null && !isNullish(node.argument) && !silentReturns.has(node)) ||
+      (node.type === "ExpressionStatement" && !this.isSilent(node.expression)) ||
+      (node.type === "ArrowFunctionExpression" && node.body?.type === "CallExpression" && !this.isSilent(node.body)));
     const names = new Set(this.conditions.flatMap(emptyNames));
     const members = new Set(this.conditions.flatMap(emptyMemberPaths));
     for (const node of nodes.toReversed()) {
@@ -139,11 +164,15 @@ class LoadFile {
 
   isSilent(input: Node): boolean {
     const store = this.stores.get(unwrapExpression(input));
-    return store === undefined ? /^(?:console|log|logger)\./u.test(this.source.getText(input)) : this.endsFlag(store) || this.isEmpty(store.value);
+    return store === undefined
+      ? /^(?:console|log|logger)\./u.test(this.source.getText(input))
+      : this.endsFlag(store) || this.isEmpty(store.value) ||
+        (isEmptyShellObject(store.start, this) && isEmptyShellObject(store.value, this));
   }
 
   /** Whether the call turns a boolean state about loading over from its start or from what another call sets. */
   endsFlag({ setter, start, state, value }: Store): boolean {
+    if (isSilentObjectUpdate(value, this)) return true;
     const isOn = booleanOf(value);
     return isOn !== null && FLAG.test(words(state.name)) && (booleanOf(start) !== isOn || setter.references.some(({ identifier }) =>
       booleanOf(this.stores.get(parentOf(identifier) ?? identifier)?.value) === !isOn));
@@ -188,6 +217,8 @@ class EffectLoad {
   /** What the component tests, or nothing if it asks again by itself. */
   readonly #tested: readonly Condition[];
   readonly #exportedHook: boolean;
+  readonly #exportedProvider: boolean;
+  readonly #providerElements: readonly ProviderElement[];
   readonly #effects: readonly ESTree.CallExpression[];
   #serverTrace: ServerReadTrace | undefined = undefined;
   #serverStored: readonly StoredRead[] = [];
@@ -202,6 +233,10 @@ class EffectLoad {
     this.#reached = this.#trace.reach(effects.flatMap((effect) => this.#trace.functionOf(effect.arguments[0]) ?? []));
     this.#tested = asksAgainForEffect(owner, effects, this.#reached, file) ? [] : file.conditions;
     this.#exportedHook = isExportedHook(owner, file) && !hookHasFailureChannel(owner, file);
+    const providerElements = !this.#exportedHook && isExportedProvider(owner, file) ? providerElementsOf(owner, file) : [];
+    const ownerReached = providerElements.length > 0 ? ownerReachedFunctions(owner, file) : this.#reached;
+    this.#exportedProvider = providerElements.length > 0 && !providerHasFailureChannel(owner, providerElements, ownerReached, file);
+    this.#providerElements = this.#exportedProvider ? providerElements : [];
   }
 
   findings(): readonly Finding[] {
@@ -212,7 +247,7 @@ class EffectLoad {
       ...this.#stored.flatMap((stored) => this.#swallowed(stored) ?? []),
     ];
     const byState = [...new Map(all.toReversed().map((found) => [found.data["state"], found])).values()];
-    if (!this.#exportedHook) return byState;
+    if (!this.#exportedHook && !this.#exportedProvider) return byState;
     const primary = byState.find((found) => found.messageId === "droppedFailure" || found.messageId === "hiddenFailure");
     return primary !== undefined ? byState.filter((found) => found.messageId === "droppedFailure" || found.messageId === "hiddenFailure") : byState.slice(-1);
   }
@@ -231,10 +266,22 @@ class EffectLoad {
     return aliases.members.some(({ object, prop }) => this.#file.emptyMembers.has(`${object.name}.${prop}`));
   }
 
-  #canReportHook(store: Pick<Store, "start" | "state">, value: Node): boolean {
-    if (!this.#exportedHook || !isHookStartAllowed(store.start, this.#file)) return false;
-    const ret = hookReturnInfo(this.#owner, this.#aliasesOf(store.state), this.#file);
-    return ret.isReturned && !ret.fallsBackToParam && this.#isServerGetRead(value);
+  #channelKind(store: Pick<Store, "start" | "state">, value: Node): ChannelKind | null {
+    if (this.#exportedHook && isHookStartAllowed(store.start, this.#file)) {
+      const ret = hookReturnInfo(this.#owner, this.#aliasesOf(store.state), this.#file);
+      return ret.isReturned && !ret.fallsBackToParam && this.#isServerGetRead(value) ? "hook" : null;
+    }
+    if (this.#exportedProvider && isProviderStartAllowed(store.start, this.#file)) {
+      const exposed = providerExposesState(this.#owner, this.#providerElements, this.#aliasesOf(store.state), this.#file);
+      return exposed && this.#isServerGetRead(value) ? "provider" : null;
+    }
+    return null;
+  }
+
+  #isExposedToConsumers(state: TsVariable): boolean {
+    const aliases = this.#aliasesOf(state);
+    if (this.#exportedHook) return hookReturnInfo(this.#owner, aliases, this.#file).isReturned;
+    return this.#exportedProvider && providerExposesState(this.#owner, this.#providerElements, aliases, this.#file);
   }
 
   #isServerGetRead(value: Node): boolean {
@@ -242,7 +289,7 @@ class EffectLoad {
       this.#serverTrace = new ServerReadTrace(this.#file.source, this.#owner, null, null);
       this.#serverStored = this.#serverTrace.follow(this.#effects.map((effect) => effect.arguments[0]));
     }
-    const read = this.#serverTrace.carried(value) ?? this.#serverStored.find((entry) => entry.read === value)?.read ?? null;
+    const read = this.#serverTrace.carried(value) ?? this.#serverStored.find((entry) => entry.read === value || contains(value, entry.read))?.read ?? null;
     if (read === null || (read.callee.type === "MemberExpression" && MUTATING_HTTP_METHOD.test(getPropertyName(read.callee) ?? ""))) return false;
     return !isFetchCall(read) || read.arguments.every(isGetRequest);
   }
@@ -264,12 +311,28 @@ class EffectLoad {
       !ancestors(store.call).some((node) => node.type === "CatchClause" || (node.type === "CallExpression" && getPropertyName(node.callee) === "catch" && !contains(node.callee, store.call))));
     const isTold = this.#setsAvailabilityFlag(stored);
     const successFlags = this.#goodOnlyBooleanFlags(stored);
-    for (const store of this.#file.storesIn(stored)) {
-      if (this.#trace.carried(store.value) === null || storedLater.has(store.setter)) continue;
-      const hit = this.#droppedStore(branch, store, answer, failing, { isEnded, isTold, successFlags });
+    for (const { readSource, site, store } of this.#storesTriggeredIn(stored)) {
+      if (this.#trace.carried(readSource) === null || storedLater.has(store.setter)) continue;
+      const hit = this.#droppedStore(branch, store, answer, failing, { isEnded, isTold, readSource, site, successFlags });
       if (hit !== null) return hit;
     }
     return null;
+  }
+
+  #storesTriggeredIn(spans: readonly Span[]): readonly { readonly store: Store; readonly site: Node; readonly readSource: Node }[] {
+    const direct = this.#file.storesIn(spans).map((store) => ({ store, site: store.call, readSource: store.value }));
+    if (!this.#exportedProvider) return direct;
+    const indirect: { readonly store: Store; readonly site: Node; readonly readSource: Node }[] = [];
+    for (const node of this.#file.nodes) {
+      if (node.type !== "CallExpression" || !isWithin(node, spans) || this.#file.stores.has(node)) continue;
+      const arg = node.arguments.find((candidate) => this.#trace.carried(candidate) !== null);
+      const fn = arg === undefined ? null : this.#trace.functionOf(node.callee);
+      if (arg === undefined || fn === null || !contains(this.#owner, fn)) continue;
+      for (const store of this.#file.storesIn([fn.range])) {
+        if (this.#trace.carried(store.value) !== null) indirect.push({ store, site: node, readSource: arg });
+      }
+    }
+    return [...direct, ...indirect];
   }
 
   #goodOnlyBooleanFlags(stored: readonly Span[]): ReadonlySet<TsVariable> {
@@ -285,12 +348,12 @@ class EffectLoad {
     return flags;
   }
 
-  // The good branch also sets a boolean whose other value the component asks for (`!available`) or returns from a hook.
+  // The good branch also sets a boolean whose other value the component asks for (`!available`) or exposes from a hook or provider.
   #setsAvailabilityFlag(stored: readonly Span[]): boolean {
     return this.#file.storesIn(stored).some(({ start, state, value }) => booleanOf(start) !== null &&
       (state.references.some(({ identifier }) => this.#file.source.text[identifier.range[0] - 1] === "!") ||
-        (this.#exportedHook && booleanOf(value) !== null && this.#trace.carried(value) === null &&
-          !FLAG.test(words(state.name)) && hookReturnInfo(this.#owner, this.#aliasesOf(state), this.#file).isReturned)));
+        ((this.#exportedHook || this.#exportedProvider) && booleanOf(value) !== null && this.#trace.carried(value) === null &&
+          !FLAG.test(words(state.name)) && this.#isExposedToConsumers(state))));
   }
 
   #droppedStore(
@@ -298,14 +361,15 @@ class EffectLoad {
     store: Store,
     answer: Answer,
     failing: readonly Span[],
-    state: { readonly isEnded: boolean; readonly isTold: boolean; readonly successFlags: ReadonlySet<TsVariable> },
+    state: { readonly isEnded: boolean; readonly isTold: boolean; readonly readSource: Node; readonly site: Node; readonly successFlags: ReadonlySet<TsVariable> },
   ): Finding | null {
     const shown = this.#shownAfter(store, answer, failing, state.isEnded, state.successFlags);
     if (shown !== null && !(state.isTold && shown !== "keeps its loading view")) {
       return finding(branch, store, shown, withTryCatchAdvice(branch, answer, this.#file, false));
     }
-    if (!state.isTold && this.#canReportHook(store, store.value) && (answer.isStatus || !this.#isRejectionTold(store.call))) {
-      return hookFinding(branch, store, withTryCatchAdvice(branch, answer, this.#file, true));
+    const channel = state.isTold ? null : this.#channelKind(store, state.readSource);
+    if (channel !== null && (answer.isStatus || !this.#isRejectionTold(state.site))) {
+      return channelFinding(channel, branch, store, withTryCatchAdvice(branch, answer, this.#file, true));
     }
     return null;
   }
@@ -329,10 +393,12 @@ class EffectLoad {
     if (isNullAlternate) {
       const shown = this.#shownForNull(store);
       if (shown !== null) return finding(store.call, store, shown, answer);
-      return this.#canReportHook(store, store.value) ? hookFinding(store.call, store, answer) : null;
+      const channel = this.#channelKind(store, store.value);
+      return channel === null ? null : channelFinding(channel, store.call, store, withTryCatchAdvice(store.call, answer, this.#file, true));
     }
     if (this.#hasEmptyView(store.state)) return finding(store.call, store, LOOKS_EMPTY, answer);
-    return this.#canReportHook(store, store.value) ? hookFinding(store.call, store, answer) : null;
+    const channel = this.#channelKind(store, store.value);
+    return channel === null ? null : channelFinding(channel, store.call, store, withTryCatchAdvice(store.call, answer, this.#file, true));
   }
 
   #swallowed({ read, setter: identifier }: StoredRead): Finding | null {
@@ -349,12 +415,13 @@ class EffectLoad {
       this.#file.storesIn(good).some((goodStore) => !ended.has(goodStore.setter) && this.#isGoodOnlyLiteral(goodStore));
     if (isTold || this.#isToldByAnother(identifier, state.setter)) return null;
     const shown = this.#swallowedShown(state, emptied !== undefined);
-    const isHook = shown === null && (emptied !== undefined || isEmptyOrNullStart(state.start, this.#file)) && this.#canReportHook(state, read);
-    if (shown === null && !isHook) return null;
+    const emptyStart = isEmptyOrNullStart(state.start, this.#file) || (this.#exportedProvider && isEmptyShellObject(state.start, this.#file));
+    const channel = shown === null && (emptied !== undefined || emptyStart) ? this.#channelKind(state, read) : null;
+    if (shown === null && channel === null) return null;
     const refused = UNTESTED.test([caught.tried, loader].map((node) => this.#file.source.getText(node)).join("\n")) ? REFUSED : "";
     const answer = { better: (name: string) => `\`${name}(true)\` here and \`${name}(false)\` after a good answer${refused}` };
     const reportNode = emptied?.call ?? caught.handler;
-    return shown !== null ? finding(reportNode, state, shown, answer) : hookFinding(reportNode, state, answer);
+    return shown !== null ? finding(reportNode, state, shown, answer) : channelFinding(channel as ChannelKind, reportNode, state, answer);
   }
 
   #swallowedShown(state: Pick<Store, "start" | "state">, isEmptied: boolean): string | null {
@@ -383,15 +450,14 @@ class EffectLoad {
     // Null has no parts, so a part of the answer means that it isn't null.
     const isWholeValue = store === undefined || start === unwrapChain(store.value);
     const shownForNull = isWholeValue ? this.#shownForNull(state) : null;
-    const isHook = this.#canReportHook(state, read);
-    const given = origin === null || ((shownForEmpty ?? shownForNull) === null && !isHook) ? null : this.#file.failureOf(origin.request);
+    const channel = this.#channelKind(state, read);
+    const given = origin === null || ((shownForEmpty ?? shownForNull) === null && channel === null) ? null : this.#file.failureOf(origin.request);
     const isNull = given?.answer === "`null`";
     const shown = isNull ? shownForNull : shownForEmpty;
-    if (origin === null || given === null || (shown === null && !(isHook && (!isNull || isWholeValue))) || this.#reportsItself(origin.request) || (start !== null && this.#isAsked(start))) return null;
+    if (origin === null || given === null || (shown === null && !(channel !== null && (!isNull || isWholeValue))) || this.#reportsItself(origin.request) || (start !== null && this.#isAsked(start))) return null;
     const repair = isNull ? "Store" : `Return \`null\` or a tagged result for a failure in \`${given.helper}\`, and store`;
     const better = `\`${state.setter.name}Failed(${origin.name} === null)\``;
-    if (shown === null) return { node: store?.call ?? identifier, messageId: "hookHiddenFailure", data: { ...given, state: state.state.name, repair, better } };
-    return { node: store?.call ?? identifier, messageId: "hiddenFailure", data: { ...given, state: state.state.name, shown, repair, better } };
+    return hiddenFinding(shown, channel, store?.call ?? identifier, { ...given, state: state.state.name, repair, better });
   }
 
   /** What the component draws when the state is null again. One that starts as `undefined` can draw null as the failure. */
@@ -452,11 +518,13 @@ class EffectLoad {
 
   /** The answer that an empty value stands in for. */
   #replaced({ parts: [given, empty, more], start, value }: Store): Answer | null {
+    const isShell = isEmptyShellObject(start, this.#file);
     if (value.type === "ConditionalExpression") {
-      const replaces = this.#file.isEmpty(value.alternate) || (start !== undefined && isNullish(start) && isNullish(value.alternate));
+      const replaces = this.#file.isEmpty(value.alternate) || (isShell && isEmptyShellObject(value.alternate, this.#file)) ||
+        (start !== undefined && isNullish(start) && isNullish(value.alternate));
       return replaces ? this.#answer(value.test, "&&") : null;
     }
-    if (given === undefined || empty === undefined || more !== undefined || !this.#file.isEmpty(empty)) return null;
+    if (given === undefined || empty === undefined || more !== undefined || !(this.#file.isEmpty(empty) || (isShell && isEmptyShellObject(empty, this.#file)))) return null;
     const left = unwrapChain(given);
     const root = rootIdentifier(left);
     const canBeMissing = root === null ? left.type === "AwaitExpression" : root === left || this.#file.source.getText(left).startsWith(`${root.name}?.`);
@@ -467,6 +535,12 @@ class EffectLoad {
   /** The answer that the whole test depends on: a good one with `&&`, a bad one with `||`. Other parts may ask for more of it or for the current run. */
   #answer(test: Node, operator: Operator): Answer | null {
     const answers = operands(test, operator).flatMap((part) => {
+      const status = discriminatedStatus(part, this.#file);
+      if (status !== null) {
+        const variable = this.#file.variable(status.root);
+        if (status.isThere !== (operator === "&&") || variable === null || this.#trace.carried(status.root) === null) return [];
+        return { variable, isStatus: true, failed: status.failed };
+      }
       const { isThere, value: asked } = presence(part);
       const value = asked.type === "CallExpression" && this.#file.isGuard(calledName(asked.callee) ?? "") ? unwrapChain(asked.arguments[0] ?? asked) : asked;
       const root = rootIdentifier(value);
@@ -501,7 +575,9 @@ class EffectLoad {
       const root = node.type === "CallExpression" ? rootIdentifier(node.callee) : null;
       const made = root === null ? null : initOf(this.#file.variable(root));
       const tells = (child: Node): boolean => this.#trace.isSetter(child) || this.#tellsRejection(child);
-      return tells(node) || (made?.type === "CallExpression" && /^use[A-Z]/u.test(calledName(made.callee) ?? "")) ||
+      const fromCustomHook = made?.type === "CallExpression" && /^use[A-Z]/u.test(calledName(made.callee) ?? "") &&
+        !["useCallback", "useEffectEvent"].some((hook) => reactHook(this.#file.source, made.callee, hook));
+      return tells(node) || fromCustomHook ||
         (fn !== null && some(fn, (child) => tells(child) || (child.type === "ExpressionStatement" && !FILLS.test(this.#file.source.getText(child)) && !this.#file.isSilent(child.expression))));
     });
   }
@@ -550,8 +626,86 @@ function finding(node: Node, { setter, state }: Pick<Store, "setter" | "state">,
   return { node, messageId: "droppedFailure", data: { state: state.name, shown, better: better(`${setter.name}Failed`) } };
 }
 
-function hookFinding(node: Node, { setter, state }: Pick<Store, "setter" | "state">, { better }: Pick<Answer, "better">): Finding {
-  return { node, messageId: "hookDroppedFailure", data: { state: state.name, better: better(`${setter.name}Failed`) } };
+function channelFinding(channel: ChannelKind, node: Node, { setter, state }: Pick<Store, "setter" | "state">, { better }: Pick<Answer, "better">): Finding {
+  return {
+    node,
+    messageId: channel === "provider" ? "providerDroppedFailure" : "hookDroppedFailure",
+    data: { state: state.name, better: better(`${setter.name}Failed`) },
+  };
+}
+
+function hiddenFinding(shown: string | null, channel: ChannelKind | null, node: Node, data: Record<string, string>): Finding {
+  if (shown !== null) return { node, messageId: "hiddenFailure", data: { ...data, shown } };
+  return { node, messageId: channel === "provider" ? "providerHiddenFailure" : "hookHiddenFailure", data };
+}
+
+// Discriminated-union status checks such as `res.kind === "ready"` or `res.kind === "unreachable"`.
+function discriminatedStatus(part: Node, file: LoadFile): { readonly root: ESTree.IdentifierReference; readonly isThere: boolean; readonly failed: string } | null {
+  const expr = unwrapChain(part);
+  if (expr.type !== "BinaryExpression" || !/^[!=]==?$/u.test(expr.operator)) return null;
+  const pair = statusMemberAndLiteral(expr.left, expr.right) ?? statusMemberAndLiteral(expr.right, expr.left);
+  if (pair === null) return null;
+  const root = rootIdentifier(pair.member);
+  if (root === null) return null;
+  const isEqual = expr.operator.startsWith("=");
+  const isThere = pair.isGood ? isEqual : !isEqual;
+  const text = file.source.getText(part);
+  return { root, isThere, failed: !isThere ? text : invertEqualityText(text) };
+}
+
+function statusMemberAndLiteral(memberNode: Node, literalNode: Node): { readonly member: ESTree.MemberExpression; readonly isGood: boolean } | null {
+  const member = unwrapChain(memberNode);
+  const lit = unwrapExpression(literalNode);
+  if (member.type !== "MemberExpression" || member.computed || lit.type !== "Literal") return null;
+  const prop = getPropertyName(member);
+  if (prop === null) return null;
+  if (typeof lit.value === "boolean") return BOOLEAN_STATUS_PROP.test(prop) ? { member, isGood: lit.value } : null;
+  if (typeof lit.value !== "string" || !DISCRIMINANT_PROP.test(prop)) return null;
+  if (STATUS_GOOD_LITERAL.test(lit.value)) return { member, isGood: true };
+  return STATUS_BAD_LITERAL.test(lit.value) ? { member, isGood: false } : null;
+}
+
+function invertEqualityText(text: string): string {
+  return text.replace(/([!=])(==?)/u, (_, first: string, rest: string) => `${first === "=" ? "!" : "="}${rest}`);
+}
+
+// Matches updater callbacks that spread previous state and only flip loading/busy boolean flags or write empty-shell field values.
+function isSilentObjectUpdate(value: Node, file: LoadFile): boolean {
+  const fn = unwrapExpression(value);
+  if ((fn.type !== "ArrowFunctionExpression" && fn.type !== "FunctionExpression") || fn.params.length !== 1 || fn.params[0]?.type !== "Identifier") return false;
+  const paramName = fn.params[0].name;
+  const body = functionReturnExpr(fn);
+  if (body?.type !== "ObjectExpression") return false;
+  let spreadsParam = false;
+  let hasField = false;
+  for (const entry of body.properties) {
+    if (entry.type === "SpreadElement") {
+      const arg = unwrapExpression(entry.argument);
+      if (arg.type !== "Identifier" || arg.name !== paramName) return false;
+      spreadsParam = true;
+      continue;
+    }
+    const key = getPropertyName(entry);
+    if (key === null || isFailureChannelName(key)) return false;
+    const val = unwrapExpression(entry.value);
+    const isFlagFlip = FLAG.test(words(key)) && booleanOf(val) !== null;
+    if (!isFlagFlip && (booleanOf(val) !== null || !isEmptyShellField(val, file, new Set(), new Map()))) return false;
+    hasField = true;
+  }
+  return spreadsParam && hasField;
+}
+
+function functionReturnExpr(fn: FunctionNode): Node | null {
+  if (fn.body === null) return null;
+  if (fn.body.type !== "BlockStatement") return unwrapExpression(fn.body);
+  const [stmt, extra] = fn.body.body;
+  return stmt?.type === "ReturnStatement" && extra === undefined && stmt.argument !== null ? unwrapExpression(stmt.argument) : null;
+}
+
+function unwrapLazyStart(start: Node): Node {
+  const expr = unwrapExpression(start);
+  if ((expr.type !== "ArrowFunctionExpression" && expr.type !== "FunctionExpression") || expr.params.length > 0) return start;
+  return functionReturnExpr(expr) ?? start;
 }
 
 // What `a` in `a.rows` or `a.filter(…).toSorted()` starts from.
@@ -732,39 +886,598 @@ function isReturnedExpr(node: Node, owner: FunctionNode): boolean {
   return ret?.type === "ReturnStatement" && enclosingFunction(ret) === owner;
 }
 
-function hookNameOf(fn: FunctionNode): string | null {
-  if (fn.type === "FunctionDeclaration" && fn.id !== null) return HOOK_NAME.test(fn.id.name) ? fn.id.name : null;
-  const parent = parentOf(fn);
-  if (parent?.type === "VariableDeclarator" && parent.id.type === "Identifier") return HOOK_NAME.test(parent.id.name) ? parent.id.name : null;
-  return null;
+function enclosingComponentNode(fn: FunctionNode): Node {
+  let node: Node = fn;
+  for (let hops = 0; hops < MAX_ALIAS_PASSES; hops += 1) {
+    const parent = parentOf(node);
+    if (parent === null || !(isComponentWrapperCall(parent, node) || isTransparentWrapper(parent))) break;
+    node = parent;
+  }
+  return node;
 }
 
-function isExportedHook(fn: FunctionNode, file: LoadFile): boolean {
-  const name = hookNameOf(fn);
-  if (name === null || drawsElement(fn)) return false;
-  const decl = fn.type === "FunctionDeclaration" ? fn : parentOf(parentOf(fn) ?? fn);
+function isComponentWrapperCall(parent: Node, arg: Node): boolean {
+  return parent.type === "CallExpression" && parent.arguments[0] === arg &&
+    COMPONENT_WRAPPER.test(calledName(unwrapExpression(parent.callee)) ?? "");
+}
+
+function isTransparentWrapper(node: Node): boolean {
+  return node.type === "TSAsExpression" || node.type === "TSSatisfiesExpression" || node.type === "TSTypeAssertion";
+}
+
+function declaredNameOf(fn: FunctionNode): string | null {
+  if (fn.type === "FunctionDeclaration" && fn.id !== null) return fn.id.name;
+  const top = enclosingComponentNode(fn);
+  const parent = parentOf(top);
+  if (parent?.type === "VariableDeclarator" && parent.id.type === "Identifier") return parent.id.name;
+  return fn.type === "FunctionExpression" && fn.id !== null ? fn.id.name : null;
+}
+
+function hookNameOf(fn: FunctionNode): string | null {
+  const name = declaredNameOf(fn);
+  return name !== null && HOOK_NAME.test(name) ? name : null;
+}
+
+function isExportedFunction(fn: FunctionNode, name: string | null, file: LoadFile): boolean {
+  const top = enclosingComponentNode(fn);
+  const decl = top.type === "FunctionDeclaration" ? top : parentOf(parentOf(top) ?? top);
   const outer = decl === null ? null : parentOf(decl);
-  if (outer?.type === "ExportNamedDeclaration" || outer?.type === "ExportDefaultDeclaration") return true;
+  if (parentOf(top)?.type === "ExportDefaultDeclaration" || outer?.type === "ExportNamedDeclaration" || outer?.type === "ExportDefaultDeclaration") return true;
+  if (name === null) return false;
   return file.source.ast.body.some((stmt) =>
     (stmt.type === "ExportNamedDeclaration" && stmt.specifiers.some((spec) => spec.local.type === "Identifier" && spec.local.name === name)) ||
     (stmt.type === "ExportDefaultDeclaration" && stmt.declaration.type === "Identifier" && stmt.declaration.name === name));
 }
 
-function hookHasFailureChannel(fn: FunctionNode, file: LoadFile): boolean {
-  const hasCallbackOrStream = fn.params.some((param) => some(param, (node) => node.type === "Identifier" && FAILURE_CALLBACK.test(node.name))) ||
+function isExportedHook(fn: FunctionNode, file: LoadFile): boolean {
+  const name = hookNameOf(fn);
+  return name !== null && !drawsElement(fn) && isExportedFunction(fn, name, file);
+}
+
+function isExportedProvider(fn: FunctionNode, file: LoadFile): boolean {
+  const name = declaredNameOf(fn);
+  return (name === null || !HOOK_NAME.test(name)) && isExportedFunction(fn, name, file);
+}
+
+function providerElementsOf(fn: FunctionNode, file: LoadFile): readonly ProviderElement[] {
+  const elements: ProviderElement[] = [];
+  for (const node of file.nodes) {
+    if (node.type !== "JSXElement" || !contains(fn, node) || enclosingFunction(node) !== fn || !isContextProviderOpening(node.openingElement, file)) continue;
+    const value = jsxValueAttrExpr(node.openingElement);
+    if (value !== null) elements.push({ jsx: node, value });
+  }
+  return elements;
+}
+
+function isContextProviderOpening(opening: ESTree.JSXOpeningElement, file: LoadFile): boolean {
+  const { name } = opening;
+  if (name.type === "JSXMemberExpression") return name.property.type === "JSXIdentifier" && name.property.name === "Provider";
+  if (name.type !== "JSXIdentifier") return false;
+  return isCreateContextOrProviderAlias(findVariable(file.source.getScope(opening), name.name), file, new Set());
+}
+
+function isCreateContextOrProviderAlias(variable: TsVariable | null, file: LoadFile, seen: Set<TsVariable>): boolean {
+  if (variable === null || seen.has(variable)) return false;
+  seen.add(variable);
+  const decl = variable.defs[0]?.node;
+  if (decl?.type !== "VariableDeclarator" || decl.init === null) return false;
+  const init = unwrapExpression(decl.init);
+  if (decl.id.type === "ObjectPattern") {
+    const destructuresProvider = decl.id.properties.some((prop) => prop.type === "Property" && getPropertyName(prop) === "Provider" &&
+      variable.identifiers.some((id) => contains(prop.value, id)));
+    if (!destructuresProvider) return false;
+    return isCreateContextCall(init, file) || (init.type === "Identifier" && isCreateContextOrProviderAlias(file.variable(init), file, seen));
+  }
+  if (isCreateContextCall(init, file)) return true;
+  if (init.type === "MemberExpression") return getPropertyName(init) === "Provider";
+  return init.type === "Identifier" && isCreateContextOrProviderAlias(file.variable(init), file, seen);
+}
+
+function isCreateContextCall(node: Node, file: LoadFile): boolean {
+  if (node.type !== "CallExpression") return false;
+  if (reactHook(file.source, node.callee, "createContext")) return true;
+  const callee = unwrapExpression(node.callee);
+  if (calledName(callee) !== "createContext") return false;
+  const root = rootIdentifier(callee);
+  return root !== null && (file.variable(root)?.defs.length ?? 0) === 0;
+}
+
+function jsxValueAttrExpr(opening: ESTree.JSXOpeningElement): Node | null {
+  for (const attr of opening.attributes) {
+    if (attr.type !== "JSXAttribute" || attr.name.type !== "JSXIdentifier" || attr.name.name !== "value") continue;
+    if (attr.value?.type === "JSXExpressionContainer" && attr.value.expression.type !== "JSXEmptyExpression") return attr.value.expression;
+  }
+  return null;
+}
+
+function isFailureChannelName(name: string): boolean {
+  const normalized = words(name);
+  return HOOK_FAILURE_NAME.test(normalized) && !UI_FILTER_NAME.test(normalized);
+}
+
+function ownerReachedFunctions(owner: FunctionNode, file: LoadFile): ReadonlySet<FunctionNode> {
+  const effects = file.effects.filter((effect) => contains(owner, effect) && enclosingFunction(effect) === owner);
+  const trace = new ServerReadTrace(file.source, owner, null, () => true);
+  trace.follow(effects.map((effect) => effect.arguments[0]));
+  return trace.reach(effects.flatMap((effect) => trace.functionOf(effect.arguments[0]) ?? []));
+}
+
+function hasCallbackOrStreamChannel(fn: FunctionNode): boolean {
+  return fn.params.some((param) => some(param, (node) => node.type === "Identifier" && FAILURE_CALLBACK.test(node.name))) ||
     some(fn, (node) => (node.type === "NewExpression" && node.callee.type === "Identifier" && STREAM_CONSTRUCTOR.test(node.callee.name)) ||
       (node.type === "CallExpression" && calledName(node.callee) === "getUserMedia"));
-  if (hasCallbackOrStream) return true;
+}
+
+function hookHasFailureChannel(fn: FunctionNode, file: LoadFile): boolean {
+  if (hasCallbackOrStreamChannel(fn)) return true;
+  for (const store of file.stores.values()) {
+    if (contains(fn, store.call) && storeHasFailureChannel(store, file)) return true;
+  }
+  return ownReturnValues(fn, file).some((expr) => objectHasFailureKey(expr, file));
+}
+
+function storeHasFailureChannel(store: Store, file: LoadFile): boolean {
+  if (isFailureChannelName(store.state.name)) return true;
+  return storeWritesFailureValue(store, file);
+}
+
+function storeWritesFailureValue(store: Store, file: LoadFile): boolean {
+  const val = unwrapExpression(store.value);
+  if (val.type === "Literal" && typeof val.value === "string" && FAILURE_LITERAL.test(val.value)) return true;
+  const body = val.type === "ArrowFunctionExpression" || val.type === "FunctionExpression" ? functionReturnExpr(val) : val;
+  if (body !== null && objectHasFailureKey(body, file)) return true;
+  const startObj = store.start === undefined ? null : resolveObjectLiteral(unwrapLazyStart(store.start), file);
+  return startObj !== null && objectHasFailureKey(startObj, file);
+}
+
+function objectHasFailureKey(expr: Node, file: LoadFile, depth = 0, memo = new Map<Node, boolean>()): boolean {
+  if (expr.type !== "ObjectExpression" || depth >= MAX_ALIAS_PASSES) return false;
+  const cached = memo.get(expr);
+  if (cached !== undefined) return cached;
+  memo.set(expr, false);
+  const found = expr.properties.some((prop) => {
+    if (prop.type === "Property") return isFailureChannelName(getPropertyName(prop) ?? "");
+    const spreadObj = resolveSpreadObject(prop.argument, file);
+    return spreadObj !== null && objectHasFailureKey(spreadObj, file, depth + 1, memo);
+  });
+  memo.set(expr, found);
+  return found;
+}
+
+function resolveSpreadObject(input: Node, file: LoadFile): ESTree.ObjectExpression | null {
+  const direct = resolveObjectLiteral(input, file);
+  if (direct !== null) return direct;
+  const expr = unwrapExpression(input);
+  if (expr.type !== "Identifier") return null;
+  const variable = file.variable(expr);
+  if (variable === null) return null;
+  for (const store of file.stores.values()) {
+    if (store.state !== variable) continue;
+    return store.start === undefined ? null : resolveObjectLiteral(unwrapLazyStart(store.start), file);
+  }
+  return null;
+}
+
+function providerHasFailureChannel(
+  fn: FunctionNode,
+  elements: readonly ProviderElement[],
+  reached: ReadonlySet<FunctionNode>,
+  file: LoadFile,
+): boolean {
+  if (hasCallbackOrStreamChannel(fn) || hasFailureDispatch(fn, file) || hasLocalSourceFallbackChannel(fn, reached, file)) return true;
+  const effectStates = effectWrittenStates(fn, reached, file);
+  for (const store of file.stores.values()) {
+    if (contains(fn, store.call) && effectStates.has(store.state) && storeHasFailureChannel(store, file)) return true;
+  }
+  return elements.some(({ value }) =>
+    resolveProviderValues(value, fn, file).some((candidate) => providerValueHasFailureKey(candidate, effectStates, fn, file, 0)));
+}
+
+function effectWrittenStates(fn: FunctionNode, reached: ReadonlySet<FunctionNode>, file: LoadFile): ReadonlySet<TsVariable> {
+  const written = new Set<TsVariable>();
   for (const store of file.stores.values()) {
     if (!contains(fn, store.call)) continue;
-    const val = unwrapExpression(store.value);
-    const hasFailureStore = HOOK_FAILURE_NAME.test(words(store.state.name)) ||
-      (val.type === "Literal" && typeof val.value === "string" && FAILURE_LITERAL.test(val.value)) ||
-      (val.type === "ObjectExpression" && val.properties.some((prop) => prop.type === "Property" && HOOK_FAILURE_NAME.test(words(getPropertyName(prop) ?? ""))));
-    if (hasFailureStore) return true;
+    const host = enclosingFunction(store.call);
+    if (host !== null && reached.has(host)) written.add(store.state);
   }
-  return ownReturnValues(fn, file).some((expr) => expr.type === "ObjectExpression" &&
-    expr.properties.some((prop) => prop.type === "Property" && HOOK_FAILURE_NAME.test(words(getPropertyName(prop) ?? ""))));
+  return written;
+}
+
+function providerValueHasFailureKey(
+  expr: Node,
+  effectStates: ReadonlySet<TsVariable>,
+  fn: FunctionNode,
+  file: LoadFile,
+  depth: number,
+): boolean {
+  if (expr.type !== "ObjectExpression" || depth >= MAX_ALIAS_PASSES) return false;
+  return expr.properties.some((prop) => {
+    if (prop.type === "SpreadElement") {
+      return spreadCarriesFailureKey(prop.argument, effectStates, fn, file, depth);
+    }
+    const key = getPropertyName(prop);
+    return key !== null && isFailureChannelName(key) &&
+      valueCarriesFailureSignal(prop.value, EXPLICIT_FAILURE_KEY.test(words(key)), effectStates, fn, file, new Set());
+  });
+}
+
+function spreadCarriesFailureKey(
+  argument: Node,
+  effectStates: ReadonlySet<TsVariable>,
+  fn: FunctionNode,
+  file: LoadFile,
+  depth: number,
+): boolean {
+  const unwrapped = unwrapExpression(argument);
+  const spreadVar = unwrapped.type === "Identifier" ? file.variable(unwrapped) : null;
+  if (spreadVar !== null && isStateVariable(spreadVar, file)) {
+    const spreadObj = resolveSpreadObject(argument, file);
+    return effectStates.has(spreadVar) && spreadObj !== null && objectHasFailureKey(spreadObj, file);
+  }
+  return resolveProviderValues(argument, fn, file).some((candidate) =>
+    providerValueHasFailureKey(candidate, effectStates, fn, file, depth + 1));
+}
+
+function valueCarriesFailureSignal(
+  input: Node,
+  explicitKey: boolean,
+  effectStates: ReadonlySet<TsVariable>,
+  fn: FunctionNode,
+  file: LoadFile,
+  seen: Set<Node>,
+): boolean {
+  const node = unwrapMemoValue(input, file);
+  if (seen.has(node)) return false;
+  seen.add(node);
+  if (node.type === "Literal") return literalCarriesFailureSignal(node.value, explicitKey);
+  if (node.type === "Identifier") return identifierCarriesFailureSignal(node, explicitKey, effectStates, fn, file, seen);
+  return forEachValue(node, (child) => valueCarriesFailureSignal(child, explicitKey, effectStates, fn, file, seen));
+}
+
+function literalCarriesFailureSignal(value: unknown, explicitKey: boolean): boolean {
+  if (typeof value === "string") return FAILURE_LITERAL.test(value) || (explicitKey && value.trim().length > 0);
+  return explicitKey && value === true;
+}
+
+function identifierCarriesFailureSignal(
+  node: Node,
+  explicitKey: boolean,
+  effectStates: ReadonlySet<TsVariable>,
+  fn: FunctionNode,
+  file: LoadFile,
+  seen: Set<Node>,
+): boolean {
+  const variable = file.variable(node);
+  if (variable === null) return false;
+  if (effectStates.has(variable) && !FLAG.test(words(variable.name))) return true;
+  const init = localBindingInit(variable, fn);
+  if (init === null) return false;
+  if (init.type === "CallExpression") {
+    if (reactHook(file.source, init.callee, "useState")) return false;
+    return HOOK_NAME.test(calledName(unwrapExpression(init.callee)) ?? "");
+  }
+  return valueCarriesFailureSignal(init, explicitKey, effectStates, fn, file, seen);
+}
+
+function hasFailureDispatch(fn: FunctionNode, file: LoadFile): boolean {
+  return file.nodes.some((node) => {
+    if (node.type !== "CallExpression" || !contains(fn, node)) return false;
+    const callee = unwrapExpression(node.callee);
+    const variable = callee.type === "Identifier" ? file.variable(callee) : null;
+    if (variable === null || !hookTupleElement(file.source, variable, "useReducer", 1)) return false;
+    return node.arguments.some((arg) => isFailureActionObject(arg));
+  });
+}
+
+function isFailureActionObject(arg: Node): boolean {
+  const expr = unwrapExpression(arg);
+  if (expr.type !== "ObjectExpression") return false;
+  return expr.properties.some((prop) => {
+    if (prop.type !== "Property") return false;
+    const key = getPropertyName(prop);
+    const val = unwrapExpression(prop.value);
+    return key !== null && DISPATCH_TYPE_PROP.test(key) && val.type === "Literal" &&
+      typeof val.value === "string" && DISPATCH_FAILURE_TYPE.test(val.value);
+  });
+}
+
+function hasLocalSourceFallbackChannel(fn: FunctionNode, reached: ReadonlySet<FunctionNode>, file: LoadFile): boolean {
+  for (const store of file.stores.values()) {
+    if (!contains(fn, store.call) || !SOURCE_STATE_NAME.test(words(store.state.name))) continue;
+    const host = enclosingFunction(store.call);
+    if (host === null || !reached.has(host)) continue;
+    const start = store.start === undefined ? null : unwrapExpression(store.start);
+    const val = unwrapExpression(store.value);
+    if ((start?.type === "Literal" && typeof start.value === "string" && SOURCE_FALLBACK_LITERAL.test(start.value)) ||
+      (val.type === "Literal" && typeof val.value === "string" && SOURCE_FALLBACK_LITERAL.test(val.value))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function resolveProviderValues(input: Node, fn: FunctionNode, file: LoadFile, depth = 0, seen = new Set<Node>()): readonly Node[] {
+  const expr = unwrapExpression(input);
+  if (depth >= MAX_ALIAS_PASSES || seen.has(expr)) return [];
+  seen.add(expr);
+  const memoReturns = memoReturnValues(expr, file);
+  if (memoReturns !== null) return memoReturns.flatMap((ret) => resolveProviderValues(ret, fn, file, depth + 1, seen));
+  if (expr.type === "ConditionalExpression") {
+    return [
+      ...resolveProviderValues(expr.consequent, fn, file, depth + 1, seen),
+      ...resolveProviderValues(expr.alternate, fn, file, depth + 1, seen),
+    ];
+  }
+  if (expr.type === "Identifier") {
+    const variable = file.variable(expr);
+    const init = variable !== null && !isStateVariable(variable, file) ? localBindingInit(variable, fn) : null;
+    if (init !== null) return resolveProviderValues(init, fn, file, depth + 1, seen);
+  }
+  return [expr];
+}
+
+function memoReturnValues(expr: Node, file: LoadFile): readonly Node[] | null {
+  if (expr.type !== "CallExpression" || !reactHook(file.source, expr.callee, "useMemo")) return null;
+  const cb = functionNode(unwrapExpression(expr.arguments[0] ?? expr));
+  if (cb === null || cb.body === null) return null;
+  if (cb.body.type !== "BlockStatement") return [unwrapExpression(cb.body)];
+  const values: Node[] = [];
+  for (const node of file.nodes) {
+    if (node.type === "ReturnStatement" && node.argument !== null && contains(cb, node) && enclosingFunction(node) === cb) {
+      values.push(unwrapExpression(node.argument));
+    }
+  }
+  return values;
+}
+
+function isStateVariable(variable: TsVariable, file: LoadFile): boolean {
+  for (const store of file.stores.values()) if (store.state === variable) return true;
+  return false;
+}
+
+function localBindingInit(variable: TsVariable, fn: FunctionNode): Node | null {
+  const decl = variable.defs[0]?.node;
+  if (decl?.type !== "VariableDeclarator" || decl.init === null || !contains(fn, decl)) return null;
+  if (decl.id.type === "Identifier" || decl.id.type === "ObjectPattern" || decl.id.type === "ArrayPattern") {
+    return unwrapExpression(decl.init);
+  }
+  return null;
+}
+
+function isProviderStartAllowed(start: Node | undefined, file: LoadFile): boolean {
+  return isHookStartAllowed(start, file) || isEmptyShellObject(start, file);
+}
+
+// Same-file object literal (unwrapping lazy initializers, Object.freeze and const aliases) whose fields are empty values or loading flags, with at least one empty data slot.
+function isEmptyShellObject(
+  start: Node | undefined,
+  file: LoadFile,
+  visiting = new Set<Node>(),
+  memo = new Map<Node, boolean>(),
+): boolean {
+  if (start === undefined) return false;
+  const unwrapped = unwrapLazyStart(start);
+  const cached = memo.get(unwrapped);
+  if (cached !== undefined) return cached;
+  const obj = resolveObjectLiteral(unwrapped, file);
+  if (obj === null || obj.properties.length === 0) return false;
+  const objCached = memo.get(obj);
+  if (objCached !== undefined) return objCached;
+  if (visiting.has(obj)) return false;
+  visiting.add(obj);
+  const result = checkEmptyShellProps(obj, file, visiting, memo);
+  visiting.delete(obj);
+  memo.set(obj, result);
+  memo.set(unwrapped, result);
+  return result;
+}
+
+function checkEmptyShellProps(
+  obj: ESTree.ObjectExpression,
+  file: LoadFile,
+  visiting: Set<Node>,
+  memo: Map<Node, boolean>,
+): boolean {
+  let hasDataSlot = false;
+  for (const entry of obj.properties) {
+    if (entry.type === "SpreadElement") {
+      if (!isEmptyShellObject(entry.argument, file, visiting, memo)) return false;
+      hasDataSlot = true;
+      continue;
+    }
+    const key = getPropertyName(entry);
+    if (key === null || isFailureChannelName(key)) return false;
+    const val = unwrapExpression(entry.value);
+    if (FLAG.test(words(key)) && booleanOf(val) !== null) continue;
+    if (isEmptyShellField(val, file, visiting, memo)) {
+      hasDataSlot = true;
+      continue;
+    }
+    return false;
+  }
+  return hasDataSlot;
+}
+
+function isEmptyShellField(val: Node, file: LoadFile, visiting: Set<Node>, memo: Map<Node, boolean>): boolean {
+  return isEmptyObjectField(val, file) || isZeroLiteral(val) || isEmptyShellObject(val, file, visiting, memo);
+}
+
+function resolveObjectLiteral(input: Node, file: LoadFile): ESTree.ObjectExpression | null {
+  const seen = new Set<Node>();
+  let expr = unwrapMemoValue(input, file);
+  for (let hops = 0; hops < MAX_ALIAS_PASSES; hops += 1) {
+    if (seen.has(expr)) return null;
+    seen.add(expr);
+    if (expr.type === "ObjectExpression") return expr;
+    const frozen = objectFreezeArgument(expr);
+    if (frozen !== null) {
+      expr = unwrapMemoValue(frozen, file);
+      continue;
+    }
+    if (expr.type === "Identifier") {
+      const variable = file.variable(expr);
+      const init = variable !== null && isConstBinding(variable) ? initOf(variable) : null;
+      if (init === null) return null;
+      expr = unwrapMemoValue(init, file);
+      continue;
+    }
+    return null;
+  }
+  return null;
+}
+
+function objectFreezeArgument(node: Node): Node | null {
+  if (node.type !== "CallExpression" || node.arguments.length !== 1 || node.arguments[0] === undefined || node.arguments[0].type === "SpreadElement") return null;
+  const callee = unwrapExpression(node.callee);
+  const isFreeze = callee.type === "MemberExpression" && !callee.computed &&
+    callee.object.type === "Identifier" && callee.object.name === "Object" &&
+    getPropertyName(callee) === "freeze";
+  return isFreeze ? unwrapExpression(node.arguments[0]) : null;
+}
+
+function isConstBinding(variable: TsVariable): boolean {
+  const decl = variable.defs[0]?.node;
+  const parent = decl === undefined ? null : parentOf(decl);
+  return parent?.type === "VariableDeclaration" && parent.kind === "const";
+}
+
+// Per-state check that a provider exposes this loaded state without handling its failure before rendering children or falling back to a prop/seed.
+function providerExposesState(
+  fn: FunctionNode,
+  elements: readonly ProviderElement[],
+  aliases: AliasSet,
+  file: LoadFile,
+): boolean {
+  const params = paramVariables(fn, file);
+  return elements.some(({ jsx, value }) => {
+    if (isHandledBeforeProvider(jsx, fn, aliases, file)) return false;
+    return resolveProviderValues(value, fn, file).some((resolved) =>
+      hasUnguardedTargetRef(resolved, fn, aliases.vars, params, file, new Set()));
+  });
+}
+
+function isHandledBeforeProvider(jsx: ESTree.JSXElement, owner: FunctionNode, aliases: AliasSet, file: LoadFile): boolean {
+  const flags = presenceFlagMap(aliases, new Set(), file);
+  const guardedOuter = isGuardedByTruthy(jsx, aliases, flags, file);
+  return file.conditions.some((node) => {
+    if (!contains(owner, node) || (!guardedOuter && !contains(jsx, node))) return false;
+    const { no, test, yes } = branches(node);
+    return (hasMissingOr(test, aliases, flags, file) && handlesFailureBranch(yes)) ||
+      (hasPresence(test, true, aliases, flags, file) && handlesFailureBranch(no));
+  });
+}
+
+function handlesFailureBranch(branch: Node | null): boolean {
+  return branch !== null && (some(branch, (node) => node.type === "ThrowStatement") || (drawsElement(branch) && !saysLoading(branch)));
+}
+
+function hasUnguardedTargetRef(
+  input: Node,
+  fn: FunctionNode,
+  targets: ReadonlySet<TsVariable>,
+  params: ReadonlySet<TsVariable>,
+  file: LoadFile,
+  seen: Set<Node>,
+): boolean {
+  const node = unwrapMemoValue(input, file);
+  if (seen.has(node) || isComparisonOnlyExpr(node)) return false;
+  seen.add(node);
+  if (node.type === "Identifier") return identifierExposesTarget(node, fn, targets, params, file, seen);
+  if (node.type === "LogicalExpression" && (node.operator === "??" || node.operator === "||")) {
+    if (exprDerivesFromTargets(node.left, fn, targets, file, new Set()) &&
+      !exprDerivesFromTargets(node.right, fn, targets, file, new Set()) &&
+      isNonEmptyFallback(node.right, params, file)) {
+      return false;
+    }
+    return hasUnguardedTargetRef(node.left, fn, targets, params, file, seen) || hasUnguardedTargetRef(node.right, fn, targets, params, file, seen);
+  }
+  if (node.type === "ConditionalExpression") return conditionalExposesTarget(node, fn, targets, params, file, seen);
+  return forEachValue(node, (child) => hasUnguardedTargetRef(child, fn, targets, params, file, seen));
+}
+
+function exprDerivesFromTargets(
+  input: Node,
+  fn: FunctionNode,
+  targets: ReadonlySet<TsVariable>,
+  file: LoadFile,
+  seen: Set<Node>,
+): boolean {
+  const node = unwrapMemoValue(input, file);
+  if (seen.has(node)) return false;
+  seen.add(node);
+  if (node.type === "Identifier") {
+    const variable = file.variable(node);
+    if (variable === null) return false;
+    if (targets.has(variable)) return true;
+    if (isStateVariable(variable, file)) return false;
+    const init = localBindingInit(variable, fn);
+    return init !== null && exprDerivesFromTargets(init, fn, targets, file, seen);
+  }
+  return forEachValue(node, (child) => exprDerivesFromTargets(child, fn, targets, file, seen));
+}
+
+function identifierExposesTarget(
+  node: Node,
+  fn: FunctionNode,
+  targets: ReadonlySet<TsVariable>,
+  params: ReadonlySet<TsVariable>,
+  file: LoadFile,
+  seen: Set<Node>,
+): boolean {
+  const variable = file.variable(node);
+  if (variable === null) return false;
+  if (targets.has(variable)) return true;
+  if (isStateVariable(variable, file)) return false;
+  const fallback = destructuredFallbackOf(variable);
+  if (fallback !== null && isNonEmptyFallback(fallback, params, file)) return false;
+  const init = localBindingInit(variable, fn);
+  return init !== null && hasUnguardedTargetRef(init, fn, targets, params, file, seen);
+}
+
+function destructuredFallbackOf(variable: TsVariable): Node | null {
+  const decl = variable.defs[0]?.node;
+  if (decl?.type !== "VariableDeclarator" || (decl.id.type !== "ObjectPattern" && decl.id.type !== "ArrayPattern")) return null;
+  for (const id of variable.identifiers) {
+    const parent = parentOf(id);
+    if (parent?.type === "AssignmentPattern" && parent.left === id) return parent.right;
+  }
+  return null;
+}
+
+function conditionalExposesTarget(
+  node: ESTree.ConditionalExpression,
+  fn: FunctionNode,
+  targets: ReadonlySet<TsVariable>,
+  params: ReadonlySet<TsVariable>,
+  file: LoadFile,
+  seen: Set<Node>,
+): boolean {
+  const inConsequent = exprDerivesFromTargets(node.consequent, fn, targets, file, new Set());
+  const inAlternate = exprDerivesFromTargets(node.alternate, fn, targets, file, new Set());
+  if (inConsequent !== inAlternate) {
+    const other = inConsequent ? node.alternate : node.consequent;
+    if (isNonEmptyFallback(other, params, file)) return false;
+  }
+  return hasUnguardedTargetRef(node.consequent, fn, targets, params, file, seen) ||
+    hasUnguardedTargetRef(node.alternate, fn, targets, params, file, seen);
+}
+
+function isComparisonOnlyExpr(input: Node): boolean {
+  const expr = unwrapExpression(input);
+  if ((expr.type === "BinaryExpression" && COMPARISON_OP.test(expr.operator)) ||
+    (expr.type === "UnaryExpression" && expr.operator === "!") ||
+    (expr.type === "CallExpression" && calledName(unwrapExpression(expr.callee)) === "Boolean")) {
+    return true;
+  }
+  return expr.type === "LogicalExpression" && (expr.operator === "&&" || expr.operator === "||") &&
+    isComparisonOnlyExpr(expr.left) && isComparisonOnlyExpr(expr.right);
+}
+
+function isNonEmptyFallback(input: Node, params: ReadonlySet<TsVariable>, file: LoadFile): boolean {
+  const expr = unwrapExpression(input);
+  if (referencesAny(expr, params, file)) return true;
+  if (isNullish(expr) || file.isEmpty(expr) || isEmptyShellObject(expr, file) || placeholderLiteralKind(expr) !== null) return false;
+  return true;
 }
 
 function ownReturnValues(fn: FunctionNode, file: LoadFile): readonly Node[] {
@@ -791,7 +1504,7 @@ function unwrapMemoValue(input: Node, file: LoadFile): Node {
 
 function isHookStartAllowed(start: Node | undefined, file: LoadFile): boolean {
   if (start === undefined) return true;
-  const expr = unwrapExpression(start);
+  const expr = unwrapExpression(unwrapLazyStart(start));
   return isNullish(expr) || file.isEmpty(expr) || zeroPropsOf(expr, file).size > 0;
 }
 
@@ -1054,7 +1767,9 @@ function hasLoadingFlag(owner: FunctionNode, file: LoadFile): boolean {
 }
 
 function isEmptyOrNullStart(start: Node | undefined, file: LoadFile): boolean {
-  return start !== undefined && (file.isEmpty(start) || isNullish(start) || zeroPropsOf(start, file).size > 0);
+  if (start === undefined) return false;
+  const unwrapped = unwrapLazyStart(start);
+  return file.isEmpty(unwrapped) || isNullish(unwrapped) || zeroPropsOf(unwrapped, file).size > 0;
 }
 
 // Properties initialized to numeric zero on a zero/empty-only state object (inline or same-file const).
@@ -1094,9 +1809,9 @@ function drawsZeroPropsInJsx(
   });
 }
 
-function withTryCatchAdvice(branch: ESTree.IfStatement, answer: Answer, file: LoadFile, isHook: boolean): Answer {
-  const fn = enclosingFunction(branch);
-  const tryStmt = ancestors(branch).find((anc) => anc === fn || (anc.type === "TryStatement" && anc.handler !== null && contains(anc.block, branch)));
+function withTryCatchAdvice(site: Node, answer: Answer, file: LoadFile, isHook: boolean): Answer {
+  const fn = enclosingFunction(site);
+  const tryStmt = ancestors(site).find((anc) => anc === fn || (anc.type === "TryStatement" && anc.handler !== null && contains(anc.block, site)));
   if (tryStmt?.type !== "TryStatement" || tryStmt.handler === null || file.reports([tryStmt.handler.range])) return answer;
   const untested = UNTESTED.test(file.source.getText(tryStmt.block));
   if (!untested && !isHook) return answer;
@@ -1403,6 +2118,8 @@ export default defineRule({
       hiddenFailure: "`{{helper}}` answers a failure with {{answer}}, so `{{state}}` is empty and the screen {{shown}}. {{repair}} {{better}} here after any check for a cancelled load, or the same in an existing failure state. Show it with a retry, and keep loaded data.",
       hookDroppedFailure: "If this load fails, `{{state}}` has no failure state of its own, so callers cannot tell a failed load from loading or empty data. After any check for a cancelled load, store {{better}}, or the same in an existing failure state, and return it from the hook.",
       hookHiddenFailure: "`{{helper}}` answers a failure with {{answer}}, so `{{state}}` has no failure state of its own and callers cannot tell a failed load from loading or empty data. {{repair}} {{better}} here after any check for a cancelled load, or the same in an existing failure state, and return it from the hook.",
+      providerDroppedFailure: "If this load fails, `{{state}}` has no failure state of its own, so consumers cannot tell a failed load from loading or empty data. After any check for a cancelled load, store {{better}}, or the same in an existing failure state, and expose it in the context value or handle the failure before rendering children.",
+      providerHiddenFailure: "`{{helper}}` answers a failure with {{answer}}, so `{{state}}` has no failure state of its own and consumers cannot tell a failed load from loading or empty data. {{repair}} {{better}} here after any check for a cancelled load, or the same in an existing failure state, and expose it in the context value or handle the failure before rendering children.",
     },
   },
   createOnce(context) {
@@ -1413,8 +2130,23 @@ export default defineRule({
       },
       Program() {
         const file = new LoadFile(context.sourceCode, context.filename);
-        const found = file.effects.flatMap((effect) => new EffectLoad(file, [effect], enclosingFunction(effect) as FunctionNode).findings());
-        for (const first of new Map(found.toReversed().map((one) => [one.node, one])).values()) context.report(first);
+        const entries = file.effects.flatMap((effect) => {
+          const owner = enclosingFunction(effect) as FunctionNode;
+          return new EffectLoad(file, [effect], owner).findings().map((found) => ({ owner, found }));
+        });
+        const primaryOwners = new Set(entries.filter(({ found }) => found.messageId === "droppedFailure" || found.messageId === "hiddenFailure").map(({ owner }) => owner));
+        const byNode = new Map<Node, Finding>();
+        const providerStates = new Set<string>();
+        for (const { found, owner } of entries) {
+          if (found.messageId === "providerDroppedFailure" || found.messageId === "providerHiddenFailure") {
+            if (primaryOwners.has(owner)) continue;
+            const key = `${owner.range[0]}:${found.data["state"] ?? ""}`;
+            if (providerStates.has(key)) continue;
+            providerStates.add(key);
+          }
+          if (!byNode.has(found.node)) byNode.set(found.node, found);
+        }
+        for (const first of byNode.values()) context.report(first);
       },
     };
   },

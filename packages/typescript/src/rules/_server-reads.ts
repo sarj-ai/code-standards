@@ -21,6 +21,7 @@ export const PROMISE_METHODS: ReadonlySet<string> = new Set(["then", "catch", "f
 export const ARRAY_METHODS: ReadonlySet<string> = new Set(["filter", "find", "flatMap", "forEach", "map"]);
 
 const DELAYING_CALL = /^(?:setTimeout|request(?:AnimationFrame|IdleCallback)|\w*(?:[dD]ebounce|[tT]hrottle)\w*)$/u;
+const GLOBAL_RECEIVERS: ReadonlySet<string> = new Set(["globalThis", "self", "window"]);
 
 const MAX_PASSES = 20;
 
@@ -241,12 +242,50 @@ export class ServerReadTrace implements ServerReads {
 
   #isRead(call: ESTree.CallExpression): boolean {
     if (this.#counts !== null) return this.#counts(call);
-    if (isFetchCall(call)) return !(this.#ignoredFetches !== null && contains(this.#ignoredFetches, call) || isAnalyticsCall(call));
+    if (isFetchCall(call) || this.#isBoundFetchCall(call)) {
+      return !(this.#ignoredFetches !== null && contains(this.#ignoredFetches, call) || isAnalyticsCall(call));
+    }
     const callee = unwrapExpression(call.callee);
     const name = calledName(callee);
     if (name === null || !namedAsRead(call) || call.arguments.some((argument) => this.#holdsFile(argument))) return false;
     const origin = this.origin(callee);
     return origin !== null && !(origin === "" && name === "load") && !BROWSER_WORD.test(words(`${this.#source.getText(callee)} ${origin}`));
+  }
+
+  #isBoundFetchCall(call: ESTree.CallExpression): boolean {
+    const callee = unwrapExpression(call.callee);
+    if (callee.type !== "Identifier") return false;
+    const variable = this.variable(callee);
+    const def = variable?.defs[0]?.node;
+    if (variable === null || def?.type !== "VariableDeclarator" || def.init === null || !stableValueBinding(variable)) return false;
+    return this.#isGlobalFetchRef(def.init, new Set([variable])) && isGetRequest(call.arguments[1]);
+  }
+
+  #isGlobalFetchRef(input: Node, seen: Set<TsVariable>): boolean {
+    const expr = unwrapExpression(input);
+    if (expr.type === "CallExpression") {
+      const callee = unwrapExpression(expr.callee);
+      const [only, extra] = expr.arguments;
+      if (callee.type !== "MemberExpression" || getPropertyName(callee) !== "bind" || only === undefined || extra !== undefined) return false;
+      const arg = unwrapExpression(only);
+      return arg.type === "Identifier" && GLOBAL_RECEIVERS.has(arg.name) && this.#isUndeclaredGlobal(arg) && this.#isGlobalFetchRef(callee.object, seen);
+    }
+    if (expr.type === "Identifier") {
+      if (expr.name === "fetch" && this.#isUndeclaredGlobal(expr)) return true;
+      const variable = this.variable(expr);
+      if (variable === null || seen.has(variable) || !stableValueBinding(variable)) return false;
+      const def = variable.defs[0]?.node;
+      if (def?.type !== "VariableDeclarator" || def.init === null) return false;
+      seen.add(variable);
+      return this.#isGlobalFetchRef(def.init, seen);
+    }
+    if (expr.type !== "MemberExpression") return false;
+    const obj = unwrapExpression(expr.object);
+    return obj.type === "Identifier" && GLOBAL_RECEIVERS.has(obj.name) && this.#isUndeclaredGlobal(obj) && getPropertyName(expr) === "fetch";
+  }
+
+  #isUndeclaredGlobal(node: Node): boolean {
+    return (this.variable(node)?.defs.length ?? 0) === 0;
   }
 
   origin(callee: Node): string | null {
