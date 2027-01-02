@@ -63065,6 +63065,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "text:workflow-setup-python-cache": {
+      "sourceSha256": "a7cb2dc8fb4dbddefa9867773c02742133012fe2e048f2a933cf66a90c79732b",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": ".github/workflows/ci.yml",
+              "source": "on: push\njobs:\n  test:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-python@v5\n        with:\n          python-version: \"3.14\"\n          cache: pip\n          cache-dependency-path: requirements.txt\n      - run: python -m pip install -r requirements.txt\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": ".github/workflows/ci.yml",
+          "id": "cached-setup-python",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "actions/setup-python configures with.cache before pip install -r"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": ".github/workflows/ci.yml",
+              "source": "on: push\njobs:\n  test:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-python@v5\n        with:\n          python-version: \"3.14\"\n      - run: python -m pip install -r requirements.txt\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": ".github/workflows/ci.yml",
+          "id": "uncached-setup-python",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "actions/setup-python omits cache before pip install -r"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "text:workflow-setup-terraform-wrapper": {
       "sourceSha256": "a6c7ddeea23b993619267590f43169b4df0b4a8874b875f2fb97b55020f36e9d",
       "examples": [
