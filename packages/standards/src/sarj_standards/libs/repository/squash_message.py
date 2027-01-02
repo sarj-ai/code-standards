@@ -14,17 +14,20 @@ _MINIMUM_PROSE_BYTES: Final = 1_000
 _NOTICE_BYTES: Final = 150
 
 _RATING: Final = "low|small|medium|good|decent|n/a"
-_CATEGORIES: Final = "alignment|impact|verification|rollback cost|error detection|collisions|coverage|operational risk"
-_CARD_SEPARATOR: Final = r"(?:[:*]+[ \t]*|[ \t]\|[ \t])\**"
+_CATEGORIES: Final = "alignment|impact|verification|rollback cost|error detection"
+_PASSED: Final = "goal|scope|correctness|regressions|tests|verification|operational safety|rollback"
+_CARD_SEPARATOR: Final = r"(?:[:*]+(?:[ \t]+\**)?|[ \t]\|[ \t]\**)"
 _RATING_LINE = re.compile(
     r"\**(?:low|medium)\**|\| category \| verdict \||\|(?: ?:?-+:? ?\|)+"
     rf"|(?:[-*] |\| )?\**(?:(?:merge risk|overall){_CARD_SEPARATOR}(?:low|medium)"
-    rf"|(?:{_CATEGORIES}){_CARD_SEPARATOR}(?:{_RATING})"
-    rf"|[a-z][a-z /]*{_CARD_SEPARATOR}(?:good|pass)"
+    rf"|(?:{_CATEGORIES}|collisions|coverage|operational risk){_CARD_SEPARATOR}(?:{_RATING}|thorough)"
+    rf"|(?:{_PASSED})(?: / (?:{_PASSED}))?{_CARD_SEPARATOR}(?:good|pass)"
     rf"|promotion prerequisites{_CARD_SEPARATOR}none\.?)\**(?:[ \t]*[✅👀])?(?:[ \t]*\|)?",
     re.IGNORECASE,
 )
-_RESULTS_TABLE = re.compile(r"\|[^|\n]*\|[ \t]*before[ \t]*\|[ \t]*after[ \t]*\|.*(?:\n\|.*)+", re.IGNORECASE)
+_RESULTS_TABLE = re.compile(
+    r"\|(?![^|\n]*risk)[^|\n]*\|[ \t]*before[ \t]*\|[ \t]*after[ \t]*\|.*(?:\n\|.*)+", re.IGNORECASE
+)
 
 
 def _score(labels: str) -> str:

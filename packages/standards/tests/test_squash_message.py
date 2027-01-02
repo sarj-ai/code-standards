@@ -125,6 +125,7 @@ def test_the_risk_section_is_dropped_when_every_line_is_a_rating(card: str) -> N
         "Operational risk: partial ⚠️",
         "Downtime: none",
         "Confidence: low",
+        "No rollback once the columns are gone: PASS",
     ):
         assert _message(f"## Merge Risk\n{card}\n{said}") == f"Merge Risk:\n{card}\n{said}\n"
 
@@ -137,9 +138,15 @@ def test_the_risk_title_stays_with_risk_and_not_with_a_table_of_results() -> Non
     message = _message(f"Reason.\n\n## Merge Risk\n{card}\n\n{results}")
     assert message == f"Reason.\n\n{results}\n"
     assert _message(message) == message
-    for text in (risks, f"Watch retries.\n\n{results}", f"{results}\n\nWatch retries."):
+    outages = "| Risk | Before | After |\n|---|---|---|\n| Redis is down | none | calls fail |"
+    for text in (risks, outages, f"Watch retries.\n\n{results}", f"{results}\n\nWatch retries."):
         assert _message(f"## Merge Risk\n{text}") == f"Merge Risk:\n{text}\n"
     assert _message(f"## Test evidence\n{results}") == f"Test evidence:\n{results}\n"
+
+
+@pytest.mark.parametrize("line", ["Coverage went from 40% to 60%.", "Collisions: two lanes edit this file."])
+def test_prose_about_a_newer_category_does_not_keep_the_card(line: str) -> None:
+    assert _message(f"Reason.\n\n**Merge risk:** low\n\n{line}") == f"Reason.\n\n{line}\n"
 
 
 @pytest.mark.parametrize("overall", ["**low**\n\n", ""])
@@ -362,7 +369,9 @@ def test_hostile_text_takes_linear_time() -> None:
         + "Merge risk: low\n\n" * 15_000
         + "Merge risk: low"
         + " " * 30_000
-        + "x"
+        + "x\n## Merge Risk\nimpact"
+        + "*" * 30_000
+        + "!"
     )
     started = time.process_time()
 
