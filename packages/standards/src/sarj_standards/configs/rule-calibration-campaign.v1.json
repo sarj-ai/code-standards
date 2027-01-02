@@ -5329,6 +5329,14 @@
       "outcome": "Ship SARJ326 at WARNING with 3/3 agreed precision. Promotion to error needs a wider sample after a warning release."
     },
     {
+      "task": "rule-audit/text/wrangler-opennext-html-handling",
+      "family": "text",
+      "ruleId": "wrangler-opennext-html-handling",
+      "state": "pending",
+      "evidence": "Scanned 162 wrangler.jsonc, wrangler.json, and wrangler.toml files across six repositories (including 113 OpenNext apps and 31 OpenNext apps enabling assets.run_worker_first). Found 2 true positives where OpenNext apps set run_worker_first without html_handling: \"none\" (29 conforming OpenNext run_worker_first apps explicitly set html_handling: \"none\"), and 0 false positives across non-OpenNext static Workers, Astro docs Workers, and OpenNext apps without run_worker_first.",
+      "outcome": "Ship SARJ360 at WARNING without autofix, matching OpenNext Cloudflare documentation requiring html_handling: \"none\" when assets.run_worker_first is enabled. Promote after consumers clean up remaining findings."
+    },
+    {
       "task": "rule-audit/typescript/agree-noun-with-count",
       "family": "typescript",
       "ruleId": "agree-noun-with-count",

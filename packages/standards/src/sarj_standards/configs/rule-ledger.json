@@ -1118,7 +1118,8 @@
       "workflow-setup-terraform-wrapper",
       "workflow-stale-pull-request-base",
       "workflow-terraform-plugin-cache",
-      "workflow-tool-version-matches-mise"
+      "workflow-tool-version-matches-mise",
+      "wrangler-opennext-html-handling"
     ]
   },
   "codes": {
@@ -1801,7 +1802,8 @@
       "SARJ356",
       "SARJ357",
       "SARJ358",
-      "SARJ359"
+      "SARJ359",
+      "SARJ360"
     ]
   },
   "retired": [
