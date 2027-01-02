@@ -382,6 +382,7 @@ const RULES = {
   "@sarj/jsx-no-forbidden-nesting": "error",
   "@sarj/no-imperative-enum-subset-rejection": "error",
   "@sarj/no-non-exhaustive-union-branch": "error",
+  "@sarj/no-non-iso-sqlite-timestamp": "warn",
   "@sarj/no-unsafe-omit": "error",
   "@sarj/no-bool-or-state-coupled-nullable": "error",
   "@sarj/no-error-message-dispatch": "error",

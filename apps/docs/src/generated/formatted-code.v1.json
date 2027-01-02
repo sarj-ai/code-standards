@@ -13425,6 +13425,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-non-iso-sqlite-timestamp": {
+      "sourceSha256": "ff75793b7e45319803ce3054ad689891da794f5faf06960b28580fe821c0ab2b",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/jobs.ts",
+              "source": "export async function markJobRunning(db: D1Database, id: string): Promise<void> {\n  await db\n    .prepare(\n      \"UPDATE jobs SET status = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?\",\n    )\n    .bind(\"running\", id)\n    .run();\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/jobs.ts",
+          "id": "sqlite-iso-utc-timestamp",
+          "outcome": "accept",
+          "scenarioId": "record-job-update",
+          "title": "Format UTC timestamps as ISO-8601 with strftime"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/jobs.ts",
+              "source": "export async function markJobRunning(db: D1Database, id: string): Promise<void> {\n  await db\n    .prepare(\"UPDATE jobs SET status = ?, updated_at = datetime('now') WHERE id = ?\")\n    .bind(\"running\", id)\n    .run();\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/jobs.ts",
+          "id": "sqlite-non-iso-timestamp",
+          "outcome": "reject",
+          "scenarioId": "record-job-update",
+          "title": "SQLite datetime('now') writes a naive space-separated timestamp"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-none-passthrough-parameter": {
       "sourceSha256": "d60c37bafea4dd8f6ccd58915adbc900547bd66b75139b532f31fcb74722f535",
       "examples": [

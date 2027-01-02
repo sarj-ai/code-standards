@@ -6598,6 +6598,14 @@
       "outcome": "Promoted no-non-exhaustive-union-branch from warning to error."
     },
     {
+      "task": "rule-audit/typescript/no-non-iso-sqlite-timestamp",
+      "family": "typescript",
+      "ruleId": "no-non-iso-sqlite-timestamp",
+      "state": "pending",
+      "evidence": "Calibrated across 28,637 private TypeScript and dogfood files: 253 findings across 66 files (30/30 random audited true positives, 0 false positives) in private TypeScript demo files, 0 in private TypeScript product files, and 0 in code-standards; 111 unit tests and paired executable examples pass.",
+      "outcome": "Introduce at WARNING without autofix to flag SQLite CURRENT_TIMESTAMP and datetime('now', ...) that emit naive space-separated timestamps instead of ISO-8601 UTC."
+    },
+    {
       "task": "rule-audit/typescript/no-none-passthrough-parameter",
       "family": "typescript",
       "ruleId": "no-none-passthrough-parameter",
