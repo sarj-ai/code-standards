@@ -25878,7 +25878,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:require-openapi-validation-hook": {
-      "sourceSha256": "9f7380c331177e4546d8d9fc12326c00c3be45fb476e324dba0388bb4a633850",
+      "sourceSha256": "78170d3afae7629fbf0392fedc6e512ab3decc6b94396714b7e28b28318a920b",
       "examples": [
         {
           "expectedCount": 0,

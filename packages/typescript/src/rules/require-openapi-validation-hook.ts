@@ -9,7 +9,7 @@ import { directArgumentCall, isFunction, outerExpression, unwrapExpression } fro
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { stableConstInitializer, stableValueBinding } from "../utils/stable-value-binding.js";
-import { findVariable, getPropertyName, staticString } from "../utils/static-string.js";
+import { findVariable, getPropertyName, scopedStaticString, staticString } from "../utils/static-string.js";
 import { candidatePaths, declarationIndex } from "./_declaration-index.js";
 import { isHonoRouter, isOpenApiRouterParameter } from "./_http-hono-bindings.js";
 import { objectRefusesText } from "./_object-refuses-text.js";
@@ -23,7 +23,7 @@ const DEFAULT_HOOK = "defaultHook";
 const FALLIBLE_TARGETS: ReadonlySet<string> = new Set(["form", "json", "query"]);
 const OPTIONAL_TEXT_PARTS = ["headers", "cookies"] as const;
 /** A path parameter whose pattern in the route may already enforce its schema. */
-const PATTERN_PARAMETER = /:\w+\{/u;
+const PATTERN_PARAMETER = /(?::[^/{}]+|\})\{/u;
 /** A bound for constants that are defined through each other. */
 const MAX_CHAIN = 200;
 /** A contract that documents the library's own answer, by hand or with the helper from `stoker`. The library never sends `error` as text. */
@@ -64,7 +64,8 @@ function declaresFallibleText(registered: Node, source: SourceCode): boolean {
   const route = openApiRoute(registered, source);
   const request = route === null ? null : propertyObject(route, "request", source);
   if (route === null || request === null) return false;
-  const path = staticString(propertyValue(route, "path", source));
+  const pathValue = propertyValue(route, "path", source);
+  const path = pathValue === null ? null : scopedStaticString(pathValue, source);
   const params = propertyValue(request, "params", source);
   if (params !== null && path !== null && !PATTERN_PARAMETER.test(path) && objectRefusesText(params, false, source)) return true;
   return OPTIONAL_TEXT_PARTS.some((part) => {
