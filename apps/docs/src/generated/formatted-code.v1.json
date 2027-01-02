@@ -49549,7 +49549,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-regex-fullmatch": {
-      "sourceSha256": "e0a056150a95fd102483f0e2d4e3eb9c897a9040d21049366f0fba813f7e37c5",
+      "sourceSha256": "a9e4cbb13a69828cee26b3985c1de489b09d0013781e0e07f9441450a911fb72",
       "examples": [
         {
           "expectedCount": 1,
