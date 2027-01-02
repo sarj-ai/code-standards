@@ -1252,6 +1252,9 @@
     "@sarj/no-unformatted-currency": {
       "level": "warn"
     },
+    "@sarj/no-manual-currency-format": {
+      "level": "warn"
+    },
     "@sarj/require-motion-button-type": {
       "level": "warn"
     },

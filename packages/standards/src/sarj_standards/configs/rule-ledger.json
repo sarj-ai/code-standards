@@ -781,6 +781,7 @@
       "no-magic-arithmetic",
       "no-magic-z-index",
       "no-manual-async-state-triplet",
+      "no-manual-currency-format",
       "no-map-has-then-get",
       "no-message-origin-string-matching",
       "no-mirroring-query-data-in-state",

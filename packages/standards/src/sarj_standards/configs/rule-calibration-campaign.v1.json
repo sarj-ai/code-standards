@@ -6350,6 +6350,14 @@
       "outcome": "Promoted no-manual-async-state-triplet from warning to error."
     },
     {
+      "task": "rule-audit/typescript/no-manual-currency-format",
+      "family": "typescript",
+      "ruleId": "no-manual-currency-format",
+      "state": "pending",
+      "evidence": "Scanned TypeScript and TSX files across four consumer repositories (~11.6 s wall total across 26,408 files): 0 findings in three product repositories and 57 findings across 22 demo applications (18 prefix sign + missing decimals, 16 prefix sign with explicit decimals or integer rounding, 23 missing fraction digits). Earlier prototypes reported 2 additional findings inside positive logical-AND / inline non-negative guards; supporting non-negative guards silenced them. All 57 remaining findings were inspected and are true positives.",
+      "outcome": "Introduce at WARNING without autofix, because each surface chooses its own locale, currency display and rounding policy. Report toLocaleString() and plain Intl.NumberFormat.format() placed directly beside a currency sign, ISO code or Arabic currency word when a prefix traps minus signs or fraction-digit options are omitted."
+    },
+    {
       "task": "rule-audit/typescript/no-map-has-then-get",
       "family": "typescript",
       "ruleId": "no-map-has-then-get",

@@ -20,6 +20,8 @@ const RATE_BEFORE_CURRENCY = /(?:^|(?<![\p{N}.,])1(?:\.0+)?\s*\p{L}*)\s*=\s*\S+\
 
 export const MENTIONS_CURRENCY = new RegExp(String.raw`[$€£¥₹﷼⃁]|${CODE}|ريال|ر\.س|دولار`, "u");
 
+export type CurrencyPosition = "before" | "after";
+
 export interface Surroundings {
   readonly before: string;
   readonly after: string;
@@ -63,9 +65,13 @@ export function surroundings(node: Node): Surroundings | null {
   return { before: nearestText(element.children.slice(0, index).reverse()), after: nearestText(element.children.slice(index + 1)) };
 }
 
-export function showsMoney({ before, after }: Surroundings): boolean {
-  if (CURRENCY_BEFORE.test(before)) return !SCALE_AFTER.test(after) && !RATE_BEFORE_CURRENCY.test(before);
-  return CURRENCY_AFTER.test(after) && !RATE_BEFORE_NUMBER.test(before);
+export function currencyPosition({ before, after }: Surroundings): CurrencyPosition | null {
+  if (CURRENCY_BEFORE.test(before)) return !SCALE_AFTER.test(after) && !RATE_BEFORE_CURRENCY.test(before) ? "before" : null;
+  return CURRENCY_AFTER.test(after) && !RATE_BEFORE_NUMBER.test(before) ? "after" : null;
+}
+
+export function showsMoney(text: Surroundings): boolean {
+  return currencyPosition(text) !== null;
 }
 
 function concatSurroundings(node: Node, parent: Node & { readonly left: Node; readonly right: Node }): Surroundings {

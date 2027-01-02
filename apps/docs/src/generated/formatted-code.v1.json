@@ -12626,6 +12626,72 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-manual-currency-format": {
+      "sourceSha256": "b7fd73468162fa0be7b461501ad821deebeebcb2a9172cf4b0b2c8ec41369ac3",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/balance.tsx",
+              "source": "const SAR = new Intl.NumberFormat(\"en-US\", {\n  style: \"currency\",\n  currency: \"SAR\",\n  minimumFractionDigits: 2,\n  maximumFractionDigits: 2,\n});\n\nexport function Balance({ amount }: { amount: number }) {\n  return <p>{SAR.format(amount)}</p>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/balance.tsx",
+          "id": "currency-number-format",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Intl.NumberFormat with style currency places the sign and fraction digits"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/balance.tsx",
+              "source": "export function Balance({ amount }: { amount: number }) {\n  return <p>{`SAR ${amount.toLocaleString(\"en-US\")}`}</p>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/balance.tsx",
+          "id": "prefix-to-locale-string",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A currency prefix beside toLocaleString traps a minus sign and drops trailing zeros"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/price.tsx",
+              "source": "export function Price({ amount }: { amount: number }) {\n  return (\n    <p>{`${amount.toLocaleString(\"en-US\", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ريال`}</p>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/price.tsx",
+          "id": "suffix-explicit-decimals",
+          "outcome": "accept",
+          "scenarioId": "suffix-decimals",
+          "title": "Explicit fraction digits keep trailing zeros consistent"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/price.tsx",
+              "source": "export function Price({ amount }: { amount: number }) {\n  return <p>{`${amount.toLocaleString(\"en-US\")} ريال`}</p>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/price.tsx",
+          "id": "suffix-missing-decimals",
+          "outcome": "reject",
+          "scenarioId": "suffix-decimals",
+          "title": "A suffix currency without fraction digits prints one or three decimal places"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-map-has-then-get": {
       "sourceSha256": "99293485242c440bcb9948d930e63eb496239f1598716151bed7e2a8a207e942",
       "examples": [
