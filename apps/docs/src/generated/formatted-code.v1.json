@@ -59033,6 +59033,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "sql:validate-new-column-constraint": {
+      "sourceSha256": "2d5c0235740bb7d1785f4c5198f8d1ca590241ba355b34e7e3aea363bb960fba",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "migrations/002_add_status.sql",
+              "source": "-- migrate:up\nALTER TABLE account\nADD COLUMN status TEXT NOT NULL DEFAULT 'active',\nADD CONSTRAINT account_status_check CHECK (status IN ('active', 'closed')) NOT VALID;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "migrations/002_add_status.sql",
+          "id": "unvalidated-new-column-check",
+          "outcome": "reject",
+          "scenarioId": "new-column-not-valid",
+          "title": "A NOT VALID constraint on a newly added column is never validated"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "migrations/002_add_status.sql",
+              "source": "-- migrate:up transaction:false\nBEGIN;\n\nALTER TABLE account\nADD COLUMN status TEXT NOT NULL DEFAULT 'active',\nADD CONSTRAINT account_status_check CHECK (status IN ('active', 'closed')) NOT VALID;\n\nCOMMIT;\n\nBEGIN;\n\nALTER TABLE account VALIDATE CONSTRAINT account_status_check;\n\nCOMMIT;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "migrations/002_add_status.sql",
+          "id": "validated-in-separate-transaction",
+          "outcome": "accept",
+          "scenarioId": "new-column-not-valid",
+          "title": "Validating the constraint in a second committed transaction satisfies the rule"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "text:agent-instruction-budget": {
       "sourceSha256": "a1d8ec8ecaa242c0537a01a930b80cda4b6d93d27241b7a109cc6c0df9eb60d3",
       "examples": [

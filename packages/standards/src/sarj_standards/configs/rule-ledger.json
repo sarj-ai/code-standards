@@ -552,7 +552,8 @@
       "require-ordered-range-check",
       "require-org-column-on-child",
       "require-org-composite-fk",
-      "set-not-null-requires-validated-constraint"
+      "set-not-null-requires-validated-constraint",
+      "validate-new-column-constraint"
     ],
     "iac": [
       "canonical-terraform-declarations",
@@ -1652,7 +1653,8 @@
       "SARJ147",
       "SARJ148",
       "SARJ149",
-      "SARJ150"
+      "SARJ150",
+      "SARJ151"
     ],
     "iac": [
       "SARJ201",

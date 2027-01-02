@@ -4915,6 +4915,14 @@
       "outcome": "Stage SARJ150 at WARNING without autofix: the constraint has to be validated in a later migration, which a single-file fix cannot create."
     },
     {
+      "task": "rule-audit/sql/validate-new-column-constraint",
+      "family": "sql",
+      "ruleId": "validate-new-column-constraint",
+      "state": "complete",
+      "evidence": "Evaluated across 843 SQL files from four consumer repositories (0 findings on current heads after validating all 16 historical unvalidated new-column constraints; 16 of 16 historical unvalidated new-column constraints caught before validation with 0 false positives across 36 retrospective pre-existing-column constraints and 0.89 s runtime across 504 migrations). Synthetic tests cover CHECK, foreign-key, and PostgreSQL 18 NOT NULL NOT VALID constraints, same-file and sibling validation, table/column/constraint/schema renames, DO blocks, function-body exclusion, backfill-requiring NULL-rejecting checks, dumps, and rollbacks.",
+      "outcome": "Stage SARJ151 at WARNING without autofix: validation must run in a separate committed transaction or later migration."
+    },
+    {
       "task": "rule-audit/text/agent-instruction-budget",
       "family": "text",
       "ruleId": "agent-instruction-budget",
