@@ -35323,7 +35323,7 @@
       "optionsSchemaSource": null
     },
     "python:no-fastapi-default-parameter-marker": {
-      "sourceSha256": "89e7b412995242c02dd7b2bcc52e1a6ad2595957b26dd7c45eab7b7164b15ade",
+      "sourceSha256": "23f504ed447fb11259386cc46a072f015fcfa462a3ec30dbc9cb3d7ae71fb5dc",
       "examples": [
         {
           "expectedCount": 0,

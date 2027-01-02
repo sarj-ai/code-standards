@@ -4,6 +4,7 @@ import pytest
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
+from sarj_python_lint.rule_base import Diagnostic, Severity
 from sarj_python_lint.rules.no_fastapi_default_parameter_marker import NoFastapiDefaultParameterMarker
 
 
@@ -15,14 +16,20 @@ _FASTAPI_095 = '[project]\nname = "example"\nversion = "0.1"\ndependencies = ["f
 _FASTAPI_094 = '[project]\nname = "example"\nversion = "0.1"\ndependencies = ["fastapi>=0.90,<0.95"]\n'
 
 
-def _run(tmp_path: Path, source: str, *, rel: str = "app/deps.py", pyproject: str | None = _FASTAPI_095) -> list[str]:
+def _diagnose(
+    tmp_path: Path, source: str, *, rel: str = "app/deps.py", pyproject: str | None = _FASTAPI_095
+) -> list[Diagnostic]:
     if pyproject is not None:
         (tmp_path / "pyproject.toml").write_text(pyproject, encoding="utf-8")
     target = tmp_path / rel
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(source, encoding="utf-8")
+    return analyze([NoFastapiDefaultParameterMarker.id], [target])
+
+
+def _run(tmp_path: Path, source: str, *, rel: str = "app/deps.py", pyproject: str | None = _FASTAPI_095) -> list[str]:
     return [
-        f"{diag.line}:{diag.col}:{diag.message}" for diag in analyze([NoFastapiDefaultParameterMarker.id], [target])
+        f"{diag.line}:{diag.col}:{diag.message}" for diag in _diagnose(tmp_path, source, rel=rel, pyproject=pyproject)
     ]
 
 
@@ -44,7 +51,9 @@ def test_documented_examples() -> None:
         ("File", "File(...)"),
     ],
 )
-def test_flags_all_nine_fastapi_markers_in_non_route_functions(tmp_path: Path, marker: str, call: str) -> None:
+def test_flags_all_nine_fastapi_markers_as_warnings_in_non_route_functions(
+    tmp_path: Path, marker: str, call: str
+) -> None:
     source = (
         f"from fastapi import {marker}\n\n"
         "def get_dep() -> str:\n"
@@ -52,10 +61,10 @@ def test_flags_all_nine_fastapi_markers_in_non_route_functions(tmp_path: Path, m
         f"async def helper(value: str | None = {call}) -> str | None:\n"
         "    return value\n"
     )
-    findings = _run(tmp_path, source)
-    (finding,) = findings
-    assert f"`{marker}(...)`" in finding
-    assert "`value`" in finding
+    (diag,) = _diagnose(tmp_path, source)
+    assert diag.severity is Severity.WARNING
+    assert f"`{marker}(...)`" in diag.message
+    assert "`value`" in diag.message
 
 
 def test_flags_add_api_route_handlers_including_aliased_path_and_form(tmp_path: Path) -> None:
@@ -73,7 +82,7 @@ def test_flags_add_api_route_handlers_including_aliased_path_and_form(tmp_path: 
         "    _ = (profile_id, audio, enhance, svc)\n\n"
         'router.add_api_route("/profiles/{profile_id}", update_profile, methods=["PATCH"])\n'
     )
-    findings = _run(tmp_path, source, rel="app/routers/voices.py")
+    findings = _run(tmp_path, source, rel="app/routers/profiles.py")
     assert len(findings) == 4
     assert "`Path(...)`" in findings[0]
     assert "`File(...)`" in findings[1]
@@ -176,8 +185,8 @@ def test_accepts_annotated_markers_and_router_dependencies(tmp_path: Path) -> No
     assert _run(tmp_path, source) == []
 
 
-def test_ignores_non_fastapi_lookalikes_and_shadowed_names(tmp_path: Path) -> None:
-    source = (
+def test_ignores_non_fastapi_lookalikes_and_shadowed_imports(tmp_path: Path) -> None:
+    lookalike = (
         "from pathlib import Path\n"
         "from fastapi import APIRouter\n\n"
         "def Query(default: str | None = None) -> str | None:\n"
@@ -185,7 +194,43 @@ def test_ignores_non_fastapi_lookalikes_and_shadowed_names(tmp_path: Path) -> No
         "def helper(out: Path = Path('dist'), q: str | None = Query(default=None)) -> tuple[Path, str | None]:\n"
         "    return out, q\n"
     )
-    assert _run(tmp_path, source) == []
+    assert _run(tmp_path, lookalike) == []
+
+    inner_import_shadow = (
+        "from fastapi import Path\n\n"
+        "def outer() -> object:\n"
+        "    from pathlib import Path\n"
+        "    def inner(out: Path = Path('dist')) -> Path:\n"
+        "        return out\n"
+        "    return inner\n"
+    )
+    assert _run(tmp_path, inner_import_shadow, rel="app/shadow_inner.py") == []
+
+    conditional_shadow = (
+        "from fastapi import Path\n\n"
+        "if True:\n"
+        "    from pathlib import Path\n\n"
+        "def helper(out: Path = Path('dist')) -> Path:\n"
+        "    return out\n"
+    )
+    assert _run(tmp_path, conditional_shadow, rel="app/shadow_cond.py") == []
+
+    class_shadow = (
+        "from fastapi import Depends\n\n"
+        "class Box:\n"
+        "    from pathlib import Path as Depends\n"
+        "    def method(self, out: object = Depends('dist')) -> object:\n"
+        "        return out\n"
+    )
+    assert _run(tmp_path, class_shadow, rel="app/shadow_class.py") == []
+
+    wildcard_shadow = (
+        "from fastapi import Path\n"
+        "from pathlib import *\n\n"
+        "def helper(out: object = Path('dist')) -> object:\n"
+        "    return out\n"
+    )
+    assert _run(tmp_path, wildcard_shadow, rel="app/shadow_star.py") == []
 
 
 def test_respects_fastapi_version_floor_tests_docs_generated_and_suppressions(tmp_path: Path) -> None:
@@ -213,3 +258,15 @@ def test_respects_fastapi_version_floor_tests_docs_generated_and_suppressions(tm
         "    return user\n"
     )
     assert _run(tmp_path, suppressed) == []
+
+    multiline_suppressed = (
+        "from fastapi import Form\n\n"
+        "async def handler(\n"
+        "    item_id: str = Form(\n"
+        "        ...,\n"
+        '        description="id",\n'
+        "    ),  # sarj-noqa: SARJ885\n"
+        ") -> str:\n"
+        "    return item_id\n"
+    )
+    assert _run(tmp_path, multiline_suppressed) == []

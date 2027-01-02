@@ -12,6 +12,8 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_names import root_name
+from sarj_python_lint.rules._imports import ambiguous_import_names
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
@@ -106,7 +108,8 @@ class NoFastapiDefaultParameterMarker(Rule):
             (
                 "Reports only import-proven calls to `Depends`, `Security`, `Query`, `Path`, `Header`, `Cookie`, "
                 "`Body`, `Form`, or `File` from `fastapi`, `fastapi.params`, or `fastapi.param_functions` when used "
-                "directly as a function or method parameter default."
+                "directly as a function or method parameter default. Modules with wildcard imports or shadowed "
+                "non-top-level imports of the same symbol are skipped."
             ),
             (
                 "Visible decorated HTTP routes are already checked by `SARJ094` (`fastapi-explicit-openapi-contract`) "
@@ -161,20 +164,22 @@ class NoFastapiDefaultParameterMarker(Rule):
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         if _should_skip_file(context):
             return []
-        candidates = _collect_marker_defaults(context.nodes(ast.FunctionDef, ast.AsyncFunctionDef), context.imports)
-        if not candidates:
-            return []
-        retained = _filter_visible_and_suppressed(candidates, context, self.code)
-        if not retained or not context.session.python_target.installs_minimum(
+        ambiguous = ambiguous_import_names(context)
+        candidates = _collect_marker_defaults(
+            context.nodes(ast.FunctionDef, ast.AsyncFunctionDef), context.imports, ambiguous
+        )
+        if not candidates or not context.session.python_target.installs_minimum(
             context.path, "fastapi", _ANNOTATED_SINCE
         ):
             return []
+        retained = _filter_visible_and_suppressed(candidates, context, self.code)
         return [
             Diagnostic(
                 path=context.path,
                 line=hit.parameter.lineno,
                 col=hit.parameter.col_offset + 1,
                 code=self.code,
+                severity=Severity.WARNING,
                 message=(
                     f"Move FastAPI `{hit.marker}(...)` for `{hit.parameter.arg}` from the default value "
                     "into `Annotated[...]`."
@@ -188,6 +193,7 @@ def _should_skip_file(context: PythonFileContext) -> bool:
     path = context.path
     if (
         context.generated
+        or context.has_wildcard_import
         or is_test_path(path)
         or is_test_support_path(path)
         or any(part.lower() in _DOCUMENTATION_EXAMPLE_DIR_NAMES for part in path.parts)
@@ -211,26 +217,28 @@ def _filter_visible_and_suppressed(
         if is_visible_route is None:
             is_visible_route = any(not route.is_hidden for route in index.routes(hit.function))
             visible_cache[fn_id] = is_visible_route
-        if (
-            is_visible_route
-            or context.suppressions.is_suppressed(hit.parameter.lineno, code)
-            or context.suppressions.is_suppressed(hit.default.lineno, code)
-        ):
+        if is_visible_route or _is_hit_suppressed(hit, context, code):
             continue
         retained.append(hit)
     return retained
 
 
+def _is_hit_suppressed(hit: _MarkerDefaultHit, context: PythonFileContext, code: str) -> bool:
+    end_line = hit.default.end_lineno or hit.default.lineno
+    return any(context.suppressions.is_suppressed(line, code) for line in range(hit.parameter.lineno, end_line + 1))
+
+
 def _collect_marker_defaults(
     functions: Sequence[ast.FunctionDef | ast.AsyncFunctionDef],
     imports: ImportIndex,
+    ambiguous: frozenset[str],
 ) -> list[_MarkerDefaultHit]:
     hits: list[_MarkerDefaultHit] = []
     for function in functions:
         for item in _iter_defaulted_parameters(function.args):
             if not isinstance(item.default, ast.Call):
                 continue
-            marker = _resolve_fastapi_marker(item.default.func, imports)
+            marker = _resolve_fastapi_marker(item.default.func, imports, ambiguous)
             if marker is not None:
                 hits.append(
                     _MarkerDefaultHit(function=function, parameter=item.parameter, default=item.default, marker=marker)
@@ -249,7 +257,14 @@ def _iter_defaulted_parameters(arguments: ast.arguments) -> Iterator[_DefaultedP
             yield _DefaultedParameter(parameter=parameter, default=default)
 
 
-def _resolve_fastapi_marker(callee: ast.expr, imports: ImportIndex) -> str | None:
+def _resolve_fastapi_marker(
+    callee: ast.expr,
+    imports: ImportIndex,
+    ambiguous: frozenset[str],
+) -> str | None:
+    root = root_name(callee)
+    if root is not None and root in ambiguous:
+        return None
     symbol = imports.resolved_symbol(callee, sources=_FASTAPI_MARKER_MODULES)
     if symbol in _FASTAPI_MARKERS:
         return symbol
