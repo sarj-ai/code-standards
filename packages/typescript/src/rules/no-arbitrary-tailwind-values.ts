@@ -8,6 +8,7 @@ import { isGeneratedFile, isStoryFile, isTestFile } from "../utils/paths.js";
 import {
   ARBITRARY_COLOR_RE,
   classTokens,
+  COLOR_PREFIXES,
   CSS_CUSTOM_PROP_RE,
   isDesignSystemFile,
   resolveLocalClassConst,
@@ -27,6 +28,11 @@ const NAME = "no-arbitrary-tailwind-values";
 const DEFAULT_ALLOWED_PREFIXES: readonly string[] = ["grid-cols-", "grid-rows-"];
 const ARBITRARY_UTILITY_RE = /^([a-z][a-z0-9-]*-)\[([^\]]+)\](?:\/[^\s]+)?$/u;
 const EXACT_BRACKET_UTILITY_RE = /^([a-z][a-z0-9-]*-)\[([^\]]+)\]$/u;
+const SLASH_MODIFIER_PREFIXES = `inset-(?:ring|shadow)|(?:drop|text)-shadow|${COLOR_PREFIXES}`;
+const ARBITRARY_SLASH_MODIFIER_RE = new RegExp(
+  `^(((?:${SLASH_MODIFIER_PREFIXES})-)[a-zA-Z0-9][a-zA-Z0-9.-]*)\\/\\[([^\\]]+)\\]$`,
+  "u",
+);
 const ARBITRARY_SCALE_PROP_RE =
   /^\[(padding(?:-(?:top|right|bottom|left|inline(?:-(?:start|end))?|block(?:-(?:start|end))?))?|margin(?:-(?:top|right|bottom|left|inline(?:-(?:start|end))?|block(?:-(?:start|end))?))?|(?:row-|column-)?gap|(?:min-|max-)?(?:width|height|inline-size|block-size)|font-(?:family|size)|line-height|letter-spacing|border-radius|opacity|inset(?:-(?:inline|block)(?:-(?:start|end))?)?|top|right|bottom|left|transition-(?:duration|delay|timing-function)):([^\]]+)\]$/iu;
 const ARBITRARY_BACKGROUND_PROP_RE = /^\[(background(?:-image)?):([^\]]+)\]$/iu;
@@ -57,7 +63,8 @@ const HALF_PERCENT_PREFIX_RE =
   /^(?:w|h|size|basis|inset|inset-x|inset-y|top|right|bottom|left|start|end|translate-[xy])-$/u;
 const HEIGHT_VIEWPORT_PREFIX_RE = /^(?:h|min-h|max-h)-$/u;
 const WIDTH_VIEWPORT_PREFIX_RE = /^(?:w|min-w|max-w)-$/u;
-const OPACITY_DECIMAL_RE = /^(?:0|1|0?\.\d+)$/u;
+const OPACITY_DECIMAL_RE = /^(?:0|1(?:\.0+)?|0?\.\d+)$/u;
+const OPACITY_PERCENT_RE = /^(\d+(?:\.\d+)?)%$/u;
 const LEADING_ONE_RE = /^1(?:\.0+)?$/u;
 
 const INTRINSIC_KEYWORDS: Readonly<Record<string, string>> = {
@@ -76,6 +83,12 @@ const ASPECT_RATIOS: Readonly<Record<string, string>> = {
   "1/1": "square",
   "16/9": "video",
 };
+
+interface ArbitraryTokenMatch {
+  readonly prefix: string;
+  readonly inner: string;
+  readonly isSlashModifier: boolean;
+}
 
 interface Options {
   readonly allowedPrefixes?: readonly string[];
@@ -132,7 +145,7 @@ export default defineRule({
         const match = matchArbitraryToken(base);
         if (
           match === null ||
-          isAllowedArbitrary(token, base, match.prefix, match.inner, allowedPrefixes, allow)
+          isAllowedArbitrary(token, base, match, allowedPrefixes, allow)
         ) {
           continue;
         }
@@ -226,7 +239,7 @@ function computeFragmentFixSource(
     const base = tailwindBase(raw).replace(/^-/u, "");
     const match = locked ? null : matchArbitraryToken(base);
     const isFlagged =
-      match !== null && !isAllowedArbitrary(raw, base, match.prefix, match.inner, allowedPrefixes, allow);
+      match !== null && !isAllowedArbitrary(raw, base, match, allowedPrefixes, allow);
     const replacement = isFlagged ? exactBuiltinReplacement(raw) : null;
     if (replacement !== null && !existing.has(replacement)) {
       existing.add(replacement);
@@ -251,6 +264,12 @@ function exactBuiltinReplacement(token: string): string | null {
   const outerNeg = body.startsWith("-") ? "-" : "";
   if (outerNeg !== "") body = body.slice(1);
 
+  const replacementBody =
+    exactBracketBody(body, outerNeg) ?? (outerNeg === "" ? exactSlashModifierBody(body) : null);
+  return replacementBody === null ? null : `${variant}${preImportant}${replacementBody}${postImportant}`;
+}
+
+function exactBracketBody(body: string, outerNeg: string): string | null {
   const match = EXACT_BRACKET_UTILITY_RE.exec(body);
   if (match === null) return null;
   const [, prefix, rawInner] = match;
@@ -263,9 +282,18 @@ function exactBuiltinReplacement(token: string): string | null {
   if (isNegative && !NEGATABLE_PREFIX_RE.test(prefix)) return null;
 
   const scale = exactScaleSuffix(prefix, inner, isNegative);
-  if (scale === null) return null;
-  const finalNeg = isNegative ? "-" : "";
-  return `${variant}${preImportant}${finalNeg}${prefix}${scale}${postImportant}`;
+  return scale === null ? null : `${isNegative ? "-" : ""}${prefix}${scale}`;
+}
+
+function exactSlashModifierBody(body: string): string | null {
+  const match = ARBITRARY_SLASH_MODIFIER_RE.exec(body);
+  if (match === null) return null;
+  const [, utilityBase, prefix, inner] = match;
+  if (utilityBase === undefined || prefix === undefined || inner === undefined || prefix === "text-") {
+    return null;
+  }
+  const percent = exactOpacityPercent(inner);
+  return percent === null ? null : `${utilityBase}/${percent}`;
 }
 
 function exactScaleSuffix(prefix: string, inner: string, isNegative: boolean): string | null {
@@ -307,12 +335,7 @@ function exactUnsignedKeywordOrRatioSuffix(prefix: string, inner: string): strin
 }
 
 function exactOpacityAspectOrLeadingSuffix(prefix: string, inner: string): string | null {
-  if (prefix === "opacity-" && OPACITY_DECIMAL_RE.test(inner)) {
-    const percent = Math.round(Number(inner) * 10_000) / 100;
-    return Number.isInteger(percent) && percent >= 0 && percent <= 100 && percent % 5 === 0
-      ? String(percent)
-      : null;
-  }
+  if (prefix === "opacity-") return exactOpacityPercent(inner);
   if (prefix === "aspect-" && Object.hasOwn(ASPECT_RATIOS, inner)) {
     return ASPECT_RATIOS[inner] ?? null;
   }
@@ -320,22 +343,45 @@ function exactOpacityAspectOrLeadingSuffix(prefix: string, inner: string): strin
   return null;
 }
 
-function matchArbitraryToken(base: string): { readonly prefix: string; readonly inner: string } | null {
+function exactOpacityPercent(inner: string): string | null {
+  let percent: number;
+  if (OPACITY_DECIMAL_RE.test(inner)) {
+    percent = Number((Number(inner) * 100).toFixed(6));
+  } else {
+    const percentMatch = OPACITY_PERCENT_RE.exec(inner);
+    if (percentMatch?.[1] === undefined) return null;
+    percent = Number(percentMatch[1]);
+  }
+  return percent <= 100 && percent % 5 === 0 ? String(percent) : null;
+}
+
+function matchArbitraryToken(base: string): ArbitraryTokenMatch | null {
   const utilityMatch = ARBITRARY_UTILITY_RE.exec(base);
   if (utilityMatch !== null) {
     const [, prefix, inner] = utilityMatch;
-    if (prefix !== undefined && inner !== undefined) return { prefix, inner };
+    if (prefix !== undefined && inner !== undefined) {
+      return { prefix, inner, isSlashModifier: false };
+    }
+  }
+  const slashMatch = ARBITRARY_SLASH_MODIFIER_RE.exec(base);
+  if (slashMatch !== null) {
+    const [, , prefix, inner] = slashMatch;
+    if (prefix !== undefined && inner !== undefined) {
+      return { prefix, inner, isSlashModifier: true };
+    }
   }
   const propMatch = ARBITRARY_SCALE_PROP_RE.exec(base);
   if (propMatch !== null) {
     const [, prop, inner] = propMatch;
-    if (prop !== undefined && inner !== undefined) return { prefix: `${prop.toLowerCase()}:`, inner };
+    if (prop !== undefined && inner !== undefined) {
+      return { prefix: `${prop.toLowerCase()}:`, inner, isSlashModifier: false };
+    }
   }
   const backgroundMatch = ARBITRARY_BACKGROUND_PROP_RE.exec(base);
   if (backgroundMatch !== null) {
     const [, prop, inner] = backgroundMatch;
     if (prop !== undefined && inner !== undefined && GRADIENT_VALUE_RE.test(inner)) {
-      return { prefix: `${prop.toLowerCase()}:`, inner };
+      return { prefix: `${prop.toLowerCase()}:`, inner, isSlashModifier: false };
     }
   }
   return null;
@@ -344,8 +390,7 @@ function matchArbitraryToken(base: string): { readonly prefix: string; readonly 
 function isAllowedArbitrary(
   token: string,
   base: string,
-  prefix: string,
-  inner: string,
+  { prefix, inner, isSlashModifier }: ArbitraryTokenMatch,
   allowedPrefixes: readonly string[],
   allow: readonly string[],
 ): boolean {
@@ -355,15 +400,18 @@ function isAllowedArbitrary(
     ARBITRARY_COLOR_RE.test(base) ||
     CSS_CUSTOM_PROP_RE.test(inner) ||
     URL_VALUE_RE.test(inner) ||
-    hasNoScaleEquivalent(prefix, inner) ||
+    hasNoScaleEquivalent(prefix, inner, isSlashModifier) ||
     allowedPrefixes.includes(prefix) ||
     matchesAllowEntry(token, base, allow)
   );
 }
 
 /** Whether a value depends on its surroundings or its utility has no scale, unlike a full viewport (`h-dvh`) or `w-1/2`. */
-function hasNoScaleEquivalent(prefix: string, inner: string): boolean {
+function hasNoScaleEquivalent(prefix: string, inner: string, isSlashModifier: boolean): boolean {
   if (inner === "inherit") return true;
+  if (isSlashModifier) {
+    return prefix === "text-" && inner.includes("(") && VIEWPORT_UNIT_RE.test(inner);
+  }
   if (prefix === "aspect-") return inner.includes(".");
   if (
     (prefix === "bg-" && inner.startsWith("length:") && inner.length > 7 && !NAMED_VALUE_RE.test(inner.slice(7))) ||

@@ -6346,20 +6346,20 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-arbitrary-tailwind-values": {
-      "sourceSha256": "144daf33ae568a8e6aa5d039378c53a2c04eca0086a7b2d7253debf75eb8d4f8",
+      "sourceSha256": "57ee385d807dbed2cf0d81852683a7b526ec23e66f47ca51f5d31c6b72e820e0",
       "examples": [
         {
-          "expectedCount": 3,
+          "expectedCount": 4,
           "files": [
             {
               "path": "src/chip.tsx",
-              "source": "<div className=\"mt-[1px] max-w-[fit-content] opacity-[0.5]\" />;\n"
+              "source": "<div className=\"mt-[1px] max-w-[fit-content] opacity-[0.5] bg-white/[0.5]\" />;\n"
             }
           ],
           "fixedFiles": [
             {
               "path": "src/chip.tsx",
-              "source": "<div className=\"mt-px max-w-fit opacity-50\" />;\n"
+              "source": "<div className=\"mt-px max-w-fit opacity-50 bg-white/50\" />;\n"
             }
           ],
           "focusPath": "src/chip.tsx",
@@ -6373,7 +6373,7 @@
           "files": [
             {
               "path": "src/chip.tsx",
-              "source": "<div className=\"mt-px max-w-fit opacity-50\" />;\n"
+              "source": "<div className=\"mt-px max-w-fit opacity-50 bg-white/50\" />;\n"
             }
           ],
           "fixedFiles": [],
@@ -6399,11 +6399,11 @@
           "title": "Use theme scale utilities and CSS custom properties"
         },
         {
-          "expectedCount": 1,
+          "expectedCount": 2,
           "files": [
             {
               "path": "src/card-header.tsx",
-              "source": "<div className=\"w-[120px] p-4\" />;\n"
+              "source": "<div className=\"w-[120px] bg-white/[0.08] p-4\" />;\n"
             }
           ],
           "fixedFiles": [],
@@ -6411,7 +6411,7 @@
           "id": "unscaled-pixel-width",
           "outcome": "reject",
           "scenarioId": "primary",
-          "title": "Do not use unscaled arbitrary bracket dimensions"
+          "title": "Do not use unscaled arbitrary bracket dimensions or slash modifiers"
         }
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"allow\": {\n      \"description\": \"Exact utility tokens or trailing-wildcard prefixes exempt from the arbitrary value check.\",\n      \"items\": { \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    },\n    \"allowedPrefixes\": {\n      \"description\": \"Utility prefixes permitted to use arbitrary bracket values (for example structural grid tracks).\",\n      \"items\": { \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    }\n  },\n  \"type\": \"object\"\n}\n"
