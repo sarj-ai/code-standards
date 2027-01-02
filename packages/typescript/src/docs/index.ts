@@ -219,6 +219,7 @@ import { NO_SPLIT_SQL_WRITES_DOCUMENTATION } from "./no-split-sql-writes.js";
 import { NO_SPY_OUTLIVING_TEST_DOCUMENTATION } from "./no-spy-outliving-test.js";
 import { NO_STALE_EFFECT_ANSWER_DOCUMENTATION } from "./no-stale-effect-answer.js";
 import { NO_STALE_SEARCH_PARAMS_IN_TIMER_DOCUMENTATION } from "./no-stale-search-params-in-timer.js";
+import { NO_STALE_SELECTED_SNAPSHOT_DOCUMENTATION } from "./no-stale-selected-snapshot.js";
 import { NO_STATE_UPDATE_BEFORE_TRANSITION_AWAIT_DOCUMENTATION } from "./no-state-update-before-transition-await.js";
 import { NO_STATIC_FILE_PARSER_IMPORT_DOCUMENTATION } from "./no-static-file-parser-import.js";
 import { NO_STATIC_HEAVY_CLIENT_IMPORT_DOCUMENTATION } from "./no-static-heavy-client-import.js";
@@ -621,6 +622,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-spy-outliving-test": NO_SPY_OUTLIVING_TEST_DOCUMENTATION,
   "no-stale-effect-answer": NO_STALE_EFFECT_ANSWER_DOCUMENTATION,
   "no-stale-search-params-in-timer": NO_STALE_SEARCH_PARAMS_IN_TIMER_DOCUMENTATION,
+  "no-stale-selected-snapshot": NO_STALE_SELECTED_SNAPSHOT_DOCUMENTATION,
   "no-state-update-before-transition-await": NO_STATE_UPDATE_BEFORE_TRANSITION_AWAIT_DOCUMENTATION,
   "no-static-file-parser-import": NO_STATIC_FILE_PARSER_IMPORT_DOCUMENTATION,
   "no-static-heavy-client-import": NO_STATIC_HEAVY_CLIENT_IMPORT_DOCUMENTATION,
