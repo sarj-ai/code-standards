@@ -58826,6 +58826,72 @@
       ],
       "optionsSchemaSource": null
     },
+    "sql:no-leaked-migration-session-setting": {
+      "sourceSha256": "15f3230dcf259c927c93da692008ba98bffbe3ec2f7426834b2fe8cccde79b85",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "migrations/002_drop_old_index.sql",
+              "source": "-- migrate:up transaction:false\nSET\n  lock_timeout = '2s';\n\n-- migrate:up transaction:false\nDROP INDEX CONCURRENTLY IF EXISTS account_old_idx;\n\n-- migrate:up transaction:false\nRESET lock_timeout;\n\n-- migrate:down transaction:false\nRESET lock_timeout;\n\n-- migrate:down transaction:false\nCREATE INDEX CONCURRENTLY account_old_idx ON account (label);\n\n-- migrate:down transaction:false\nSET\n  lock_timeout = '2s';\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "migrations/002_drop_old_index.sql",
+          "id": "nontx-set-with-reset",
+          "outcome": "accept",
+          "scenarioId": "nontx-session-setting-reset",
+          "title": "Session-scoped SET in transaction:false paired with RESET in a later section"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "migrations/002_drop_old_index.sql",
+              "source": "-- migrate:up transaction:false\nSET\n  lock_timeout = '2s';\n\n-- migrate:up transaction:false\nDROP INDEX CONCURRENTLY IF EXISTS account_old_idx;\n\n-- migrate:down transaction:false\nCREATE INDEX CONCURRENTLY account_old_idx ON account (label);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "migrations/002_drop_old_index.sql",
+          "id": "nontx-set-without-reset",
+          "outcome": "reject",
+          "scenarioId": "nontx-session-setting-reset",
+          "title": "Session-scoped SET in transaction:false without RESET leaks across migrations"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "migrations/001_add_index_setting.sql",
+              "source": "-- migrate:up\nSET\n  LOCAL lock_timeout = '2s';\n\nALTER TABLE account\nADD COLUMN label TEXT;\n\n-- migrate:down\nALTER TABLE account\nDROP COLUMN label;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "migrations/001_add_index_setting.sql",
+          "id": "set-local-in-transaction",
+          "outcome": "accept",
+          "scenarioId": "migration-session-setting-leak",
+          "title": "SET LOCAL automatically resets when the migration transaction ends"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "migrations/001_add_index_setting.sql",
+              "source": "-- migrate:up\nSET\n  lock_timeout = '2s';\n\nALTER TABLE account\nADD COLUMN label TEXT;\n\n-- migrate:down\nALTER TABLE account\nDROP COLUMN label;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "migrations/001_add_index_setting.sql",
+          "id": "unreset-session-set",
+          "outcome": "reject",
+          "scenarioId": "migration-session-setting-leak",
+          "title": "Session-scoped SET without LOCAL or RESET leaks into later migrations"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "sql:no-migration-comment-cruft": {
       "sourceSha256": "5561a09dbea2fd63ba81b75d4aaadb8d190fe88f5b879a4fe922be0979bce8a4",
       "examples": [

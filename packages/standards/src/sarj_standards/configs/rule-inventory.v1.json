@@ -603,6 +603,7 @@
 {"code":"SARJ117","family":"sql","id":"no-duplicate-index","source":"packages/sql/src/sarj_sql_lint/rules/no_duplicate_index.py","test":"packages/sql/tests/rules/test_no_duplicate_index.py"},
 {"code":"SARJ147","family":"sql","id":"no-empty-string-default-sql","source":"packages/sql/src/sarj_sql_lint/rules/no_empty_string_default_sql.py","test":"packages/sql/tests/rules/test_no_empty_string_default_sql.py"},
 {"code":"SARJ141","family":"sql","id":"no-file-metadata-outside-files-table","source":"packages/sql/src/sarj_sql_lint/rules/no_file_metadata_outside_files_table.py","test":"packages/sql/tests/rules/test_no_file_metadata_outside_files_table.py"},
+{"code":"SARJ152","family":"sql","id":"no-leaked-migration-session-setting","source":"packages/sql/src/sarj_sql_lint/rules/no_leaked_migration_session_setting.py","test":"packages/sql/tests/rules/test_no_leaked_migration_session_setting.py"},
 {"code":"SARJ113","family":"sql","id":"no-migration-comment-cruft","source":"packages/sql/src/sarj_sql_lint/rules/no_comment_cruft.py","test":"packages/sql/tests/rules/test_no_comment_cruft.py"},
 {"code":"SARJ128","family":"sql","id":"no-migration-comments","source":"packages/sql/src/sarj_sql_lint/rules/no_migration_comments.py","test":"packages/sql/tests/rules/test_no_migration_comments.py"},
 {"code":"SARJ149","family":"sql","id":"no-narrow-one-to-one-table","source":"packages/sql/src/sarj_sql_lint/rules/no_narrow_one_to_one_table.py","test":"packages/sql/tests/rules/test_no_narrow_one_to_one_table.py"},
