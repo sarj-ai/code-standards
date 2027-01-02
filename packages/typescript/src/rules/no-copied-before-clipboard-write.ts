@@ -326,7 +326,7 @@ function isSwallowedHandler(handler: Node | undefined, source: SourceCode, optio
     : LOGGING.test(source.getText(handler));
 }
 
-function promiseStep(node: Node, method: string): { readonly promise: Node; readonly handlers: readonly Node[] } | null {
+function promiseStep(node: Node, method: "catch" | "finally" | "then"): { readonly promise: Node; readonly handlers: readonly Node[] } | null {
   const callee = node.type === "CallExpression" ? unwrapChain(node.callee) : null;
   return node.type === "CallExpression" && callee?.type === "MemberExpression" && getPropertyName(callee) === method
     ? { promise: unwrapChain(callee.object), handlers: node.arguments } : null;

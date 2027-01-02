@@ -461,7 +461,7 @@ function hasOwnBase(source: SourceCode, call: ESTree.CallExpression): boolean {
     (base.type === "CallExpression" && testVitestMockMethod(source, base) === "fn");
 }
 
-function isGlobalCall(source: SourceCode, call: ESTree.CallExpression, object: string, method: string): boolean {
+function isGlobalCall(source: SourceCode, call: ESTree.CallExpression, object: string, method: "assign" | "resolve"): boolean {
   return call.callee.type === "MemberExpression" && call.callee.object.type === "Identifier" &&
     call.callee.object.name === object && getPropertyName(call.callee) === method &&
     (findVariable(source.getScope(call), object)?.defs.length ?? 0) === 0;

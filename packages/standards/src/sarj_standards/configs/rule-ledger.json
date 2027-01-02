@@ -969,6 +969,7 @@
       "prefer-input-group-search",
       "prefer-intl-list-format",
       "prefer-link-for-navigation",
+      "prefer-literal-argument-domain",
       "prefer-logical-tailwind-utilities",
       "prefer-millisecond-control-duration-schema",
       "prefer-minimal-parameter-contract",

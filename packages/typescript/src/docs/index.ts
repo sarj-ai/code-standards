@@ -317,6 +317,7 @@ import { PREFER_INJECTED_COLLABORATOR_DOCUMENTATION } from "./prefer-injected-co
 import { PREFER_INPUT_GROUP_SEARCH_DOCUMENTATION } from "./prefer-input-group-search.js";
 import { PREFER_INTL_LIST_FORMAT_DOCUMENTATION } from "./prefer-intl-list-format.js";
 import { PREFER_LINK_FOR_NAVIGATION_DOCUMENTATION } from "./prefer-link-for-navigation.js";
+import { PREFER_LITERAL_ARGUMENT_DOMAIN_DOCUMENTATION } from "./prefer-literal-argument-domain.js";
 import { PREFER_LOGICAL_TAILWIND_UTILITIES_DOCUMENTATION } from "./prefer-logical-tailwind-utilities.js";
 import { PREFER_MILLISECOND_CONTROL_DURATION_SCHEMA_DOCUMENTATION } from "./prefer-millisecond-control-duration-schema.js";
 import { PREFER_MINIMAL_PARAMETER_CONTRACT_DOCUMENTATION } from "./prefer-minimal-parameter-contract.js";
@@ -746,6 +747,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "prefer-input-group-search": PREFER_INPUT_GROUP_SEARCH_DOCUMENTATION,
   "prefer-intl-list-format": PREFER_INTL_LIST_FORMAT_DOCUMENTATION,
   "prefer-link-for-navigation": PREFER_LINK_FOR_NAVIGATION_DOCUMENTATION,
+  "prefer-literal-argument-domain": PREFER_LITERAL_ARGUMENT_DOMAIN_DOCUMENTATION,
   "prefer-logical-tailwind-utilities": PREFER_LOGICAL_TAILWIND_UTILITIES_DOCUMENTATION,
   "prefer-millisecond-control-duration-schema": PREFER_MILLISECOND_CONTROL_DURATION_SCHEMA_DOCUMENTATION,
   "prefer-minimal-parameter-contract": PREFER_MINIMAL_PARAMETER_CONTRACT_DOCUMENTATION,

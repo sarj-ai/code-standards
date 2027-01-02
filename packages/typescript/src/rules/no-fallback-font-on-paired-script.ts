@@ -867,7 +867,7 @@ function unwrapObjectFreeze(node: Node): Node | null {
   return first !== undefined && first.type !== "SpreadElement" ? first : null;
 }
 
-function isObjectStaticMethod(callee: Node, method: string): boolean {
+function isObjectStaticMethod(callee: Node, method: "assign" | "freeze"): boolean {
   return callee.type === "MemberExpression" &&
     !callee.computed &&
     callee.object.type === "Identifier" &&
