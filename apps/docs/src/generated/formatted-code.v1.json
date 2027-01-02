@@ -56892,7 +56892,7 @@
       "optionsSchemaSource": null
     },
     "sql:invalid-concurrent-ddl": {
-      "sourceSha256": "b0f85a6daa0c0341a48f68749e16c4f2041c939df0786cbef434ecc1e6ecf820",
+      "sourceSha256": "79ac6c067d2695afb754d8ced8801d18442fa07edee5de193668c23ba559af5e",
       "examples": [
         {
           "expectedCount": 1,
