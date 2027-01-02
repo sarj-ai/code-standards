@@ -5083,6 +5083,14 @@
       "outcome": "Promoted SARJ342 to ERROR. A plain final-stage uv sync now fails the text check. Disabling the cache or mounting it with BuildKit passes. Detection stays limited to simple final-stage commands, so base image settings and project configuration remain outside this check. There is no autofix because the right choice depends on how the image is built."
     },
     {
+      "task": "rule-audit/text/docker-uvicorn-keep-alive-timeout",
+      "family": "text",
+      "ruleId": "docker-uvicorn-keep-alive-timeout",
+      "state": "pending",
+      "evidence": "Verified on Uvicorn 0.58.0 CLI that --timeout-keep-alive defaults to 5 seconds (auto_envvar_prefix=UVICORN), racing upstream 60-second proxy keep-alive pools and causing intermittent 502s. Scanned all 61 Dockerfiles across six repositories: 5 true positives across 3 repositories (exec-form CMD, dumb-init ENTRYPOINT + CMD, sh -c exec wrapper, and shell-form CMD) and 0 false positives across non-Uvicorn containers, comments, and heredocs.",
+      "outcome": "Introduce SARJ364 at WARNING without autofix because the keep-alive timeout must exceed the specific upstream proxy or load balancer idle timeout."
+    },
+    {
       "task": "rule-audit/text/docker-uvicorn-shutdown-timeout",
       "family": "text",
       "ruleId": "docker-uvicorn-shutdown-timeout",

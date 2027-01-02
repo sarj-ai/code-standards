@@ -1727,6 +1727,7 @@ def test_registry_exposes_complete_neutral_rule_metadata() -> None:
         "curl-without-fail",
         "declarative-deployment-boundary",
         "docker-uv-sync-cache",
+        "docker-uvicorn-keep-alive-timeout",
         "docker-uvicorn-shutdown-timeout",
         "ephemeral-execution-artifact",
         "exact-config-comment-restatement",

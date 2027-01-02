@@ -60467,15 +60467,51 @@
       ],
       "optionsSchemaSource": null
     },
-    "text:docker-uvicorn-shutdown-timeout": {
-      "sourceSha256": "222a48ad4a8ed30ef97b67c11a3020fd0915beb72c0bbe6269ad82b588dfd109",
+    "text:docker-uvicorn-keep-alive-timeout": {
+      "sourceSha256": "18c32995c78f9903b8ebcaf32cda661b7da9c91d0affcbc024659836d24856ac",
       "examples": [
         {
           "expectedCount": 0,
           "files": [
             {
               "path": "Dockerfile",
+              "source": "FROM python:3.14-slim@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nCMD [\"uvicorn\", \"app.main:app\", \"--host\", \"0.0.0.0\", \"--port\", \"8080\", \"--timeout-graceful-shutdown\", \"8\", \"--timeout-keep-alive\", \"65\"]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "Dockerfile",
+          "id": "configured-container-keep-alive",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Keep-alive outlives upstream proxy idle reuse"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "Dockerfile",
               "source": "FROM python:3.14-slim@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nCMD [\"uvicorn\", \"app.main:app\", \"--host\", \"0.0.0.0\", \"--port\", \"8080\", \"--timeout-graceful-shutdown\", \"8\"]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "Dockerfile",
+          "id": "default-container-keep-alive",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Default five-second keep-alive races upstream proxy pools"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "text:docker-uvicorn-shutdown-timeout": {
+      "sourceSha256": "2e8605f6caa10e059ba103aecc1766cd133c55c4ca4d19f723104db89638861d",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "Dockerfile",
+              "source": "FROM python:3.14-slim@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nCMD [\"uvicorn\", \"app.main:app\", \"--host\", \"0.0.0.0\", \"--port\", \"8080\", \"--timeout-graceful-shutdown\", \"8\", \"--timeout-keep-alive\", \"65\"]\n"
             }
           ],
           "fixedFiles": [],
@@ -60490,7 +60526,7 @@
           "files": [
             {
               "path": "Dockerfile",
-              "source": "FROM python:3.14-slim@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nCMD [\"uvicorn\", \"app.main:app\", \"--host\", \"0.0.0.0\", \"--port\", \"8080\"]\n"
+              "source": "FROM python:3.14-slim@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nCMD [\"uvicorn\", \"app.main:app\", \"--host\", \"0.0.0.0\", \"--port\", \"8080\", \"--timeout-keep-alive\", \"65\"]\n"
             }
           ],
           "fixedFiles": [],
