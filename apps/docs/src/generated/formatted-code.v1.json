@@ -18022,6 +18022,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-success-status-for-invalid-request": {
+      "sourceSha256": "c857cc8f54308845bfac901e69013e00b795f4a83840315370a8b7134edf8626",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/api/orders/route.ts",
+              "source": "import { NextResponse } from \"next/server\";\nimport { OrderSchema } from \"@/lib/orders\";\n\nexport async function POST(request: Request) {\n  const order = OrderSchema.safeParse(await request.json().catch(() => null));\n  if (!order.success) return NextResponse.json({ error: \"invalid_order\" });\n  return NextResponse.json(await createOrder(order.data));\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/api/orders/route.ts",
+          "id": "invalid-body-200",
+          "outcome": "reject",
+          "scenarioId": "invalid-body",
+          "title": "An invalid body gets status 200"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/api/orders/route.ts",
+              "source": "import { NextResponse } from \"next/server\";\nimport { OrderSchema } from \"@/lib/orders\";\n\nexport async function POST(request: Request) {\n  const order = OrderSchema.safeParse(await request.json().catch(() => null));\n  if (!order.success)\n    return NextResponse.json({ error: \"invalid_order\" }, { status: 400 });\n  return NextResponse.json(await createOrder(order.data));\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/api/orders/route.ts",
+          "id": "invalid-body-400",
+          "outcome": "accept",
+          "scenarioId": "invalid-body",
+          "title": "An invalid body gets status 400"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-swap-prone-positional-parameters": {
       "sourceSha256": "ed9561c981fb1060b2a23a7101d97f59e4f06e240bed1e5426d5755021297277",
       "examples": [
