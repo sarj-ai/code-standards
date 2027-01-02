@@ -1091,10 +1091,42 @@ RULE_TESTER.run("stepdown", rule, {
       errors: [{ messageId: "helperAboveOnlyCaller" }],
     },
     {
-      name: "moves a caller below its own caller although its const helper stays",
+      name: "does not move a caller past its non-movable const helper",
       code: [
         "function load() { return parse(); }",
         "const parse = () => 1;",
+        "export function run() { return load(); }",
+      ].join("\n"),
+      output: null,
+      errors: [{ messageId: "helperAboveOnlyCaller" }],
+    },
+    {
+      name: "does not move a caller past its non-movable commented function helper",
+      code: [
+        "function load() { return parse(); }",
+        "/** Parses input. */",
+        "function parse() { return 1; }",
+        "export function run() { return load(); }",
+      ].join("\n"),
+      output: null,
+      errors: [{ messageId: "helperAboveOnlyCaller" }],
+    },
+    {
+      name: "withholds a transitive caller chain when a deeper non-movable helper would be stranded",
+      code: [
+        "function prepare() { return load(); }",
+        "function load() { return parse(); }",
+        "const parse = () => 1;",
+        "export function run() { return prepare(); }",
+      ].join("\n"),
+      output: null,
+      errors: [helperAbove({ helper: "prepare", caller: "run" })],
+    },
+    {
+      name: "still moves a caller when its non-movable helper is already above it",
+      code: [
+        "const parse = () => 1;",
+        "function load() { return parse(); }",
         "export function run() { return load(); }",
       ].join("\n"),
       output: [
@@ -1102,7 +1134,74 @@ RULE_TESTER.run("stepdown", rule, {
         "export function run() { return load(); }",
         "function load() { return parse(); }",
       ].join("\n"),
-      errors: [{ messageId: "helperAboveOnlyCaller" }],
+      errors: [
+        helperAbove({ helper: "parse", caller: "load" }),
+        helperAbove({ helper: "load", caller: "run" }),
+      ],
+    },
+    {
+      name: "still moves a caller when its non-movable helper stays below the destination",
+      code: [
+        "function load() { return parse(); }",
+        "export function run() { return load(); }",
+        "const parse = () => 1;",
+      ].join("\n"),
+      output: [
+        "export function run() { return load(); }",
+        "function load() { return parse(); }",
+        "const parse = () => 1;",
+      ].join("\n"),
+      errors: [helperAbove({ helper: "load", caller: "run" })],
+    },
+    {
+      name: "keeps a staying caller's already-below movable helper in place when the caller cannot move",
+      code: [
+        "function load() { return format() + parse(); }",
+        "const LIMIT = 1;",
+        "function format() { return LIMIT; }",
+        "const parse = () => 1;",
+        "export function run() { return load(); }",
+      ].join("\n"),
+      output: null,
+      errors: [helperAbove({ helper: "load", caller: "run" })],
+    },
+    {
+      name: "still fixes a movable helper above a caller withheld by a non-movable helper",
+      code: [
+        "function format() { return 1; }",
+        "function load() { return format() + parse(); }",
+        "const parse = () => 1;",
+        "export function run() { return load(); }",
+      ].join("\n"),
+      output: [
+        "function load() { return format() + parse(); }",
+        "function format() { return 1; }",
+        "const parse = () => 1;",
+        "export function run() { return load(); }",
+      ].join("\n"),
+      errors: [
+        helperAbove({ helper: "format", caller: "load" }),
+        helperAbove({ helper: "load", caller: "run" }),
+      ],
+    },
+    {
+      name: "still moves an independent sibling helper when another sibling is withheld by a non-movable helper",
+      code: [
+        "function load() { return parse(); }",
+        "const parse = () => 1;",
+        "function extra() { return 2; }",
+        "export function run() { return load() + extra(); }",
+      ].join("\n"),
+      output: [
+        "function load() { return parse(); }",
+        "const parse = () => 1;",
+        "export function run() { return load() + extra(); }",
+        "function extra() { return 2; }",
+      ].join("\n"),
+      errors: [
+        helperAbove({ helper: "load", caller: "run" }),
+        helperAbove({ helper: "extra", caller: "run" }),
+      ],
     },
     {
       name: "leaves mutually recursive helpers alone and moves the single helper",
@@ -1782,6 +1881,50 @@ ruleTester({ lang: "tsx" }).run("stepdown JSX components", rule, {
       name: "allows mutual recursion between a helper rendering a JSX class component and the class calling the helper",
       code: "function helper() { return <Service />; }\nclass Service extends Component { render() { return helper(); } }",
     },
+    {
+      name: "allows a helper already placed below its useCallback caller",
+      code: 'import { useCallback } from "react";\nexport function Page() {\n  const poll = useCallback(() => helper(), []);\n  function helper() { return 1; }\n  return <button onClick={poll} />;\n}',
+    },
+    {
+      name: "pins a helper referenced in a useCallback dependency array",
+      code: 'import { useCallback } from "react";\nexport function Page() {\n  const helper = () => 1;\n  const poll = useCallback(() => helper(), [helper]);\n  return <button onClick={poll} />;\n}',
+    },
+    {
+      name: "pins a helper invoked eagerly inside a useCallback dependency array",
+      code: 'import { useCallback } from "react";\nexport function Page() {\n  const helper = () => 1;\n  const poll = useCallback(() => helper(), [helper()]);\n  return <button onClick={poll} />;\n}',
+    },
+    {
+      name: "does not treat useMemo as a deferred wrapper for const helpers",
+      code: 'import { useMemo } from "react";\nexport function Page() {\n  const helper = () => 1;\n  const compute = useMemo(() => () => helper(), []);\n  return <button onClick={compute} />;\n}',
+    },
+    {
+      name: "does not treat synchronous useMemo callback as a deferred wrapper",
+      code: 'import { useMemo } from "react";\nexport function Page() {\n  const helper = () => 1;\n  const value = useMemo(() => helper(), []);\n  return <span>{value}</span>;\n}',
+    },
+    {
+      name: "does not report a useCallback binding itself as a movable helper",
+      code: 'import { useCallback } from "react";\nexport function Page() {\n  const poll = useCallback(() => 1, []);\n  function run() { return poll(); }\n  return <button onClick={run} />;\n}',
+    },
+    {
+      name: "keeps useCallback as a runtime barrier for a const helper called by a later hoisted function",
+      code: 'import { useCallback } from "react";\nexport function Page() {\n  const helper = () => 1;\n  const other = useCallback(() => 2, []);\n  function run() { return helper(); }\n  return <button onClick={() => run() + other()} />;\n}',
+    },
+    {
+      name: "does not treat a shadowed local useCallback as React.useCallback",
+      code: "export function Page() {\n  const useCallback = (fn: () => number) => fn;\n  function helper() { return 1; }\n  const poll = useCallback(() => helper());\n  return <button onClick={poll} />;\n}",
+    },
+    {
+      name: "does not treat an unimported bare useCallback as React.useCallback",
+      code: "export function Page() {\n  function helper() { return 1; }\n  const poll = useCallback(() => helper(), []);\n  return <button onClick={poll} />;\n}",
+    },
+    {
+      name: "does not treat useCallback imported from a non-react module as React.useCallback",
+      code: 'import { useCallback } from "./hooks";\nexport function Page() {\n  function helper() { return 1; }\n  const poll = useCallback(() => helper(), []);\n  return <button onClick={poll} />;\n}',
+    },
+    {
+      name: "does not treat a shadowed local React.useCallback as React.useCallback",
+      code: "const React = { useCallback: (fn: () => number) => fn };\nexport function Page() {\n  function helper() { return 1; }\n  const poll = React.useCallback(() => helper());\n  return <button onClick={poll} />;\n}",
+    },
   ],
   invalid: [
     {
@@ -1897,6 +2040,42 @@ ruleTester({ lang: "tsx" }).run("stepdown JSX components", rule, {
       code: 'import { memo as m } from "react";\nfunction Helper() { return <div />; }\nconst Page = m(function Page() { return <Helper />; });',
       output: 'import { memo as m } from "react";\nconst Page = m(function Page() { return <Helper />; });\nfunction Helper() { return <div />; }',
       errors: [helperAbove({ helper: "Helper", caller: "Page" })],
+    },
+    {
+      name: "reports and autofixes a function helper above a useCallback caller in a component",
+      code: 'import { useCallback } from "react";\nexport function Page() {\n  function helper() { return 1; }\n  const poll = useCallback(() => helper(), []);\n  return <button onClick={poll} />;\n}',
+      output: 'import { useCallback } from "react";\nexport function Page() {\n  const poll = useCallback(() => helper(), []);\n  function helper() { return 1; }\n  return <button onClick={poll} />;\n}',
+      errors: [helperAbove({ helper: "helper", caller: "poll" })],
+    },
+    {
+      name: "reports a const helper above a useCallback caller across an eager hook call",
+      code: 'import { useCallback, useState } from "react";\nexport function Page() {\n  const helper = () => 1;\n  const [count] = useState(0);\n  const poll = useCallback(() => helper() + count, [count]);\n  return <button onClick={poll} />;\n}',
+      output: null,
+      errors: [helperAbove({ helper: "helper", caller: "poll" })],
+    },
+    {
+      name: "reports and autofixes a function helper above a useCallback caller in a custom hook",
+      code: 'import { useCallback } from "react";\nexport function usePoller() {\n  function helper() { return 1; }\n  const poll = useCallback(() => helper(), []);\n  return poll;\n}',
+      output: 'import { useCallback } from "react";\nexport function usePoller() {\n  const poll = useCallback(() => helper(), []);\n  function helper() { return 1; }\n  return poll;\n}',
+      errors: [helperAbove({ helper: "helper", caller: "poll" })],
+    },
+    {
+      name: "reports and autofixes a function helper above a React.useCallback caller (default import)",
+      code: 'import React from "react";\nexport function Page() {\n  function helper() { return 1; }\n  const poll = React.useCallback(() => helper(), []);\n  return <button onClick={poll} />;\n}',
+      output: 'import React from "react";\nexport function Page() {\n  const poll = React.useCallback(() => helper(), []);\n  function helper() { return 1; }\n  return <button onClick={poll} />;\n}',
+      errors: [helperAbove({ helper: "helper", caller: "poll" })],
+    },
+    {
+      name: "reports and autofixes a function helper above an unshadowed global React.useCallback caller",
+      code: "export function Page() {\n  function helper() { return 1; }\n  const poll = React.useCallback(() => helper(), []);\n  return <button onClick={poll} />;\n}",
+      output: "export function Page() {\n  const poll = React.useCallback(() => helper(), []);\n  function helper() { return 1; }\n  return <button onClick={poll} />;\n}",
+      errors: [helperAbove({ helper: "helper", caller: "poll" })],
+    },
+    {
+      name: "reports and autofixes a function helper above an aliased useCallback import",
+      code: 'import { useCallback as cb } from "react";\nexport function Page() {\n  function helper() { return 1; }\n  const poll = cb(() => helper(), []);\n  return <button onClick={poll} />;\n}',
+      output: 'import { useCallback as cb } from "react";\nexport function Page() {\n  const poll = cb(() => helper(), []);\n  function helper() { return 1; }\n  return <button onClick={poll} />;\n}',
+      errors: [helperAbove({ helper: "helper", caller: "poll" })],
     },
   ],
 });
