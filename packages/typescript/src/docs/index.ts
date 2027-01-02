@@ -311,6 +311,7 @@ import { PREFER_NAMED_COMPLEX_RETURN_TYPE_DOCUMENTATION } from "./prefer-named-c
 import { PREFER_NAMED_LITERAL_UNION_DOCUMENTATION } from "./prefer-named-literal-union.js";
 import { PREFER_NATIVE_FETCH_IN_SERVER_ACTIONS_DOCUMENTATION } from "./prefer-native-fetch-in-server-actions.js";
 import { PREFER_NATIVE_RANDOM_UUID_DOCUMENTATION } from "./prefer-native-random-uuid.js";
+import { PREFER_NEXT_REQUEST_NEXT_URL_DOCUMENTATION } from "./prefer-next-request-next-url.js";
 import { PREFER_NODE_CRYPTO_HASH_DOCUMENTATION } from "./prefer-node-crypto-hash.js";
 import { PREFER_NODE_FS_PROMISES_DOCUMENTATION } from "./prefer-node-fs-promises.js";
 import { PREFER_NOMINAL_ID_MEMBERS_DOCUMENTATION } from "./prefer-nominal-id-members.js";
@@ -716,6 +717,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "prefer-named-literal-union": PREFER_NAMED_LITERAL_UNION_DOCUMENTATION,
   "prefer-native-fetch-in-server-actions": PREFER_NATIVE_FETCH_IN_SERVER_ACTIONS_DOCUMENTATION,
   "prefer-native-random-uuid": PREFER_NATIVE_RANDOM_UUID_DOCUMENTATION,
+  "prefer-next-request-next-url": PREFER_NEXT_REQUEST_NEXT_URL_DOCUMENTATION,
   "prefer-node-crypto-hash": PREFER_NODE_CRYPTO_HASH_DOCUMENTATION,
   "prefer-node-fs-promises": PREFER_NODE_FS_PROMISES_DOCUMENTATION,
   "prefer-nominal-id-members": PREFER_NOMINAL_ID_MEMBERS_DOCUMENTATION,

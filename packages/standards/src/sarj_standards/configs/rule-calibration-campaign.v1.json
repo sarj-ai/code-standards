@@ -7682,6 +7682,14 @@
       "outcome": "Require native binding and withhold suggestions that discard comments."
     },
     {
+      "task": "rule-audit/typescript/prefer-next-request-next-url",
+      "family": "typescript",
+      "ruleId": "prefer-next-request-next-url",
+      "state": "pending",
+      "evidence": "46 findings across 14 Next.js 15 and 16 apps in a demo repository (0 in product apps, 0 in a wiki app, 0 in dogfood), with 6 near misses cleanly excluded (3 searchParams mutations, 2 URL-typed helper arguments, and 1 pathname read). Safe autofix replaces new URL(req.url) with req.nextUrl and converges on a second pass.",
+      "outcome": "Introduce at WARNING with a safe autofix."
+    },
+    {
       "task": "rule-audit/typescript/prefer-node-crypto-hash",
       "family": "typescript",
       "ruleId": "prefer-node-crypto-hash",

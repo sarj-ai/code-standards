@@ -950,6 +950,7 @@
       "prefer-named-literal-union",
       "prefer-native-fetch-in-server-actions",
       "prefer-native-random-uuid",
+      "prefer-next-request-next-url",
       "prefer-node-crypto-hash",
       "prefer-node-fs-promises",
       "prefer-nominal-id-members",

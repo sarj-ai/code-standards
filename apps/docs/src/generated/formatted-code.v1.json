@@ -22378,6 +22378,47 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:prefer-next-request-next-url": {
+      "sourceSha256": "63787dca00f4633facfec360b85f1c49521074b5801be01344a50b7b6940c247",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/api/orders/route.ts",
+              "source": "import { type NextRequest, NextResponse } from \"next/server\";\n\nexport function GET(request: NextRequest) {\n  const status = request.nextUrl.searchParams.get(\"status\");\n  return NextResponse.json({ status });\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/api/orders/route.ts",
+          "id": "read-next-url-search-params",
+          "outcome": "accept",
+          "scenarioId": "next-request-search-params",
+          "title": "Reading searchParams from request.nextUrl"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/api/orders/route.ts",
+              "source": "import { type NextRequest, NextResponse } from \"next/server\";\n\nexport function GET(request: NextRequest) {\n  const status = new URL(request.url).searchParams.get(\"status\");\n  return NextResponse.json({ status });\n}\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "app/api/orders/route.ts",
+              "source": "import { type NextRequest, NextResponse } from \"next/server\";\n\nexport function GET(request: NextRequest) {\n  const status = request.nextUrl.searchParams.get(\"status\");\n  return NextResponse.json({ status });\n}\n"
+            }
+          ],
+          "focusPath": "app/api/orders/route.ts",
+          "id": "reparse-next-request-url",
+          "outcome": "reject",
+          "scenarioId": "next-request-search-params",
+          "title": "Reparsing NextRequest url for searchParams"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:prefer-node-crypto-hash": {
       "sourceSha256": "ceb28a0cff0981d516ec48c987f0685534796010434156e9e78c6fabad63941f",
       "examples": [

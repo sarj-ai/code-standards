@@ -1222,6 +1222,9 @@
     "@sarj/no-next-image-priority": {
       "level": "warn"
     },
+    "@sarj/prefer-next-request-next-url": {
+      "level": "warn"
+    },
     "@sarj/no-error-boundary-reset": {
       "level": "warn"
     },
