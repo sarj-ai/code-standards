@@ -1122,6 +1122,7 @@
       "hidden-markdown-heading",
       "iac-source-coupled-test",
       "install-signature-check-disabled",
+      "kotlin-swallowed-cancellation",
       "large-shell-program",
       "liveness-probe-timeout",
       "no-bare-python-script-launch",
@@ -1866,7 +1867,8 @@
       "SARJ366",
       "SARJ367",
       "SARJ368",
-      "SARJ373"
+      "SARJ373",
+      "SARJ379"
     ]
   },
   "retired": [

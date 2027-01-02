@@ -147,6 +147,7 @@ _IGNORED_DISCOVERED_FILES = frozenset({".env", ".env.mcp"})
 _SKILL_ARTIFACT_ROOTS = frozenset({".agents", ".claude"})
 _VENDORED_SKILL_MARKERS = ("LICENSE", "source.json")
 SKILL_TEXT_RULES = frozenset({"agent-instruction-budget"})
+KOTLIN_TEXT_RULES = frozenset({"kotlin-swallowed-cancellation"})
 _PYTHON_NOISE_RULES = frozenset(
     {
         "docstring-args-restate-signature",
@@ -212,13 +213,15 @@ def run(
             selected=_IAC_NOISE_RULES if noise_only else None,
         ),
     ]
-    if grouped.text or grouped.skills:
-        from . import textlint  # ruff: ignore[import-outside-top-level] -- load textlint and text rules only when text or skill files are selected.
+    if grouped.text or grouped.skills or grouped.kotlin:
+        from . import textlint  # ruff: ignore[import-outside-top-level] -- load textlint and text rules only when text, skill or Kotlin files are selected.
 
         if grouped.text:
             statuses.append(textlint.run(grouped.text))
         if grouped.skills:
             statuses.append(textlint.run(grouped.skills, rule_ids=SKILL_TEXT_RULES))
+        if grouped.kotlin:
+            statuses.append(textlint.run(grouped.kotlin, rule_ids=KOTLIN_TEXT_RULES))
     return max(statuses)
 
 

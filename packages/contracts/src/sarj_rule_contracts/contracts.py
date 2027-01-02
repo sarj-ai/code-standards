@@ -56,6 +56,7 @@ class Language(StrEnum):
     IAC = "iac"
     CONFIG = "config"
     SHELL = "shell"
+    KOTLIN = "kotlin"
 
 
 type Languages = tuple[Language, *tuple[Language, ...]]

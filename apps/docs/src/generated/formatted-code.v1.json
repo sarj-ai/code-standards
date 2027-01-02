@@ -62031,6 +62031,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "text:kotlin-swallowed-cancellation": {
+      "sourceSha256": "501cd18fb291088f9696612c875bbb380e70e0bbf1b8e8c6dab525c0eeab0d98",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/main/kotlin/SessionRepository.kt",
+              "source": "import kotlinx.coroutines.flow.Flow\nimport kotlinx.coroutines.flow.catch\nimport kotlinx.coroutines.flow.flow\n\nclass SessionRepository(private val source: SessionSource) {\n    fun delete(id: String): Flow<Result<Unit>> = flow {\n        try {\n            source.delete(id).collect { emit(it) }\n        } catch (e: Exception) {\n            emit(Result.failure(e))\n        }\n    }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/main/kotlin/SessionRepository.kt",
+          "id": "broad-catch-in-a-flow",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The handler also receives the signal that ends the flow"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/main/kotlin/SessionRepository.kt",
+              "source": "import kotlinx.coroutines.flow.Flow\nimport kotlinx.coroutines.flow.catch\nimport kotlinx.coroutines.flow.flow\n\nclass SessionRepository(private val source: SessionSource) {\n    fun delete(id: String): Flow<Result<Unit>> = flow {\n        source.delete(id).collect { emit(it) }\n    }.catch { emit(Result.failure(it)) }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/main/kotlin/SessionRepository.kt",
+          "id": "catch-operator",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The catch operator sees only errors of the source"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "text:large-shell-program": {
       "sourceSha256": "10b95afa891a0d99e08758856f53a8fecd578c292c04ae318235051b763bc443",
       "examples": [

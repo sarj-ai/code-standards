@@ -19,6 +19,7 @@ from sarj_standards.libs.linting.text_rules.docker_uvicorn_shutdown_timeout impo
 from sarj_standards.libs.linting.text_rules.gcloud_secret_out_file import GcloudSecretOutFile
 from sarj_standards.libs.linting.text_rules.gh_list_filter_without_limit import GhListFilterWithoutLimit
 from sarj_standards.libs.linting.text_rules.install_signature_check_disabled import InstallSignatureCheckDisabled
+from sarj_standards.libs.linting.text_rules.kotlin_swallowed_cancellation import KotlinSwallowedCancellation
 from sarj_standards.libs.linting.text_rules.liveness_probe_timeout import LivenessProbeTimeout
 from sarj_standards.libs.linting.text_rules.no_bare_python_script_launch import NoBarePythonScriptLaunch
 from sarj_standards.libs.linting.text_rules.no_collapsed_secrets_baseline import NoCollapsedSecretsBaseline
@@ -105,6 +106,7 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         ShellWaitWithoutLimit.id: ShellWaitWithoutLimit,
         GhListFilterWithoutLimit.id: GhListFilterWithoutLimit,
         InstallSignatureCheckDisabled.id: InstallSignatureCheckDisabled,
+        KotlinSwallowedCancellation.id: KotlinSwallowedCancellation,
         LivenessProbeTimeout.id: LivenessProbeTimeout,
         RequireDownloadChecksum.id: RequireDownloadChecksum,
         RequireDownloadRetry.id: RequireDownloadRetry,

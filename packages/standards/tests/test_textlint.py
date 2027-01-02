@@ -1765,6 +1765,7 @@ def test_registry_exposes_complete_neutral_rule_metadata() -> None:
         "repeated-instruction-text",
         "shell-wait-without-limit",
         "slack-event-text-in-mrkdwn",
+        "kotlin-swallowed-cancellation",
         "liveness-probe-timeout",
         "no-bare-python-script-launch",
         "subshell-masked-pipeline-failure",
