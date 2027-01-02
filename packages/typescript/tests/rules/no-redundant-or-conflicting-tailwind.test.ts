@@ -24,6 +24,7 @@ ruleTester({ lang: "tsx" }).run("no-redundant-or-conflicting-tailwind", rule, wi
     { name: "accepts orthogonal width and height without size", code: '<div className="w-4 h-6 border border-solid border-border tabular-nums lining-nums" />' },
     { name: "accepts font-size without slash alongside leading and grid-cols alongside grid-rows", code: '<div className="text-sm leading-6 grid-cols-2 grid-rows-3 flex-1 order-1 aspect-video delay-150" />' },
     { name: "accepts line-clamp without a display utility, reset on another variant", code: '<><p className="line-clamp-2 overflow-hidden text-sm md:block md:line-clamp-none" /><p className="line-clamp-none block" /></>' },
+    { name: "accepts truncate with a different variant override or orthogonal utilities", code: '<><p className="truncate md:whitespace-normal md:overflow-visible" /><p className="truncate text-sm font-medium min-w-0" /></>' },
     { name: "accepts an unrelated custom utility with the line-clamp prefix", code: '<p className="line-clamp-none line-clamp-preview flex" />' },
     {
       name: "ignores utility prefixes and suffixes that touch a template interpolation",
@@ -220,6 +221,17 @@ ruleTester({ lang: "tsx" }).run("no-redundant-or-conflicting-tailwind", rule, wi
         { messageId: "conflictingClasses", data: { first: "justify-self-start", second: "justify-self-center" } },
         { messageId: "conflictingClasses", data: { first: "place-items-start", second: "place-items-center" } },
         { messageId: "conflictingClasses", data: { first: "text-sm/6", second: "leading-5" } },
+      ],
+    },
+    {
+      name: "flags truncate paired with conflicting or redundant overflow, whitespace, or text-overflow on the same variant",
+      code: '<><p className="truncate whitespace-nowrap" /><p className="truncate overflow-hidden" /><p className="truncate text-ellipsis" /><p className="md:whitespace-normal md:truncate" /><p className={cn("truncate", "text-clip")} /></>',
+      errors: [
+        { messageId: "conflictingClasses", data: { first: "truncate", second: "whitespace-nowrap" } },
+        { messageId: "conflictingClasses", data: { first: "truncate", second: "overflow-hidden" } },
+        { messageId: "conflictingClasses", data: { first: "truncate", second: "text-ellipsis" } },
+        { messageId: "conflictingClasses", data: { first: "md:whitespace-normal", second: "md:truncate" } },
+        { messageId: "conflictingClasses", data: { first: "truncate", second: "text-clip" } },
       ],
     },
   ],

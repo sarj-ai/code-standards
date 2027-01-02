@@ -12,13 +12,21 @@ import {
   isDesignSystemFile,
   resolveLocalClassConst,
   tailwindBase,
+  tailwindVariantPrefix,
   visitClassCompositorArgs,
   visitClassExpression,
 } from "../utils/tailwind.js";
+import {
+  rebuildClassText,
+  replaceClassFragmentSource,
+  templateQuasiBoundaryLocks,
+  tokenizeClassTextWithGaps,
+} from "../utils/tailwind-fragments.js";
 
 const NAME = "no-arbitrary-tailwind-values";
 const DEFAULT_ALLOWED_PREFIXES: readonly string[] = ["grid-cols-", "grid-rows-"];
 const ARBITRARY_UTILITY_RE = /^([a-z][a-z0-9-]*-)\[([^\]]+)\](?:\/[^\s]+)?$/u;
+const EXACT_BRACKET_UTILITY_RE = /^([a-z][a-z0-9-]*-)\[([^\]]+)\]$/u;
 const ARBITRARY_SCALE_PROP_RE =
   /^\[(padding(?:-(?:top|right|bottom|left|inline(?:-(?:start|end))?|block(?:-(?:start|end))?))?|margin(?:-(?:top|right|bottom|left|inline(?:-(?:start|end))?|block(?:-(?:start|end))?))?|(?:row-|column-)?gap|(?:min-|max-)?(?:width|height|inline-size|block-size)|font-(?:family|size)|line-height|letter-spacing|border-radius|opacity|inset(?:-(?:inline|block)(?:-(?:start|end))?)?|top|right|bottom|left|transition-(?:duration|delay|timing-function)):([^\]]+)\]$/iu;
 const ARBITRARY_BACKGROUND_PROP_RE = /^\[(background(?:-image)?):([^\]]+)\]$/iu;
@@ -34,9 +42,282 @@ const FULL_VIEWPORT_RE = /^100[sdl]?v[hw]$/iu;
 const FONT_UNIT_RE = /\d(?:em|ch|lh|ex)(?![a-z])/iu;
 const PERCENTAGE_RE = /^-?([\d.]+)%$/u;
 
+const PX_ONE_PREFIX_RE =
+  /^(?:p|px|py|pt|pb|pl|pr|ps|pe|m|mx|my|mt|mb|ml|mr|ms|me|gap|gap-x|gap-y|inset|inset-x|inset-y|top|right|bottom|left|start|end|w|h|size|min-w|min-h|max-w|max-h|basis|scroll-p[a-z]{0,2}|scroll-m[a-z]{0,2}|space-[xy]|translate-[xy])-$/u;
+const NEGATABLE_PREFIX_RE =
+  /^(?:m|mx|my|mt|mb|ml|mr|ms|me|inset|inset-x|inset-y|top|right|bottom|left|start|end|scroll-m[a-z]{0,2}|space-[xy]|translate-[xy])-$/u;
+const ZERO_PX_BORDER_PREFIX_RE = /^(?:border|border-[tblrsexy]|outline|ring|stroke)-$/u;
+const ROUNDED_PREFIX_RE = /^rounded(?:-(?:t|b|l|r|s|e|tl|tr|bl|br|ss|se|es|ee))?-$/u;
+const INTRINSIC_SIZE_PREFIX_RE = /^(?:w|h|size|min-w|min-h|max-w|max-h)-$/u;
+const AUTO_PREFIX_RE =
+  /^(?:w|h|size|m|mx|my|mt|mb|ml|mr|ms|me|inset|inset-x|inset-y|top|right|bottom|left|start|end|basis|aspect)-$/u;
+const FULL_PERCENT_PREFIX_RE =
+  /^(?:w|h|size|min-w|min-h|max-w|max-h|basis|inset|inset-x|inset-y|top|right|bottom|left|start|end|translate-[xy])-$/u;
+const HALF_PERCENT_PREFIX_RE =
+  /^(?:w|h|size|basis|inset|inset-x|inset-y|top|right|bottom|left|start|end|translate-[xy])-$/u;
+const HEIGHT_VIEWPORT_PREFIX_RE = /^(?:h|min-h|max-h)-$/u;
+const WIDTH_VIEWPORT_PREFIX_RE = /^(?:w|min-w|max-w)-$/u;
+const OPACITY_DECIMAL_RE = /^(?:0|1|0?\.\d+)$/u;
+const LEADING_ONE_RE = /^1(?:\.0+)?$/u;
+
+const INTRINSIC_KEYWORDS: Readonly<Record<string, string>> = {
+  "fit-content": "fit",
+  "min-content": "min",
+  "max-content": "max",
+};
+
+const DYNAMIC_VIEWPORT_HEIGHTS: Readonly<Record<string, string>> = {
+  "100dvh": "dvh",
+  "100svh": "svh",
+  "100lvh": "lvh",
+};
+
+const ASPECT_RATIOS: Readonly<Record<string, string>> = {
+  "1/1": "square",
+  "16/9": "video",
+};
+
 interface Options {
   readonly allowedPrefixes?: readonly string[];
   readonly allow?: readonly string[];
+}
+
+export default defineRule({
+  meta: {
+    defaultOptions: [{ allowedPrefixes: ["grid-cols-", "grid-rows-"], allow: [] }],
+    type: "suggestion",
+    fixable: "code",
+    docs: {
+      description:
+        "Disallow unscaled arbitrary bracket Tailwind utility values outside design tokens.",
+      url: docsUrl(NAME),
+    },
+    schema: [
+      {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          allowedPrefixes: {
+            description: "Utility prefixes permitted to use arbitrary bracket values (for example structural grid tracks).",
+            type: "array",
+            items: { type: "string" },
+            uniqueItems: true,
+          },
+          allow: {
+            description: "Exact utility tokens or trailing-wildcard prefixes exempt from the arbitrary value check.",
+            type: "array",
+            items: { type: "string" },
+            uniqueItems: true,
+          },
+        },
+      },
+    ],
+    messages: {
+      arbitraryValue:
+        "Avoid unscaled arbitrary Tailwind value '{{utility}}'; use a theme scale utility or a CSS custom property token.",
+    },
+  },
+  createOnce(context) {
+    const reported = new Set<string>();
+    const fixedNodes = new Set<string>();
+    let allowedPrefixes: readonly string[] = DEFAULT_ALLOWED_PREFIXES;
+    let allow: readonly string[] = [];
+
+    const checkFragment = (value: string, node: Node): void => {
+      const nodeKey = `${node.range[0]}:${node.range[1]}`;
+      let fragmentFixSource: string | null | undefined;
+
+      for (const token of classTokens(value)) {
+        const base = tailwindBase(token).replace(/^-/u, "");
+        const match = matchArbitraryToken(base);
+        if (
+          match === null ||
+          isAllowedArbitrary(token, base, match.prefix, match.inner, allowedPrefixes, allow)
+        ) {
+          continue;
+        }
+        const key = `${nodeKey}:${token}`;
+        if (reported.has(key)) continue;
+        reported.add(key);
+
+        let attachedFix: string | null = null;
+        if (!fixedNodes.has(nodeKey) && exactBuiltinReplacement(token) !== null) {
+          if (fragmentFixSource === undefined) {
+            fragmentFixSource = computeFragmentFixSource(
+              value,
+              node,
+              allowedPrefixes,
+              allow,
+              context.sourceCode,
+            );
+          }
+          if (fragmentFixSource !== null) {
+            fixedNodes.add(nodeKey);
+            attachedFix = fragmentFixSource;
+          }
+        }
+
+        const report = {
+          node,
+          messageId: "arbitraryValue",
+          data: { utility: token },
+        };
+        context.report(
+          attachedFix === null
+            ? report
+            : { ...report, fix: (fixer) => fixer.replaceText(node, attachedFix) },
+        );
+      }
+    };
+
+    return {
+      before() {
+        reported.clear();
+        fixedNodes.clear();
+        const options = context.options[0] as Options | undefined;
+        allowedPrefixes = options?.allowedPrefixes ?? DEFAULT_ALLOWED_PREFIXES;
+        allow = options?.allow ?? [];
+        const file = { filename: context.filename, cwd: context.cwd };
+        if (
+          isDesignSystemFile(context.filename) ||
+          isTestFile(file) ||
+          isStoryFile(file) ||
+          isGeneratedFile(file, context.sourceCode.text)
+        ) {
+          return false;
+        }
+        return undefined;
+      },
+      "JSXAttribute[name.name='className']"(node: ESTree.JSXAttribute): void {
+        visitClassExpression(node.value, checkFragment, false, (id) =>
+          resolveLocalClassConst(id, context.sourceCode),
+        );
+      },
+      CallExpression(node: ESTree.CallExpression): void {
+        visitClassCompositorArgs(node, checkFragment, (id) =>
+          resolveLocalClassConst(id, context.sourceCode),
+        );
+      },
+    };
+  },
+});
+
+function computeFragmentFixSource(
+  value: string,
+  node: Node,
+  allowedPrefixes: readonly string[],
+  allow: readonly string[],
+  sourceCode: Parameters<typeof replaceClassFragmentSource>[3],
+): string | null {
+  if (node.parent?.type === "Property" && node.parent.key === node) return null;
+  const tokenized = tokenizeClassTextWithGaps(value);
+  if (tokenized === null) return null;
+
+  const { rawTokens, gaps } = tokenized;
+  const { lockFirst, lockLast } = templateQuasiBoundaryLocks(node, value);
+  const existing = new Set(rawTokens);
+  const updatedTokens: string[] = [];
+  let changed = false;
+
+  for (let index = 0; index < rawTokens.length; index += 1) {
+    const raw = rawTokens[index];
+    if (raw === undefined) continue;
+    const locked = (index === 0 && lockFirst) || (index === rawTokens.length - 1 && lockLast);
+    const base = tailwindBase(raw).replace(/^-/u, "");
+    const match = locked ? null : matchArbitraryToken(base);
+    const isFlagged =
+      match !== null && !isAllowedArbitrary(raw, base, match.prefix, match.inner, allowedPrefixes, allow);
+    const replacement = isFlagged ? exactBuiltinReplacement(raw) : null;
+    if (replacement !== null && !existing.has(replacement)) {
+      existing.add(replacement);
+      updatedTokens.push(replacement);
+      changed = true;
+    } else {
+      updatedTokens.push(raw);
+    }
+  }
+
+  if (!changed) return null;
+  return replaceClassFragmentSource(node, value, rebuildClassText(updatedTokens, gaps), sourceCode);
+}
+
+function exactBuiltinReplacement(token: string): string | null {
+  const variant = tailwindVariantPrefix(token);
+  let body = token.slice(variant.length);
+  const preImportant = body.startsWith("!") ? "!" : "";
+  if (preImportant !== "") body = body.slice(1);
+  const postImportant = body.endsWith("!") ? "!" : "";
+  if (postImportant !== "") body = body.slice(0, -1);
+  const outerNeg = body.startsWith("-") ? "-" : "";
+  if (outerNeg !== "") body = body.slice(1);
+
+  const match = EXACT_BRACKET_UTILITY_RE.exec(body);
+  if (match === null) return null;
+  const [, prefix, rawInner] = match;
+  if (prefix === undefined || rawInner === undefined) return null;
+
+  const innerNeg = rawInner.startsWith("-");
+  if (outerNeg !== "" && innerNeg) return null;
+  const isNegative = outerNeg !== "" || innerNeg;
+  const inner = innerNeg ? rawInner.slice(1) : rawInner;
+  if (isNegative && !NEGATABLE_PREFIX_RE.test(prefix)) return null;
+
+  const scale = exactScaleSuffix(prefix, inner, isNegative);
+  if (scale === null) return null;
+  const finalNeg = isNegative ? "-" : "";
+  return `${variant}${preImportant}${finalNeg}${prefix}${scale}${postImportant}`;
+}
+
+function exactScaleSuffix(prefix: string, inner: string, isNegative: boolean): string | null {
+  const signed = exactSignedLengthSuffix(prefix, inner);
+  if (signed !== null || isNegative) return signed;
+  return exactUnsignedKeywordOrRatioSuffix(prefix, inner);
+}
+
+function exactSignedLengthSuffix(prefix: string, inner: string): string | null {
+  switch (inner) {
+    case "1px":
+      return PX_ONE_PREFIX_RE.test(prefix) ? "px" : null;
+    case "100%":
+      return FULL_PERCENT_PREFIX_RE.test(prefix) ? "full" : null;
+    case "50%":
+      return HALF_PERCENT_PREFIX_RE.test(prefix) ? "1/2" : null;
+    default:
+      return null;
+  }
+}
+
+function exactUnsignedKeywordOrRatioSuffix(prefix: string, inner: string): string | null {
+  if (inner === "0" || inner === "0px") {
+    if (ROUNDED_PREFIX_RE.test(prefix)) return "none";
+    if (PX_ONE_PREFIX_RE.test(prefix) || (inner === "0px" && ZERO_PX_BORDER_PREFIX_RE.test(prefix))) {
+      return "0";
+    }
+  }
+  if (INTRINSIC_SIZE_PREFIX_RE.test(prefix) && Object.hasOwn(INTRINSIC_KEYWORDS, inner)) {
+    return INTRINSIC_KEYWORDS[inner] ?? null;
+  }
+  if (inner === "auto" && AUTO_PREFIX_RE.test(prefix)) return "auto";
+  if (inner === "9999px" && ROUNDED_PREFIX_RE.test(prefix)) return "full";
+  if (HEIGHT_VIEWPORT_PREFIX_RE.test(prefix) && Object.hasOwn(DYNAMIC_VIEWPORT_HEIGHTS, inner)) {
+    return DYNAMIC_VIEWPORT_HEIGHTS[inner] ?? null;
+  }
+  if (inner === "100vw" && WIDTH_VIEWPORT_PREFIX_RE.test(prefix)) return "screen";
+  return exactOpacityAspectOrLeadingSuffix(prefix, inner);
+}
+
+function exactOpacityAspectOrLeadingSuffix(prefix: string, inner: string): string | null {
+  if (prefix === "opacity-" && OPACITY_DECIMAL_RE.test(inner)) {
+    const percent = Math.round(Number(inner) * 10_000) / 100;
+    return Number.isInteger(percent) && percent >= 0 && percent <= 100 && percent % 5 === 0
+      ? String(percent)
+      : null;
+  }
+  if (prefix === "aspect-" && Object.hasOwn(ASPECT_RATIOS, inner)) {
+    return ASPECT_RATIOS[inner] ?? null;
+  }
+  if (prefix === "leading-" && LEADING_ONE_RE.test(inner)) return "none";
+  return null;
 }
 
 function matchArbitraryToken(base: string): { readonly prefix: string; readonly inner: string } | null {
@@ -117,96 +398,3 @@ function matchesAllowEntry(token: string, base: string, allow: readonly string[]
   }
   return false;
 }
-
-export default defineRule({
-  meta: {
-    defaultOptions: [{ allowedPrefixes: ["grid-cols-", "grid-rows-"], allow: [] }],
-    type: "suggestion",
-    docs: {
-      description:
-        "Disallow unscaled arbitrary bracket Tailwind utility values outside design tokens.",
-      url: docsUrl(NAME),
-    },
-    schema: [
-      {
-        type: "object",
-        additionalProperties: false,
-        properties: {
-          allowedPrefixes: {
-            description: "Utility prefixes permitted to use arbitrary bracket values (for example structural grid tracks).",
-            type: "array",
-            items: { type: "string" },
-            uniqueItems: true,
-          },
-          allow: {
-            description: "Exact utility tokens or trailing-wildcard prefixes exempt from the arbitrary value check.",
-            type: "array",
-            items: { type: "string" },
-            uniqueItems: true,
-          },
-        },
-      },
-    ],
-    messages: {
-      arbitraryValue:
-        "Avoid unscaled arbitrary Tailwind value '{{utility}}'; use a theme scale utility or a CSS custom property token.",
-    },
-  },
-  createOnce(context) {
-    const reported = new Set<string>();
-    let allowedPrefixes: readonly string[] = DEFAULT_ALLOWED_PREFIXES;
-    let allow: readonly string[] = [];
-
-    const checkFragment = (value: string, node: Node): void => {
-      for (const token of classTokens(value)) {
-        const base = tailwindBase(token).replace(/^-/u, "");
-        const match = matchArbitraryToken(base);
-        if (
-          match === null ||
-          isAllowedArbitrary(token, base, match.prefix, match.inner, allowedPrefixes, allow)
-        ) {
-          continue;
-        }
-        const key = `${node.range[0]}:${node.range[1]}:${token}`;
-        if (reported.has(key)) continue;
-        reported.add(key);
-        context.report({
-          node,
-          messageId: "arbitraryValue",
-          data: { utility: token },
-        });
-      }
-    };
-
-    return {
-      before() {
-        reported.clear();
-        const options = context.options[0] as Options | undefined;
-        allowedPrefixes = options?.allowedPrefixes ?? DEFAULT_ALLOWED_PREFIXES;
-        allow = options?.allow ?? [];
-        const file = { filename: context.filename, cwd: context.cwd };
-        if (
-          isDesignSystemFile(context.filename) ||
-          isTestFile(file) ||
-          isStoryFile(file) ||
-          isGeneratedFile(file, context.sourceCode.text)
-        ) {
-          return false;
-        }
-        return undefined;
-      },
-      "JSXAttribute[name.name='className']"(node: ESTree.JSXAttribute): void {
-        const seen = new Set<Node>();
-        visitClassExpression(node.value, checkFragment, false, (id) =>
-          resolveLocalClassConst(id, context.sourceCode, seen),
-        );
-      },
-      CallExpression(node: ESTree.CallExpression): void {
-        const seen = new Set<Node>();
-        visitClassCompositorArgs(node, checkFragment, (id) =>
-          resolveLocalClassConst(id, context.sourceCode, seen),
-        );
-      },
-    };
-  },
-});

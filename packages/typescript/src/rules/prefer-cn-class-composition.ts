@@ -27,6 +27,7 @@ const MIN_SHARED_CLASSES = 5;
 const MERGE_CALLEES: ReadonlySet<string> = new Set(["cn", "cx", "twMerge"]);
 const CLASS_MERGE_CALLEES: ReadonlySet<string> = new Set([...MERGE_CALLEES, "clsx", "classnames", "classNames"]);
 const DEFAULT_CLASS_HELPER_SOURCES: ReadonlySet<string> = new Set(["clsx", "classnames"]);
+const TRIM_METHODS: ReadonlySet<string> = new Set(["trim", "trimStart", "trimEnd"]);
 const NON_CLASS_HELPER_SOURCE_RE = /(?:\/bind|\.(?:css|less|sass|scss))$/u;
 const SUPPRESSING_DIRECTIVE_TARGETS: ReadonlySet<string> = new Set([NAME, `@sarj/${NAME}`, "@sarj"]);
 
@@ -98,6 +99,14 @@ interface JoinedArray {
   readonly elements: readonly Node[];
   readonly hasSpread: boolean;
   readonly filtered: boolean;
+  readonly allowFix: boolean;
+}
+
+type FilterKind = "none" | "partial" | "truthy";
+
+interface UnwrappedFilterCall {
+  readonly target: Node;
+  readonly kind: FilterKind;
 }
 
 function arrayJoinElements(node: ESTree.CallExpression, sourceCode: Readonly<SourceCode>): JoinedArray | null {
@@ -114,17 +123,22 @@ function arrayJoinElements(node: ESTree.CallExpression, sourceCode: Readonly<Sou
   const [separatorArg] = node.arguments;
   if (separatorArg === undefined || staticString(separatorArg) !== " ") return null;
   const receiver = unwrapExpression(callee.object);
-  const target = unwrapFilterBooleanCall(receiver, sourceCode);
+  const { target, kind } = unwrapFilterBooleanCall(receiver, sourceCode);
   if (target.type !== "ArrayExpression") return null;
   const items: Node[] = [];
   for (const element of target.elements) {
     if (element !== null && element.type !== "SpreadElement") items.push(element);
   }
-  return { elements: items, hasSpread: target.elements.some((element) => element?.type === "SpreadElement"), filtered: receiver !== target };
+  return {
+    elements: items,
+    hasSpread: target.elements.some((element) => element?.type === "SpreadElement"),
+    filtered: kind !== "none",
+    allowFix: kind !== "partial",
+  };
 }
 
-function unwrapFilterBooleanCall(unwrapped: Node, sourceCode: Readonly<SourceCode>): Node {
-  if (unwrapped.type !== "CallExpression" || unwrapped.arguments.length !== 1) return unwrapped;
+function unwrapFilterBooleanCall(unwrapped: Node, sourceCode: Readonly<SourceCode>): UnwrappedFilterCall {
+  if (unwrapped.type !== "CallExpression" || unwrapped.arguments.length !== 1) return { target: unwrapped, kind: "none" };
   const callee = unwrapExpression(unwrapped.callee);
   if (
     callee.type !== "MemberExpression" ||
@@ -132,17 +146,151 @@ function unwrapFilterBooleanCall(unwrapped: Node, sourceCode: Readonly<SourceCod
     callee.property.type !== "Identifier" ||
     callee.property.name !== "filter"
   ) {
-    return unwrapped;
+    return { target: unwrapped, kind: "none" };
   }
   const [predicate] = unwrapped.arguments;
-  if (predicate === undefined) return unwrapped;
+  if (predicate === undefined) return { target: unwrapped, kind: "none" };
   const unwrappedPred = unwrapExpression(predicate);
-  if (unwrappedPred.type !== "Identifier" || unwrappedPred.name !== "Boolean") return unwrapped;
-  for (let scope: Scope | null = sourceCode.getScope(unwrappedPred); scope !== null; scope = scope.upper) {
-    const binding = scope.set.get("Boolean");
-    if (binding !== undefined && tsVariable(binding).defs.some((definition) => definition.isVariableDefinition)) return unwrapped;
+  if (unwrappedPred.type === "Identifier") {
+    return isUnshadowedGlobalValue(unwrappedPred, "Boolean", sourceCode)
+      ? { target: unwrapExpression(callee.object), kind: "truthy" }
+      : { target: unwrapped, kind: "none" };
   }
-  return unwrapExpression(callee.object);
+  const kind = classifyFilterPredicate(unwrappedPred, sourceCode);
+  return kind === "none" ? { target: unwrapped, kind: "none" } : { target: unwrapExpression(callee.object), kind };
+}
+
+// Classify a single-parameter pure arrow/function `.filter(...)` predicate as truthy, partial empty/nullish, or none.
+function classifyFilterPredicate(predicate: Node, sourceCode: Readonly<SourceCode>): FilterKind {
+  if (
+    (predicate.type !== "ArrowFunctionExpression" && predicate.type !== "FunctionExpression") ||
+    predicate.async ||
+    (predicate.type === "FunctionExpression" && predicate.generator) ||
+    predicate.params.length !== 1
+  ) {
+    return "none";
+  }
+  const [param] = predicate.params;
+  if (param?.type !== "Identifier") return "none";
+  const body = filterPredicateBody(predicate);
+  if (body === null) return "none";
+  if (isTruthyFilterExpr(body, param.name, sourceCode)) return "truthy";
+  return isEmptyFilterExpr(body, param.name, sourceCode) ? "partial" : "none";
+}
+
+function filterPredicateBody(predicate: ESTree.ArrowFunctionExpression | ESTree.Function): Node | null {
+  if (predicate.body === null) return null;
+  if (predicate.body.type !== "BlockStatement") return unwrapExpression(predicate.body);
+  if (predicate.body.body.length !== 1) return null;
+  const [statement] = predicate.body.body;
+  return statement?.type === "ReturnStatement" && statement.argument !== null ? unwrapExpression(statement.argument) : null;
+}
+
+function isEmptyFilterExpr(node: Node, paramName: string, sourceCode: Readonly<SourceCode>): boolean {
+  const expr = unwrapExpression(node);
+  if (expr.type === "LogicalExpression" && expr.operator === "&&") {
+    return isEmptyFilterExpr(expr.left, paramName, sourceCode) && isEmptyFilterExpr(expr.right, paramName, sourceCode);
+  }
+  return isEmptyFilterAtom(expr, paramName, sourceCode);
+}
+
+function isEmptyFilterAtom(expr: Node, paramName: string, sourceCode: Readonly<SourceCode>): boolean {
+  if (isTruthyFilterExpr(expr, paramName, sourceCode)) return true;
+  if (expr.type !== "BinaryExpression") return false;
+  const left = unwrapExpression(expr.left);
+  const right = unwrapExpression(expr.right);
+  if (
+    (expr.operator === "!==" || expr.operator === "!=") &&
+    ((isParamIdentifier(left, paramName) && isEmptyOrNullishLiteral(right, sourceCode)) ||
+      (isParamIdentifier(right, paramName) && isEmptyOrNullishLiteral(left, sourceCode)))
+  ) {
+    return true;
+  }
+  return isParamLengthCheck(left, right, expr.operator, paramName) || isTypeofStringCheck(left, right, expr.operator, paramName);
+}
+
+function isTruthyFilterExpr(node: Node, paramName: string, sourceCode: Readonly<SourceCode>): boolean {
+  const expr = unwrapExpression(node);
+  if (isParamIdentifier(expr, paramName)) return true;
+  if (expr.type === "UnaryExpression" && expr.operator === "!") {
+    const inner = unwrapExpression(expr.argument);
+    return inner.type === "UnaryExpression" && inner.operator === "!" && isParamIdentifier(unwrapExpression(inner.argument), paramName);
+  }
+  if (expr.type !== "CallExpression" || expr.arguments.length !== 1) return false;
+  const callee = unwrapExpression(expr.callee);
+  const [arg] = expr.arguments;
+  return (
+    callee.type === "Identifier" &&
+    isUnshadowedGlobalValue(callee, "Boolean", sourceCode) &&
+    arg !== undefined &&
+    arg.type !== "SpreadElement" &&
+    isParamIdentifier(unwrapExpression(arg), paramName)
+  );
+}
+
+function isEmptyOrNullishLiteral(node: Node, sourceCode: Readonly<SourceCode>): boolean {
+  if (staticString(node) === "") return true;
+  if (node.type === "Literal") return node.value === null || node.value === false || node.value === 0;
+  if (node.type === "Identifier") return isUnshadowedGlobalValue(node, "undefined", sourceCode);
+  return node.type === "UnaryExpression" && node.operator === "void" && unwrapExpression(node.argument).type === "Literal";
+}
+
+function isParamLengthCheck(
+  left: Node,
+  right: Node,
+  operator: ESTree.BinaryExpression["operator"],
+  paramName: string,
+): boolean {
+  const leftIsLen = isParamLength(left, paramName);
+  const rightIsLen = isParamLength(right, paramName);
+  if (leftIsLen && right.type === "Literal" && typeof right.value === "number") {
+    return ((operator === ">" || operator === "!==" || operator === "!=") && right.value === 0) ||
+      (operator === ">=" && right.value === 1);
+  }
+  if (rightIsLen && left.type === "Literal" && typeof left.value === "number") {
+    return ((operator === "<" || operator === "!==" || operator === "!=") && left.value === 0) ||
+      (operator === "<=" && left.value === 1);
+  }
+  return false;
+}
+
+function isParamLength(node: Node, paramName: string): boolean {
+  return (
+    node.type === "MemberExpression" &&
+    !node.computed &&
+    isParamIdentifier(unwrapExpression(node.object), paramName) &&
+    node.property.type === "Identifier" &&
+    node.property.name === "length"
+  );
+}
+
+function isTypeofStringCheck(
+  left: Node,
+  right: Node,
+  operator: ESTree.BinaryExpression["operator"],
+  paramName: string,
+): boolean {
+  if (operator !== "===" && operator !== "==") return false;
+  const isTypeofParam = (candidate: Node): boolean =>
+    candidate.type === "UnaryExpression" && candidate.operator === "typeof" && isParamIdentifier(unwrapExpression(candidate.argument), paramName);
+  return (isTypeofParam(left) && staticString(right) === "string") || (isTypeofParam(right) && staticString(left) === "string");
+}
+
+function isParamIdentifier(node: Node, paramName: string): boolean {
+  return node.type === "Identifier" && node.name === paramName;
+}
+
+function isUnshadowedGlobalValue(
+  identifier: Node & { type: "Identifier" },
+  name: string,
+  sourceCode: Readonly<SourceCode>,
+): boolean {
+  if (identifier.name !== name) return false;
+  for (let scope: Scope | null = sourceCode.getScope(identifier); scope !== null; scope = scope.upper) {
+    const binding = scope.set.get(name);
+    if (binding !== undefined && tsVariable(binding).defs.some((definition) => definition.isVariableDefinition)) return false;
+  }
+  return true;
 }
 
 function isIdenticalClassTernary(node: Node): boolean {
@@ -252,8 +400,17 @@ function isClassMergeCallee(callee: Node & { type: "Identifier" }, sourceCode: R
   return definition.node.type === "ImportDefaultSpecifier" && DEFAULT_CLASS_HELPER_SOURCES.has(definition.parent.source.value);
 }
 
-function sharedClassSplit(node: ESTree.ConditionalExpression, inMergeCallee: boolean): SharedClassSplit | null {
-  const rawLeaves = collectStaticLeaves(node);
+interface ResolvedSharedClassSplit {
+  readonly split: SharedClassSplit;
+  readonly hasConstLeaf: boolean;
+}
+
+function sharedClassSplit(
+  node: ESTree.ConditionalExpression,
+  inMergeCallee: boolean,
+  sourceCode: Readonly<SourceCode>,
+): ResolvedSharedClassSplit | null {
+  const rawLeaves = collectStaticLeaves(node, sourceCode);
   if (rawLeaves === null || rawLeaves.length < 2) return null;
   const tokenLists = rawLeaves.map((leaf) =>
     [...new Set(htmlClassTokens(inMergeCallee ? twMerge(leaf.raw) : leaf.raw))],
@@ -268,7 +425,9 @@ function sharedClassSplit(node: ESTree.ConditionalExpression, inMergeCallee: boo
     raw: leaf.raw,
     only: (tokenLists[index] ?? []).filter((token) => !sharedSet.has(token)),
   }));
-  return leaves.every((leaf) => leaf.only.length === 0) ? null : { shared, leaves };
+  return leaves.every((leaf) => leaf.only.length === 0)
+    ? null
+    : { split: { shared, leaves }, hasConstLeaf: rawLeaves.some((leaf) => leaf.fromConst) };
 }
 
 function isInsideMergeCallee(
@@ -291,15 +450,74 @@ function isInsideMergeCallee(
   return false;
 }
 
-function collectStaticLeaves(node: Node): readonly { readonly node: Node; readonly raw: string }[] | null {
+interface RawStaticLeaf {
+  readonly node: Node;
+  readonly raw: string;
+  readonly fromConst: boolean;
+}
+
+function collectStaticLeaves(
+  node: Node,
+  sourceCode: Readonly<SourceCode>,
+  seen: Set<Node> = new Set(),
+): readonly RawStaticLeaf[] | null {
   const raw = staticClassString(node);
-  if (raw !== null) return [{ node, raw }];
+  if (raw !== null) return [{ node, raw, fromConst: false }];
   const unwrapped = unwrapExpression(node);
+  if (unwrapped.type === "Identifier") {
+    const resolved = resolveLocalStaticClassConst(unwrapped, sourceCode, seen);
+    return resolved === null ? null : [{ node, raw: resolved, fromConst: true }];
+  }
   if (unwrapped.type !== "ConditionalExpression") return null;
-  const left = collectStaticLeaves(unwrapped.consequent);
+  const left = collectStaticLeaves(unwrapped.consequent, sourceCode, seen);
   if (left === null) return null;
-  const right = collectStaticLeaves(unwrapped.alternate);
+  const right = collectStaticLeaves(unwrapped.alternate, sourceCode, seen);
   return right === null ? null : [...left, ...right];
+}
+
+// Resolve a non-exported, single-definition, non-reassigned local const initialized to a static class string.
+function resolveLocalStaticClassConst(
+  identifier: Node & { type: "Identifier" },
+  sourceCode: Readonly<SourceCode>,
+  seen: Set<Node>,
+): string | null {
+  const binding = findVariable(sourceCode.getScope(identifier), identifier.name);
+  if (binding === null || binding.defs.length !== 1) return null;
+  const [definition] = binding.defs;
+  if (definition?.type !== "Variable") return null;
+  const declarator = definition.node as ESTree.VariableDeclarator;
+  if (declarator.id.type !== "Identifier" || declarator.init === null || seen.has(declarator)) return null;
+  const declaration = parentOf(declarator);
+  if (
+    declaration?.type !== "VariableDeclaration" ||
+    declaration.kind !== "const" ||
+    parentOf(declaration)?.type === "ExportNamedDeclaration" ||
+    isExportedOrReassigned(declarator, binding.references)
+  ) {
+    return null;
+  }
+  const direct = staticClassString(declarator.init);
+  if (direct !== null) return direct;
+  const init = unwrapExpression(declarator.init);
+  if (init.type !== "Identifier") return null;
+  seen.add(declarator);
+  const nested = resolveLocalStaticClassConst(init, sourceCode, seen);
+  seen.delete(declarator);
+  return nested;
+}
+
+function isExportedOrReassigned(
+  declarator: ESTree.VariableDeclarator,
+  references: readonly TsReference[],
+): boolean {
+  return references.some((ref) => {
+    if (ref.identifier !== declarator.id && ref.isWrite()) return true;
+    const parent = parentOf(ref.identifier);
+    if (parent?.type === "ExportSpecifier" && parent.local === ref.identifier) return true;
+    const outer = outerExpression(ref.identifier);
+    const outerParent = parentOf(outer);
+    return outerParent?.type === "ExportDefaultDeclaration" && outerParent.declaration === outer;
+  });
 }
 
 interface ResolvedLocalClassBinding {
@@ -535,6 +753,7 @@ export default defineRule({
     let hasRuleDisable = false;
     let visitedSharedTernaries = new Set<Node>();
     let visitedLocalClassInits = new Set<Node>();
+    let visitedClassMergeCalls = new Set<Node>();
 
     function reportDeadTernaries(expressions: readonly Node[]): void {
       for (const expression of expressions) {
@@ -550,14 +769,14 @@ export default defineRule({
       },
     ): boolean {
       if (visitedSharedTernaries.has(expression)) return true;
-      const split = sharedClassSplit(expression, options.insideMerge);
-      if (split === null || isPartialTemplateInterpolation(expression)) return false;
+      const resolved = sharedClassSplit(expression, options.insideMerge, context.sourceCode);
+      if (resolved === null || isPartialTemplateInterpolation(expression)) return false;
       visitedSharedTernaries.add(expression);
-      const fix = options.allowFix
-        ? sharedClassTernaryFix(context.sourceCode, context.filename, expression, split, MIN_SHARED_CLASSES)
+      const fix = options.allowFix && !resolved.hasConstLeaf
+        ? sharedClassTernaryFix(context.sourceCode, context.filename, expression, resolved.split, MIN_SHARED_CLASSES)
         : null;
       reportWithFix(
-        { node: expression, messageId: "sharedClassTernary", data: { count: String(split.shared.length) } },
+        { node: expression, messageId: "sharedClassTernary", data: { count: String(resolved.split.shared.length) } },
         fix,
       );
       return true;
@@ -605,10 +824,11 @@ export default defineRule({
     }
 
     /** Reports string-built class names in the value or in any branch that yields it. */
-    function inspectClassValue(node: Node, attribute: string): void {
+    function inspectClassValue(node: Node, attribute: string, allowFix = true): void {
       const expression = unwrapExpression(node);
+      const directFix = allowFix && node === expression;
       if (expression.type === "Identifier") {
-        inspectLocalClassIdentifier(expression, attribute, true);
+        inspectLocalClassIdentifier(expression, attribute, directFix);
         reportDeadTernaries([expression]);
         return;
       }
@@ -617,48 +837,57 @@ export default defineRule({
           context.report({ node: expression, messageId: "identicalClassTernary" });
           return;
         }
-        if (reportSharedClassTernary(expression)) return;
-        inspectClassValue(expression.consequent, attribute);
-        inspectClassValue(expression.alternate, attribute);
+        if (
+          reportSharedClassTernary(expression, {
+            insideMerge: isInsideMergeCallee(expression, context.sourceCode),
+            allowFix: directFix,
+          })
+        ) {
+          return;
+        }
+        inspectClassValue(expression.consequent, attribute, directFix);
+        inspectClassValue(expression.alternate, attribute, directFix);
         return;
       }
       if (expression.type === "LogicalExpression") {
-        inspectClassValue(expression.left, attribute);
-        inspectClassValue(expression.right, attribute);
+        inspectClassValue(expression.left, attribute, directFix);
+        inspectClassValue(expression.right, attribute, directFix);
         return;
       }
-      if (inspectCompositionExpression(expression, attribute, true)) return;
+      if (inspectCompositionExpression(expression, attribute, directFix)) return;
       if (expression.type === "CallExpression") {
         const callee = unwrapExpression(expression.callee);
         if (callee.type === "Identifier" && CLASS_MERGE_CALLEES.has(callee.name) && isClassMergeCallee(callee, context.sourceCode)) {
-          inspectLocalClassArgs(expression.arguments, attribute);
+          inspectClassMergeCall(expression, callee.name, attribute, directFix);
         }
       }
       reportDeadTernaries([expression]);
     }
 
-    // Report template, concatenation, or array-join class composition; returns true when handled.
+    // Report template, concatenation, or array-join class composition (including `.trim()` wrappers); returns true when handled.
     function inspectCompositionExpression(expression: Node, attribute: string, allowFix: boolean): boolean {
-      if (expression.type === "TemplateLiteral") {
-        const parts = wholeClassParts(expression);
-        if (parts !== null) reportComposition(expression, "templateClassName", attribute, parts, { allowFix });
-        reportDeadTernaries(expression.expressions);
-        inspectLocalClassTemplateParts(expression.expressions, attribute, allowFix);
+      const { inner, erased } = unwrapTrimCalls(expression);
+      const effectiveAllowFix = allowFix && !erased;
+      if (inner.type === "TemplateLiteral") {
+        const parts = wholeClassParts(inner);
+        if (parts !== null) reportComposition(expression, "templateClassName", attribute, parts, { allowFix: effectiveAllowFix });
+        reportDeadTernaries(inner.expressions);
+        inspectLocalClassTemplateParts(inner.expressions, attribute, effectiveAllowFix);
         return true;
       }
-      if (expression.type === "BinaryExpression" && expression.operator === "+") {
-        const parts = wholeClassParts(expression);
+      if (inner.type === "BinaryExpression" && inner.operator === "+") {
+        const parts = wholeClassParts(inner);
         if (parts !== null) {
-          reportComposition(expression, "concatClassName", attribute, parts, { allowFix });
+          reportComposition(expression, "concatClassName", attribute, parts, { allowFix: effectiveAllowFix });
           return true;
         }
       }
-      if (expression.type === "CallExpression") {
-        const joined = arrayJoinElements(expression, context.sourceCode);
+      if (inner.type === "CallExpression") {
+        const joined = arrayJoinElements(inner, context.sourceCode);
         if (joined !== null) {
           reportComposition(expression, "concatClassName", attribute, joined.hasSpread ? null : joined.elements, {
             filtered: joined.filtered,
-            allowFix,
+            allowFix: effectiveAllowFix && joined.allowFix,
           });
           reportDeadTernaries(joined.elements);
           return true;
@@ -667,18 +896,65 @@ export default defineRule({
       return false;
     }
 
-    function inspectLocalClassArgs(nodes: readonly (Node | null)[], attribute: string): void {
+    // Unwrap zero-arg non-optional `.trim()` / `.trimStart()` / `.trimEnd()` calls around a composition expression.
+    function unwrapTrimCalls(node: Node): { readonly inner: Node; readonly erased: boolean } {
+      let current = node;
+      let erased = false;
+      while (current.type === "CallExpression" && !current.optional && current.arguments.length === 0) {
+        const callee = unwrapExpression(current.callee);
+        if (
+          callee.type !== "MemberExpression" ||
+          callee.computed ||
+          callee.optional ||
+          callee.property.type !== "Identifier" ||
+          !TRIM_METHODS.has(callee.property.name)
+        ) {
+          break;
+        }
+        const next = unwrapExpression(callee.object);
+        if (callee !== current.callee || next !== callee.object) erased = true;
+        current = next;
+      }
+      return { inner: current, erased };
+    }
+
+    function inspectClassMergeCall(
+      call: ESTree.CallExpression,
+      calleeName: string,
+      attribute: string,
+      allowFix: boolean,
+    ): void {
+      if (visitedClassMergeCalls.has(call)) return;
+      visitedClassMergeCalls.add(call);
+      inspectClassMergeArgs(call.arguments, attribute, allowFix && calleeName === "cn");
+    }
+
+    function inspectClassMergeArgs(nodes: readonly (Node | null)[], attribute: string, allowFix: boolean): void {
       for (const raw of nodes) {
         if (raw === null || raw.type === "SpreadElement") continue;
         const expression = unwrapExpression(raw);
+        const directFix = allowFix && raw === expression;
         if (expression.type === "Identifier") {
-          inspectLocalClassIdentifier(expression, attribute, true);
+          inspectLocalClassIdentifier(expression, attribute, directFix);
         } else if (expression.type === "ArrayExpression") {
-          inspectLocalClassArgs(expression.elements, attribute);
+          inspectClassMergeArgs(expression.elements, attribute, directFix);
         } else if (expression.type === "ConditionalExpression") {
-          inspectLocalClassArgs([expression.consequent, expression.alternate], attribute);
+          inspectClassMergeArgs([expression.consequent, expression.alternate], attribute, directFix);
         } else if (expression.type === "LogicalExpression") {
-          inspectLocalClassArgs([expression.left, expression.right], attribute);
+          inspectClassMergeArgs(
+            expression.operator === "&&" ? [expression.right] : [expression.left, expression.right],
+            attribute,
+            directFix,
+          );
+        } else if (!inspectCompositionExpression(expression, attribute, directFix) && expression.type === "CallExpression") {
+          const innerCallee = unwrapExpression(expression.callee);
+          if (
+            innerCallee.type === "Identifier" &&
+            CLASS_MERGE_CALLEES.has(innerCallee.name) &&
+            isClassMergeCallee(innerCallee, context.sourceCode)
+          ) {
+            inspectClassMergeCall(expression, innerCallee.name, attribute, directFix);
+          }
         }
       }
     }
@@ -752,6 +1028,7 @@ export default defineRule({
         withoutImport = [];
         visitedSharedTernaries = new Set();
         visitedLocalClassInits = new Set();
+        visitedClassMergeCalls = new Set();
         const file = { filename: context.filename, cwd: context.cwd };
         if (isTestFile(file) || isGeneratedFile(file, context.sourceCode.text)) return false;
         hasRuleDisable = maySuppressRule(context.sourceCode);
@@ -766,6 +1043,7 @@ export default defineRule({
       CallExpression(node: ESTree.CallExpression) {
         const callee = unwrapExpression(node.callee);
         if (callee.type !== "Identifier" || !CLASS_MERGE_CALLEES.has(callee.name) || !isClassMergeCallee(callee, context.sourceCode)) return;
+        inspectClassMergeCall(node, callee.name, "className", true);
         reportDeadTernaries(node.arguments);
       },
       // Oxlint drops overlapping fixes, and each of these needs the same import. One edit for the whole file adds it once.

@@ -93,4 +93,4 @@ def test_reads_only_openapi_json_files(tmp_path: Path) -> None:
 
     findings = textlint.check_paths([str(path) for path in paths], root=tmp_path)
 
-    assert [(finding.path.name, finding.code) for finding in findings] == [("dashboard.openapi.json", "SARJ360")]
+    assert [(finding.path.name, finding.code) for finding in findings] == [("dashboard.openapi.json", "SARJ362")]

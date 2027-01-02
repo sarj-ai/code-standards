@@ -68,7 +68,7 @@ function workspaceOf(directory: string): string | null {
 
 function lists(consumer: Manifest, { name }: Manifest): boolean {
   return typeof name === "string" && [consumer.dependencies, consumer.devDependencies, consumer.peerDependencies]
-    .some((list) => typeof list === "object" && list !== null && name in list);
+    .some((list) => typeof list === "object" && list !== null && Object.hasOwn(list, name));
 }
 
 function manifest(directory: string): Manifest {

@@ -1709,8 +1709,8 @@
       "family": "python",
       "ruleId": "no-fastapi-http-exception-handler",
       "state": "pending",
-      "evidence": "Calibrated across 9,682 Python files in four repositories (three consumer repositories plus code-standards dogfood): 3 findings total (2 missing StarletteHTTPException registrations that miss 400/404/405 errors, 1 redundant stacked fastapi.HTTPException registration over StarletteHTTPException on the same handler), 3/3 inspected true positives, 0 false positives. Verified runtime behavior on FastAPI 0.165 and 21 focused unit tests covering aliases, subpackage imports, curried and imperative registrations, exception_handlers dicts, redundant stacked handlers, intentional split handlers, suppressions, and generated files.",
-      "outcome": "Introduce SARJ892 (no-fastapi-http-exception-handler) at WARNING without autofix because widening an exception handler from fastapi.HTTPException to starlette.exceptions.HTTPException changes 400/404/405 response bodies and headers. Promote only after warning rollout settles."
+      "evidence": "Calibrated across 9,688 Python files in four repositories (three consumer repositories plus code-standards dogfood): 17 findings total (2 missing StarletteHTTPException registrations, 11 narrow except catches, 2 narrow isinstance checks, 2 narrow match/case patterns), 17/17 inspected true positives, 0 false positives; 5-round banking corpus median 2,263.7 ms across 1,461 files. Verified runtime behavior on FastAPI 0.168.3 (ServerErrorMiddleware + isinstance(exc, fastapi.HTTPException) drops StarletteHTTPException to 500) and 43 focused unit tests covering app registrations, except/except*, isinstance/issubclass, contextlib.suppress, match/case, intentional split/narrowing exclusions, test-file skips, suppressions, and generated files.",
+      "outcome": "Keep SARJ892 (no-fastapi-http-exception-handler) at WARNING without autofix while widening coverage to non-test except/except*, isinstance/issubclass, contextlib.suppress, and match/case handling of fastapi.HTTPException. Promote only after warning rollout settles."
     },
     {
       "task": "rule-audit/python/no-fastapi-on-event",
@@ -3106,6 +3106,14 @@
       "outcome": "Introduce at WARNING without autofix, as for the TypeScript rule of the same name. Dates that are returned, kept as date objects or read from an injected clock remain open."
     },
     {
+      "task": "rule-audit/python/no-uvicorn-default-log-config",
+      "family": "python",
+      "ruleId": "no-uvicorn-default-log-config",
+      "state": "pending",
+      "evidence": "Runtime probe on Uvicorn 0.58.0 confirmed default Config.configure_logging() installs plain-text handlers with propagate=False on uvicorn and uvicorn.access, bypassing the root handler; passing log_config=None preserves propagate=True and routes uvicorn.error through the root handler. Across 59 current Python files mentioning Uvicorn in five consumer repositories, the rule produced 1 true positive and 0 false positives; across 47 files in five historical snapshots, it produced 12 true positives and 0 false positives.",
+      "outcome": "Introduce SARJ895 at WARNING without autofix because services may either pass log_config=None alongside a root handler/InterceptHandler or pass a custom log_config dictionary. Promote after consumers upgrade."
+    },
+    {
       "task": "rule-audit/python/no-vague-suppression-description",
       "family": "python",
       "ruleId": "no-vague-suppression-description",
@@ -3610,6 +3618,14 @@
       "state": "complete",
       "evidence": "Consumer snapshot calibration (3 inspected findings, 3 true positives, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
       "outcome": "Promoted prefer-monotonic-for-elapsed-time from warning to error."
+    },
+    {
+      "task": "rule-audit/python/prefer-named-field-constraint-alias",
+      "family": "python",
+      "ruleId": "prefer-named-field-constraint-alias",
+      "state": "pending",
+      "evidence": "Calibrated across three production Python repositories (201 findings total: 166, 20, and 15; 201/201 inspected true positives, 0 false positives). Independent adversarial review audited 17 edge cases (nested union None preservation, nullable alias bypass, metadata-bearing aliases and container elements, rebound/conditional imports, PrivateAttr/model_config/Final, tuple-unpacked TypeVars, SARJ614/SARJ891 boundaries, private module segments, declaration-order bypass, snippet mode, dotted and __init__.py imports, outer Annotated masking, class-body compound shadowing, negated constants, and lazy TypeVar scanning); all fixed with focused regression tests.",
+      "outcome": "Introduce SARJ893 (prefer-named-field-constraint-alias) at WARNING without autofix because choosing a domain-meaningful alias name and placement is semantic. Promote only after warning rollout settles."
     },
     {
       "task": "rule-audit/python/prefer-named-literal-alias",
@@ -4418,6 +4434,14 @@
       "outcome": "Ship SARJ642 at WARNING without autofix. Same-file request models and their same-file nested and base models only; an empty default requires only max_length. Continue calibration before promotion."
     },
     {
+      "task": "rule-audit/python/require-server-keep-alive-timeout",
+      "family": "python",
+      "ruleId": "require-server-keep-alive-timeout",
+      "state": "pending",
+      "evidence": "Uvicorn 0.58.0 was run on loopback with a persistent HTTP/1.1 client reusing a socket after 5.3 s idle. With the default 5-second timeout_keep_alive the reused request failed with RemoteDisconnected; with timeout_keep_alive=60 it returned 200 ok. Across 69 Python files mentioning Uvicorn in six repositories, the rule produced 8 findings (100% precision: all non-loopback servers omitting timeout_keep_alive) and 0 false positives on servers setting timeout_keep_alive > 5, loopback tools, and tests.",
+      "outcome": "Introduce at WARNING without autofix, because the right value depends on the upstream reverse proxy or load balancer idle timeout. Promote after consumers upgrade."
+    },
+    {
       "task": "rule-audit/python/require-server-shutdown-timeout",
       "family": "python",
       "ruleId": "require-server-shutdown-timeout",
@@ -4907,6 +4931,14 @@
       "outcome": "Stage SARJ150 at WARNING without autofix: the constraint has to be validated in a later migration, which a single-file fix cannot create."
     },
     {
+      "task": "rule-audit/sql/validate-new-column-constraint",
+      "family": "sql",
+      "ruleId": "validate-new-column-constraint",
+      "state": "complete",
+      "evidence": "Evaluated across 843 SQL files from four consumer repositories (0 findings on current heads after validating all 16 historical unvalidated new-column constraints; 16 of 16 historical unvalidated new-column constraints caught before validation with 0 false positives across 36 retrospective pre-existing-column constraints and 0.89 s runtime across 504 migrations). Synthetic tests cover CHECK, foreign-key, and PostgreSQL 18 NOT NULL NOT VALID constraints, same-file and sibling validation, table/column/constraint/schema renames, DO blocks, function-body exclusion, backfill-requiring NULL-rejecting checks, dumps, and rollbacks.",
+      "outcome": "Stage SARJ151 at WARNING without autofix: validation must run in a separate committed transaction or later migration."
+    },
+    {
       "task": "rule-audit/text/agent-instruction-budget",
       "family": "text",
       "ruleId": "agent-instruction-budget",
@@ -5150,7 +5182,7 @@
       "ruleId": "openapi-private-schema-name",
       "state": "pending",
       "evidence": "Six of ten repositories hold 24 OpenAPI JSON files. The rule reported 206 names in four of them, each a Python class or type alias with a leading underscore that FastAPI published, and nothing in the other 20. In one file `_Verdict` and `Verdict` had different values. In the largest service such names grew from three to 185 in four weeks. The largest file, 2.2 MB, takes under four seconds on a busy host.",
-      "outcome": "Ship SARJ360 at warning with one report per name. Only the names of component schemas count, not properties or the private part of a longer generic name. There is no automatic fix because the file does not show the Python code and a published client may use the name."
+      "outcome": "Ship SARJ362 at warning with one report per name. Only the names of component schemas count, not properties or the private part of a longer generic name. There is no automatic fix because the file does not show the Python code and a published client may use the name."
     },
     {
       "task": "rule-audit/text/openapi-schema-module-path",
@@ -5305,6 +5337,14 @@
       "outcome": "Promoted SARJ340 to ERROR. Omitting the wrapper setting or using an invalid literal now fails the text check. Both explicit choices pass. There is no autofix because later steps may consume wrapper outputs."
     },
     {
+      "task": "rule-audit/text/workflow-stale-pull-request-base",
+      "family": "text",
+      "ruleId": "workflow-stale-pull-request-base",
+      "state": "pending",
+      "evidence": "Six fixed bugs in three repositories compared the merge that checkout makes with the older base commit in the event; a check then failed on lines that other people had merged. Replayed on the commit before each fix, the rule reports four, and is silent about those steps after the fix. The two it misses kept the base in a shell helper, or named the head commit beside it without using the merge's parent. Read over 203 workflows of this repository and seven others: 22 findings, 21 true; one step sets the variable for a command that may not read it. One true finding hides a missing version bump, because someone else's bump counts. This repository's generated Standards workflow had the same base in every adopter and is fixed with the rule. In 130 public workflows that name the event base, 31 findings were read, 30 true; one passes both the branch and the commit to a resolver. Two reviews with samples found a crash on recursive aliases, a slow pattern and false alarms for fetch-only steps, a head commit in job values, jobs that leave the merge or skip pull requests, and actions that look a commit up; all are fixed and tested. Neither actionlint nor zizmor reports this.",
+      "outcome": "Ship SARJ356 at warning, without autofix, because the replacement depends on the checkout depth and the other triggers. Promote to error after a warning release."
+    },
+    {
       "task": "rule-audit/text/workflow-terraform-plugin-cache",
       "family": "text",
       "ruleId": "workflow-terraform-plugin-cache",
@@ -5319,6 +5359,14 @@
       "state": "pending",
       "evidence": "Five consumer snapshots (platform 87a78c0, ai 62745d9, banking f7808e5, automations e38fe9e, wiki 5eea7b6) hold 124 setup-action version inputs for tools their root mise file pins. The rule reports three conflicts: a Terraform apply workflow one patch behind the pin its plan job uses, and two Node 22 or 24 jobs under a Node 26 engines floor. Two independent readers labelled all three true. A setup-python conflict that both readers labelled intended (a component image declaring Python 3.11) is why setup-python is out of scope. History: platform#4281 broke CI when 12 setup-uv inputs disagreed with mise.toml.",
       "outcome": "Ship SARJ326 at WARNING with 3/3 agreed precision. Promotion to error needs a wider sample after a warning release."
+    },
+    {
+      "task": "rule-audit/text/wrangler-opennext-html-handling",
+      "family": "text",
+      "ruleId": "wrangler-opennext-html-handling",
+      "state": "pending",
+      "evidence": "Scanned 162 wrangler.jsonc, wrangler.json, and wrangler.toml files across six repositories (including 113 OpenNext apps and 31 OpenNext apps enabling assets.run_worker_first). Found 2 true positives where OpenNext apps set run_worker_first without html_handling: \"none\" (29 conforming OpenNext run_worker_first apps explicitly set html_handling: \"none\"), and 0 false positives across non-OpenNext static Workers, Astro docs Workers, and OpenNext apps without run_worker_first.",
+      "outcome": "Ship SARJ360 at WARNING without autofix, matching OpenNext Cloudflare documentation requiring html_handling: \"none\" when assets.run_worker_first is enabled. Promote after consumers clean up remaining findings."
     },
     {
       "task": "rule-audit/typescript/agree-noun-with-count",
@@ -5578,6 +5626,14 @@
       "state": "complete",
       "evidence": "Internal consumer repository calibration (2026-12-18): 0 findings on main web application and 0 findings in code-standards dogfood. Focused unit tests and executable documentation examples pass with zero inspected false positives.",
       "outcome": "Promoted no-browser-blocking-dialogs from warning to error."
+    },
+    {
+      "task": "rule-audit/typescript/no-browser-read-in-state-init",
+      "family": "typescript",
+      "ruleId": "no-browser-read-in-state-init",
+      "state": "pending",
+      "evidence": "52 focused unit and executable documentation tests pass (24 of 30 mutation probes killed). Snapshot scans across demo applications produced 53 findings in 36 applications and 2 findings in one product web application, with an independent 32-finding audit verified at 32/32 true positives, zero findings across two other product repositories, and 0/15 false alarms on adversarial valid snippets.",
+      "outcome": "Introduce at warning severity without autofix so SSR-breaking and hydration-mismatching browser reads in client state initializers are moved to useSyncExternalStore or synced in useEffect."
     },
     {
       "task": "rule-audit/typescript/no-busy-label-in-closing-action",
@@ -5941,6 +5997,14 @@
       "outcome": "Promoted no-explicit-type-predicate from warning to error."
     },
     {
+      "task": "rule-audit/typescript/no-fallback-font-on-paired-script",
+      "family": "typescript",
+      "ruleId": "no-fallback-font-on-paired-script",
+      "state": "pending",
+      "evidence": "51 focused unit and executable documentation tests pass (21 of 30 mutation probes killed). Snapshot scans across demo applications produced 15 findings in 14 applications, with all 15 findings independently audited (14 true positives and 1 documented single-file CSS-order edge case), zero findings across three product repositories, and 0/15 false alarms on adversarial valid snippets.",
+      "outcome": "Introduce at warning severity without autofix so Latin-only font loaders paired with a non-Latin script font explicitly set adjustFontFallback: false."
+    },
+    {
       "task": "rule-audit/typescript/no-fat-try-blocks",
       "family": "typescript",
       "ruleId": "no-fat-try-blocks",
@@ -6113,6 +6177,12 @@
       "state": "pending",
       "evidence": "Replaces the native no-await-in-loop and reports a part of it. The three product repositories hold one finding outside tests, whose disable comment states a reason. About 70 findings outside tests in four open source projects were read with an earlier draft; ordered hooks and steps were wrong and are now excluded, and three or four stay open to argument because the order matters only to the other side. Later review removed calls that share one database transaction and lists of chunks, then lists that grow while they are walked, ordered writes and gates in nested loops, generators, and state that ends the loop by throwing. Three further consumer repositories hold 317 findings outside tests. Of 24 read at random, about half are deliberately one at a time, such as bounded provider reads, ordered tool effects and seeds, and many already carry a written reason, so an error would mostly buy suppressions.",
       "outcome": "Keep as a warning without a fixer until 30 fresh findings outside tests hold at most one wrong one. Consumers delete the old disable comments, or rename them where a loop is still reported. Clients hidden behind a method or a store remain known false positives, and aliases of an object that keeps state are not followed."
+    },
+    {
+      "task": "rule-audit/typescript/no-inherited-in-check",
+      "family": "typescript",
+      "ruleId": "no-inherited-in-check",
+      "state": "pending"
     },
     {
       "task": "rule-audit/typescript/no-inherited-table-handler",
@@ -6318,6 +6388,14 @@
       "state": "complete",
       "evidence": "Consumer snapshot calibration (3 inspected findings, 3 true positives, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
       "outcome": "Promoted no-manual-async-state-triplet from warning to error."
+    },
+    {
+      "task": "rule-audit/typescript/no-manual-currency-format",
+      "family": "typescript",
+      "ruleId": "no-manual-currency-format",
+      "state": "pending",
+      "evidence": "Scanned TypeScript and TSX files across four consumer repositories (~11.6 s wall total across 26,408 files): 0 findings in three product repositories and 57 findings across 22 demo applications (18 prefix sign + missing decimals, 16 prefix sign with explicit decimals or integer rounding, 23 missing fraction digits). Earlier prototypes reported 2 additional findings inside positive logical-AND / inline non-negative guards; supporting non-negative guards silenced them. All 57 remaining findings were inspected and are true positives.",
+      "outcome": "Introduce at WARNING without autofix, because each surface chooses its own locale, currency display and rounding policy. Report toLocaleString() and plain Intl.NumberFormat.format() placed directly beside a currency sign, ISO code or Arabic currency word when a prefix traps minus signs or fraction-digit options are omitted."
     },
     {
       "task": "rule-audit/typescript/no-map-has-then-get",
@@ -7097,6 +7175,14 @@
       "state": "pending"
     },
     {
+      "task": "rule-audit/typescript/no-success-status-for-invalid-request",
+      "family": "typescript",
+      "ruleId": "no-success-status-for-invalid-request",
+      "state": "pending",
+      "evidence": "A text search of four consumer repositories found 269 answers returned directly for a failed safeParse. Of these, 184 pass an error status and 85 do not. The rule reports 27 of the 85, and all 27 were read: each one answers invalid request data with status 200. The others are voice tools, webhooks, failed server settings or replies of other services, and answers sent through a local response helper.",
+      "outcome": "Publish as a warning without autofix, because the caller may have to read the body of an error response. Skip handlers below agent, mcp, tool, voice and webhook folders. Answers built by a local response helper or in a function that receives the parsed JSON as an argument are known misses."
+    },
+    {
       "task": "rule-audit/typescript/no-swap-prone-positional-parameters",
       "family": "typescript",
       "ruleId": "no-swap-prone-positional-parameters",
@@ -7269,6 +7355,14 @@
       "state": "pending",
       "evidence": "Four past fixes that guarded browser storage were replayed. Three of the four places are reported before their fix; the fourth is in an async function, which the rule skips. Two files are silent after the fix, and the other two still have another unguarded read. A second reader went through 83 findings in three repositories, including all 14 in the two product web apps, and called none of them harmless. It also wrote 117 samples; the likely false alarms and misses it found are fixed or listed as limitations.",
       "outcome": "Introduce at WARNING without a fixer, because the fallback belongs to the feature. Promote after consumers upgrade."
+    },
+    {
+      "task": "rule-audit/typescript/no-unguarded-close-listener",
+      "family": "typescript",
+      "ruleId": "no-unguarded-close-listener",
+      "state": "pending",
+      "evidence": "Scanned across demo apps and three product repositories (26,112 files): 27 findings in demo apps (27/27 verified true positives across 12 independent origins covering LiveKit Room Disconnected and WebSocket close listeners) and 0 findings across all three product repositories.",
+      "outcome": "Introduce at WARNING without autofix; promote after consumer rollout and calibration."
     },
     {
       "task": "rule-audit/typescript/no-unguarded-origin-url-parse",

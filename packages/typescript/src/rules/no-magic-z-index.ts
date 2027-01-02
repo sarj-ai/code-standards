@@ -139,12 +139,10 @@ export default defineRule({
         return undefined;
       },
       "JSXAttribute[name.name='className']"(node: ESTree.JSXAttribute): void {
-        const seen = new Set<Node>();
-        visitClassExpression(node.value, checkFragment, false, (id) => resolveLocalClassConst(id, context.sourceCode, seen));
+        visitClassExpression(node.value, checkFragment, false, (id) => resolveLocalClassConst(id, context.sourceCode));
       },
       CallExpression(node: ESTree.CallExpression): void {
-        const seen = new Set<Node>();
-        visitClassCompositorArgs(node, checkFragment, (id) => resolveLocalClassConst(id, context.sourceCode, seen));
+        visitClassCompositorArgs(node, checkFragment, (id) => resolveLocalClassConst(id, context.sourceCode));
       },
       "JSXAttribute[name.name='style'] ObjectExpression > Property"(node: ObjectPropertyNode): void {
         if (staticPropertyKey(node.key, node.computed) !== "zIndex") return;

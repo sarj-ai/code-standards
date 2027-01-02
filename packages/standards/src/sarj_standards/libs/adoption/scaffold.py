@@ -2550,13 +2550,18 @@ def github_ci_workflow(root: Path, *, ecosystems: Ecosystems | None = None) -> s
     lines.extend(_RESULT_CACHE_RESTORE)
     lines.extend(
         (
+            "      - name: Find the target commit of the pull request merge",
+            "        id: merge",
+            "        if: github.event_name == 'pull_request'",
+            "        shell: bash",
+            '        run: git show --no-patch --format=base=%H HEAD^1 >>"$GITHUB_OUTPUT"',
             "      - name: Run standards",
             "        shell: bash",
             "        env:",
             "          SARJ_STANDARDS_BASE: >-",
             "            ${{ !(github.event_name == 'push' && github.event.created &&",
             "            github.event.before == '0000000000000000000000000000000000000000') &&",
-            "            (github.event.pull_request.base.sha || github.event.merge_group.base_sha ||",
+            "            (steps.merge.outputs.base || github.event.merge_group.base_sha ||",
             "            github.event.before) || '' }}",
             *_RESULT_CACHE_ENVIRONMENT,
             f"        run: {runner} check --trust-repository-code --format github",

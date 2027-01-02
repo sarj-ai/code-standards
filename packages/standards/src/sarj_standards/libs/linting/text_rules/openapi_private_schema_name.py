@@ -31,7 +31,7 @@ _PRIVATE_SCHEMA = """\
 class OpenapiPrivateSchemaName(Rule):
     id = "openapi-private-schema-name"
     documentation = RuleMeta(
-        code="SARJ360",
+        code="SARJ362",
         default_level=DefaultLevel.WARNING,
         summary="Give a model that an API publishes a public name.",
         rationale=(

@@ -4,7 +4,7 @@ import ast
 from collections import Counter
 from collections.abc import Mapping, Set as AbstractSet
 import re
-from typing import TYPE_CHECKING, ClassVar, override
+from typing import TYPE_CHECKING, ClassVar, Final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
@@ -25,6 +25,7 @@ if TYPE_CHECKING:
 
 
 _RE = frozenset({"re"})
+_TRAILING_WHITESPACE: Final = re.compile(r"(?<!\\)(?:\\\\)*\\s[*+]\$\Z")
 _SCOPES = (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
 _BAD = "import re\n\ndef validate(value):\n    if not re.match(r'^[a-z]+$', value):\n        raise ValueError('invalid value')\n"
 _GOOD = _BAD.replace("re.match(r'^[a-z]+$'", "re.fullmatch(r'[a-z]+'")
@@ -37,13 +38,15 @@ class PreferRegexFullmatch(Rule):
         default_level=Severity.ERROR,
         summary="An anchored regex validation predicate does not require a full-string match.",
         rationale="The regex `$` anchor can match before a final newline, so an anchored match can accept a value that was not fully validated.",
-        remediation="Use `re.fullmatch` or the compiled pattern's `fullmatch` method for strict whole-value validation. Preserve deliberate terminal-newline acceptance or an existing match contract with a reasoned exact SARJ460 exception; do not rewrite that behavior automatically.",
+        remediation='Use `re.fullmatch` or the compiled pattern\'s `fullmatch` method; the anchors may stay. If a final newline is expected, remove it first, for example with `value = value.removesuffix("\\n")`, and use that value from then on. Keep an existing match contract with a reasoned exact SARJ460 exception.',
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.SAFE,
         limitations=(
             "Autofix only replaces the final `$` with strict `\\Z` in one simple anchored ASCII character-class pattern passed to an existing canonical module-qualified re.match call with an exact string-literal subject containing no newline and no flags. It preserves the existing callee, argument order, literal quoting, and boolean-validation context; explicit mocks, namespace reflection, mutations, escapes, dynamic inputs, and other patterns remain for review.",
-            "Checks direct negative match/is-None rejection guards and returns of bool(match), not match, or match is/is-not None. Match-object returns, extraction, search, and compound conditions are excluded.",
-            "Patterns must be valid string or bytes literals bounded by `^` or `\\A` and an unescaped outer `$`; top-level alternation, inline extension groups other than noncapturing groups, and flags other than literal zero are excluded.",
+            "Checks direct negative match/is-None rejection guards and returns of bool(match), not match, or match is/is-not None. Match-object returns, extraction, search, and compound conditions (`or` and `and`) are excluded, and so are guards that append an error or assign names before the `raise`.",
+            "Patterns must be valid string or bytes literals bounded by `^` or `\\A` and an unescaped outer `$`; top-level alternation, inline extension groups other than noncapturing groups, and flags other than literal zero, also harmless ones such as IGNORECASE, are excluded.",
+            "A subject that is a no-argument `.strip()` or `.rstrip()` call, also with `.lower()`, `.upper()` or `.casefold()` after it, is accepted, and so is a name whose only binding in the function is one, or a parameter rebound once by one at the top of the function body before the check. Other cleaning is not followed, and neither are later uses of the raw value or a nested function that changes the name through `nonlocal`.",
+            "A pattern that ends in `\\s*$` or `\\s+$` is accepted because `fullmatch` takes the newline too. A final character class that contains `\\s` is still reported.",
             "Only imported standard-library re functions and unique, unconditional module or same-function compile bindings are resolved. Rebinding, import shadowing, escaped regex objects or modules, explicit match positions, tests, and generated files are excluded.",
             "Binding checks are deliberately file-wide, so unrelated same-named locals can suppress findings. Dynamic monkeypatching and interprocedural changes are not inferred.",
         ),
@@ -127,7 +130,7 @@ class PreferRegexFullmatch(Rule):
             if call is None or context.suppressions.is_suppressed(call.lineno, self.code):
                 continue
             pattern = _match_pattern(context, call, bindings, mutated, compiled)
-            if pattern is None or not _whole_value_pattern(pattern):
+            if pattern is None or not _whole_value_pattern(pattern) or _is_stripped(context, call):
                 continue
             findings.append(
                 Diagnostic(
@@ -175,6 +178,45 @@ def _rejection_call(guard: ast.If) -> ast.Call | None:
     ):
         return condition.left
     return None
+
+
+def _is_stripped(context: PythonFileContext, call: ast.Call) -> bool:
+    subject = next((keyword.value for keyword in call.keywords if keyword.arg == "string"), None)
+    subject = subject or call.args[:2][-1]
+    if not isinstance(subject, ast.Name):
+        return _strips(subject)
+    function = _scope(context, call)
+    if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        return False
+    match context.binding_inventory.bindings.get(function, {}).get(subject.id, ()):
+        case [ast.Name() as target]:
+            return _strips(_assigned_value(context, target))
+        case [ast.arg(), ast.Name() as target]:
+            return (
+                target.lineno < call.lineno
+                and context.parents.get(context.parents[target]) is function
+                and _strips(_assigned_value(context, target))
+            )
+        case _:
+            return False
+
+
+def _assigned_value(context: PythonFileContext, target: ast.Name) -> ast.expr | None:
+    match context.parents.get(target):
+        case ast.Assign(value=value) | ast.AnnAssign(value=value) | ast.NamedExpr(value=value):
+            return value
+        case _:
+            return None
+
+
+def _strips(value: ast.expr | None) -> bool:
+    match value:
+        case ast.Call(func=ast.Attribute(attr="strip" | "rstrip"), args=[], keywords=[]):
+            return True
+        case ast.Call(func=ast.Attribute(attr="lower" | "upper" | "casefold", value=text)):
+            return _strips(text)
+        case _:
+            return False
 
 
 def _binding_counts(context: PythonFileContext) -> Counter[str]:
@@ -297,7 +339,7 @@ def _scope(context: PythonFileContext, node: ast.AST) -> ast.AST | None:
 
 def _whole_value_pattern(pattern: str | bytes) -> bool:
     text = pattern.decode("latin1") if isinstance(pattern, bytes) else pattern
-    if not text.startswith(("^", r"\A")) or not text.endswith("$"):
+    if not text.startswith(("^", r"\A")) or not text.endswith("$") or _TRAILING_WHITESPACE.search(text):
         return False
     try:
         re.compile(pattern)

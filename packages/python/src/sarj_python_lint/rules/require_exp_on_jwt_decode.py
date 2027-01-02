@@ -19,6 +19,11 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._paths import is_test_path
+from sarj_python_lint.rules._scope_constants import (
+    function_header_exprs as _function_header_exprs,
+    parameter_names as _parameter_names,
+    record_binding_or_mutation as _record_scope_binding,
+)
 
 
 if TYPE_CHECKING:
@@ -205,11 +210,6 @@ def _check_stmt(
                         pass
 
 
-def _function_header_exprs(decorators: Sequence[ast.expr], args: ast.arguments) -> tuple[ast.expr, ...]:
-    kw_defaults = tuple(default for default in args.kw_defaults if default is not None)
-    return (*decorators, *args.defaults, *kw_defaults)
-
-
 def _check_expr(
     node: ast.expr,
     env: _ScopeEnv,
@@ -269,11 +269,6 @@ def _check_decode_call(
         )
 
 
-def _parameter_names(args: ast.arguments) -> frozenset[str]:
-    all_args = (*args.posonlyargs, *args.args, *args.kwonlyargs, args.vararg, args.kwarg)
-    return frozenset(arg.arg for arg in all_args if arg is not None)
-
-
 def _build_scope_env(
     statements: Sequence[ast.stmt],
     outer: _ScopeEnv,
@@ -322,52 +317,16 @@ def _collect_scope_bindings(
         case ast.Lambda():
             return
         case _:
-            _record_binding_or_mutation(node, writes, mutated, assigned_values)
+            _record_scope_binding(
+                node,
+                writes,
+                mutated,
+                assigned_values,
+                record_target_writes=_record_target_writes,
+                record_mutating_call=_record_mutating_call,
+            )
     for child in child_nodes(node):
         _collect_scope_bindings(child, writes, mutated, assigned_values)
-
-
-def _record_binding_or_mutation(
-    node: ast.AST,
-    writes: Counter[str],
-    mutated: set[str],
-    assigned_values: dict[str, ast.expr],
-) -> None:
-    match node:
-        case ast.Assign(targets=[ast.Name(id=name)], value=value):
-            writes[name] += 1
-            assigned_values[name] = value
-        case ast.AnnAssign(target=ast.Name(id=name), value=value) if value is not None:
-            writes[name] += 1
-            assigned_values[name] = value
-        case ast.Assign(targets=targets) | ast.Delete(targets=targets):
-            for target in targets:
-                _record_target_writes(target, writes, mutated)
-        case (
-            ast.AnnAssign(target=target)
-            | ast.AugAssign(target=target)
-            | ast.For(target=target)
-            | ast.AsyncFor(target=target)
-        ):
-            _record_target_writes(target, writes, mutated)
-        case ast.With(items=items) | ast.AsyncWith(items=items):
-            for item in items:
-                if item.optional_vars is not None:
-                    _record_target_writes(item.optional_vars, writes, mutated)
-        case ast.ExceptHandler(name=name) if name is not None:
-            writes[name] += 1
-        case ast.NamedExpr(target=ast.Name(id=name)):
-            writes[name] += 1
-        case ast.Global(names=names) | ast.Nonlocal(names=names):
-            for name in names:
-                writes[name] += 2
-        case ast.Import(names=aliases) | ast.ImportFrom(names=aliases):
-            for alias in aliases:
-                writes[alias.asname or alias.name.split(".", 1)[0]] += 1
-        case ast.Call():
-            _record_mutating_call(node, mutated)
-        case _:
-            pass
 
 
 def _record_mutating_call(call: ast.Call, mutated: set[str]) -> None:

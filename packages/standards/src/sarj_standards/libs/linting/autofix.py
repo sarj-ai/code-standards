@@ -223,7 +223,8 @@ def run(
             )
         ]
     )
-    executed = _execute_all(commands, machine_output=machine_output, past_missing_tools=past_missing_tools)
+    with _preserving_unchanged_oxlint_ledgers(root, commands):
+        executed = _execute_all(commands, machine_output=machine_output, past_missing_tools=past_missing_tools)
     return replace(
         executed,
         status=max(executed.status, int(bool(native.refused_modules))),
@@ -393,6 +394,53 @@ def _with_local_oxlint(command: Command, root: Path) -> Command:
         return command
     argv = local_node_binary_argv("oxlint", command.argv, command.cwd, root)
     return command if argv is None else replace(command, argv=argv)
+
+
+@dataclass(frozen=True, slots=True)
+class _LedgerSnapshot:
+    raw: bytes
+    mode: int
+    entries: Mapping[str, Mapping[str, int]]
+
+
+@contextmanager
+def _preserving_unchanged_oxlint_ledgers(root: Path, commands: Sequence[Command]) -> Generator[None]:
+    import stat  # ruff: ignore[import-outside-top-level] -- only needed when an Oxlint fix command runs.
+
+    from sarj_standards.libs.adoption.configs import OXLINT_SUPPRESSIONS  # ruff: ignore[import-outside-top-level] -- only needed when an Oxlint fix command runs.
+    from sarj_standards.libs.filesystem import is_link_like  # ruff: ignore[import-outside-top-level] -- only needed when an Oxlint fix command runs.
+    from sarj_standards.libs.linting import oxlint  # ruff: ignore[import-outside-top-level] -- Oxlint imports lifecycle.
+
+    repository = root.resolve()
+    snapshots: dict[Path, _LedgerSnapshot] = {}
+    for command in commands:
+        if not command.label.startswith("Oxlint"):
+            continue
+        ledger = command.cwd / OXLINT_SUPPRESSIONS
+        if is_link_like(ledger) or not ledger.is_file():
+            continue
+        resolved = ledger.resolve()
+        if resolved in snapshots or not resolved.is_relative_to(repository):
+            continue
+        try:
+            mode = stat.S_IMODE(resolved.stat(follow_symlinks=False).st_mode)
+            snapshots[resolved] = _LedgerSnapshot(resolved.read_bytes(), mode, oxlint.read_suppressions(command.cwd))
+        except OSError, ValueError:
+            continue
+    try:
+        yield
+    finally:
+        for resolved, snapshot in snapshots.items():
+            if is_link_like(resolved) or not resolved.is_file():
+                continue
+            try:
+                if (
+                    resolved.read_bytes() != snapshot.raw
+                    and oxlint.read_suppressions(resolved.parent) == snapshot.entries
+                ):
+                    transaction.atomic_write_bytes(repository, resolved, snapshot.raw, mode=snapshot.mode)
+            except OSError, ValueError:
+                continue
 
 
 def _selection(root: Path, paths: Sequence[str], *, policy: Policy, default_scope: bool) -> _Selection:

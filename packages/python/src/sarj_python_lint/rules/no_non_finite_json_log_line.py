@@ -14,6 +14,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._ast_names import terminal_name
+from sarj_python_lint.rules._imports import TYPING_SOURCES, ambiguous_import_names
 from sarj_python_lint.rules._paths import is_test_path
 
 
@@ -21,16 +22,110 @@ if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
+    from sarj_python_lint.rules._imports import ImportIndex
 
 
 _WRITERS: Final = frozenset({"json.dump", "json.dumps"})
 _ENCODER: Final = "json.JSONEncoder"
+_LOGURU_SOURCES: Final = frozenset({"loguru"})
+_LOGURU_CHAIN_METHODS: Final = frozenset({"bind", "contextualize", "opt", "patch"})
 _LOGURU_MESSAGE: Final = "loguru.Message"
 _LOGURU_RECORD: Final = "loguru.Record"
 _RECORDS: Final = frozenset({_LOGURU_MESSAGE, _LOGURU_RECORD, "logging.LogRecord"})
 _ENCODING_METHODS: Final = frozenset({"__init__", "encode", "iterencode"})
 _FUNCTIONS: Final = (ast.FunctionDef, ast.AsyncFunctionDef)
 _PAIR_LEN: Final = 2
+_MAX_RESOLVE_DEPTH: Final = 5
+_DIRECT_STREAMS: Final = frozenset(
+    {
+        "sys.__stderr__",
+        "sys.__stderr__.write",
+        "sys.__stdout__",
+        "sys.__stdout__.write",
+        "sys.stderr",
+        "sys.stderr.write",
+        "sys.stdout",
+        "sys.stdout.write",
+    }
+)
+_PATH_CONSTRUCTORS: Final = frozenset(
+    {
+        "pathlib.Path",
+        "pathlib.PosixPath",
+        "pathlib.PurePath",
+        "pathlib.PurePosixPath",
+        "pathlib.PureWindowsPath",
+        "pathlib.WindowsPath",
+    }
+)
+_PATH_METHODS: Final = frozenset(
+    {"absolute", "expanduser", "joinpath", "resolve", "with_name", "with_stem", "with_suffix"}
+)
+_RAW_STREAM_CONSTRUCTORS: Final = frozenset(
+    {
+        "builtins.open",
+        "codecs.open",
+        "io.BufferedWriter",
+        "io.BytesIO",
+        "io.StringIO",
+        "io.TextIOWrapper",
+        "io.open",
+        "os.fdopen",
+        "tempfile.NamedTemporaryFile",
+    }
+)
+_HANDLER_CONSTRUCTORS: Final = frozenset(
+    {
+        "logging.FileHandler",
+        "logging.StreamHandler",
+        "logging.handlers.DatagramHandler",
+        "logging.handlers.HTTPHandler",
+        "logging.handlers.MemoryHandler",
+        "logging.handlers.NTEventLogHandler",
+        "logging.handlers.QueueHandler",
+        "logging.handlers.RotatingFileHandler",
+        "logging.handlers.SocketHandler",
+        "logging.handlers.SysLogHandler",
+        "logging.handlers.TimedRotatingFileHandler",
+        "logging.handlers.WatchedFileHandler",
+    }
+)
+_DIRECT_SINK_CONSTRUCTORS: Final = (
+    _PATH_CONSTRUCTORS | _RAW_STREAM_CONSTRUCTORS | _HANDLER_CONSTRUCTORS | frozenset({"os.fspath", "os.path.join"})
+)
+_RAW_STREAM_QUALIFIED_TYPES: Final = frozenset(
+    {
+        "io.BufferedWriter",
+        "io.BytesIO",
+        "io.StringIO",
+        "io.TextIOBase",
+        "io.TextIOWrapper",
+        "typing.IO",
+        "typing.TextIO",
+        "typing_extensions.IO",
+        "typing_extensions.TextIO",
+    }
+)
+_PATH_QUALIFIED_TYPES: Final = frozenset(
+    {
+        "os.PathLike",
+        "pathlib.Path",
+        "pathlib.PosixPath",
+        "pathlib.PurePath",
+        "pathlib.PurePosixPath",
+        "pathlib.PureWindowsPath",
+        "pathlib.WindowsPath",
+    }
+)
+_HANDLER_QUALIFIED_TYPES: Final = _HANDLER_CONSTRUCTORS | frozenset({"logging.Handler"})
+_DIRECT_SINK_QUALIFIED_TYPES: Final = _RAW_STREAM_QUALIFIED_TYPES | _PATH_QUALIFIED_TYPES | _HANDLER_QUALIFIED_TYPES
+_PATH_CLASSMETHODS: Final = frozenset({"cwd", "home"})
+_PATH_STR_METHODS: Final = frozenset({"as_posix", "as_uri"})
+_TYPING_OPTIONAL_FINAL: Final = frozenset(
+    {"typing.Final", "typing.Optional", "typing_extensions.Final", "typing_extensions.Optional"}
+)
+_TYPING_ANNOTATED: Final = frozenset({"typing.Annotated", "typing_extensions.Annotated"})
+_TYPING_UNION: Final = frozenset({"typing.Union", "typing_extensions.Union"})
 _ENVELOPE_PRIMARY: Final = "severity"
 _ENVELOPE_SECONDARY: Final = frozenset(
     {
@@ -155,11 +250,30 @@ class _EnvelopeInfo:
     is_closed: bool
 
 
+@dataclass(frozen=True, slots=True)
+class _Position:
+    line: int
+    col: int
+
+
+@dataclass(frozen=True, slots=True)
+class _BindingInfo:
+    value: ast.expr | None
+    annotation: ast.expr | None
+
+
+@dataclass(frozen=True, slots=True)
+class _HandlerSpec:
+    sink: ast.expr | None
+    serialize: ast.expr | None
+
+
 @dataclass(slots=True)
 class _FileAnalysis:
     context: PythonFileContext
     module_types: _ModuleTypes
     call_states: dict[ast.FunctionDef | ast.AsyncFunctionDef, dict[ast.Call, _EnvelopeSnapshot]]
+    annotation_shadowed: frozenset[str] = frozenset()
 
 
 @dataclass(slots=True)
@@ -220,11 +334,11 @@ class NoNonFiniteJsonLogLine(Rule):
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Checks `json.dump` and `json.dumps` inside a function that has a parameter annotated `logging.LogRecord` or `loguru.Message`, a direct JSON log writer that writes a dict with `severity` and another standard envelope key (`message`, `event`, `time`, `timestamp`, `logger`, `logger_name` or `logging.googleapis.com/*`) plus open-ended unpacked or merged fields to a stream or `print`, and a `json.JSONEncoder(default=...)` created at module or class level in a file that has a Loguru sink.",
+            "Checks `json.dump` and `json.dumps` inside a function that has a parameter annotated `logging.LogRecord` or `loguru.Message`, a direct JSON log writer that writes a dict with `severity` and another standard envelope key (`message`, `event`, `time`, `timestamp`, `logger`, `logger_name` or `logging.googleapis.com/*`) plus open-ended unpacked or merged fields to a stream or `print`, a `json.JSONEncoder(default=...)` created at module or class level in a file that has a Loguru sink, and Loguru `logger.add(..., serialize=True)` or `logger.configure(handlers=[...])` when the sink is a stream, file path or `logging.Handler`.",
             "A helper in the same file is checked when it writes one of its parameters to a stream or `print` and either passes `default=` or `cls=` when called by a `logging.LogRecord`, `loguru.Message` or `loguru.Record` function, or receives an open-ended `severity` envelope dict from a caller in the same file. Helpers in other files, and calls through a second helper, are not followed.",
-            "A call counts only when its fields are open-ended: it passes `default=` or `cls=` in a typed sink, unpacks or merges open-ended float-capable fields into a `severity` envelope, or is in a Loguru sink and the payload is not a dict literal. Closed dict literals, custom non-mapping types (such as a `TypedDict`), mappings whose values are strictly non-float primitives (`str`, `int`, `bool`, `None`), and dumps that go straight into `json.loads` are accepted.",
+            "A call counts only when its fields are open-ended: it passes `default=` or `cls=` in a typed sink, unpacks or merges open-ended float-capable fields into a `severity` envelope, writes directly through Loguru's built-in `serialize=True`, or is in a Loguru sink and the payload is not a dict literal. Closed dict literals, custom non-mapping types (such as a `TypedDict`), mappings whose values are strictly non-float primitives (`str`, `int`, `bool`, `None`), and dumps that go straight into `json.loads` are accepted.",
             "An encoder class is followed only when the same file defines it and it does not override `encode`, `iterencode` or `__init__`. Options passed through `**` are accepted.",
-            "Loguru's own `serialize=True` and other JSON libraries are not checked. Tests and generated files are excluded.",
+            "Custom callable sinks passed to Loguru's `serialize=True` are checked through their own `loguru.Message` function. Other JSON libraries, tests and generated files are excluded.",
         ),
         examples={
             "formatter-writes-nan": RuleExample(
@@ -249,20 +363,44 @@ class NoNonFiniteJsonLogLine(Rule):
 
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
+        has_json = "json" in context.symbol_source
+        has_loguru_serialize = "loguru" in context.symbol_source and "serialize" in context.symbol_source
         if (
-            "json" not in context.symbol_source
+            (not has_json and not has_loguru_serialize)
             or context.tree is None
             or context.generated
             or is_test_path(context.path)
         ):
             return []
-        analysis = _FileAnalysis(context=context, module_types=_collect_module_types(context.tree), call_states={})
-        return [
-            Diagnostic(context.path, call.lineno, call.col_offset + 1, self.code, _MESSAGE, severity=Severity.WARNING)
-            for call in context.nodes(ast.Call)
-            if _writes_non_finite_numbers(call, analysis)
-            and not context.suppressions.is_suppressed(call.lineno, self.code)
-        ]
+        shadowed: frozenset[str] = ambiguous_import_names(context) if has_loguru_serialize else frozenset()
+        annotation_shadowed: frozenset[str] = (
+            _annotation_shadowed_names(context) if has_loguru_serialize else frozenset()
+        )
+        analysis = _FileAnalysis(
+            context=context,
+            module_types=_collect_module_types(context.tree),
+            call_states={},
+            annotation_shadowed=annotation_shadowed,
+        )
+        diagnostics: list[Diagnostic] = []
+        seen_positions: set[_Position] = set()
+        for call in context.nodes(ast.Call):
+            if has_json and _writes_non_finite_numbers(call, analysis):
+                _record_diagnostic(
+                    diagnostics, seen_positions, node=call, call_lineno=call.lineno, context=context, code=self.code
+                )
+            if has_loguru_serialize:
+                for target in _non_finite_loguru_serialize_nodes(call, analysis, shadowed):
+                    _record_diagnostic(
+                        diagnostics,
+                        seen_positions,
+                        node=target,
+                        call_lineno=call.lineno,
+                        context=context,
+                        code=self.code,
+                    )
+        diagnostics.sort(key=lambda item: (item.line, item.col))
+        return diagnostics
 
 
 def _writes_non_finite_numbers(call: ast.Call, analysis: _FileAnalysis) -> bool:
@@ -1140,3 +1278,519 @@ def _subscript_is_explicitly_non_float_mapping(
             return _is_explicitly_non_float_mapping(aliased, aliases, seen | {base_name})
         case _:
             return False
+
+
+def _record_diagnostic(
+    diagnostics: list[Diagnostic],
+    seen_positions: set[_Position],
+    *,
+    node: ast.expr,
+    call_lineno: int,
+    context: PythonFileContext,
+    code: str,
+) -> None:
+    pos = _Position(node.lineno, node.col_offset + 1)
+    if (
+        pos in seen_positions
+        or context.suppressions.is_suppressed(node.lineno, code)
+        or (call_lineno != node.lineno and context.suppressions.is_suppressed(call_lineno, code))
+    ):
+        return
+    seen_positions.add(pos)
+    diagnostics.append(Diagnostic(context.path, pos.line, pos.col, code, _MESSAGE, severity=Severity.WARNING))
+
+
+def _non_finite_loguru_serialize_nodes(
+    call: ast.Call, analysis: _FileAnalysis, shadowed: frozenset[str]
+) -> tuple[ast.expr, ...]:
+    if "*" in shadowed:
+        return ()
+    context = analysis.context
+    match call.func:
+        case ast.Attribute(value=receiver, attr="add") if _is_loguru_logger(receiver, context, shadowed):
+            options = {item.arg: item.value for item in call.keywords}
+            serialize = options.get("serialize")
+            sink = call.args[0] if call.args and not isinstance(call.args[0], ast.Starred) else options.get("sink")
+            if (
+                serialize is not None
+                and sink is not None
+                and _is_true_flag(serialize, context)
+                and _is_direct_loguru_sink(sink, analysis, shadowed)
+            ):
+                return (call,)
+            return ()
+        case ast.Attribute(value=receiver, attr="configure") if _is_loguru_logger(receiver, context, shadowed):
+            options = {item.arg: item.value for item in call.keywords}
+            if (handlers := options.get("handlers")) is None:
+                return ()
+            return _non_finite_configure_handlers(call, handlers, analysis, shadowed)
+        case _:
+            return ()
+
+
+def _non_finite_configure_handlers(
+    call: ast.Call, handlers_expr: ast.expr, analysis: _FileAnalysis, shadowed: frozenset[str]
+) -> tuple[ast.expr, ...]:
+    context = analysis.context
+    resolved = _resolve_name_value(handlers_expr, context) if isinstance(handlers_expr, ast.Name) else handlers_expr
+    if not isinstance(resolved, (ast.List, ast.Tuple)):
+        return ()
+    inline_list = resolved is handlers_expr
+    hits: list[ast.expr] = []
+    for element in resolved.elts:
+        handler = _resolve_name_value(element, context) if isinstance(element, ast.Name) else element
+        if handler is not None and _handler_spec_writes_non_finite(handler, analysis, shadowed):
+            hits.append(handler if inline_list and handler is element else call)
+    return tuple(hits)
+
+
+def _handler_spec_writes_non_finite(handler: ast.expr, analysis: _FileAnalysis, shadowed: frozenset[str]) -> bool:
+    context = analysis.context
+    match handler:
+        case ast.Dict(keys=keys, values=values):
+            spec = _dict_handler_spec(keys, values)
+        case ast.Call(func=ast.Name(id="dict"), args=[], keywords=keywords) if _builtin_unshadowed(
+            "dict", context, shadowed
+        ):
+            spec = _call_handler_spec(keywords)
+        case _:
+            return False
+    return (
+        spec is not None
+        and spec.sink is not None
+        and spec.serialize is not None
+        and _is_true_flag(spec.serialize, context)
+        and _is_direct_loguru_sink(spec.sink, analysis, shadowed)
+    )
+
+
+def _dict_handler_spec(keys: Sequence[ast.expr | None], values: Sequence[ast.expr]) -> _HandlerSpec | None:
+    sink: ast.expr | None = None
+    serialize: ast.expr | None = None
+    for key, value in zip(keys, values, strict=True):
+        if key is None:
+            return None
+        match key:
+            case ast.Constant(value="sink"):
+                sink = value
+            case ast.Constant(value="serialize"):
+                serialize = value
+            case _:
+                pass
+    return _HandlerSpec(sink, serialize)
+
+
+def _call_handler_spec(keywords: Sequence[ast.keyword]) -> _HandlerSpec | None:
+    sink: ast.expr | None = None
+    serialize: ast.expr | None = None
+    for kw in keywords:
+        if kw.arg is None:
+            return None
+        if kw.arg == "sink":
+            sink = kw.value
+        elif kw.arg == "serialize":
+            serialize = kw.value
+    return _HandlerSpec(sink, serialize)
+
+
+def _is_loguru_logger(receiver: ast.expr, context: PythonFileContext, shadowed: frozenset[str], depth: int = 0) -> bool:
+    if depth > _MAX_RESOLVE_DEPTH:
+        return False
+    match receiver:
+        case ast.Call(func=ast.Attribute(value=inner, attr=method)) if method in _LOGURU_CHAIN_METHODS:
+            return _is_loguru_logger(inner, context, shadowed, depth + 1)
+        case ast.Name(id=name):
+            if name in shadowed:
+                return False
+            if context.imports.resolves(receiver, sources=_LOGURU_SOURCES, symbol="logger"):
+                return True
+            assigned = _resolve_name_value(receiver, context)
+            return assigned is not None and _is_loguru_logger(assigned, context, shadowed, depth + 1)
+        case ast.Attribute():
+            return _resolved_unshadowed(receiver, context, shadowed) == "loguru.logger"
+        case _:
+            return False
+
+
+def _is_true_flag(expr: ast.expr, context: PythonFileContext, depth: int = 0) -> bool:
+    if depth > _MAX_RESOLVE_DEPTH:
+        return False
+    match expr:
+        case ast.Constant(value=True):
+            return True
+        case ast.Name():
+            assigned = _resolve_name_value(expr, context)
+            return assigned is not None and _is_true_flag(assigned, context, depth + 1)
+        case _:
+            return False
+
+
+def _builtin_unshadowed(name: str, context: PythonFileContext, shadowed: frozenset[str]) -> bool:
+    return name not in shadowed and context.imports.builtin_is_unshadowed(name)
+
+
+def _resolved_unshadowed(expr: ast.expr, context: PythonFileContext, shadowed: frozenset[str]) -> str | None:
+    return _resolved_from_imports(expr, context.imports, shadowed)
+
+
+def _resolved_annotation_unshadowed(expr: ast.expr, analysis: _FileAnalysis) -> str | None:
+    return _resolved_from_imports(expr, analysis.context.annotation_imports, analysis.annotation_shadowed)
+
+
+def _annotation_shadowed_names(context: PythonFileContext) -> frozenset[str]:
+    return frozenset(
+        alias.asname or alias.name.partition(".")[0]
+        for node in context.nodes(ast.Import, ast.ImportFrom)
+        for alias in node.names
+        if (context.parents[node] is not context.tree and not _is_top_level_type_checking_import(node, context))
+        or (isinstance(node, ast.ImportFrom) and node.level > 0)
+        or alias.name == "*"
+    )
+
+
+def _is_top_level_type_checking_import(node: ast.Import | ast.ImportFrom, context: PythonFileContext) -> bool:
+    parent = context.parents.get(node)
+    return (
+        isinstance(parent, ast.If)
+        and context.parents.get(parent) is context.tree
+        and node in parent.body
+        and context.imports.resolves(parent.test, sources=TYPING_SOURCES, symbol="TYPE_CHECKING")
+    )
+
+
+def _resolved_from_imports(expr: ast.expr, imports: ImportIndex, shadowed: frozenset[str]) -> str | None:
+    root = expr
+    while isinstance(root, ast.Attribute):
+        root = root.value
+    if isinstance(root, ast.Name) and root.id in shadowed:
+        return None
+    if (resolved := imports.resolved_qualified_name(expr)) is not None:
+        return resolved
+    if isinstance(expr, ast.Attribute) and (parent_qname := imports.resolved_qualified_name(expr.value)) is not None:
+        return f"{parent_qname}.{expr.attr}"
+    return None
+
+
+def _resolve_name_value(node: ast.Name, context: PythonFileContext) -> ast.expr | None:
+    return _single_binding_info(node, context).value
+
+
+def _single_binding_info(
+    node: ast.Name,
+    context: PythonFileContext,
+    *,
+    analysis: _FileAnalysis | None = None,
+    shadowed: frozenset[str] = frozenset(),
+    depth: int = 0,
+) -> _BindingInfo:
+    inventory = context.binding_inventory
+    if node.id in inventory.external_bindings:
+        return _BindingInfo(None, None)
+    scope = inventory.scope(node)
+    first_scope = True
+    while scope is not None:
+        if first_scope or not isinstance(scope, ast.ClassDef):
+            bindings = inventory.bindings.get(scope, {}).get(node.id, ())
+            if bindings:
+                if len(bindings) != 1:
+                    return _BindingInfo(None, None)
+                return _extract_binding_value_and_annotation(
+                    bindings[0], context, analysis=analysis, shadowed=shadowed, depth=depth
+                )
+        first_scope = False
+        scope = inventory.scope(scope)
+    return _BindingInfo(None, None)
+
+
+def _extract_binding_value_and_annotation(
+    binding: ast.AST,
+    context: PythonFileContext,
+    *,
+    analysis: _FileAnalysis | None,
+    shadowed: frozenset[str],
+    depth: int,
+) -> _BindingInfo:
+    match binding:
+        case ast.arg(annotation=ann):
+            return _BindingInfo(None, ann)
+        case ast.Name():
+            match context.parents.get(binding):
+                case ast.Assign(targets=[target], value=value) if target is binding:
+                    return _BindingInfo(value, None)
+                case ast.AnnAssign(target=target, annotation=ann, value=value) if target is binding:
+                    return _BindingInfo(value, ann)
+                case ast.withitem(context_expr=context_expr, optional_vars=target) if (
+                    target is binding
+                    and analysis is not None
+                    and _is_raw_stream_expr(context_expr, analysis, shadowed, depth + 1)
+                ):
+                    return _BindingInfo(context_expr, None)
+                case _:
+                    return _BindingInfo(None, None)
+        case _:
+            return _BindingInfo(None, None)
+
+
+def _module_helper_return_annotation(
+    node: ast.Name, analysis: _FileAnalysis, shadowed: frozenset[str]
+) -> ast.expr | None:
+    context = analysis.context
+    inventory = context.binding_inventory
+    if node.id in shadowed or node.id in inventory.external_bindings or context.tree is None:
+        return None
+    scope = inventory.scope(node)
+    first_scope = True
+    while scope is not None and scope is not context.tree:
+        if (first_scope or not isinstance(scope, ast.ClassDef)) and node.id in inventory.bindings.get(scope, {}):
+            return None
+        first_scope = False
+        scope = inventory.scope(scope)
+    bindings = inventory.bindings.get(context.tree, {}).get(node.id, ())
+    if len(bindings) != 1 or not isinstance(bindings[0], _FUNCTIONS):
+        return None
+    return analysis.module_types.return_annotations.get(node.id)
+
+
+def _is_direct_loguru_sink(expr: ast.expr, analysis: _FileAnalysis, shadowed: frozenset[str], depth: int = 0) -> bool:
+    if depth > _MAX_RESOLVE_DEPTH:
+        return False
+    match expr:
+        case ast.Constant(value=str()) | ast.JoinedStr():
+            return True
+        case ast.BinOp(op=ast.Div(), left=left, right=right):
+            return _is_path_expr(left, analysis, shadowed, depth + 1) or _is_path_expr(
+                right, analysis, shadowed, depth + 1
+            )
+        case ast.BinOp(op=ast.Add(), left=left, right=right):
+            return _is_string_expr(left, analysis, shadowed, depth + 1) or _is_string_expr(
+                right, analysis, shadowed, depth + 1
+            )
+        case ast.BinOp(op=ast.Mod(), left=ast.Constant(value=str())):
+            return True
+        case ast.IfExp(body=body, orelse=orelse):
+            return _is_direct_loguru_sink(body, analysis, shadowed, depth + 1) or _is_direct_loguru_sink(
+                orelse, analysis, shadowed, depth + 1
+            )
+        case ast.BoolOp(op=ast.Or(), values=values):
+            return any(_is_direct_loguru_sink(value, analysis, shadowed, depth + 1) for value in values)
+        case ast.Call():
+            return _call_returns_direct_sink(expr, analysis, shadowed, depth + 1)
+        case ast.Attribute(value=inner, attr=attr):
+            return _resolved_unshadowed(expr, analysis.context, shadowed) in _DIRECT_STREAMS or (
+                attr == "write" and _is_raw_stream_expr(inner, analysis, shadowed, depth + 1)
+            )
+        case ast.Name():
+            return _name_is_direct_sink(expr, analysis, shadowed, depth + 1)
+        case _:
+            return False
+
+
+def _name_is_direct_sink(expr: ast.Name, analysis: _FileAnalysis, shadowed: frozenset[str], depth: int) -> bool:
+    context = analysis.context
+    if _resolved_unshadowed(expr, context, shadowed) in _DIRECT_STREAMS or (
+        expr.id == "print" and _builtin_unshadowed("print", context, shadowed)
+    ):
+        return True
+    binding = _single_binding_info(expr, context, analysis=analysis, shadowed=shadowed, depth=depth)
+    if binding.value is not None and _is_direct_loguru_sink(binding.value, analysis, shadowed, depth):
+        return True
+    return binding.annotation is not None and _annotation_is_in_types(
+        binding.annotation, _DIRECT_SINK_QUALIFIED_TYPES, analysis, allow_str=True
+    )
+
+
+def _call_returns_direct_sink(call: ast.Call, analysis: _FileAnalysis, shadowed: frozenset[str], depth: int) -> bool:
+    context = analysis.context
+    if _resolved_unshadowed(call.func, context, shadowed) in _DIRECT_SINK_CONSTRUCTORS:
+        return True
+    match call.func:
+        case ast.Name(id="open" | "str" as builtin_name) if _builtin_unshadowed(builtin_name, context, shadowed):
+            return True
+        case ast.Attribute(value=ast.Constant(value=str()), attr="format"):
+            return True
+        case ast.Attribute(value=inner, attr=attr) if attr in _PATH_CLASSMETHODS:
+            return _resolved_unshadowed(inner, context, shadowed) in _PATH_CONSTRUCTORS
+        case ast.Attribute(value=inner, attr=attr) if (
+            attr == "open" or attr in _PATH_METHODS or attr in _PATH_STR_METHODS
+        ):
+            return _is_path_expr(inner, analysis, shadowed, depth + 1)
+        case ast.Name():
+            ret = _module_helper_return_annotation(call.func, analysis, shadowed)
+            return ret is not None and _annotation_is_in_types(
+                ret, _DIRECT_SINK_QUALIFIED_TYPES, analysis, allow_str=True
+            )
+        case ast.Attribute(value=ast.Name(id="self" | "cls"), attr=method_name):
+            ret = _method_return_annotation(call, method_name, analysis)
+            return ret is not None and _annotation_is_in_types(
+                ret, _DIRECT_SINK_QUALIFIED_TYPES, analysis, allow_str=True
+            )
+        case _:
+            return False
+
+
+def _method_return_annotation(call: ast.Call, method_name: str, analysis: _FileAnalysis) -> ast.expr | None:
+    context = analysis.context
+    for function in _enclosing_functions(call, context):
+        if (owner_cls := _enclosing_class(function, context)) is not None:
+            return analysis.module_types.method_returns.get(owner_cls, {}).get(method_name)
+    return None
+
+
+def _is_path_expr(expr: ast.expr, analysis: _FileAnalysis, shadowed: frozenset[str], depth: int) -> bool:
+    if depth > _MAX_RESOLVE_DEPTH:
+        return False
+    context = analysis.context
+    match expr:
+        case ast.BinOp(op=ast.Div(), left=left, right=right):
+            return _is_path_expr(left, analysis, shadowed, depth + 1) or _is_path_expr(
+                right, analysis, shadowed, depth + 1
+            )
+        case ast.Attribute(value=inner, attr="parent"):
+            return _is_path_expr(inner, analysis, shadowed, depth + 1)
+        case ast.Call(func=func) if _resolved_unshadowed(func, context, shadowed) in _PATH_CONSTRUCTORS:
+            return True
+        case ast.Call(func=ast.Attribute(value=inner, attr=attr)) if attr in _PATH_CLASSMETHODS:
+            return _resolved_unshadowed(inner, context, shadowed) in _PATH_CONSTRUCTORS
+        case ast.Call(func=ast.Attribute(value=inner, attr=attr)) if attr in _PATH_METHODS:
+            return _is_path_expr(inner, analysis, shadowed, depth + 1)
+        case ast.Call(func=ast.Name() as helper):
+            ret = _module_helper_return_annotation(helper, analysis, shadowed)
+            return ret is not None and _annotation_is_in_types(ret, _PATH_QUALIFIED_TYPES, analysis)
+        case ast.Name():
+            binding = _single_binding_info(expr, context)
+            if binding.value is not None and _is_path_expr(binding.value, analysis, shadowed, depth + 1):
+                return True
+            return binding.annotation is not None and _annotation_is_in_types(
+                binding.annotation, _PATH_QUALIFIED_TYPES, analysis
+            )
+        case _:
+            return False
+
+
+def _is_string_expr(expr: ast.expr, analysis: _FileAnalysis, shadowed: frozenset[str], depth: int) -> bool:
+    if depth > _MAX_RESOLVE_DEPTH:
+        return False
+    match expr:
+        case ast.Constant(value=str()) | ast.JoinedStr():
+            return True
+        case ast.BinOp(op=ast.Add(), left=left, right=right):
+            return _is_string_expr(left, analysis, shadowed, depth + 1) or _is_string_expr(
+                right, analysis, shadowed, depth + 1
+            )
+        case ast.Call(func=ast.Attribute(value=inner, attr=attr)) if attr in _PATH_STR_METHODS:
+            return _is_path_expr(inner, analysis, shadowed, depth + 1)
+        case ast.Name():
+            binding = _single_binding_info(expr, analysis.context)
+            if binding.value is not None and _is_string_expr(binding.value, analysis, shadowed, depth + 1):
+                return True
+            return binding.annotation is not None and _annotation_is_in_types(
+                binding.annotation, frozenset(), analysis, allow_str=True
+            )
+        case _:
+            return False
+
+
+def _is_raw_stream_expr(expr: ast.expr, analysis: _FileAnalysis, shadowed: frozenset[str], depth: int) -> bool:
+    if depth > _MAX_RESOLVE_DEPTH:
+        return False
+    context = analysis.context
+    if _resolved_unshadowed(expr, context, shadowed) in _DIRECT_STREAMS:
+        return True
+    match expr:
+        case ast.Call(func=func) if _resolved_unshadowed(func, context, shadowed) in _RAW_STREAM_CONSTRUCTORS:
+            return True
+        case ast.Call(func=ast.Name(id="open")) if _builtin_unshadowed("open", context, shadowed):
+            return True
+        case ast.Call(func=ast.Attribute(value=inner, attr="open")):
+            return _is_path_expr(inner, analysis, shadowed, depth + 1)
+        case ast.Name():
+            binding = _single_binding_info(expr, context, analysis=analysis, shadowed=shadowed, depth=depth)
+            if binding.value is not None and _is_raw_stream_expr(binding.value, analysis, shadowed, depth + 1):
+                return True
+            return binding.annotation is not None and _annotation_is_in_types(
+                binding.annotation, _RAW_STREAM_QUALIFIED_TYPES, analysis
+            )
+        case _:
+            return False
+
+
+def _annotation_is_in_types(
+    ann: ast.expr | None,
+    allowed: frozenset[str],
+    analysis: _FileAnalysis,
+    *,
+    allow_str: bool = False,
+    seen: frozenset[str] = frozenset(),
+) -> bool:
+    if (parsed := _parse_annotation(ann)) is None:
+        return False
+    context = analysis.context
+    aliases = analysis.module_types.aliases
+    match parsed:
+        case ast.BinOp(left=left, op=ast.BitOr(), right=right):
+            return _all_non_none_in_types(_union_arms(left, right), allowed, analysis, allow_str=allow_str, seen=seen)
+        case ast.Name(id=name):
+            if (
+                allow_str and name == "str" and _builtin_unshadowed("str", context, analysis.annotation_shadowed)
+            ) or _resolved_annotation_unshadowed(parsed, analysis) in allowed:
+                return True
+            return (
+                name not in seen
+                and (aliased := aliases.get(name)) is not None
+                and _annotation_is_in_types(aliased, allowed, analysis, allow_str=allow_str, seen=seen | {name})
+            )
+        case ast.Attribute():
+            return _resolved_annotation_unshadowed(parsed, analysis) in allowed
+        case ast.Subscript(value=base, slice=slice_node):
+            return _subscript_annotation_is_in_types(
+                base, slice_node, allowed, analysis, allow_str=allow_str, seen=seen
+            )
+        case _:
+            return False
+
+
+def _subscript_annotation_is_in_types(
+    base: ast.expr,
+    slice_node: ast.expr,
+    allowed: frozenset[str],
+    analysis: _FileAnalysis,
+    *,
+    allow_str: bool,
+    seen: frozenset[str],
+) -> bool:
+    qname = _resolved_annotation_unshadowed(base, analysis)
+    if qname in _TYPING_OPTIONAL_FINAL:
+        return _annotation_is_in_types(slice_node, allowed, analysis, allow_str=allow_str, seen=seen)
+    if qname in _TYPING_ANNOTATED:
+        elts = _subscript_elements(slice_node)
+        return _annotation_is_in_types(
+            elts[0] if elts else slice_node, allowed, analysis, allow_str=allow_str, seen=seen
+        )
+    if qname in _TYPING_UNION:
+        return _all_non_none_in_types(
+            _subscript_elements(slice_node), allowed, analysis, allow_str=allow_str, seen=seen
+        )
+    if qname in allowed:
+        return True
+    base_name = terminal_name(base)
+    return (
+        isinstance(base, ast.Name)
+        and base_name is not None
+        and base_name not in seen
+        and (aliased := analysis.module_types.aliases.get(base_name)) is not None
+        and _annotation_is_in_types(aliased, allowed, analysis, allow_str=allow_str, seen=seen | {base_name})
+    )
+
+
+def _all_non_none_in_types(
+    arms: Sequence[ast.expr],
+    allowed: frozenset[str],
+    analysis: _FileAnalysis,
+    *,
+    allow_str: bool,
+    seen: frozenset[str],
+) -> bool:
+    non_none = [arm for arm in arms if not _is_none_annotation(arm)]
+    return bool(non_none) and all(
+        _annotation_is_in_types(arm, allowed, analysis, allow_str=allow_str, seen=seen) for arm in non_none
+    )

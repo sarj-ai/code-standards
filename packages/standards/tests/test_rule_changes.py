@@ -18,9 +18,10 @@ from sarj_standards.libs.release.process import (
     ProcessFailureError,
     ProcessResult,
     run_binary_process,
+    run_input_process,
     run_process,
 )
-from sarj_standards.libs.repository import rule_changes
+from sarj_standards.libs.repository import immutable_git, rule_changes, rule_dependencies
 from sarj_standards.libs.rules import DefaultLevel
 
 
@@ -1196,6 +1197,231 @@ def test_python_only_comparison_does_not_require_authoring_parser_metadata(repos
 
     result = rule_changes.compare(repository, before=before, after=after, parser_runner=forbidden_parser)
     assert result["changedSelectors"] == ["python:alpha"]
+
+
+def test_combined_immutable_object_cache_limit_enforced_across_revisions(repository: Path) -> None:
+    assert immutable_git.MAX_OBJECT_BYTES >= 256 * 1024 * 1024
+    assert immutable_git.MAX_MODULES >= 8192
+    _write(repository / "packages/python/src/rules/alpha.py", f"VALUE = {'1' * 4096}\n")
+    before = _write_revision(repository, [_rule("alpha")], "Cache budget baseline")
+    _write(repository / "packages/python/src/rules/alpha.py", f"VALUE = {'2' * 4096}\n")
+    after = _write_revision(repository, [_rule("alpha")], "Cache budget updated")
+
+    objects: dict[str, bytes] = {}
+    immutable_git.ImmutableGit(repository, before, runner=run_binary_process, objects=objects)
+    single_rev_bytes = sum(map(len, objects.values()))
+    with pytest.raises(ValueError, match="combined immutable object cache exceeds byte limit"):
+        immutable_git.ImmutableGit(
+            repository, after, runner=run_binary_process, objects=objects, max_object_bytes=single_rev_bytes + 512
+        )
+
+    immutable_git.ImmutableGit(
+        repository, after, runner=run_binary_process, objects=objects, max_object_bytes=single_rev_bytes + 16_384
+    )
+    assert len(objects) >= 2
+
+
+@dataclass(frozen=True, slots=True)
+class _PyCacheFixture:
+    old_snap: immutable_git.ImmutableGit
+    new_snap: immutable_git.ImmutableGit
+    owned: frozenset[str]
+    authored: frozenset[str]
+
+
+def _build_py_cache_fixture(repository: Path) -> _PyCacheFixture:
+    alpha, beta = _rule("alpha"), _rule("beta")
+    package = repository / "packages/python/src/rules"
+    _write(package / "__init__.py", "")
+    _write(package / "helper.py", "HELPER_MARKER = 1\n")
+    _write(package / "unrelated.py", "UNRELATED_MARKER = 1\n")
+    _write(package / "alpha.py", "from .helper import HELPER_MARKER\nALPHA_MARKER = HELPER_MARKER\n")
+    _write(package / "beta.py", "from .helper import HELPER_MARKER\nBETA_MARKER = HELPER_MARKER\n")
+    before = _write_revision(repository, [alpha, beta], "cache baseline")
+    _write(package / "beta.py", "from .helper import HELPER_MARKER\nBETA_MARKER = HELPER_MARKER + 1\n")
+    after = _commit(repository, "packages", "cache beta edit")
+    objects: dict[str, bytes] = {}
+    return _PyCacheFixture(
+        old_snap=immutable_git.ImmutableGit(repository, before, runner=run_binary_process, objects=objects),
+        new_snap=immutable_git.ImmutableGit(repository, after, runner=run_binary_process, objects=objects),
+        owned=frozenset(str(r[f]) for r in (alpha, beta) for f in ("source", "test")),
+        authored=frozenset(str(r["source"]) for r in (alpha, beta)),
+    )
+
+
+def test_python_comparison_parses_only_reachable_blobs_once_per_oid(repository: Path) -> None:
+    fixture = _build_py_cache_fixture(repository)
+    cache = rule_dependencies.DependencyCache()
+    rule_dependencies.RuleDependencies(
+        fixture.old_snap, fixture.authored, parser_runner=run_input_process, owned_roots=fixture.owned, cache=cache
+    )
+    alpha_entry = cache.python_blobs[fixture.old_snap.oid("packages/python/src/rules/alpha.py")]
+    helper_entry = cache.python_blobs[fixture.old_snap.oid("packages/python/src/rules/helper.py")]
+    rule_dependencies.RuleDependencies(
+        fixture.new_snap, fixture.authored, parser_runner=run_input_process, owned_roots=fixture.owned, cache=cache
+    )
+    assert fixture.old_snap.oid("packages/python/src/rules/unrelated.py") not in cache.python_blobs
+    assert cache.python_blobs[fixture.new_snap.oid("packages/python/src/rules/alpha.py")] is alpha_entry
+    assert cache.python_blobs[fixture.new_snap.oid("packages/python/src/rules/helper.py")] is helper_entry
+    assert fixture.new_snap.oid("packages/python/src/rules/beta.py") in cache.python_blobs
+
+
+@dataclass(frozen=True, slots=True)
+class _TsCacheFixture:
+    before: str
+    py_only_after: str
+    ts_after: str
+
+
+@dataclass(frozen=True, slots=True)
+class _CapturedTsCompare:
+    payloads: list[dict[str, dict[str, object]]]
+    result: rule_changes.RuleChangeSetV1
+
+
+def _build_ts_cache_fixture(repository: Path) -> _TsCacheFixture:
+    alpha, beta, pyrule = _oxlint_rule(".ts", ".ts"), _oxlint_rule(".ts", ".ts"), _rule("pyrule")
+    beta.update(
+        key="oxlint:beta",
+        id="beta",
+        source="packages/typescript/src/beta.ts",
+        test="packages/typescript/tests/beta.test.ts",
+    )
+    ts_src = repository / "packages/typescript/src"
+    _write(ts_src / "helper.ts", "export const shared = 1;\n")
+    _write(ts_src / "unused.ts", "export const extra = 2;\n")
+    _write(ts_src / "alpha.ts", "import { shared } from './helper.js';\nexport const a = shared;\n")
+    _write(ts_src / "beta.ts", "import { shared } from './helper.js';\nexport const b = shared;\n")
+    _write(repository / str(alpha["test"]), "")
+    _write(repository / str(beta["test"]), "")
+    before = _write_revision(repository, [alpha, beta, pyrule], "ts cache baseline")
+    _write(repository / str(pyrule["source"]), "PY_CHANGED = True\n")
+    py_only_after = _commit(repository, "packages", "python only edit")
+    _write(
+        ts_src / "beta.ts",
+        "import { shared } from './helper.js';\nimport { extra } from './unused.js';\nexport const b = shared + extra;\n",
+    )
+    ts_after = _commit(repository, "packages", "beta imports newly reachable file")
+    return _TsCacheFixture(before=before, py_only_after=py_only_after, ts_after=ts_after)
+
+
+def _compare_capturing_ts_payloads(repository: Path, before: str, after: str) -> _CapturedTsCompare:
+    payloads: list[dict[str, dict[str, object]]] = []
+
+    def recording_parser(argv: tuple[str, ...], *, cwd: Path, input_text: str) -> ProcessResult:
+        payloads.append(json.loads(input_text))  # pyright: ignore[reportAny] -- test inspects structured JSON payload sent to frontend
+        return run_input_process(argv, cwd=cwd, input_text=input_text)
+
+    result = rule_changes.compare(repository, before=before, after=after, parser_runner=recording_parser)
+    return _CapturedTsCompare(payloads=payloads, result=result)
+
+
+@pytest.mark.usefixtures("installed_rule_comparison_compiler")
+def test_typescript_comparison_skips_second_node_run_when_ts_snapshot_unchanged(repository: Path) -> None:
+    fixture = _build_ts_cache_fixture(repository)
+    captured = _compare_capturing_ts_payloads(repository, fixture.before, fixture.py_only_after)
+    assert captured.result["changedSelectors"] == ["python:pyrule"]
+    assert len(captured.payloads) == 1
+
+
+@pytest.mark.usefixtures("installed_rule_comparison_compiler")
+def test_typescript_comparison_reuses_cached_blobs_on_incremental_edit(repository: Path) -> None:
+    fixture = _build_ts_cache_fixture(repository)
+    captured = _compare_capturing_ts_payloads(repository, fixture.py_only_after, fixture.ts_after)
+    assert captured.result["changedSelectors"] == ["oxlint:beta"]
+    assert len(captured.payloads) == 2
+    assert "packages/typescript/src/alpha.ts" in captured.payloads[1]["cached"]
+    assert "packages/typescript/src/alpha.ts" not in captured.payloads[1]["sources"]
+    assert "packages/typescript/src/beta.ts" in captured.payloads[1]["sources"]
+
+
+def test_cyclic_python_imports_preserve_transitive_fingerprints(repository: Path) -> None:
+    alpha, beta = _rule("alpha"), _rule("beta")
+    package = repository / "packages/python/src/rules"
+    _write(package / "__init__.py", "")
+    _write(package / "alpha.py", "from .cycle_a import value_a\nRESULT = value_a\n")
+    _write(package / "beta.py", "from .cycle_b import value_b\nRESULT = value_b\n")
+    _write(package / "cycle_a.py", "from .cycle_b import value_b\nvalue_a = value_b\n")
+    _write(package / "cycle_b.py", "from .cycle_a import value_a\nfrom .leaf import LEAF\nvalue_b = LEAF\n")
+    _write(package / "leaf.py", "LEAF = 1\n")
+    before = _write_revision(repository, [alpha, beta], "cycle baseline")
+    _write(package / "leaf.py", "LEAF = 2\n")
+    after = _commit(repository, "packages", "cycle leaf edit")
+    _assert_repeatable_selectors(repository, before, after, ["python:alpha", "python:beta"])
+
+
+@pytest.mark.usefixtures("installed_rule_comparison_compiler")
+def test_typescript_frontend_omitting_transitive_dependency_is_rejected(repository: Path) -> None:
+    alpha = _oxlint_rule(".ts", ".ts")
+    ts_src = repository / "packages/typescript/src"
+    _write(ts_src / "helper.ts", "export const shared = 1;\n")
+    _write(ts_src / "alpha.ts", "import { shared } from './helper.js';\nexport const a = shared;\n")
+    _write(repository / str(alpha["test"]), "")
+    revision = _write_revision(repository, [alpha], "truncated ts report baseline")
+
+    def truncated_parser(argv: tuple[str, ...], *, cwd: Path, input_text: str) -> ProcessResult:
+        result = run_input_process(argv, cwd=cwd, input_text=input_text)
+        reports: dict[str, object] = json.loads(result.stdout)  # pyright: ignore[reportAny] -- simulate incomplete frontend JSON report
+        reports.pop("packages/typescript/src/helper.ts", None)
+        return ProcessResult(result.returncode, json.dumps(reports), result.stderr)
+
+    with pytest.raises(ValueError, match="TypeScript frontend returned invalid module ownership map"):
+        rule_changes.compare(repository, before=revision, after=revision, parser_runner=truncated_parser)
+
+
+@pytest.mark.usefixtures("installed_rule_comparison_compiler")
+def test_commonjs_cache_roundtrip_preserves_exact_filename_resolution(repository: Path) -> None:
+    alpha, ts_src = _oxlint_rule(".cjs", ".cjs"), repository / "packages/typescript/src"
+    _write(ts_src / "alpha.cjs", "module.exports = require('./helper.js');\n")
+    _write(ts_src / "helper.js", "module.exports = false;\n")
+    _write(ts_src / "helper.ts", "export default false;\n")
+    _write(repository / str(alpha["test"]), "")
+    before = _write_revision(repository, [alpha], "cjs cache baseline")
+    _write(ts_src / "helper.ts", "export default true;\n")
+    after_ts = _commit(repository, "packages", "edit unreferenced ts sibling")
+    _write(ts_src / "helper.js", "module.exports = true;\n")
+    after_js = _commit(repository, "packages", "edit exact cjs target")
+    assert _compare_capturing_ts_payloads(repository, before, after_ts).result["changedSelectors"] == []
+    captured_js = _compare_capturing_ts_payloads(repository, after_ts, after_js)
+    assert captured_js.result["changedSelectors"] == ["oxlint:alpha"]
+    assert "packages/typescript/src/alpha.cjs" in captured_js.payloads[1]["cached"]
+
+
+@pytest.mark.usefixtures("installed_rule_comparison_compiler")
+def test_typescript_snapshot_cache_invalidates_when_new_root_joins_inventory(repository: Path) -> None:
+    alpha, beta = _oxlint_rule(".ts", ".ts"), _oxlint_rule(".ts", ".ts")
+    beta.update(
+        key="oxlint:beta",
+        id="beta",
+        source="packages/typescript/src/beta.ts",
+        test="packages/typescript/tests/beta.test.ts",
+    )
+    ts_src = repository / "packages/typescript/src"
+    _write(ts_src / "alpha.ts", "export const a = 1;\n")
+    _write(ts_src / "beta.ts", "import { missing } from './missing.js';\nexport const b = missing;\n")
+    _write(repository / str(alpha["test"]), "")
+    _write(repository / str(beta["test"]), "")
+    before = _write_revision(repository, [alpha], "beta unowned")
+    after = _write_revision(repository, [alpha, beta], "beta joins inventory with broken import")
+    with pytest.raises(ValueError, match="missing immutable TypeScript import"):
+        rule_changes.compare(repository, before=before, after=after)
+
+
+def test_cached_python_data_registry_recomputes_when_authored_sources_grow(repository: Path) -> None:
+    alpha, beta = _rule("alpha"), _rule("beta")
+    package = repository / "packages/python/src/engine"
+    alpha["source"] = "packages/python/src/engine/alpha.py"
+    beta["source"] = "packages/python/src/engine/beta.py"
+    _write(package / "__init__.py", "")
+    _write(package / "alpha.py", "from .registry import REGISTRY\nA = REGISTRY\n")
+    _write(package / "beta.py", "class Beta:\n    id = 'beta'\n")
+    _write(package / "registry.py", "from .beta import Beta\nREGISTRY = {Beta.id: Beta}\n")
+    before = _write_revision(repository, [alpha], "beta not yet an authored rule")
+    after = _write_revision(repository, [alpha, beta], "beta becomes an authored rule with same registry blob")
+    assert rule_changes.compare(repository, before=before, after=after)["changedSelectors"] == [
+        "python:alpha",
+        "python:beta",
+    ]
 
 
 def _change_rule_comparison_parser_metadata(repository: Path, case: str) -> None:

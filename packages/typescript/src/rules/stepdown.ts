@@ -12,7 +12,12 @@ import { tsVariable } from "../types.js";
 import { forEachAstChild, isFunction, parentOf, type VisitorKeys } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
-import { findVariable } from "../utils/static-string.js";
+import { findVariable, isUnshadowedGlobal } from "../utils/static-string.js";
+import { isImportedCall } from "./_import-binding.js";
+
+const REACT_COMPONENT_WRAPPERS: ReadonlySet<string> = new Set(["memo", "forwardRef"]);
+const REACT_MODULES: ReadonlySet<string> = new Set(["react"]);
+const PURE_UNARY_OPERATORS: ReadonlySet<string> = new Set(["-", "+", "!", "~", "void"]);
 
 type FunctionNode = ESTree.ArrowFunctionExpression | ESTree.Function;
 type ReportFix = (fixer: Fixer) => Fix;
@@ -27,7 +32,10 @@ interface Definition {
   readonly name: string;
   readonly node: Node;
   readonly functionNode?: FunctionNode;
-  readonly bindingNode?: ESTree.Function | ESTree.VariableDeclarator;
+  readonly methodFunctions?: readonly FunctionNode[];
+  readonly bindingNode?: ESTree.Function | ESTree.VariableDeclarator | ESTree.Class;
+  readonly callerOnly?: boolean;
+  readonly nonHoistedDeferred?: boolean;
 }
 
 /** A helper and its only caller in the same scope. */
@@ -437,7 +445,7 @@ function barrierRuns<T>(items: readonly T[], isBarrier: (item: T) => boolean): r
 }
 
 function declarationScope(state: FileState, program: DeclarationScope): void {
-  const declarations = moduleDefinitions(program);
+  const declarations = moduleDefinitions(state, program);
   if (declarations.length < 2) return;
   const counts = new Map<string, number>();
   for (const node of declarations) counts.set(node.name, (counts.get(node.name) ?? 0) + 1);
@@ -449,16 +457,18 @@ function declarationScope(state: FileState, program: DeclarationScope): void {
   const exported = program.type === "Program" ? exportedNames(program) : new Set<string>();
   const scopeDefinitions = declarations.filter((node) => counts.get(node.name) === 1);
   const definitions = scopeDefinitions.filter((definition) =>
-    !exported.has(definition.name) && !overloadNames.has(definition.name));
+    definition.callerOnly !== true && !exported.has(definition.name) && !overloadNames.has(definition.name));
   const { calls, pinned } = moduleCallGraph(state, scopeDefinitions);
   const statementIndexes = new Map<Node, number>(program.body.map((statement, index) => [statement, index]));
   const runtimeBarrierPrefix = barrierRuns(program.body, (statement) => !isDeferredModuleStatement(statement));
   const canMove = (helper: Definition, caller: Definition): boolean => {
     if (helper.node.type === "FunctionDeclaration") return true;
+    // Non-hoisted callers whose bodies are deferred cannot invoke `helper` before `caller` initializes.
+    if (caller.nonHoistedDeferred === true) return true;
     const helperIndex = statementIndex(helper);
     const callerIndex = statementIndex(caller);
-    return helperIndex !== undefined && callerIndex !== undefined &&
-      runtimeBarrierPrefix[callerIndex + 1] === runtimeBarrierPrefix[helperIndex + 1];
+    if (helperIndex === undefined || callerIndex === undefined) return false;
+    return runtimeBarrierPrefix[callerIndex + 1] === runtimeBarrierPrefix[helperIndex + 1];
   };
 
   const statementIndex = (definition: Definition): number | undefined => {
@@ -478,33 +488,100 @@ function moduleCallGraph(
   state: FileState,
   scopeDefinitions: readonly Definition[],
 ): { calls: Map<string, Set<string>>; pinned: Set<string> } {
-  const byFunction = new Map<FunctionNode | undefined, Definition>(
-    scopeDefinitions.map((definition) => [definition.functionNode, definition]));
+  const byFunction = callerMapByFunction(scopeDefinitions);
   const calls = new Map<string, Set<string>>();
   const pinned = new Set<string>();
   for (const definition of scopeDefinitions) {
     if (definition.bindingNode === undefined) continue;
     const variable = declaredVariable(state, definition.bindingNode);
     for (const reference of variable?.references ?? []) {
-      if (reference.isWrite() && reference.init !== true) {
-        pinned.add(definition.key);
-        continue;
-      }
-      if (!reference.isRead()) continue;
-      const callerDefinition = byFunction.get(enclosingFunction(reference.identifier));
-      if (callerDefinition?.functionNode === undefined) {
-        pinned.add(definition.key);
-        continue;
-      }
-      const count = localCallCount(state, reference.identifier, callerDefinition.functionNode);
-      if (count === null) {
-        pinned.add(definition.key);
-      } else if (count > 0) {
-        addEdge(calls, { from: callerDefinition.key, to: definition.key });
-      }
+      recordDefinitionReference(state, definition, reference, { byFunction, calls, pinned });
     }
   }
   return { calls, pinned };
+}
+
+function callerMapByFunction(scopeDefinitions: readonly Definition[]): Map<FunctionNode, Definition> {
+  const byFunction = new Map<FunctionNode, Definition>();
+  for (const definition of scopeDefinitions) {
+    if (definition.functionNode !== undefined) byFunction.set(definition.functionNode, definition);
+    for (const methodFunction of definition.methodFunctions ?? []) byFunction.set(methodFunction, definition);
+  }
+  return byFunction;
+}
+
+function recordDefinitionReference(
+  state: FileState,
+  definition: Definition,
+  reference: ReturnType<typeof tsVariable>["references"][number],
+  graph: {
+    readonly byFunction: ReadonlyMap<FunctionNode, Definition>;
+    readonly calls: Map<string, Set<string>>;
+    readonly pinned: Set<string>;
+  },
+): void {
+  if (reference.isWrite() && reference.init !== true) {
+    graph.pinned.add(definition.key);
+    return;
+  }
+  if (!reference.isRead()) return;
+  const callerFunction = enclosingFunction(reference.identifier);
+  const callerDefinition = callerFunction === undefined ? undefined : graph.byFunction.get(callerFunction);
+  if (callerFunction === undefined || callerDefinition === undefined || isInsideDecorator(reference.identifier, callerFunction)) {
+    graph.pinned.add(definition.key);
+    return;
+  }
+  if (definition.node.type === "ClassDeclaration") {
+    if (isClassInvocation(reference.identifier, definition.node)) {
+      addEdge(graph.calls, { from: callerDefinition.key, to: definition.key });
+    }
+    return;
+  }
+  const count = localCallCount(state, reference.identifier, callerFunction);
+  if (count === null) {
+    graph.pinned.add(definition.key);
+  } else if (count > 0) {
+    addEdge(graph.calls, { from: callerDefinition.key, to: definition.key });
+  }
+}
+
+// Parameter decorators execute at class-definition time rather than when the method is called.
+function isInsideDecorator(node: Node, boundary: FunctionNode): boolean {
+  let current = parentOf(node);
+  while (current !== null && current !== boundary) {
+    if (current.type === "Decorator") return true;
+    current = parentOf(current);
+  }
+  return false;
+}
+
+// Whether a class reference instantiates, renders, calls a static method on, or invokes a static accessor of the class.
+function isClassInvocation(identifier: Node, classNode: ESTree.Class): boolean {
+  const expression = wrappedExpression(identifier);
+  const parent = parentOf(expression);
+  if (parent === null) return false;
+  if (
+    (parent.type === "NewExpression" && parent.callee === expression) ||
+    (parent.type === "JSXOpeningElement" && parent.name === expression)
+  ) {
+    return true;
+  }
+  if (parent.type === "MemberExpression" && parent.object === expression) {
+    const memberExpression = wrappedExpression(parent);
+    const memberParent = parentOf(memberExpression);
+    if (memberParent?.type === "CallExpression" && memberParent.callee === memberExpression) return true;
+    const propertyName = referencedPropertyName(parent);
+    return propertyName !== null && hasStaticAccessor(classNode, propertyName);
+  }
+  return false;
+}
+
+function hasStaticAccessor(classNode: ESTree.Class, propertyName: string): boolean {
+  return classNode.body.body.some((member) =>
+    member.type === "MethodDefinition" &&
+    member.static &&
+    (member.kind === "get" || member.kind === "set") &&
+    methodName(member) === propertyName);
 }
 
 function isDeferredModuleStatement(statement: ScopeStatement): boolean {
@@ -515,9 +592,50 @@ function isDeferredModuleStatement(statement: ScopeStatement): boolean {
     node.type === "ImportDeclaration" || node.type === "ExportAllDeclaration" || node.type === "EmptyStatement") {
     return true;
   }
-  return node.type === "VariableDeclaration" && node.declarations.every((declaration) =>
-    declaration.id.type === "Identifier" && declaration.init !== null &&
-    isFunction(unwrapExpression(declaration.init)));
+  return node.type === "VariableDeclaration" &&
+    (node.kind === "const" || node.kind === "let" || node.kind === "var") &&
+    node.declarations.every((declaration) =>
+      declaration.id.type === "Identifier" && (
+        declaration.init === null ||
+        isFunction(unwrapExpression(declaration.init)) ||
+        isPureLiteralExpression(declaration.init)
+      ));
+}
+
+// Side-effect-free literal expressions that cannot invoke any function during module evaluation.
+function isPureLiteralExpression(node: Node): boolean {
+  const expression = unwrapExpression(node);
+  if (expression.type === "Literal") return true;
+  if (expression.type === "TemplateLiteral") return expression.expressions.length === 0;
+  if (expression.type === "UnaryExpression") {
+    return PURE_UNARY_OPERATORS.has(expression.operator) && isPureUnaryArgument(expression.argument);
+  }
+  if (expression.type === "ArrayExpression") {
+    return expression.elements.every((element) =>
+      element === null || (element.type !== "SpreadElement" && isPureLiteralExpression(element)));
+  }
+  if (expression.type === "ObjectExpression") {
+    return expression.properties.every((property) => isPureObjectProperty(property));
+  }
+  return false;
+}
+
+function isPureUnaryArgument(node: Node): boolean {
+  const expression = unwrapExpression(node);
+  if (expression.type === "Literal") return true;
+  if (expression.type === "TemplateLiteral") return expression.expressions.length === 0;
+  return expression.type === "UnaryExpression" &&
+    PURE_UNARY_OPERATORS.has(expression.operator) &&
+    isPureUnaryArgument(expression.argument);
+}
+
+function isPureObjectProperty(property: ESTree.ObjectExpression["properties"][number]): boolean {
+  return property.type === "Property" &&
+    property.kind === "init" &&
+    !property.computed &&
+    !property.method &&
+    !property.shorthand &&
+    isPureLiteralExpression(property.value);
 }
 
 function exportedNames(program: ESTree.Program): Set<string> {
@@ -548,26 +666,115 @@ function addDefaultExport(declaration: ESTree.ExportDefaultDeclaration["declarat
   if (declaration.type === "FunctionDeclaration" && declaration.id !== null) names.add(declaration.id.name);
 }
 
-function moduleDefinitions(program: DeclarationScope): Definition[] {
+function moduleDefinitions(state: FileState, program: DeclarationScope): Definition[] {
   const definitions: Definition[] = [];
   for (const statement of program.body) {
     const node = statement.type === "ExportNamedDeclaration" || statement.type === "ExportDefaultDeclaration"
       ? statement.declaration : statement;
     if (node?.type === "FunctionDeclaration" && node.id !== null && node.body !== null) {
       definitions.push({ key: node.id.name, name: node.id.name, node, functionNode: node, bindingNode: node });
+    } else if (node?.type === "ClassDeclaration" && node.id !== null && !node.declare) {
+      definitions.push({
+        key: node.id.name,
+        name: node.id.name,
+        node,
+        methodFunctions: classMethodFunctions(node),
+        bindingNode: node,
+        callerOnly: true,
+        nonHoistedDeferred: isDeferredClassDeclaration(node),
+      });
     } else if (node?.type === "VariableDeclaration" && node.kind === "const" && node.declarations.length === 1) {
-      definitions.push(...node.declarations.flatMap(constFunctionDefinition));
+      definitions.push(...node.declarations.flatMap((declarator) => constFunctionDefinition(state, declarator)));
+    } else if (statement.type === "ExportDefaultDeclaration" && node !== null) {
+      const wrapped = unwrapReactComponentWrapper(state.sourceCode, node);
+      if (wrapped !== null && wrapped.type === "FunctionExpression" && wrapped.id !== null) {
+        definitions.push({
+          key: wrapped.id.name,
+          name: wrapped.id.name,
+          node: statement,
+          functionNode: wrapped,
+          callerOnly: true,
+          nonHoistedDeferred: true,
+        });
+      }
     }
   }
   return definitions;
 }
 
-/** `const helper = () => …` (through erased type wrappers). */
-function constFunctionDefinition(declarator: ESTree.VariableDeclarator): Definition[] {
-  const initializer = declarator.init === null ? null : unwrapExpression(declarator.init);
-  if (declarator.id.type !== "Identifier" || initializer === null || !isFunction(initializer)) return [];
+function classMethodFunctions(node: ESTree.Class): readonly FunctionNode[] {
+  const functions: FunctionNode[] = [];
+  for (const member of node.body.body) {
+    if (member.type === "MethodDefinition" && isFunction(member.value)) functions.push(member.value);
+  }
+  return functions;
+}
+
+// A class without decorators, computed keys, static blocks, or non-pure static initializers executes no user code on definition.
+function isDeferredClassDeclaration(node: ESTree.Class): boolean {
+  if (node.decorators.length > 0) return false;
+  for (const member of node.body.body) {
+    if (member.type === "StaticBlock") return false;
+    if (member.type === "MethodDefinition") {
+      if (member.computed || member.decorators.length > 0 || hasParameterDecorators(member.value)) return false;
+    } else if (member.type === "PropertyDefinition" || member.type === "AccessorProperty") {
+      if (
+        member.computed ||
+        member.decorators.length > 0 ||
+        (member.static && member.value !== null && !isPureLiteralExpression(member.value))
+      ) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+function hasParameterDecorators(value: Node): boolean {
+  if (!isFunction(value)) return false;
+  return value.params.some((parameter) => ((parameter as { decorators?: readonly Node[] }).decorators?.length ?? 0) > 0);
+}
+
+/** `const helper = () => …` or `const Component = memo/forwardRef(…)` (through erased type wrappers). */
+function constFunctionDefinition(state: FileState, declarator: ESTree.VariableDeclarator): Definition[] {
+  if (declarator.id.type !== "Identifier" || declarator.init === null) return [];
+  const initializer = unwrapExpression(declarator.init);
   const { name } = declarator.id;
-  return [{ key: name, name, node: declarator, functionNode: initializer, bindingNode: declarator }];
+  if (isFunction(initializer)) {
+    return [{ key: name, name, node: declarator, functionNode: initializer, bindingNode: declarator, nonHoistedDeferred: true }];
+  }
+  const wrapped = unwrapReactComponentWrapper(state.sourceCode, initializer);
+  if (wrapped === null) return [];
+  return [{ key: name, name, node: declarator, functionNode: wrapped, bindingNode: declarator, callerOnly: true, nonHoistedDeferred: true }];
+}
+
+// Unwrap React memo/forwardRef calls (including nested memo(forwardRef(...))) to their inner render function.
+function unwrapReactComponentWrapper(sourceCode: SourceCode, node: Node): FunctionNode | null {
+  let current = unwrapExpression(node);
+  let unwrappedAny = false;
+  while (current.type === "CallExpression" && isReactComponentWrapper(sourceCode, current)) {
+    const [firstArg] = current.arguments;
+    if (firstArg === undefined || firstArg.type === "SpreadElement") return null;
+    unwrappedAny = true;
+    current = unwrapExpression(firstArg);
+  }
+  return unwrappedAny && isFunction(current) ? current : null;
+}
+
+// Recognize memo/forwardRef imported from "react", or React.memo/React.forwardRef on an unshadowed global React.
+function isReactComponentWrapper(sourceCode: SourceCode, call: ESTree.CallExpression): boolean {
+  if (isImportedCall(sourceCode, call, REACT_COMPONENT_WRAPPERS, REACT_MODULES)) return true;
+  const callee = unwrapExpression(call.callee);
+  if (
+    callee.type !== "MemberExpression" ||
+    callee.computed ||
+    callee.property.type !== "Identifier" ||
+    !REACT_COMPONENT_WRAPPERS.has(callee.property.name)
+  ) {
+    return false;
+  }
+  const object = unwrapExpression(callee.object);
+  return object.type === "Identifier" && object.name === "React" && isUnshadowedGlobal(sourceCode, object);
 }
 
 function methodName(node: MethodNode): string | null {

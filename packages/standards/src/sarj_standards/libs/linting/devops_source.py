@@ -538,7 +538,8 @@ def _terraform_reports(
             else ProcessOutput(0, "", "")
         )
         changed = tuple(_contained(root, path) for path in output.stdout.splitlines() if path.strip())
-        if bool(changed) != (output.returncode != 0) or any(path not in formatting_paths for path in changed):
+        expected_paths = frozenset(formatting_paths)
+        if bool(changed) != (output.returncode != 0) or any(path not in expected_paths for path in changed):
             message = "Terraform fmt exit and selected path list disagree"
             raise NativeToolError(message)
         findings = tuple(

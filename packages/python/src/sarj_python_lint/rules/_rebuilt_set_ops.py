@@ -64,7 +64,7 @@ def rebuilt_set_operations(
     if not eligible:
         return
     parents = names.context.parents
-    unaliased = eligible - _aliased_or_captured(function)
+    unaliased = eligible - aliased_or_captured(function)
     if not unaliased:
         return
     pending = [_WalkFrame(statement, ()) for statement in function.body]
@@ -127,13 +127,13 @@ def _is_iterator_annotation(annotation: ast.expr, names: RuntimeNames) -> bool:
             return names.imported_qualified(annotation) in _ITERATOR_TYPES
 
 
-def _aliased_or_captured(function: ast.FunctionDef | ast.AsyncFunctionDef) -> frozenset[str]:
+def aliased_or_captured(function: ast.FunctionDef | ast.AsyncFunctionDef) -> frozenset[str]:
     excluded: set[str] = set()
     pending: list[ast.AST] = list(function.body)
     while pending:
         node = pending.pop()
         if isinstance(node, _NESTED_SCOPES):
-            excluded.update(_nested_scope_names(node))
+            excluded.update(nested_scope_names(node))
             continue
         match node:
             case ast.Assign(value=value) | ast.NamedExpr(value=value):
@@ -146,7 +146,7 @@ def _aliased_or_captured(function: ast.FunctionDef | ast.AsyncFunctionDef) -> fr
     return frozenset(excluded)
 
 
-def _nested_scope_names(scope: ast.AST) -> Iterator[str]:
+def nested_scope_names(scope: ast.AST) -> Iterator[str]:
     for node in walk(scope):
         match node:
             case ast.Name(id=name):
@@ -171,6 +171,12 @@ def _direct_value_names(value: ast.expr) -> Iterator[str]:
             yield from _direct_value_names(inner)
         case _:
             pass
+
+
+def target_names(target: ast.expr) -> Iterator[str]:
+    for node in walk(target):
+        if isinstance(node, ast.Name):
+            yield node.id
 
 
 def _is_readonly_set_use(call: ast.Call, parents: Mapping[ast.AST, ast.AST]) -> bool:
@@ -219,10 +225,10 @@ def _is_safe_use(use: ast.Name, parents: Mapping[ast.AST, ast.AST], names: Runti
         case ast.For(iter=iterable) | ast.AsyncFor(iter=iterable) | ast.comprehension(iter=iterable) if iterable is use:
             return True
         case _:
-            return _is_truth_test(use, parents)
+            return is_truth_test(use, parents)
 
 
-def _is_truth_test(node: ast.expr, parents: Mapping[ast.AST, ast.AST]) -> bool:
+def is_truth_test(node: ast.expr, parents: Mapping[ast.AST, ast.AST]) -> bool:
     current: ast.AST = node
     while (parent := parents.get(current)) is not None:
         match parent:
@@ -273,7 +279,7 @@ def _loop_children(
         yield _WalkFrame(node.iter, loops)
     else:
         yield _WalkFrame(node.test, inner)
-    tail_loops = _suite_exiting_tail_loops(node.body, inner)
+    tail_loops = suite_exiting_tail_loops(node.body, inner)
     yield from (_WalkFrame(statement, tail_loops.get(statement, inner)) for statement in node.body)
     yield from (_WalkFrame(statement, loops) for statement in node.orelse)
 
@@ -318,11 +324,11 @@ def _exiting_statement_loops(node: ast.AST, loops: tuple[ast.AST, ...]) -> dict[
             return {}
     result: dict[ast.AST, tuple[ast.AST, ...]] = {}
     for suite in suites:
-        result.update(_suite_exiting_tail_loops(suite, loops))
+        result.update(suite_exiting_tail_loops(suite, loops))
     return result
 
 
-def _suite_exiting_tail_loops(
+def suite_exiting_tail_loops(
     suite: Sequence[ast.stmt], loops: tuple[ast.AST, ...]
 ) -> dict[ast.AST, tuple[ast.AST, ...]]:
     if not suite or not isinstance(suite[-1], _EXITS):
@@ -330,12 +336,12 @@ def _suite_exiting_tail_loops(
     exit_loops = loops[:-1] if isinstance(suite[-1], ast.Break) else ()
     start = 0
     for index, statement in enumerate(suite[:-1]):
-        if _contains_continue((statement,)):
+        if contains_continue((statement,)):
             start = index + 1
     return dict.fromkeys(suite[start:], exit_loops)
 
 
-def _contains_continue(statements: Sequence[ast.stmt]) -> bool:
+def contains_continue(statements: Sequence[ast.stmt]) -> bool:
     pending: list[ast.AST] = list(statements)
     while pending:
         current = pending.pop()
