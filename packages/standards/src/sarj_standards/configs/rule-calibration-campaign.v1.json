@@ -1705,6 +1705,14 @@
       "result": "Promoted SARJ670 (no-false-default-in-patch-model) from warning to error. Verified 0 false positives across 23,931 third-party files and first-party Python codebases."
     },
     {
+      "task": "rule-audit/python/no-fastapi-default-parameter-marker",
+      "family": "python",
+      "ruleId": "no-fastapi-default-parameter-marker",
+      "state": "pending",
+      "evidence": "Calibrated across 9,720 Python files in four repositories (three consumer repositories plus code-standards dogfood): 26 findings total (1 sub-dependency function and 25 add_api_route handler parameters across 7 endpoints), 26/26 inspected true positives, 0 false positives, 0 duplicates with SARJ094 or Ruff FAST002; 5-round consumer corpus median 2,064.98 ms across 1,461 files. Live FastAPI 0.165 probe proved direct Python calls return truthy fastapi.params.* sentinel objects for default Depends/Form markers while Annotated[...] preserves byte-identical OpenAPI schemas and raises TypeError on missing required arguments. 18 focused tests cover all 9 markers, aliased and module-qualified imports, add_api_route, WebSocket, hidden routes, class dependencies, visible-route SARJ094 exclusions, lookalikes, version gating, tests, generated files, and suppressions.",
+      "outcome": "Introduce SARJ885 (no-fastapi-default-parameter-marker) at WARNING without autofix for FastAPI >= 0.95 on non-visible-decorated functions. Promote only after warning rollout settles."
+    },
+    {
       "task": "rule-audit/python/no-fastapi-http-exception-handler",
       "family": "python",
       "ruleId": "no-fastapi-http-exception-handler",

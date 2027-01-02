@@ -35586,6 +35586,50 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-fastapi-default-parameter-marker": {
+      "sourceSha256": "23f504ed447fb11259386cc46a072f015fcfa462a3ec30dbc9cb3d7ae71fb5dc",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "deps.py",
+              "source": "from typing import Annotated\n\nfrom fastapi import Depends\n\n\ndef get_current_user() -> str:\n    return \"alice\"\n\n\nasync def require_admin(user: Annotated[str, Depends(get_current_user)]) -> str:\n    return user\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\nversion = \"0.1\"\ndependencies = [\"fastapi>=0.95\"]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "deps.py",
+          "id": "dependency-annotated-marker",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "FastAPI dependency declares Depends() inside Annotated"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "deps.py",
+              "source": "from fastapi import Depends\n\n\ndef get_current_user() -> str:\n    return \"alice\"\n\n\nasync def require_admin(user: str = Depends(get_current_user)) -> str:\n    return user\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\nversion = \"0.1\"\ndependencies = [\"fastapi>=0.95\"]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "deps.py",
+          "id": "dependency-default-marker",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "FastAPI dependency uses Depends() as a Python default value"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-fastapi-http-exception-handler": {
       "sourceSha256": "f6f283f867dae580b25f05e350a058bb794198df78a4603a44f3d3e1ac426852",
       "examples": [
