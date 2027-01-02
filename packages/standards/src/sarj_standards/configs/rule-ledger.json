@@ -694,6 +694,7 @@
       "no-browser-blocking-dialogs",
       "no-browser-read-in-state-init",
       "no-busy-label-in-closing-action",
+      "no-canceled-effect-guard",
       "no-check-then-update",
       "no-client-server-action-error-inspection",
       "no-client-side-data-fetching",

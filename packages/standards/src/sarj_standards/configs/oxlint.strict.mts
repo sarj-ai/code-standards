@@ -1026,6 +1026,7 @@ const RULES = {
   "@sarj/no-bespoke-api-case-conversion": "error",
   "@sarj/no-boolean-selector-parameter": "warn",
   "@sarj/no-broad-return-type": "error",
+  "@sarj/no-canceled-effect-guard": "warn",
   "@sarj/no-client-server-action-error-inspection": "error",
   "@sarj/no-client-side-data-fetching": "error",
   "@sarj/no-comment-cruft": "error",
