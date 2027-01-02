@@ -2014,6 +2014,14 @@
       "state": "pending"
     },
     {
+      "task": "rule-audit/python/no-legacy-http-status-name",
+      "family": "python",
+      "ruleId": "no-legacy-http-status-name",
+      "state": "pending",
+      "evidence": "Calibrated across three product repositories and this repository (9,674 Python files): 393 findings in 86 files (384, 9, 0, 0). Zero findings in projects targeting Python <= 3.12 (13 legacy uses cleanly skipped by requires-python >= 3.13 gating). All 9 findings in the smaller product repository and a deterministic SHA256-ranked stratified sample of 50 findings in the larger repository were inspected: 59/59 true positives, 0 false positives. In-memory safe autofix converged in one pass on all 86 files with zero syntax errors or second-pass diffs. Five-round timing median on 1,460 Python files: 2,058 ms.",
+      "outcome": "Introduce SARJ889 at WARNING with safe autofix for resolved attribute accesses and aliased from-imports. Keep unaliased from-imports manual so callers and re-exports stay explicit."
+    },
+    {
       "task": "rule-audit/python/no-length-assert-before-unpacking",
       "family": "python",
       "ruleId": "no-length-assert-before-unpacking",
@@ -5263,6 +5271,14 @@
       "state": "pending",
       "evidence": "Six fixed bugs in three repositories compared the merge that checkout makes with the older base commit in the event; a check then failed on lines that other people had merged. Replayed on the commit before each fix, the rule reports four, and is silent about those steps after the fix. The two it misses kept the base in a shell helper, or named the head commit beside it without using the merge's parent. Read over 203 workflows of this repository and seven others: 22 findings, 21 true; one step sets the variable for a command that may not read it. One true finding hides a missing version bump, because someone else's bump counts. This repository's generated Standards workflow had the same base in every adopter and is fixed with the rule. In 130 public workflows that name the event base, 31 findings were read, 30 true; one passes both the branch and the commit to a resolver. Two reviews with samples found a crash on recursive aliases, a slow pattern and false alarms for fetch-only steps, a head commit in job values, jobs that leave the merge or skip pull requests, and actions that look a commit up; all are fixed and tested. Neither actionlint nor zizmor reports this.",
       "outcome": "Ship SARJ356 at warning, without autofix, because the replacement depends on the checkout depth and the other triggers. Promote to error after a warning release."
+    },
+    {
+      "task": "rule-audit/text/workflow-terraform-plugin-cache",
+      "family": "text",
+      "ruleId": "workflow-terraform-plugin-cache",
+      "state": "pending",
+      "evidence": "Motivated by a workflow validation job running 25 sequential terraform init calls (10 inline workflow steps plus helper scripts) with no TF_PLUGIN_CACHE_DIR, taking 91-95 s; configuring TF_PLUGIN_CACHE_DIR via GITHUB_ENV with actions/cache reduced that job to 70 s cold and 61 s warm (-34%). Scanned 133 workflow and composite action files across five repositories (0 findings on current heads, 1 true positive on the pre-fix validation workflow) and 34 public GitHub Actions workflows containing terraform init (6 findings across 6 workflows, 6 of 6 inspected true positives, 0 false positives).",
+      "outcome": "Ship SARJ359 at warning, without autofix, because the cache directory and optional actions/cache key depend on runner layout and lockfile paths. Promote to error after a warning release."
     },
     {
       "task": "rule-audit/text/workflow-tool-version-matches-mise",

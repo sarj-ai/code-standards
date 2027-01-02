@@ -8509,7 +8509,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-dropped-load-failure": {
-      "sourceSha256": "5b8e8eea2f89d07b4596b3f5d37d680a21b8344cae692889237b09f235e5f573",
+      "sourceSha256": "3c445cea8bbf23f010367780a0dd71acd37ba66008ee4e9e3f8c999a642ba1bd",
       "examples": [
         {
           "expectedCount": 0,
@@ -35972,6 +35972,55 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-legacy-http-status-name": {
+      "sourceSha256": "aa0094385320eef1877889ed001a72f6f8e4512f584cdce37a6d02c6a66a96b9",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "api.py",
+              "source": "from http import HTTPStatus\n\n\ndef validation_status() -> HTTPStatus:\n    return HTTPStatus.UNPROCESSABLE_CONTENT\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\nversion = \"0.1\"\nrequires-python = \">=3.13\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "api.py",
+          "id": "canonical-http-status",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Canonical RFC 9110 HTTPStatus member"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "api.py",
+              "source": "from http import HTTPStatus\n\n\ndef validation_status() -> HTTPStatus:\n    return HTTPStatus.UNPROCESSABLE_ENTITY\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\nversion = \"0.1\"\nrequires-python = \">=3.13\"\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "api.py",
+              "source": "from http import HTTPStatus\n\n\ndef validation_status() -> HTTPStatus:\n    return HTTPStatus.UNPROCESSABLE_CONTENT\n"
+            }
+          ],
+          "focusPath": "api.py",
+          "id": "legacy-http-status",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Legacy HTTPStatus alias on Python 3.13+"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-length-assert-before-unpacking": {
       "sourceSha256": "0972afbdb29b3c76ce6b535a0394042a4ee7447c0660a48714e9648dfa541291",
       "examples": [
@@ -60044,6 +60093,42 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "The first parent of the merge is the target it was built on"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "text:workflow-terraform-plugin-cache": {
+      "sourceSha256": "4b0cc71eaa80ce84a3369b3b0d3fa258a4a9e8dc88d40b09a321e2dfea16643f",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": ".github/workflows/iac.yml",
+              "source": "on: push\njobs:\n  validate:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 15\n    steps:\n      - name: Configure Terraform plugin cache\n        run: |\n          mkdir -p \"$RUNNER_TEMP/terraform-plugin-cache\"\n          printf 'TF_PLUGIN_CACHE_DIR=%s\\n' \"$RUNNER_TEMP/terraform-plugin-cache\" >>\"$GITHUB_ENV\"\n      - name: Validate network stack\n        run: terraform -chdir=iac/network init -backend=false\n      - name: Validate app stack\n        run: terraform -chdir=iac/app init -backend=false\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": ".github/workflows/iac.yml",
+          "id": "cached-repeated-init",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "TF_PLUGIN_CACHE_DIR is exported to GITHUB_ENV before the init steps"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": ".github/workflows/iac.yml",
+              "source": "on: push\njobs:\n  validate:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 15\n    steps:\n      - name: Validate network stack\n        run: terraform -chdir=iac/network init -backend=false\n      - name: Validate app stack\n        run: terraform -chdir=iac/app init -backend=false\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": ".github/workflows/iac.yml",
+          "id": "uncached-repeated-init",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A job runs terraform init twice without TF_PLUGIN_CACHE_DIR"
         }
       ],
       "optionsSchemaSource": null

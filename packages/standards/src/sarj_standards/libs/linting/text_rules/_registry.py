@@ -42,6 +42,7 @@ from sarj_standards.libs.linting.text_rules.workflow_pull_request_concurrency im
 from sarj_standards.libs.linting.text_rules.workflow_runner_image_version import WorkflowRunnerImageVersion
 from sarj_standards.libs.linting.text_rules.workflow_setup_terraform_wrapper import WorkflowSetupTerraformWrapper
 from sarj_standards.libs.linting.text_rules.workflow_stale_pull_request_base import WorkflowStalePullRequestBase
+from sarj_standards.libs.linting.text_rules.workflow_terraform_plugin_cache import WorkflowTerraformPluginCache
 from sarj_standards.libs.linting.text_rules.workflow_tool_version_matches_mise import WorkflowToolVersionMatchesMise
 
 
@@ -68,6 +69,7 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         WorkflowRunnerImageVersion.id: WorkflowRunnerImageVersion,
         WorkflowSetupTerraformWrapper.id: WorkflowSetupTerraformWrapper,
         WorkflowStalePullRequestBase.id: WorkflowStalePullRequestBase,
+        WorkflowTerraformPluginCache.id: WorkflowTerraformPluginCache,
         SubshellMaskedPipelineFailure.id: SubshellMaskedPipelineFailure,
         AgentInstructionBudget.id: AgentInstructionBudget,
         NoShellComments.id: NoShellComments,
