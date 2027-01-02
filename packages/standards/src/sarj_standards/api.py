@@ -1774,7 +1774,8 @@ def _selection_coverage(
     upstream_rules: UpstreamRules,
 ) -> list[CoverageNotice]:
     coverage: list[CoverageNotice] = []
-    excluded = sum(Path(item).is_file() and item not in active_selected for item in selected)
+    active = frozenset(active_selected)
+    excluded = sum(Path(item).is_file() and item not in active for item in selected)
     if excluded:
         coverage.append(
             CoverageNotice(
