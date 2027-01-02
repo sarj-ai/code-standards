@@ -223,7 +223,7 @@ import { NO_SERVER_ONLY_MOCK_DOCUMENTATION } from "./no-server-only-mock.js";
 import { NO_SHARED_MUTABLE_ZOD_DEFAULT_DOCUMENTATION } from "./no-shared-mutable-zod-default.js";
 import { NO_SHARED_MUTABLE_ZOD_FALLBACK_DOCUMENTATION } from "./no-shared-mutable-zod-fallback.js";
 import { NO_SHARED_REQUEST_AND_SERVER_ERROR_STATUS_DOCUMENTATION } from "./no-shared-request-and-server-error-status.js";
-import { NO_SHORT_ARABIC_WEEKDAY_DOCUMENTATION } from "./no-short-arabic-weekday.js";
+import { NO_SHORT_AR_WEEKDAY_DOCUMENTATION } from "./no-short-ar-weekday.js";
 import { NO_SILENT_CALL_ROOM_FAILURE_DOCUMENTATION } from "./no-silent-call-room-failure.js";
 import { NO_SILENT_PROMISE_CATCH_DOCUMENTATION } from "./no-silent-promise-catch.js";
 import { NO_SILENT_ZOD_RECOVERY_DOCUMENTATION } from "./no-silent-zod-recovery.js";
@@ -650,7 +650,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-shared-mutable-zod-default": NO_SHARED_MUTABLE_ZOD_DEFAULT_DOCUMENTATION,
   "no-shared-mutable-zod-fallback": NO_SHARED_MUTABLE_ZOD_FALLBACK_DOCUMENTATION,
   "no-shared-request-and-server-error-status": NO_SHARED_REQUEST_AND_SERVER_ERROR_STATUS_DOCUMENTATION,
-  "no-short-arabic-weekday": NO_SHORT_ARABIC_WEEKDAY_DOCUMENTATION,
+  "no-short-ar-weekday": NO_SHORT_AR_WEEKDAY_DOCUMENTATION,
   "no-silent-call-room-failure": NO_SILENT_CALL_ROOM_FAILURE_DOCUMENTATION,
   "no-silent-promise-catch": NO_SILENT_PROMISE_CATCH_DOCUMENTATION,
   "no-silent-zod-recovery": NO_SILENT_ZOD_RECOVERY_DOCUMENTATION,

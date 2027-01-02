@@ -17659,8 +17659,8 @@
       ],
       "optionsSchemaSource": null
     },
-    "oxlint:no-short-arabic-weekday": {
-      "sourceSha256": "0686ed4d4a34c8b02d0ff13c1f6d7420077030ffb91f6591e251f1b8efb10c80",
+    "oxlint:no-short-ar-weekday": {
+      "sourceSha256": "178cd2b46cfab44919d64211e1cf792f0acf2f4a3a6d9e86e754d6bab6989a32",
       "examples": [
         {
           "expectedCount": 0,

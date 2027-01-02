@@ -1282,7 +1282,7 @@
     "@sarj/no-manual-currency-format": {
       "level": "warn"
     },
-    "@sarj/no-short-arabic-weekday": {
+    "@sarj/no-short-ar-weekday": {
       "level": "warn"
     },
     "@sarj/require-motion-button-type": {

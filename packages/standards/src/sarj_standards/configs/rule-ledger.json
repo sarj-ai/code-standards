@@ -875,7 +875,7 @@
       "no-shared-mutable-zod-default",
       "no-shared-mutable-zod-fallback",
       "no-shared-request-and-server-error-status",
-      "no-short-arabic-weekday",
+      "no-short-ar-weekday",
       "no-silent-call-room-failure",
       "no-silent-promise-catch",
       "no-silent-zod-recovery",
