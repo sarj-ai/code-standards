@@ -3612,6 +3612,14 @@
       "outcome": "Promoted prefer-monotonic-for-elapsed-time from warning to error."
     },
     {
+      "task": "rule-audit/python/prefer-named-field-constraint-alias",
+      "family": "python",
+      "ruleId": "prefer-named-field-constraint-alias",
+      "state": "pending",
+      "evidence": "Calibrated across three production Python repositories (201 findings total: 166, 20, and 15; 201/201 inspected true positives, 0 false positives). Independent adversarial review audited 17 edge cases (nested union None preservation, nullable alias bypass, metadata-bearing aliases and container elements, rebound/conditional imports, PrivateAttr/model_config/Final, tuple-unpacked TypeVars, SARJ614/SARJ891 boundaries, private module segments, declaration-order bypass, snippet mode, dotted and __init__.py imports, outer Annotated masking, class-body compound shadowing, negated constants, and lazy TypeVar scanning); all fixed with focused regression tests.",
+      "outcome": "Introduce SARJ893 (prefer-named-field-constraint-alias) at WARNING without autofix because choosing a domain-meaningful alias name and placement is semantic. Promote only after warning rollout settles."
+    },
+    {
       "task": "rule-audit/python/prefer-named-literal-alias",
       "family": "python",
       "ruleId": "prefer-named-literal-alias",

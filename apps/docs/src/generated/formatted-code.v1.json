@@ -48425,6 +48425,104 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:prefer-named-field-constraint-alias": {
+      "sourceSha256": "ef0982f0987d587d933bff8d7ea5d2c78bcf62c97d140a572abcae50c2f25036",
+      "examples": [
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "app/domain.py",
+              "source": "from enum import StrEnum\n\n\nclass Language(StrEnum):\n    EN = \"en\"\n    AR = \"ar\"\n"
+            },
+            {
+              "path": "app/jobs.py",
+              "source": "from pydantic import BaseModel, Field\n\nfrom app.domain import Language\n\n\nclass VoiceJob(BaseModel, strict=True):\n    language: Language = Field(strict=False)\n"
+            },
+            {
+              "path": "app/summaries.py",
+              "source": "from pydantic import BaseModel, Field\n\nfrom app.domain import Language\n\n\nclass CallSummary(BaseModel, strict=True):\n    source_language: Language = Field(strict=False)\n    target_language: Language | None = Field(default=None, strict=False)\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/summaries.py",
+          "id": "cross-module-repeated-constraint",
+          "outcome": "reject",
+          "scenarioId": "cross-module",
+          "title": "Two modules in a distribution repeat a constrained domain type"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/domain.py",
+              "source": "from enum import StrEnum\nfrom typing import Annotated\n\nfrom pydantic import Field\n\n\nclass Language(StrEnum):\n    EN = \"en\"\n    AR = \"ar\"\n\n\nCoercedLanguage = Annotated[Language, Field(strict=False)]\n"
+            },
+            {
+              "path": "app/jobs.py",
+              "source": "from pydantic import BaseModel\n\nfrom app.domain import CoercedLanguage\n\n\nclass VoiceJob(BaseModel, strict=True):\n    language: CoercedLanguage\n"
+            },
+            {
+              "path": "app/summaries.py",
+              "source": "from pydantic import BaseModel\n\nfrom app.domain import CoercedLanguage\n\n\nclass CallSummary(BaseModel, strict=True):\n    source_language: CoercedLanguage\n    target_language: CoercedLanguage | None = None\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/summaries.py",
+          "id": "cross-module-shared-constraint",
+          "outcome": "accept",
+          "scenarioId": "cross-module",
+          "title": "Modules import one shared constrained domain alias"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/models.py",
+              "source": "from typing import Annotated\n\nfrom pydantic import BaseModel, Field\n\nMAX_KEY_LEN = 256\nStoragePath = Annotated[str, Field(min_length=1, max_length=MAX_KEY_LEN)]\n\n\nclass UploadRequest(BaseModel):\n    storage_path: StoragePath\n\n\nclass ConfirmUpload(BaseModel):\n    file_key: StoragePath\n\n\nclass DiscardUpload(BaseModel):\n    file_key: StoragePath\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/models.py",
+          "id": "named-field-constraint",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Models reuse one named Annotated constraint alias"
+        },
+        {
+          "expectedCount": 3,
+          "files": [
+            {
+              "path": "app/models.py",
+              "source": "from pydantic import BaseModel, Field\n\nMAX_KEY_LEN = 256\n\n\nclass UploadRequest(BaseModel):\n    storage_path: str = Field(min_length=1, max_length=MAX_KEY_LEN)\n\n\nclass ConfirmUpload(BaseModel):\n    file_key: str = Field(min_length=1, max_length=MAX_KEY_LEN)\n\n\nclass DiscardUpload(BaseModel):\n    file_key: str = Field(min_length=1, max_length=MAX_KEY_LEN)\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/models.py",
+          "id": "repeated-field-constraint",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Three models repeat the same constrained field type"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:prefer-named-literal-alias": {
       "sourceSha256": "6f7c1350a6b2a114a05013185bdd2586d23d2a0a92137283efb2f1d8eac883c2",
       "examples": [
