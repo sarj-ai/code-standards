@@ -641,7 +641,7 @@
   },
   "src/rules/no-quadratic-lookup-in-loop.ts": {
     "@sarj/no-frontend-comments": {
-      "count": 3
+      "count": 1
     }
   },
   "src/rules/no-query-error-before-data.ts": {
