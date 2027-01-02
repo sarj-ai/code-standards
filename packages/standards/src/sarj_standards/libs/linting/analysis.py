@@ -84,6 +84,7 @@ _LINE_REFERENCE_RULES = frozenset(
         ("oxlint", "@sarj/no-duplicate-module-function"),
         ("oxlint", "@sarj/no-duplicate-type-declaration"),
         ("oxlint", "@sarj/no-redeclared-zod-brand"),
+        ("oxlint", "@sarj/prefer-shared-zod-constraint"),
         ("sarj-python-lint", "duplicate-module-helper"),
         ("sarj-python-lint", "duplicate-pytest-fixture-params"),
         ("sarj-python-lint", "no-duplicate-dunder-all-entry"),

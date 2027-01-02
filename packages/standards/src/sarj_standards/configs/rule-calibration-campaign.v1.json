@@ -8186,6 +8186,14 @@
       "outcome": "Promoted prefer-shared-nonempty-string-schema from warning to error."
     },
     {
+      "task": "rule-audit/typescript/prefer-shared-zod-constraint",
+      "family": "typescript",
+      "ruleId": "prefer-shared-zod-constraint",
+      "state": "pending",
+      "evidence": "Calibrated across five repositories (71 findings across 20 files in product repo A, 4 across 2 files in product repo B, 123 across 44 files in product repo C, 83 across 30 files in a demo repository, and 0 in this repository; full single-rule Oxlint runs took 0.9s to 2.8s on product repos). All sampled findings are genuine repeated regex, bounded-interval, piped, constant-bound, or custom-message primitive schemas; stock non-empty strings, generic numeric lower bounds, branded chains, dynamic callbacks, local-constant cross-file collisions, type-only exports, and stateful regexes are excluded. 60 focused unit tests cover within-file, cross-file, shadowing (including StaticBlock, TSParameterProperty, and hoisted var), TDZ, mutation, and package-boundary edge cases.",
+      "outcome": "Introduce at WARNING without an autofix, because extracting or choosing the shared schema module requires a human name and ownership decision."
+    },
+    {
       "task": "rule-audit/typescript/prefer-shared-zod-enum",
       "family": "typescript",
       "ruleId": "prefer-shared-zod-enum",

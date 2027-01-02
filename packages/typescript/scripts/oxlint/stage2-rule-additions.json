@@ -145,6 +145,9 @@
     "@sarj/prefer-shared-nonempty-string-schema": {
       "level": "error"
     },
+    "@sarj/prefer-shared-zod-constraint": {
+      "level": "warn"
+    },
     "@sarj/prefer-typed-cli": {
       "level": "error"
     },

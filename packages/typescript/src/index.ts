@@ -356,6 +356,7 @@ import preferShadcnComposites from "./rules/prefer-shadcn-composites.js";
 import preferShadcnPrimitives from "./rules/prefer-shadcn-primitives.js";
 import preferShadcnSurfaces from "./rules/prefer-shadcn-surfaces.js";
 import preferSharedNonemptyStringSchema from "./rules/prefer-shared-nonempty-string-schema.js";
+import preferSharedZodConstraint from "./rules/prefer-shared-zod-constraint.js";
 import preferSharedZodEnum from "./rules/prefer-shared-zod-enum.js";
 import preferSomeOrFindOverFilter from "./rules/prefer-some-or-find-over-filter.js";
 import preferStrictRequestSchema from "./rules/prefer-strict-request-schema.js";
@@ -785,6 +786,7 @@ const RULES = {
   "prefer-shadcn-primitives": preferShadcnPrimitives,
   "prefer-shadcn-surfaces": preferShadcnSurfaces,
   "prefer-shared-nonempty-string-schema": preferSharedNonemptyStringSchema,
+  "prefer-shared-zod-constraint": preferSharedZodConstraint,
   "prefer-shared-zod-enum": preferSharedZodEnum,
   "prefer-some-or-find-over-filter": preferSomeOrFindOverFilter,
   "prefer-strict-request-schema": preferStrictRequestSchema,
