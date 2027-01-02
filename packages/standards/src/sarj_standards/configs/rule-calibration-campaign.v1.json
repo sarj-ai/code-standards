@@ -7381,6 +7381,14 @@
       "outcome": "Publish as a warning without autofix, because the caller may have to read the body of an error response. Skip handlers below agent, mcp, tool, voice and webhook folders. Answers built by a local response helper or in a function that receives the parsed JSON as an argument are known misses."
     },
     {
+      "task": "rule-audit/typescript/no-success-status-for-missing-configuration",
+      "family": "typescript",
+      "ruleId": "no-success-status-for-missing-configuration",
+      "state": "pending",
+      "evidence": "A separate syntax count of eleven consumer repositories listed every answer in an if that reports a failure with a success status. The rule reports 215 answers, all in one repository of demo applications. The condition of each was read: each tests for an absent database or setting. One is a voice tool in a file outside the skipped names, where the success status may be on purpose. More than 50 answers to the same database check there already use 503. About 5 answers of this kind are missed, such as those that test a list of missing settings.",
+      "outcome": "Publish as a warning without autofix, because the caller may have to read the body of an error response. Skip files and folders named for agents, tools, voice, MCP or webhooks. Functions are recognized by name, so a list of missing settings, a destructured binding and other names are known misses."
+    },
+    {
       "task": "rule-audit/typescript/no-swap-prone-positional-parameters",
       "family": "typescript",
       "ruleId": "no-swap-prone-positional-parameters",

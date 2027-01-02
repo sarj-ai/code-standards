@@ -904,6 +904,7 @@
       "no-stuck-busy-flag",
       "no-success-status-for-caught-failure",
       "no-success-status-for-invalid-request",
+      "no-success-status-for-missing-configuration",
       "no-swap-prone-positional-parameters",
       "no-tailwind-important",
       "no-tautological-expect",

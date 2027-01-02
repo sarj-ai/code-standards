@@ -248,6 +248,7 @@ import { NO_STRING_CONCAT_IN_LOOP_DOCUMENTATION } from "./no-string-concat-in-lo
 import { NO_STUCK_BUSY_FLAG_DOCUMENTATION } from "./no-stuck-busy-flag.js";
 import { NO_SUCCESS_STATUS_FOR_CAUGHT_FAILURE_DOCUMENTATION } from "./no-success-status-for-caught-failure.js";
 import { NO_SUCCESS_STATUS_FOR_INVALID_REQUEST_DOCUMENTATION } from "./no-success-status-for-invalid-request.js";
+import { NO_SUCCESS_STATUS_FOR_MISSING_CONFIGURATION_DOCUMENTATION } from "./no-success-status-for-missing-configuration.js";
 import { NO_SWAP_PRONE_POSITIONAL_PARAMETERS_DOCUMENTATION } from "./no-swap-prone-positional-parameters.js";
 import { NO_TAILWIND_IMPORTANT_DOCUMENTATION } from "./no-tailwind-important.js";
 import { NO_TAUTOLOGICAL_EXPECT_DOCUMENTATION } from "./no-tautological-expect.js";
@@ -681,6 +682,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-stuck-busy-flag": NO_STUCK_BUSY_FLAG_DOCUMENTATION,
   "no-success-status-for-caught-failure": NO_SUCCESS_STATUS_FOR_CAUGHT_FAILURE_DOCUMENTATION,
   "no-success-status-for-invalid-request": NO_SUCCESS_STATUS_FOR_INVALID_REQUEST_DOCUMENTATION,
+  "no-success-status-for-missing-configuration": NO_SUCCESS_STATUS_FOR_MISSING_CONFIGURATION_DOCUMENTATION,
   "no-swap-prone-positional-parameters": NO_SWAP_PRONE_POSITIONAL_PARAMETERS_DOCUMENTATION,
   "no-tailwind-important": NO_TAILWIND_IMPORTANT_DOCUMENTATION,
   "no-tautological-expect": NO_TAUTOLOGICAL_EXPECT_DOCUMENTATION,
