@@ -1212,6 +1212,42 @@ ruleTester({ lang: "tsx" }).run("stepdown JSX components", rule, {
       name: "pins a JSX helper component with a top-level property assignment",
       code: "function Helper() { return <div />; }\nHelper.displayName = 'Helper';\nexport function Page() { return <Helper />; }",
     },
+    {
+      name: "allows a helper below its memo-wrapped caller",
+      code: 'import { memo } from "react";\nconst Page = memo(function Page() { return <Helper />; });\nfunction Helper() { return <div />; }',
+    },
+    {
+      name: "does not treat a shadowed local memo as React.memo",
+      code: "const memo = (fn: () => unknown) => fn();\nfunction Helper() { return <div />; }\nconst Page = memo(function Page() { return <Helper />; });",
+    },
+    {
+      name: "does not treat an unimported bare memo call as React.memo",
+      code: "function Helper() { return <div />; }\nconst Page = memo(function Page() { return <Helper />; });",
+    },
+    {
+      name: "does not treat memo imported from a non-react module as React.memo",
+      code: 'import { memo } from "./memo";\nfunction Helper() { return <div />; }\nconst Page = memo(function Page() { return <Helper />; });',
+    },
+    {
+      name: "does not treat a shadowed local React.memo as React.memo",
+      code: "const React = { memo: (fn: () => unknown) => fn() };\nfunction Helper() { return <div />; }\nconst Page = React.memo(function Page() { return <Helper />; });",
+    },
+    {
+      name: "does not report a memo-wrapped component itself as a movable helper",
+      code: 'import { memo } from "react";\nconst Board = memo(function Board() { return <div />; });\nexport function Overview() { return <Board />; }',
+    },
+    {
+      name: "does not move a const helper across an eager barrier before a memo caller",
+      code: 'import { memo } from "react";\nconst isRow = (line: string) => line.length > 0;\ninit();\nconst Blocks = memo(function Blocks({ line }: { line: string }) { return <span>{isRow(line)}</span>; });',
+    },
+    {
+      name: "keeps memo as a runtime barrier for a const helper called below it",
+      code: 'import { memo } from "react";\nconst helper = () => 1;\nconst Other = memo(function Other() { return <div />; });\nexport function run() { return helper(); }',
+    },
+    {
+      name: "allows mutual recursion between a helper and a memo-wrapped component",
+      code: 'import { memo } from "react";\nfunction Helper() { return <Board />; }\nconst Board = memo(function Board() { return <Helper />; });',
+    },
   ],
   invalid: [
     {
@@ -1255,6 +1291,60 @@ ruleTester({ lang: "tsx" }).run("stepdown JSX components", rule, {
       code: "export function Page() {\n  function Badge() { return <span />; }\n  function Row() { return <Badge />; }\n  return <Row />;\n}",
       output: "export function Page() {\n  function Row() { return <Badge />; }\n  function Badge() { return <span />; }\n  return <Row />;\n}",
       errors: [helperAbove({ helper: "Badge", caller: "Row" })],
+    },
+    {
+      name: "reports and autofixes a function helper above a memo-wrapped component caller",
+      code: 'import { memo } from "react";\n\nfunction Helper() { return <div />; }\n\nconst Page = memo(function Page() { return <Helper />; });',
+      output: 'import { memo } from "react";\n\nconst Page = memo(function Page() { return <Helper />; });\n\nfunction Helper() { return <div />; }',
+      errors: [helperAbove({ helper: "Helper", caller: "Page" })],
+    },
+    {
+      name: "reports a const arrow helper directly above a memo-wrapped component caller",
+      code: 'import { memo } from "react";\nconst isRow = (line: string) => line.length > 0;\nconst Blocks = memo(function BlocksView({ line }: { line: string }) { return <span>{isRow(line)}</span>; });',
+      output: null,
+      errors: [helperAbove({ helper: "isRow", caller: "Blocks" })],
+    },
+    {
+      name: "reports and autofixes a function helper above an exported forwardRef component caller",
+      code: 'import { forwardRef } from "react";\nfunction Helper() { return <div />; }\nexport const Composer = forwardRef<HTMLDivElement, { label: string }>(function Composer(_props, _ref) { return <Helper />; });',
+      output: 'import { forwardRef } from "react";\nexport const Composer = forwardRef<HTMLDivElement, { label: string }>(function Composer(_props, _ref) { return <Helper />; });\nfunction Helper() { return <div />; }',
+      errors: [helperAbove({ helper: "Helper", caller: "Composer" })],
+    },
+    {
+      name: "reports and autofixes a function helper above a nested memo(forwardRef(...)) caller",
+      code: 'import { forwardRef, memo } from "react";\nfunction Helper() { return <div />; }\nexport const Composer = memo(forwardRef<HTMLDivElement, { label: string }>(function Composer(_props, _ref) { return <Helper />; }));',
+      output: 'import { forwardRef, memo } from "react";\nexport const Composer = memo(forwardRef<HTMLDivElement, { label: string }>(function Composer(_props, _ref) { return <Helper />; }));\nfunction Helper() { return <div />; }',
+      errors: [helperAbove({ helper: "Helper", caller: "Composer" })],
+    },
+    {
+      name: "reports and autofixes a function helper above a React.memo caller (default import)",
+      code: 'import React from "react";\nfunction Helper() { return <div />; }\nconst Page = React.memo(() => <Helper />);',
+      output: 'import React from "react";\nconst Page = React.memo(() => <Helper />);\nfunction Helper() { return <div />; }',
+      errors: [helperAbove({ helper: "Helper", caller: "Page" })],
+    },
+    {
+      name: "reports and autofixes a function helper above a React.forwardRef caller (namespace import)",
+      code: 'import * as React from "react";\nfunction Helper() { return <div />; }\nconst Input = React.forwardRef((_props, _ref) => <Helper />);',
+      output: 'import * as React from "react";\nconst Input = React.forwardRef((_props, _ref) => <Helper />);\nfunction Helper() { return <div />; }',
+      errors: [helperAbove({ helper: "Helper", caller: "Input" })],
+    },
+    {
+      name: "reports and autofixes a function helper above an unshadowed global React.memo caller",
+      code: "function Helper() { return <div />; }\nconst Page = React.memo(function Page() { return <Helper />; });",
+      output: "const Page = React.memo(function Page() { return <Helper />; });\nfunction Helper() { return <div />; }",
+      errors: [helperAbove({ helper: "Helper", caller: "Page" })],
+    },
+    {
+      name: "reports and autofixes a function helper above a default-exported memo component",
+      code: 'import { memo } from "react";\nfunction Helper() { return <div />; }\nexport default memo(function Page() { return <Helper />; });',
+      output: 'import { memo } from "react";\nexport default memo(function Page() { return <Helper />; });\nfunction Helper() { return <div />; }',
+      errors: [helperAbove({ helper: "Helper", caller: "Page" })],
+    },
+    {
+      name: "reports and autofixes a function helper above an aliased memo import",
+      code: 'import { memo as m } from "react";\nfunction Helper() { return <div />; }\nconst Page = m(function Page() { return <Helper />; });',
+      output: 'import { memo as m } from "react";\nconst Page = m(function Page() { return <Helper />; });\nfunction Helper() { return <div />; }',
+      errors: [helperAbove({ helper: "Helper", caller: "Page" })],
     },
   ],
 });

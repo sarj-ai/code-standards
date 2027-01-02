@@ -12,7 +12,11 @@ import { tsVariable } from "../types.js";
 import { forEachAstChild, isFunction, parentOf, type VisitorKeys } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
-import { findVariable } from "../utils/static-string.js";
+import { findVariable, isUnshadowedGlobal } from "../utils/static-string.js";
+import { isImportedCall } from "./_import-binding.js";
+
+const REACT_COMPONENT_WRAPPERS: ReadonlySet<string> = new Set(["memo", "forwardRef"]);
+const REACT_MODULES: ReadonlySet<string> = new Set(["react"]);
 
 type FunctionNode = ESTree.ArrowFunctionExpression | ESTree.Function;
 type ReportFix = (fixer: Fixer) => Fix;
@@ -28,6 +32,7 @@ interface Definition {
   readonly node: Node;
   readonly functionNode?: FunctionNode;
   readonly bindingNode?: ESTree.Function | ESTree.VariableDeclarator;
+  readonly callerOnly?: boolean;
 }
 
 /** A helper and its only caller in the same scope. */
@@ -437,7 +442,7 @@ function barrierRuns<T>(items: readonly T[], isBarrier: (item: T) => boolean): r
 }
 
 function declarationScope(state: FileState, program: DeclarationScope): void {
-  const declarations = moduleDefinitions(program);
+  const declarations = moduleDefinitions(state, program);
   if (declarations.length < 2) return;
   const counts = new Map<string, number>();
   for (const node of declarations) counts.set(node.name, (counts.get(node.name) ?? 0) + 1);
@@ -449,7 +454,7 @@ function declarationScope(state: FileState, program: DeclarationScope): void {
   const exported = program.type === "Program" ? exportedNames(program) : new Set<string>();
   const scopeDefinitions = declarations.filter((node) => counts.get(node.name) === 1);
   const definitions = scopeDefinitions.filter((definition) =>
-    !exported.has(definition.name) && !overloadNames.has(definition.name));
+    definition.callerOnly !== true && !exported.has(definition.name) && !overloadNames.has(definition.name));
   const { calls, pinned } = moduleCallGraph(state, scopeDefinitions);
   const statementIndexes = new Map<Node, number>(program.body.map((statement, index) => [statement, index]));
   const runtimeBarrierPrefix = barrierRuns(program.body, (statement) => !isDeferredModuleStatement(statement));
@@ -457,8 +462,10 @@ function declarationScope(state: FileState, program: DeclarationScope): void {
     if (helper.node.type === "FunctionDeclaration") return true;
     const helperIndex = statementIndex(helper);
     const callerIndex = statementIndex(caller);
-    return helperIndex !== undefined && callerIndex !== undefined &&
-      runtimeBarrierPrefix[callerIndex + 1] === runtimeBarrierPrefix[helperIndex + 1];
+    if (helperIndex === undefined || callerIndex === undefined) return false;
+    // Verified React memo/forwardRef wrappers do not invoke their render function synchronously during module init.
+    const callerBarrierIndex = caller.callerOnly === true ? callerIndex : callerIndex + 1;
+    return runtimeBarrierPrefix[callerBarrierIndex] === runtimeBarrierPrefix[helperIndex + 1];
   };
 
   const statementIndex = (definition: Definition): number | undefined => {
@@ -548,7 +555,7 @@ function addDefaultExport(declaration: ESTree.ExportDefaultDeclaration["declarat
   if (declaration.type === "FunctionDeclaration" && declaration.id !== null) names.add(declaration.id.name);
 }
 
-function moduleDefinitions(program: DeclarationScope): Definition[] {
+function moduleDefinitions(state: FileState, program: DeclarationScope): Definition[] {
   const definitions: Definition[] = [];
   for (const statement of program.body) {
     const node = statement.type === "ExportNamedDeclaration" || statement.type === "ExportDefaultDeclaration"
@@ -556,18 +563,63 @@ function moduleDefinitions(program: DeclarationScope): Definition[] {
     if (node?.type === "FunctionDeclaration" && node.id !== null && node.body !== null) {
       definitions.push({ key: node.id.name, name: node.id.name, node, functionNode: node, bindingNode: node });
     } else if (node?.type === "VariableDeclaration" && node.kind === "const" && node.declarations.length === 1) {
-      definitions.push(...node.declarations.flatMap(constFunctionDefinition));
+      definitions.push(...node.declarations.flatMap((declarator) => constFunctionDefinition(state, declarator)));
+    } else if (statement.type === "ExportDefaultDeclaration" && node !== null) {
+      const wrapped = unwrapReactComponentWrapper(state.sourceCode, node);
+      if (wrapped !== null && wrapped.type === "FunctionExpression" && wrapped.id !== null) {
+        definitions.push({
+          key: wrapped.id.name,
+          name: wrapped.id.name,
+          node: statement,
+          functionNode: wrapped,
+          callerOnly: true,
+        });
+      }
     }
   }
   return definitions;
 }
 
-/** `const helper = () => …` (through erased type wrappers). */
-function constFunctionDefinition(declarator: ESTree.VariableDeclarator): Definition[] {
-  const initializer = declarator.init === null ? null : unwrapExpression(declarator.init);
-  if (declarator.id.type !== "Identifier" || initializer === null || !isFunction(initializer)) return [];
+/** `const helper = () => …` or `const Component = memo/forwardRef(…)` (through erased type wrappers). */
+function constFunctionDefinition(state: FileState, declarator: ESTree.VariableDeclarator): Definition[] {
+  if (declarator.id.type !== "Identifier" || declarator.init === null) return [];
+  const initializer = unwrapExpression(declarator.init);
   const { name } = declarator.id;
-  return [{ key: name, name, node: declarator, functionNode: initializer, bindingNode: declarator }];
+  if (isFunction(initializer)) {
+    return [{ key: name, name, node: declarator, functionNode: initializer, bindingNode: declarator }];
+  }
+  const wrapped = unwrapReactComponentWrapper(state.sourceCode, initializer);
+  if (wrapped === null) return [];
+  return [{ key: name, name, node: declarator, functionNode: wrapped, bindingNode: declarator, callerOnly: true }];
+}
+
+// Unwrap React memo/forwardRef calls (including nested memo(forwardRef(...))) to their inner render function.
+function unwrapReactComponentWrapper(sourceCode: SourceCode, node: Node): FunctionNode | null {
+  let current = unwrapExpression(node);
+  let unwrappedAny = false;
+  while (current.type === "CallExpression" && isReactComponentWrapper(sourceCode, current)) {
+    const [firstArg] = current.arguments;
+    if (firstArg === undefined || firstArg.type === "SpreadElement") return null;
+    unwrappedAny = true;
+    current = unwrapExpression(firstArg);
+  }
+  return unwrappedAny && isFunction(current) ? current : null;
+}
+
+// Recognize memo/forwardRef imported from "react", or React.memo/React.forwardRef on an unshadowed global React.
+function isReactComponentWrapper(sourceCode: SourceCode, call: ESTree.CallExpression): boolean {
+  if (isImportedCall(sourceCode, call, REACT_COMPONENT_WRAPPERS, REACT_MODULES)) return true;
+  const callee = unwrapExpression(call.callee);
+  if (
+    callee.type !== "MemberExpression" ||
+    callee.computed ||
+    callee.property.type !== "Identifier" ||
+    !REACT_COMPONENT_WRAPPERS.has(callee.property.name)
+  ) {
+    return false;
+  }
+  const object = unwrapExpression(callee.object);
+  return object.type === "Identifier" && object.name === "React" && isUnshadowedGlobal(sourceCode, object);
 }
 
 function methodName(node: MethodNode): string | null {
