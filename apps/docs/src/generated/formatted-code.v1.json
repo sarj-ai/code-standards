@@ -9474,8 +9474,23 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-exception-text-in-5xx-response": {
-      "sourceSha256": "a535f9e5fee671b5e96c51bf8b0c945b127596e4916929b25a693b432c12c43e",
+      "sourceSha256": "10e9a5a258981b31be91a3f1f288e0ccc55e8e1b4952c5de3677925b91174ccc",
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/route.ts",
+              "source": "import { Hono } from \"hono\";\n\nconst app = new Hono();\n\napp.get(\"/items\", async (c) => {\n  try {\n    return c.json(await loadItems());\n  } catch (error) {\n    const message = error instanceof Error ? error.message : \"Failed to load items\";\n    return c.json({ error: message }, 500);\n  }\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/route.ts",
+          "id": "caught-message-in-hono-constant",
+          "outcome": "reject",
+          "scenarioId": "hono-constant",
+          "title": "Log the caught error, and do not send its text"
+        },
         {
           "expectedCount": 1,
           "files": [
@@ -9550,6 +9565,21 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Keep internal failure details server-side"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/route.ts",
+              "source": "import { Hono } from \"hono\";\n\nconst app = new Hono();\n\napp.get(\"/items\", async (c) => {\n  try {\n    return c.json(await loadItems());\n  } catch (error) {\n    console.error(\"Could not load items\", error);\n    return c.json({ error: \"Failed to load items\" }, 500);\n  }\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/route.ts",
+          "id": "logged-error-generic-hono-response",
+          "outcome": "accept",
+          "scenarioId": "hono-constant",
+          "title": "Log the error and answer with a fixed text"
         },
         {
           "expectedCount": 0,
