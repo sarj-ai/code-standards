@@ -431,6 +431,7 @@ import requireStaticNextMatcher from "./rules/require-static-next-matcher.js";
 import requireStreamEncoding from "./rules/require-stream-encoding.js";
 import requireSvgAccessibleName from "./rules/require-svg-accessible-name.js";
 import requireTailwindReducedMotion from "./rules/require-tailwind-reduced-motion.js";
+import requireTimeDatetime from "./rules/require-time-datetime.js";
 import requireTimeUnitInName from "./rules/require-time-unit-in-name.js";
 import requireTypedMockFn from "./rules/require-typed-mock-fn.js";
 import requireUseFormDefaultValues from "./rules/require-use-form-default-values.js";
@@ -871,6 +872,7 @@ const RULES = {
   "require-stream-encoding": requireStreamEncoding,
   "require-svg-accessible-name": requireSvgAccessibleName,
   "require-tailwind-reduced-motion": requireTailwindReducedMotion,
+  "require-time-datetime": requireTimeDatetime,
   "require-time-unit-in-name": requireTimeUnitInName,
   "require-typed-mock-fn": requireTypedMockFn,
   "require-use-form-default-values": requireUseFormDefaultValues,

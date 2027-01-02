@@ -430,6 +430,7 @@ import { REQUIRE_STATIC_NEXT_MATCHER_DOCUMENTATION } from "./require-static-next
 import { REQUIRE_STREAM_ENCODING_DOCUMENTATION } from "./require-stream-encoding.js";
 import { REQUIRE_SVG_ACCESSIBLE_NAME_DOCUMENTATION } from "./require-svg-accessible-name.js";
 import { REQUIRE_TAILWIND_REDUCED_MOTION_DOCUMENTATION } from "./require-tailwind-reduced-motion.js";
+import { REQUIRE_TIME_DATETIME_DOCUMENTATION } from "./require-time-datetime.js";
 import { REQUIRE_TIME_UNIT_IN_NAME_DOCUMENTATION } from "./require-time-unit-in-name.js";
 import { REQUIRE_TYPED_MOCK_FN_DOCUMENTATION } from "./require-typed-mock-fn.js";
 import { REQUIRE_USE_FORM_DEFAULT_VALUES_DOCUMENTATION } from "./require-use-form-default-values.js";
@@ -870,6 +871,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "require-stream-encoding": REQUIRE_STREAM_ENCODING_DOCUMENTATION,
   "require-svg-accessible-name": REQUIRE_SVG_ACCESSIBLE_NAME_DOCUMENTATION,
   "require-tailwind-reduced-motion": REQUIRE_TAILWIND_REDUCED_MOTION_DOCUMENTATION,
+  "require-time-datetime": REQUIRE_TIME_DATETIME_DOCUMENTATION,
   "require-time-unit-in-name": REQUIRE_TIME_UNIT_IN_NAME_DOCUMENTATION,
   "require-typed-mock-fn": REQUIRE_TYPED_MOCK_FN_DOCUMENTATION,
   "require-use-form-default-values": REQUIRE_USE_FORM_DEFAULT_VALUES_DOCUMENTATION,

@@ -8876,6 +8876,14 @@
       "outcome": "Introduce at WARNING without autofix for Tailwind built-in infinite animation utilities (animate-spin, animate-ping, animate-pulse, animate-bounce) lacking a motion-safe:/motion-reduce: variant or an unconditional/same-scope motion-reduce:animate-none/hidden/invisible override."
     },
     {
+      "task": "rule-audit/typescript/require-time-datetime",
+      "family": "typescript",
+      "ruleId": "require-time-datetime",
+      "state": "pending",
+      "evidence": "Run across 9,092 TSX/JSX files of three consumer repositories in 0.73s (0 errors): 20 findings across 13 files (all 20 inspected with 0 false positives; all 14 <time> elements in a product web app already supply dateTime) and 0 findings in code-standards dogfood.",
+      "outcome": "Introduce at WARNING without autofix for intrinsic <time> (and Framer Motion motion.time/m.time) elements missing a non-empty dateTime attribute when their text is not a static HTML Living Standard datetime microsyntax."
+    },
+    {
       "task": "rule-audit/typescript/require-time-unit-in-name",
       "family": "typescript",
       "ruleId": "require-time-unit-in-name",

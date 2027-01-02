@@ -28959,6 +28959,72 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:require-time-datetime": {
+      "sourceSha256": "9636b6dd1e5b8cb387bbed77e35019389f7034f8fae7d304c3e96c55bbb3216b",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/activity-row.tsx",
+              "source": "export function ActivityRow({\n  createdAt,\n  label,\n}: {\n  createdAt: string;\n  label: string;\n}) {\n  return <time>{label}</time>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/activity-row.tsx",
+          "id": "formatted-date-missing-datetime",
+          "outcome": "reject",
+          "scenarioId": "formatted-date",
+          "title": "Report <time> rendering formatted text without dateTime"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/activity-row.tsx",
+              "source": "export function ActivityRow({\n  createdAt,\n  label,\n}: {\n  createdAt: string;\n  label: string;\n}) {\n  return <time dateTime={createdAt}>{label}</time>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/activity-row.tsx",
+          "id": "formatted-date-with-datetime",
+          "outcome": "accept",
+          "scenarioId": "formatted-date",
+          "title": "Provide an ISO dateTime alongside formatted display text"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/release-note.tsx",
+              "source": "export function ReleaseNote() {\n  return <time>January 2, 2027</time>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/release-note.tsx",
+          "id": "human-literal-missing-datetime",
+          "outcome": "reject",
+          "scenarioId": "literal-date",
+          "title": "Report <time> with human-readable literal text and no dateTime"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/release-note.tsx",
+              "source": "export function ReleaseNote() {\n  return <time>2027-01-02</time>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/release-note.tsx",
+          "id": "iso-literal-without-datetime",
+          "outcome": "accept",
+          "scenarioId": "literal-date",
+          "title": "Accept <time> whose static text is already a valid HTML date"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:require-time-unit-in-name": {
       "sourceSha256": "4ac28097eb6deb8a9a3d88d3188f2ac5e12a934603198bb83886197327415a69",
       "examples": [
