@@ -373,6 +373,213 @@ ruleTester().run("no-state-dependent-nullable", rule, {
         }
       `,
     },
+    {
+      name: "already discriminated union with nullish coalescing and optional chaining on optional per-variant fields abstains",
+      code: `
+        type Screen =
+          | { kind: "home"; banner?: string }
+          | { kind: "detail"; item?: { title: string } };
+        export function render(screen: Screen): string {
+          switch (screen.kind) {
+            case "home":
+              return screen.banner ?? "Welcome";
+            case "detail":
+              return screen.item?.title ?? "Untitled";
+          }
+        }
+      `,
+    },
+    {
+      name: "nullish coalescing on same field across multiple tag branches abstains",
+      code: `
+        interface Event {
+          type: "info" | "warn" | "error";
+          detail?: string;
+        }
+        export function format(ev: Event): string {
+          switch (ev.type) {
+            case "info":
+              return ev.detail ?? "ok";
+            case "warn":
+              return ev.detail ?? "warning";
+            case "error":
+              return ev.detail ?? "failed";
+          }
+        }
+      `,
+    },
+    {
+      name: "nullish coalescing inside nested closure does not attribute to outer tag branch",
+      code: `
+        interface State {
+          screen: "list" | "detail";
+          query?: string;
+          itemId?: string;
+        }
+        export function handlers(state: State): (() => string) {
+          switch (state.screen) {
+            case "list":
+              return () => state.query ?? "";
+            case "detail":
+              return () => state.itemId ?? "";
+          }
+        }
+      `,
+    },
+    {
+      name: "labeled block shadowing root before nullish coalescing abstains",
+      code: `
+        interface Outer {
+          kind: "a" | "b";
+          first?: string;
+          second?: string;
+        }
+        export function read(x: Outer, other: () => Outer): string {
+          switch (x.kind) {
+            case "a":
+              block: {
+                const x = other();
+                return x.first ?? "";
+              }
+            case "b":
+              return x.second ?? "";
+          }
+        }
+      `,
+    },
+    {
+      name: "mutation before nullish coalescing stops scanning the branch",
+      code: `
+        interface State {
+          phase: "live" | "failed";
+          phone?: string;
+          reason?: string;
+        }
+        export function label(s: State, reset: () => State): string {
+          switch (s.phase) {
+            case "live":
+              s = reset();
+              return s.phone ?? "";
+            case "failed":
+              return s.reason ?? "failed";
+          }
+        }
+      `,
+    },
+    {
+      name: "loop mutating root abstains from nullish coalescing inside loop",
+      code: `
+        interface Step {
+          kind: "a" | "b";
+          first?: string;
+          second?: string;
+        }
+        export function walk(step: Step, next: () => Step): string {
+          switch (step.kind) {
+            case "a": {
+              let out = "";
+              for (let i = 0; i < 2; i += 1) {
+                out += step.first ?? "";
+                step = next();
+              }
+              return out;
+            }
+            case "b":
+              return step.second ?? "";
+          }
+        }
+      `,
+    },
+    {
+      name: "nullish coalescing on non-nullable field after narrowing abstains",
+      code: `
+        interface Entry {
+          kind: "a" | "b";
+          first: string;
+          second: number;
+        }
+        export function read(entry: Entry): string {
+          switch (entry.kind) {
+            case "a":
+              return (entry.first as string) ?? "";
+            case "b":
+              return String(entry.second ?? 0);
+          }
+        }
+      `,
+    },
+    {
+      name: "chained RHS assignment inside loop mutating root abstains",
+      code: `
+        interface Step {
+          kind: "a" | "b";
+          first?: string;
+          second?: string;
+        }
+        export function walk(step: Step, next: () => Step): string {
+          switch (step.kind) {
+            case "a": {
+              let out = "";
+              let last: Step | null = null;
+              for (let i = 0; i < 2; i += 1) {
+                out += step.first ?? "";
+                last = step = next();
+              }
+              return last ? out : "";
+            }
+            case "b":
+              return step.second ?? "";
+          }
+        }
+      `,
+    },
+    {
+      name: "catch parameter shadowing root inside loop abstains",
+      code: `
+        interface Outer {
+          kind: "a" | "b";
+          first?: string;
+          second?: string;
+        }
+        interface Err {
+          first?: string;
+        }
+        export function run(s: Outer, work: () => void): string {
+          switch (s.kind) {
+            case "a":
+              for (let i = 0; i < 1; i += 1) {
+                try {
+                  work();
+                } catch (s) {
+                  return (s as Err).first ?? "";
+                }
+              }
+              return "";
+            case "b":
+              return s.second ?? "";
+          }
+        }
+      `,
+    },
+    {
+      name: "destructuring assignment into member property of root stops scanning",
+      code: `
+        interface Step {
+          kind: "a" | "b";
+          first?: string;
+          second?: string;
+        }
+        export function walk(step: Step, next: Step): string {
+          switch (step.kind) {
+            case "a":
+              ({ kind: step.kind, first: step.first } = next);
+              return step.first ?? "";
+            case "b":
+              return step.second ?? "";
+          }
+        }
+      `,
+    },
   ],
   invalid: [
     {
@@ -575,6 +782,147 @@ ruleTester().run("no-state-dependent-nullable", rule, {
         }
       `,
       errors: [{ messageId: "tagGuardedNullThrow" }],
+    },
+    {
+      name: "switch statement unwrapping distinct nullable payloads via nullish coalescing",
+      code: `
+        interface CallSession {
+          phase: "idle" | "live" | "failed";
+          mode: "phone" | "chat";
+          phone: string | null;
+          reason: string | null;
+        }
+        export function describe(session: CallSession): string {
+          switch (session.phase) {
+            case "live":
+              if (session.mode === "phone") return session.phone ?? "";
+              return "live";
+            case "failed":
+              return session.reason ?? "failed";
+            case "idle":
+              return "";
+          }
+        }
+      `,
+      errors: [{ messageId: "multiTagNullableDispatch" }],
+    },
+    {
+      name: "switch statement unwrapping distinct optional payloads via optional chaining",
+      code: `
+        interface ViewState {
+          kind: "er" | "care" | "idle";
+          er?: { saved: boolean };
+          care?: { saved: boolean };
+        }
+        export function isSaved(view: ViewState): boolean {
+          switch (view.kind) {
+            case "er":
+              return view.er?.saved === true;
+            case "care":
+              return view.care?.saved === true;
+            case "idle":
+              return false;
+          }
+        }
+      `,
+      errors: [{ messageId: "multiTagNullableDispatch" }],
+    },
+    {
+      name: "switch statement mixing nullish coalescing and optional chaining across cases",
+      code: `
+        interface AppState {
+          screen: "unit" | "report" | "home";
+          unit?: string;
+          draft?: { covered: boolean };
+        }
+        export function title(state: AppState): string {
+          switch (state.screen) {
+            case "unit":
+              return state.unit ?? "Home";
+            case "report":
+              return state.draft?.covered === true ? "Covered" : "Report";
+            case "home":
+              return "Home";
+          }
+        }
+      `,
+      errors: [{ messageId: "multiTagNullableDispatch" }],
+    },
+    {
+      name: "sibling and if/else-if branches unwrapping distinct nullable fields with nullish coalescing",
+      code: `
+        interface RecordItem {
+          kind: "refill" | "missed_call" | "other";
+          refillItem?: string;
+          missedCallAt?: string;
+        }
+        export function summary(record: RecordItem): string {
+          if (record.kind === "refill") return record.refillItem ?? "";
+          if (record.kind === "missed_call") return record.missedCallAt ?? "";
+          return "";
+        }
+      `,
+      errors: [{ messageId: "multiTagNullableDispatch" }],
+    },
+    {
+      name: "switch unwrapping nullable numeric payloads via nullish coalescing",
+      code: `
+        interface Finding {
+          kind: "expiring" | "violations";
+          days?: number;
+          count?: number;
+        }
+        export function metric(finding: Finding): number {
+          switch (finding.kind) {
+            case "expiring":
+              return finding.days ?? 0;
+            case "violations":
+              return finding.count ?? 0;
+          }
+        }
+      `,
+      errors: [{ messageId: "multiTagNullableDispatch" }],
+    },
+    {
+      name: "leading presence guard followed by narrowed nullish coalescing still reports",
+      code: `
+        interface Item {
+          kind: "a" | "b";
+          a?: string;
+          b?: string;
+        }
+        export function read(item: Item): string {
+          switch (item.kind) {
+            case "a":
+              if (!item.a) return "";
+              return item.a ?? "";
+            case "b":
+              if (!item.b) return "";
+              return item.b;
+          }
+        }
+      `,
+      errors: [{ messageId: "multiTagNullableDispatch" }],
+    },
+    {
+      name: "unnarrowed optional chaining after earlier narrowed unwrap still reports",
+      code: `
+        interface View {
+          kind: "a" | "b";
+          a?: { label?: string };
+          b?: { label: string };
+        }
+        export function read(v: View, verbose: boolean): string {
+          switch (v.kind) {
+            case "a":
+              if (verbose && v.a) return v.a?.label ?? "";
+              return v.a?.label ?? "";
+            case "b":
+              return v.b?.label ?? "";
+          }
+        }
+      `,
+      errors: [{ messageId: "multiTagNullableDispatch" }],
     },
   ],
 });

@@ -374,8 +374,9 @@ function collectSwitchCandidates(
       equal: true,
     };
     scanBlockForAbsenceThrows(stmts, tag, source, candidates, reportedNodes);
-    const leading = findLeadingPresenceGuard(stmts, disc.subject.key, disc.field, disc.subject.root, source);
-    if (leading !== null) dispatchBranches.push(toDispatchBranch(tag, leading));
+    for (const presence of collectBranchPayloadChecks(stmts, disc.subject.key, disc.field, disc.subject.root, source)) {
+      dispatchBranches.push(toDispatchBranch(tag, presence));
+    }
   }
   if (hasDistinctTagPayloads(dispatchBranches)) {
     candidates.push({
@@ -437,10 +438,146 @@ function extractBranchPresences(
   const tag = matchTagComparison(test, source);
   if (tag === null || !tag.equal) return null;
   const stmts = ifStmt.consequent.type === "BlockStatement" ? ifStmt.consequent.body : [ifStmt.consequent];
-  const leading = findLeadingPresenceGuard(stmts, tag.subject.key, tag.tagField, tag.subject.root, source);
-  return leading === null
+  const presences = collectBranchPayloadChecks(stmts, tag.subject.key, tag.tagField, tag.subject.root, source);
+  return presences.length === 0
     ? null
-    : { subject: tag.subject, tagField: tag.tagField, branches: [toDispatchBranch(tag, leading)] };
+    : { subject: tag.subject, tagField: tag.tagField, branches: presences.map((presence) => toDispatchBranch(tag, presence)) };
+}
+
+interface UnwrapScanContext {
+  readonly subjectKey: string;
+  readonly tagField: string;
+  readonly root: string;
+  readonly names: ReadonlySet<string>;
+  readonly source: SourceCode;
+  readonly record: (presence: PresenceTest) => void;
+}
+
+function collectBranchPayloadChecks(
+  statements: readonly ESTree.Statement[],
+  subjectKey: string,
+  tagField: string,
+  root: string,
+  source: SourceCode,
+): readonly PresenceTest[] {
+  const found: PresenceTest[] = [];
+  const leading = findLeadingPresenceGuard(statements, subjectKey, tagField, root, source);
+  if (leading !== null) found.push(leading);
+  collectNullishUnwrapsInStatements(statements, {
+    subjectKey,
+    tagField,
+    root,
+    names: new Set([root]),
+    source,
+    record: (presence) => {
+      found.push(presence);
+    },
+  });
+  return found;
+}
+
+function collectNullishUnwrapsInStatements(statements: readonly ESTree.Statement[], ctx: UnwrapScanContext): boolean {
+  for (const stmt of statements) {
+    if (shadowsRootDeclaration(stmt, ctx.names) || scanStatementForNullishUnwraps(stmt, ctx)) return true;
+    if (unconditionallyExits(stmt)) break;
+  }
+  return false;
+}
+
+function shadowsRootDeclaration(stmt: ESTree.Statement, names: ReadonlySet<string>): boolean {
+  return (
+    (stmt.type === "VariableDeclaration" || stmt.type === "FunctionDeclaration" || stmt.type === "ClassDeclaration") &&
+    declarationBindsAny(stmt, names)
+  );
+}
+
+function scanStatementForNullishUnwraps(stmt: ESTree.Statement, ctx: UnwrapScanContext): boolean {
+  switch (stmt.type) {
+    case "BlockStatement":
+      return collectNullishUnwrapsInStatements(stmt.body, ctx);
+    case "IfStatement":
+      return scanIfStatementForUnwraps(stmt, ctx);
+    case "TryStatement":
+      return scanTryStatementForUnwraps(stmt, ctx);
+    case "ForStatement":
+    case "WhileStatement":
+    case "DoWhileStatement":
+    case "ForInStatement":
+    case "ForOfStatement":
+    case "SwitchStatement":
+      return mutatesOrShadowsRoot(stmt, ctx.root) || scanExprForNullishUnwraps(stmt, ctx);
+    case "LabeledStatement":
+      return scanStatementForNullishUnwraps(stmt.body, ctx);
+    case "FunctionDeclaration":
+    case "ClassDeclaration":
+      return false;
+    default:
+      return scanExprForNullishUnwraps(stmt, ctx);
+  }
+}
+
+function scanIfStatementForUnwraps(stmt: ESTree.IfStatement, ctx: UnwrapScanContext): boolean {
+  if (scanExprForNullishUnwraps(stmt.test, ctx)) return true;
+  const consMutated = collectNullishUnwrapsInStatements(asStatementList(stmt.consequent), ctx);
+  const altMutated = stmt.alternate !== null && collectNullishUnwrapsInStatements(asStatementList(stmt.alternate), ctx);
+  return consMutated || altMutated;
+}
+
+function scanTryStatementForUnwraps(stmt: ESTree.TryStatement, ctx: UnwrapScanContext): boolean {
+  if (collectNullishUnwrapsInStatements(stmt.block.body, ctx)) return true;
+  const catchMutated =
+    stmt.handler !== null &&
+    !(stmt.handler.param !== null && patternBindsAny(stmt.handler.param, ctx.names)) &&
+    collectNullishUnwrapsInStatements(stmt.handler.body.body, ctx);
+  const finalizerMutated =
+    !catchMutated && stmt.finalizer !== null && collectNullishUnwrapsInStatements(stmt.finalizer.body, ctx);
+  return catchMutated || finalizerMutated;
+}
+
+function asStatementList(stmt: ESTree.Statement): readonly ESTree.Statement[] {
+  return stmt.type === "BlockStatement" ? stmt.body : [stmt];
+}
+
+function scanExprForNullishUnwraps(node: Node, ctx: UnwrapScanContext): boolean {
+  if (isNestedScopeBoundary(node)) return false;
+  if (mutatesOrShadowsNode(node, ctx)) return true;
+  const unwrap = matchNullishUnwrapNode(node, ctx);
+  if (unwrap !== null) ctx.record(unwrap);
+  return forEachOwnAstChild(node, (child) => scanExprForNullishUnwraps(child, ctx));
+}
+
+function isNestedScopeBoundary(node: Node): boolean {
+  return (
+    node.type === "FunctionDeclaration" ||
+    node.type === "FunctionExpression" ||
+    node.type === "ArrowFunctionExpression" ||
+    node.type === "ClassDeclaration" ||
+    node.type === "ClassExpression"
+  );
+}
+
+function mutatesOrShadowsNode(node: Node, ctx: UnwrapScanContext): boolean {
+  if (node.type === "VariableDeclaration") return declarationBindsAny(node, ctx.names);
+  if (node.type === "CatchClause") return node.param !== null && patternBindsAny(node.param, ctx.names);
+  if (node.type === "AssignmentExpression") return targetHasRoot(node.left, ctx.root, ctx.names);
+  if (node.type === "UpdateExpression" || (node.type === "UnaryExpression" && node.operator === "delete")) {
+    return targetHasRoot(node.argument, ctx.root, ctx.names);
+  }
+  return false;
+}
+
+function matchNullishUnwrapNode(node: Node, ctx: UnwrapScanContext): PresenceTest | null {
+  let target: Node | null = null;
+  if (node.type === "LogicalExpression" && node.operator === "??") {
+    target = node.left;
+  } else if (node.type === "MemberExpression" && node.optional) {
+    target = node.object;
+  } else if (node.type === "CallExpression" && node.optional) {
+    target = node.callee;
+  }
+  return target === null
+    ? null
+    : matchFieldRead(target, ctx.subjectKey, ctx.tagField, ctx.source, { present: true, explicitNullish: true });
 }
 
 function extractConjunctionBranchPresences(
@@ -741,21 +878,7 @@ function mutatesOrShadowsRoot(node: Node, root: string): boolean {
 }
 
 function checkMutatesOrShadows(node: Node, root: string, names: ReadonlySet<string>): boolean {
-  if (
-    (node.type === "VariableDeclaration" || node.type === "FunctionDeclaration" || node.type === "ClassDeclaration") &&
-    declarationBindsAny(node, names)
-  ) {
-    return true;
-  }
-  if (node.type === "AssignmentExpression") return targetHasRoot(node.left, root, names);
-  if (node.type === "UpdateExpression" || (node.type === "UnaryExpression" && node.operator === "delete")) {
-    return targetHasRoot(node.argument, root, names);
-  }
-  if (node.type === "ForInStatement" || node.type === "ForOfStatement") {
-    if (node.left.type === "VariableDeclaration" ? declarationBindsAny(node.left, names) : targetHasRoot(node.left, root, names)) {
-      return true;
-    }
-  }
+  if (directlyMutatesOrShadows(node, root, names)) return true;
   return forEachOwnAstChild(node, (child) => {
     if (child.type === "FunctionDeclaration" || child.type === "FunctionExpression" || child.type === "ArrowFunctionExpression") {
       return false;
@@ -764,11 +887,47 @@ function checkMutatesOrShadows(node: Node, root: string, names: ReadonlySet<stri
   });
 }
 
+function directlyMutatesOrShadows(node: Node, root: string, names: ReadonlySet<string>): boolean {
+  switch (node.type) {
+    case "VariableDeclaration":
+    case "FunctionDeclaration":
+    case "ClassDeclaration":
+      return declarationBindsAny(node, names);
+    case "CatchClause":
+      return node.param !== null && patternBindsAny(node.param, names);
+    case "AssignmentExpression":
+      return targetHasRoot(node.left, root, names);
+    case "UpdateExpression":
+      return targetHasRoot(node.argument, root, names);
+    case "UnaryExpression":
+      return node.operator === "delete" && targetHasRoot(node.argument, root, names);
+    case "ForInStatement":
+    case "ForOfStatement":
+      return node.left.type === "VariableDeclaration"
+        ? declarationBindsAny(node.left, names)
+        : targetHasRoot(node.left, root, names);
+    default:
+      return false;
+  }
+}
+
 function targetHasRoot(node: Node, root: string, names: ReadonlySet<string>): boolean {
   const expr = unwrapExpression(node);
   if (expr.type === "Identifier") return expr.name === root;
   if (expr.type === "ThisExpression") return root === "this";
   if (expr.type === "MemberExpression") return targetHasRoot(expr.object, root, names);
+  if (expr.type === "AssignmentPattern") return targetHasRoot(expr.left, root, names);
+  if (expr.type === "RestElement") return targetHasRoot(expr.argument, root, names);
+  if (expr.type === "ArrayPattern") {
+    return expr.elements.some((element) => element !== null && targetHasRoot(element, root, names));
+  }
+  if (expr.type === "ObjectPattern") {
+    return expr.properties.some((prop) =>
+      prop.type === "RestElement"
+        ? targetHasRoot(prop.argument, root, names)
+        : targetHasRoot(prop.value, root, names),
+    );
+  }
   return patternBindsAny(expr, names);
 }
 
