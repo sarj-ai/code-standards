@@ -63251,6 +63251,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "text:workflow-dropped-push-range": {
+      "sourceSha256": "60775282d6af5e15bdddc2e006169f65e6f9419c13ccf9d6f2c61dbb8380589b",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": ".github/workflows/ci.yml",
+              "source": "on:\n  pull_request:\n  push:\n    branches: [main]\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}\n  cancel-in-progress: true\njobs:\n  migrations:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v7\n        with:\n          fetch-depth: 0\n      - run: ./scripts/check-new-migrations.sh\n        env:\n          BASE: ${{ github.event_name == 'push' && github.event.before || 'HEAD^1' }}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": ".github/workflows/ci.yml",
+          "id": "own-run",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Only runs of the same pull request replace each other"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": ".github/workflows/ci.yml",
+              "source": "on:\n  pull_request:\n  push:\n    branches: [main]\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.ref }}\n  cancel-in-progress: true\njobs:\n  migrations:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v7\n        with:\n          fetch-depth: 0\n      - run: ./scripts/check-new-migrations.sh\n        env:\n          BASE: ${{ github.event_name == 'push' && github.event.before || 'HEAD^1' }}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": ".github/workflows/ci.yml",
+          "id": "shared-by-pushes",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Two quick merges: the migration of the first one is never checked"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "text:workflow-embedded-program": {
       "sourceSha256": "d2dddc78b78d647338a77698aa9106378fe86e7328f8863c2d02c0fe734c6346",
       "examples": [

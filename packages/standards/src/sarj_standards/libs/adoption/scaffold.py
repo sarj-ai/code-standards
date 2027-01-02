@@ -2467,7 +2467,7 @@ def github_ci_workflow(root: Path, *, ecosystems: Ecosystems | None = None) -> s
         "  contents: read",
         "",
         "concurrency:",
-        "  group: standards-${{ github.workflow }}-${{ github.ref }}",
+        "  group: standards-${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}",
         "  cancel-in-progress: true",
         "",
         "jobs:",

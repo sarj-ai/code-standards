@@ -41,6 +41,7 @@ from sarj_standards.libs.linting.text_rules.subshell_masked_pipeline_failure imp
 from sarj_standards.libs.linting.text_rules.uncollected_test_file import UncollectedTestFile
 from sarj_standards.libs.linting.text_rules.workflow_artifact_missing_files import WorkflowArtifactMissingFiles
 from sarj_standards.libs.linting.text_rules.workflow_artifact_retention import WorkflowArtifactRetention
+from sarj_standards.libs.linting.text_rules.workflow_dropped_push_range import WorkflowDroppedPushRange
 from sarj_standards.libs.linting.text_rules.workflow_job_outlives_cancel import WorkflowJobOutlivesCancel
 from sarj_standards.libs.linting.text_rules.workflow_job_timeout import WorkflowJobTimeout
 from sarj_standards.libs.linting.text_rules.workflow_job_wide_secret import WorkflowJobWideSecret
@@ -78,6 +79,7 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         WorkflowArtifactMissingFiles.id: WorkflowArtifactMissingFiles,
         WorkflowArtifactRetention.id: WorkflowArtifactRetention,
         WorkflowPullRequestConcurrency.id: WorkflowPullRequestConcurrency,
+        WorkflowDroppedPushRange.id: WorkflowDroppedPushRange,
         WorkflowJobOutlivesCancel.id: WorkflowJobOutlivesCancel,
         ContainerHealthStartInterval.id: ContainerHealthStartInterval,
         WorkflowRunnerImageVersion.id: WorkflowRunnerImageVersion,

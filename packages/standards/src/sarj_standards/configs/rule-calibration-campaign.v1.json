@@ -5409,6 +5409,14 @@
       "outcome": "Promoted SARJ336 to ERROR without autofix because the appropriate retention window depends on whether an artifact is a same-run handoff, debug log, or release receipt. Zero findings remain across all 10 checked repositories."
     },
     {
+      "task": "rule-audit/text/workflow-dropped-push-range",
+      "family": "text",
+      "ruleId": "workflow-dropped-push-range",
+      "state": "pending",
+      "evidence": "Past fixes: four of five repaired workflow bugs in which the commits of a dropped push run were never checked are reported in the version before the fix; the fifth had no concurrency group. On 261 current workflows of the consumer repositories the rule gives 24 findings, 14 of them from one generated workflow whose template this change corrects. All 24 were read and have the described gap. On 3,478 workflows of 100 public repositories it gives 11 findings, all read and right. Two earlier false alarms there, workflows that look up their last successful run, are now accepted. A fresh review added conditions that are false on a push, job-wide tokens, links, tests for a new branch, groups of other events and variables of the workflow.",
+      "outcome": "Ship SARJ375 at warning, without autofix, because the repair depends on the workflow: an own group for each push, a comparison with the last successful run, or a queue. Report one finding for each shared group whose jobs read github.event.before on a branch push. Tools that read the push range by themselves stay outside the rule. Promote to error after a warning release."
+    },
+    {
       "task": "rule-audit/text/workflow-embedded-program",
       "family": "text",
       "ruleId": "workflow-embedded-program",

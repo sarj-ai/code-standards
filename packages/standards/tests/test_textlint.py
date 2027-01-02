@@ -1769,6 +1769,7 @@ def test_registry_exposes_complete_neutral_rule_metadata() -> None:
         "no-bare-python-script-launch",
         "subshell-masked-pipeline-failure",
         "test-file-outside-testpaths",
+        "workflow-dropped-push-range",
         "workflow-embedded-program",
         "workflow-token-opens-pull-request",
         "workflow-tool-version-matches-mise",
