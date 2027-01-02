@@ -47903,6 +47903,104 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:prefer-named-union-alias": {
+      "sourceSha256": "b079881d85a92676136f9556da996aaf37c55bdc8be1595cf285e2486f81881f",
+      "examples": [
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "app/outcomes.py",
+              "source": "class Done: ...\n\n\nclass Refused: ...\n\n\nclass NeedsInput: ...\n"
+            },
+            {
+              "path": "app/payments.py",
+              "source": "from app.outcomes import Done, NeedsInput, Refused\n\n\ndef prepare_payment() -> Done | Refused | NeedsInput: ...\n\n\ndef prepare_refund() -> Done | Refused | NeedsInput: ...\n"
+            },
+            {
+              "path": "app/transfers.py",
+              "source": "from app.outcomes import Done, NeedsInput, Refused\n\n\ndef prepare_transfer() -> Done | Refused | NeedsInput: ...\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/payments.py",
+          "id": "cross-module-repeated-union",
+          "outcome": "reject",
+          "scenarioId": "cross-module",
+          "title": "Two modules in a distribution repeat the same union"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/outcomes.py",
+              "source": "class Done: ...\n\n\nclass Refused: ...\n\n\nclass NeedsInput: ...\n\n\ntype PrepareOutcome = Done | Refused | NeedsInput\n"
+            },
+            {
+              "path": "app/payments.py",
+              "source": "from app.outcomes import PrepareOutcome\n\n\ndef prepare_payment() -> PrepareOutcome: ...\n\n\ndef prepare_refund() -> PrepareOutcome: ...\n"
+            },
+            {
+              "path": "app/transfers.py",
+              "source": "from app.outcomes import PrepareOutcome\n\n\ndef prepare_transfer() -> PrepareOutcome: ...\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/payments.py",
+          "id": "cross-module-shared-union",
+          "outcome": "accept",
+          "scenarioId": "cross-module",
+          "title": "Modules import one shared union alias"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/service.py",
+              "source": "class Done: ...\n\n\nclass Refused: ...\n\n\nclass NeedsInput: ...\n\n\ntype PrepareOutcome = Done | Refused | NeedsInput\n\n\ndef prepare_transfer() -> PrepareOutcome: ...\n\n\ndef prepare_payment() -> PrepareOutcome: ...\n\n\ndef prepare_refund() -> PrepareOutcome: ...\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/service.py",
+          "id": "named-union",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Functions reuse one named type alias"
+        },
+        {
+          "expectedCount": 3,
+          "files": [
+            {
+              "path": "app/service.py",
+              "source": "class Done: ...\n\n\nclass Refused: ...\n\n\nclass NeedsInput: ...\n\n\ndef prepare_transfer() -> Done | Refused | NeedsInput: ...\n\n\ndef prepare_payment() -> Done | Refused | NeedsInput: ...\n\n\ndef prepare_refund() -> Done | Refused | NeedsInput: ...\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/service.py",
+          "id": "repeated-union",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Three functions repeat the same three-member union"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:prefer-native-string-check": {
       "sourceSha256": "86bcba0185c6129fde01599c25603ad7bab574c11bef39b98e255f84ccf320b4",
       "examples": [

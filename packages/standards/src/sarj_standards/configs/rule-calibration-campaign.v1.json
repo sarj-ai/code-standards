@@ -3612,6 +3612,14 @@
       "outcome": "Promoted SARJ602 (prefer-named-state-transition) from warning to error."
     },
     {
+      "task": "rule-audit/python/prefer-named-union-alias",
+      "family": "python",
+      "ruleId": "prefer-named-union-alias",
+      "state": "pending",
+      "evidence": "Calibrated across three production Python repositories (130 findings total, all inspected true positives, 0 false positives across repeated three-or-more-member domain unions). Adversarial review verified 18 edge cases (typing.Self, typing/typing_extensions fallbacks, imported TypeVars, class-body method-signature shadowing, match capture patterns, comprehension scope isolation, types.NoneType, builtin-only container unions, multiline prefiltering, and alias-name shadowing); all fixed with 21 passing tests.",
+      "outcome": "Introduce SARJ891 (prefer-named-union-alias) at WARNING without autofix because choosing a domain-meaningful alias name and placement is semantic. Promote only after warning rollout settles."
+    },
+    {
       "task": "rule-audit/python/prefer-native-string-check",
       "family": "python",
       "ruleId": "prefer-native-string-check",

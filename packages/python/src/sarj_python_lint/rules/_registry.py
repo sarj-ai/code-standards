@@ -489,6 +489,7 @@ from sarj_python_lint.rules.prefer_model_validate_json import PreferModelValidat
 from sarj_python_lint.rules.prefer_named_literal_alias import PreferNamedLiteralAlias
 from sarj_python_lint.rules.prefer_named_sql_parameters import PreferNamedSqlParameters
 from sarj_python_lint.rules.prefer_named_state_transition import PreferNamedStateTransition
+from sarj_python_lint.rules.prefer_named_union_alias import PreferNamedUnionAlias
 from sarj_python_lint.rules.prefer_next_over_search_loop import PreferNextOverSearchLoop
 from sarj_python_lint.rules.prefer_nominal_mapping_keys import PreferNominalMappingKeys
 from sarj_python_lint.rules.prefer_nonempty_collection_contract import PreferNonemptyCollectionContract
@@ -801,6 +802,7 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         PytestTestSizeBudget.id: PytestTestSizeBudget,
         PreferNamedLiteralAlias.id: PreferNamedLiteralAlias,
         PreferNamedStateTransition.id: PreferNamedStateTransition,
+        PreferNamedUnionAlias.id: PreferNamedUnionAlias,
         PreferExceptionPropagation.id: PreferExceptionPropagation,
         PreferRequiredPrerequisite.id: PreferRequiredPrerequisite,
         PreferSingleParametrizeContract.id: PreferSingleParametrizeContract,

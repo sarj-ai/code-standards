@@ -469,6 +469,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "prefer-named-sql-parameters": RulePrefilter(
             None, ((False, ("psycopg",)), (False, ("execute", "executemany")))
         ),
+        "prefer-named-union-alias": RulePrefilter("prod", ((False, ("|", "Union")),)),
         "prefer-named-state-transition": RulePrefilter("prod"),
         "prefer-native-string-check": RulePrefilter(None, ((False, ("validate_python",)),)),
         "prefer-next-over-search-loop": RulePrefilter(None, ((False, ("for",)),)),
