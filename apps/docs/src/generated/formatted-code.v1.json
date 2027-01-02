@@ -47078,7 +47078,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-constant-time-secret-compare": {
-      "sourceSha256": "0a4819597456088d7b322bb25c3d7500a0e77c17c66fa83b8a7c0f316b1357f2",
+      "sourceSha256": "f140c8d6e5494322bfc1763f6205d5f00933a68b1048cfa70155d3898c6949d1",
       "examples": [
         {
           "expectedCount": 0,
