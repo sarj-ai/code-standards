@@ -7531,6 +7531,14 @@
       "outcome": "Stage at warning and retain the focused controls. Broader recall and field performance remain open."
     },
     {
+      "task": "rule-audit/typescript/no-word-boundary-beside-non-ascii-letter",
+      "family": "typescript",
+      "ruleId": "no-word-boundary-beside-non-ascii-letter",
+      "state": "pending",
+      "evidence": "A scan of 31,815 TypeScript and JavaScript files in thirteen repositories reported 20 expressions in eight files of two repositories. All 20 were read and none can match the Arabic word it lists. A text search for a word boundary beside an Arabic letter found no other site except a comment that describes the same defect, already repaired there.",
+      "outcome": "Publish as a warning without autofix, because the repaired expression starts to match text that it ignored before. Patterns built from templates with values and expressions with the v flag are not read."
+    },
+    {
       "task": "rule-audit/typescript/no-zod-any-unknown-field",
       "family": "typescript",
       "ruleId": "no-zod-any-unknown-field",

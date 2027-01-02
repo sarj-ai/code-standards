@@ -1171,6 +1171,9 @@
     "@sarj/no-unchecked-error-status-in-response": {
       "level": "warn"
     },
+    "@sarj/no-word-boundary-beside-non-ascii-letter": {
+      "level": "warn"
+    },
     "@sarj/no-success-status-for-invalid-request": {
       "level": "warn"
     },

@@ -1166,6 +1166,7 @@ const RULES = {
   "@sarj/no-utc-date-as-today": "warn",
   "@sarj/no-vague-suppression-description": "error",
   "@sarj/no-wide-interface": "warn",
+  "@sarj/no-word-boundary-beside-non-ascii-letter": "warn",
   "@sarj/no-zod-native-enum": "error",
   "@sarj/no-zod-parse-typed-object": "warn",
   "@sarj/no-zod-presence-refinement": "error",
