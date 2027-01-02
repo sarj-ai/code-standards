@@ -13,7 +13,7 @@ import { isProductCode } from "./_server-reads.js";
 const NAME = "no-missed-agent-departure";
 const LISTENS: ReadonlySet<string> = new Set(["addListener", "on", "once"]);
 const OPENS_MICROPHONE = /\b(?:createLocal(?:Audio)?Tracks?|publishTrack|setMicrophoneEnabled)\b/u;
-// The components of `@livekit/components-react` follow the agent themselves, and meeting pages are built with them.
+// Pages built with these packages often follow the agent with a hook such as `useVoiceAssistant`, or are meetings.
 const COMPONENTS = "@livekit/components-";
 // Ways to learn that the other side is gone. `remoteParticipants.size > 0` only asks whether it has come.
 const NOTICES_DEPARTURE =
@@ -55,7 +55,7 @@ export default defineRule({
       },
       "Program:exit"(): void {
         if (isNoticed) return;
-        // What also runs when the connection is back, such as stopping a timer, does not end the call.
+        // What also runs when the connection is back, usually only stops a timer.
         for (const { event, listener } of endings) if (!recoveries.has(listener)) context.report({ node: event, messageId: "noMissedAgentDeparture" });
       },
     };

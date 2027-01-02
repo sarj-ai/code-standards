@@ -29,7 +29,7 @@ ruleTester({ lang: "ts" }).run("no-missed-agent-departure", rule, {
     safe("another list of events", "room.on(SocketEvent.Disconnected, end);"),
     safe("takes the listener off", "room.off(RoomEvent.Disconnected, end);"),
     safe("only listens", ENDS, { speaks: "" }),
-    safe("components that follow the agent", ENDS, { imports: `${IMPORT} import { RoomContext } from "@livekit/components-react";` }),
+    safe("a page built with LiveKit components", ENDS, { imports: `${IMPORT} import { RoomContext } from "@livekit/components-react";` }),
     safe("not LiveKit", 'room.on("disconnected", end);', { imports: 'import { Room } from "./room";' }),
     { name: "a test", code: call(ENDS), filename: "src/call.test.ts" },
   ],

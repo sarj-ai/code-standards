@@ -12923,7 +12923,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-missed-agent-departure": {
-      "sourceSha256": "2c66d44175719d29397e2b9789b224cb6b02c0f240dc1a2715e7dc2ddb1db972",
+      "sourceSha256": "95a0eb15f73dc1ad481806247b98ed06b89ff1c5a19e7bcb5c07b3869bef7282",
       "examples": [
         {
           "expectedCount": 0,
