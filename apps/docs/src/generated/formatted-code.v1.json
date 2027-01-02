@@ -34503,6 +34503,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-fastapi-http-exception-handler": {
+      "sourceSha256": "a03da74260c149047f73aeb662887cb1bd07f37142cca0fb598228d6851c7ada",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app.py",
+              "source": "from fastapi import FastAPI, HTTPException, Request\nfrom fastapi.responses import JSONResponse\n\napp = FastAPI()\n\n\n@app.exception_handler(HTTPException)\nasync def handle_http_error(request: Request, exc: HTTPException) -> JSONResponse:\n    return JSONResponse(status_code=exc.status_code, content={\"error\": str(exc.detail)})\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app.py",
+          "id": "fastapi-http-exception-handler",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Registering fastapi.HTTPException misses Starlette 404 and 405 errors"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app.py",
+              "source": "from fastapi import FastAPI, Request\nfrom fastapi.responses import JSONResponse\nfrom starlette.exceptions import HTTPException as StarletteHTTPException\n\napp = FastAPI()\n\n\n@app.exception_handler(StarletteHTTPException)\nasync def handle_http_error(\n    request: Request, exc: StarletteHTTPException\n) -> JSONResponse:\n    return JSONResponse(status_code=exc.status_code, content={\"error\": str(exc.detail)})\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app.py",
+          "id": "starlette-http-exception-handler",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Registering starlette.exceptions.HTTPException catches both FastAPI and Starlette errors"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-fastapi-on-event": {
       "sourceSha256": "b580a7004dff98822f4f57c4343d20fc8e55735204c7ce902d98f48326bdd7d0",
       "examples": [
