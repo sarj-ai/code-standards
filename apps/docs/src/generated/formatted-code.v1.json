@@ -20340,7 +20340,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-unproven-zod-custom": {
-      "sourceSha256": "19622753343f07385b5bef82d9106db68de47640aec101b3ffaddc3fbee87568",
+      "sourceSha256": "2e0a67de2b92a8732e3092368e0251c363ed8bdb74c4ea3aa350635ba730a1cc",
       "examples": [
         {
           "expectedCount": 1,
@@ -20409,12 +20409,12 @@
           "expectedCount": 0,
           "files": [
             {
-              "path": "src/queue.ts",
-              "source": "import { z } from \"zod\";\n\ninterface Queue {\n  send(message: string): Promise<void>;\n}\n\nexport const QueueSchema = z.custom<Queue>(\n  (value) => typeof value === \"object\" && value !== null && \"send\" in value,\n);\n"
+              "path": "src/queue-schema.ts",
+              "source": "import { z } from \"zod\";\n\ninterface Queue {\n  readonly send: (message: string) => Promise<void>;\n}\n\nconst QueueShapeSchema = z.looseObject({ send: z.function() });\n\nexport const QueueSchema = z.custom<Queue>(\n  (value) => QueueShapeSchema.safeParse(value).success,\n);\n"
             }
           ],
           "fixedFiles": [],
-          "focusPath": "src/queue.ts",
+          "focusPath": "src/queue-schema.ts",
           "id": "opaque-binding",
           "installedDependencies": [
             {
@@ -20424,7 +20424,49 @@
           ],
           "outcome": "accept",
           "scenarioId": "queue",
-          "title": "A binding with methods has no object schema"
+          "title": "A binding with verified methods keeps z.custom"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/store-schema.ts",
+              "source": "import { z } from \"zod\";\n\ninterface Store {\n  readonly name: string;\n  readonly query: (sql: string) => Promise<unknown>;\n}\n\nexport const StoreSchema = z.custom<Store>(\n  (value) => typeof value === \"object\" && value !== null && \"query\" in value,\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/store-schema.ts",
+          "id": "unproven-binding",
+          "installedDependencies": [
+            {
+              "module": "zod",
+              "version": "4.6.7"
+            }
+          ],
+          "outcome": "reject",
+          "scenarioId": "binding",
+          "title": "Property presence alone does not prove a callable method"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/store-schema.ts",
+              "source": "import { z } from \"zod\";\n\ninterface Store {\n  readonly name: string;\n  readonly query: (sql: string) => Promise<unknown>;\n}\n\nconst StoreShapeSchema = z.looseObject({ name: z.string(), query: z.function() });\n\nexport const StoreSchema = z.custom<Store>(\n  (value) => StoreShapeSchema.safeParse(value).success,\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/store-schema.ts",
+          "id": "verified-binding",
+          "installedDependencies": [
+            {
+              "module": "zod",
+              "version": "4.6.7"
+            }
+          ],
+          "outcome": "accept",
+          "scenarioId": "binding",
+          "title": "Verify required methods and fields on a host binding"
         }
       ],
       "optionsSchemaSource": null
