@@ -974,3 +974,53 @@ describe("@sarj/no-fixed-font-size", () => {
     expect(reported).not.toContain(FIXED_FS);
   });
 });
+
+describe("@sarj/no-layout-animation", () => {
+  const LAYOUT_ANIM = "@sarj/no-layout-animation";
+
+  it.each([
+    ["top transition", ".sheet { transition: top 280ms ease-out; }"],
+    ["left and top multi-layer transition", ".ring { transition: left 250ms ease, top 250ms ease; }"],
+    ["logical inset-inline-start transition", ".thumb { transition: inset-inline-start 140ms ease; }"],
+    ["inset shorthand transition", ".overlay { transition: inset 200ms ease; }"],
+    ["padding shorthand transition", "body { transition: padding 200ms ease; }"],
+    ["padding-inline-start transition", ".panel { transition: padding-inline-start 250ms ease-out; }"],
+    ["margin-block-start transition", ".card { transition: margin-block-start 200ms ease; }"],
+    ["transition mixing compositor and layout properties", ".pill { transition: opacity 200ms ease, left 300ms ease; }"],
+    ["transition with var() duration", ".bar { transition: top var(--dur) ease; }"],
+    ["transition-property with positioning property", ".pin { transition-property: inset-block-start; transition-duration: 200ms; }"],
+    ["transition-property list including margin", ".box { transition-property: opacity, margin-top; transition-duration: 180ms; }"],
+    ["@keyframes animating top", "@keyframes scan { 0% { top: 0%; } 100% { top: 100%; } }"],
+    ["@keyframes animating inset-inline-start", "@keyframes slide { from { inset-inline-start: -40%; } to { inset-inline-start: 100%; } }"],
+  ])("reports %s", async (_label, css) => {
+    expect(await warnings(css)).toContain(LAYOUT_ANIM);
+  });
+
+  it.each([
+    ["transform and opacity transitions", ".card { transition: transform 200ms ease, opacity 150ms ease; }"],
+    ["individual translate and scale transitions", ".chip { transition: translate 200ms ease, scale 150ms ease; }"],
+    ["color and shadow transitions", ".btn { transition: background-color 150ms ease, box-shadow 150ms ease; }"],
+    ["transition: none", ".static { transition: none; }"],
+    ["zero-second layout transition reset", ".instant { transition: top 0s, left 0ms; }"],
+    ["transition-property paired with zero transition-duration", ".instant { transition-property: left, top; transition-duration: 0s; }"],
+    ["custom property transition", ".orb { transition: --offset 250ms ease; }"],
+    ["width and inline-size progress bar transitions", ".bar { transition: width 300ms ease; } .meter { transition: inline-size 250ms linear; }"],
+    ["@keyframes animating transform and opacity", "@keyframes scan { from { transform: translateY(0); opacity: 1; } to { transform: translateY(100%); opacity: 0; } }"],
+    ["@keyframes animating translate property", "@keyframes slide { from { translate: -40% 0; } to { translate: 100% 0; } }"],
+    ["@keyframes collapsing height and padding", "@keyframes collapse { from { height: 4rem; padding-top: 0.75rem; } to { height: 0; padding-top: 0; margin: 0; } }"],
+  ])("accepts %s", async (_label, css) => {
+    expect(await warnings(css)).not.toContain(LAYOUT_ANIM);
+  });
+
+  it("reports each animated positioning property once per @keyframes block", async () => {
+    const reported = await warnings(
+      "@keyframes scan { 0% { top: 0%; } 50% { top: 50%; } 100% { top: 100%; } }\n@media (prefers-reduced-motion: reduce) { * { animation: none; } }",
+    );
+    expect(reported.filter((rule) => rule === LAYOUT_ANIM)).toHaveLength(1);
+  });
+
+  it("reports one diagnostic per multi-property transition declaration", async () => {
+    const reported = await warnings(".ring { transition: left 250ms ease, top 250ms ease; }");
+    expect(reported.filter((rule) => rule === LAYOUT_ANIM)).toHaveLength(1);
+  });
+});

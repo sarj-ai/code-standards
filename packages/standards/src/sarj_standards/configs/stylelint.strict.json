@@ -22,6 +22,12 @@
         "severity": "warning"
       }
     ],
+    "@sarj/no-layout-animation": [
+      true,
+      {
+        "severity": "warning"
+      }
+    ],
     "@sarj/no-literal-color-outside-token": [
       true,
       {
